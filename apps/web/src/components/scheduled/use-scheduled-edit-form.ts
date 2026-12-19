@@ -64,12 +64,14 @@ export function useScheduledEditForm(
   const form = useRecordForm(record, (message): TextDraft => ({ text: decode(message).text }));
   // Where the field names people and channels, followed through every change of the text.
   const [mentions, setMentions] = useState(() => decode(record).mentions);
+  // The emoji of the Space the field shows by name, as when it started.
+  const [emoji, setEmoji] = useState(() => decode(record).emoji);
   const [checked, setChecked] = useState(false);
   const listKey = scheduledQueries.list(space.id).queryKey;
   const { text } = form.draft;
   const body = useMemo(
-    () => editedBody({ messageId: record.id, text, mentions }, broadcast, customEmoji),
-    [record.id, text, mentions, broadcast, customEmoji],
+    () => editedBody({ messageId: record.id, text, mentions, emoji }, broadcast, customEmoji),
+    [record.id, text, mentions, emoji, broadcast, customEmoji],
   );
 
   const mutation = $api.useMutation("patch", SCHEDULED_MESSAGE_PATH, {
@@ -105,6 +107,7 @@ export function useScheduledEditForm(
         setChecked(false);
         form.discard();
         setMentions(decode(record).mentions);
+        setEmoji(decode(record).emoji);
       },
       rebase: () => {
         clearError();

@@ -2119,7 +2119,7 @@ export const en: Messages = {
       submitting: "Creating …",
       limitReached: (max) => `A bot has at most ${max} valid tokens. Revoke one first.`,
       scope: {
-        "spaces:read": "Read the space: name, icon, settings",
+        "spaces:read": "Read the space: name, icon, settings and its emoji",
         "members:read": "Read the member list, the status of members and the groups",
         "conversations:read": "See the conversations it belongs to and who is in them",
         "conversations:write": "Create and change channels, add members and groups, leave, open direct messages",

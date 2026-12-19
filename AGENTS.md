@@ -231,8 +231,9 @@ findings:
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
-- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon)
-  before storing it (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
+- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon, the
+  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG`); what
+  arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.
@@ -263,7 +264,8 @@ findings:
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
   queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
   operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
-  own commands, workflows) is closed to guests. An event about a message is built for everybody in the conversation,
+  own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add and
+  remove none. An event about a message is built for everybody in the conversation,
   never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or

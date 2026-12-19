@@ -12,6 +12,25 @@ import (
 	"github.com/google/uuid"
 )
 
+const addCustomEmojiUse = `-- name: AddCustomEmojiUse :exec
+insert into custom_emoji_uses (space_id, emoji_id, message_id)
+values ($1, $2, $3)
+on conflict do nothing
+`
+
+type AddCustomEmojiUseParams struct {
+	SpaceID   uuid.UUID
+	EmojiID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+// Notes that a reaction of a message uses an emoji the caller found there a moment before: also if it was removed in
+// between, since the reaction is stored either way and keeps it.
+func (q *Queries) AddCustomEmojiUse(ctx context.Context, arg AddCustomEmojiUseParams) error {
+	_, err := q.db.Exec(ctx, addCustomEmojiUse, arg.SpaceID, arg.EmojiID, arg.MessageID)
+	return err
+}
+
 const addCustomEmojiUses = `-- name: AddCustomEmojiUses :exec
 insert into custom_emoji_uses (space_id, emoji_id, message_id)
 select e.space_id, e.id, $1::uuid

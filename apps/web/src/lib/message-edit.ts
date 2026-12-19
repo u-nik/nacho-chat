@@ -1,4 +1,4 @@
-import { type EmojiNamed, encodeCustomEmoji } from "./custom-emoji.ts";
+import { type EmojiNamed, encodeCustomEmoji, usedCustomEmoji } from "./custom-emoji.ts";
 import {
   decodedMentions,
   decodeMentions,
@@ -19,6 +19,9 @@ export interface MessageEdit {
   text: string;
   // Where the field names people and channels: the field holds names, the IDs behind them are stored.
   mentions: FieldMentions;
+  // The emoji of the Space the text showed as `:name:` when the edit started: saving turns these names back into the
+  // same emoji, also if one is removed meanwhile and another takes its name.
+  emoji: readonly EmojiNamed[];
 }
 
 interface Editable {
@@ -70,7 +73,8 @@ export function startedEdit(
   emoji: readonly EmojiNamed[] = [],
 ): MessageEdit {
   const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, emoji);
-  return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded) };
+  const shown = usedCustomEmoji(message.body, emoji).map(({ id, name }) => ({ id, name }));
+  return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
 
 // Input applies only to the edit that is open; `caret` is where the caret is after it. The names keep their IDs while
@@ -108,7 +112,8 @@ export function closedEdit(edit: MessageEdit | null, messageId: string): Message
 }
 
 // The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here; `emoji` are the
-// emoji the Space has now.
+// emoji the Space has now, below those the edit started with.
 export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiNamed[] = []): string {
-  return storedText(encodeCustomEmoji(encodeMentions(edit.text, edit.mentions.ranges, broadcast), emoji));
+  const known = [...edit.emoji, ...emoji.filter((entry) => !edit.emoji.some((own) => own.name === entry.name))];
+  return storedText(encodeCustomEmoji(encodeMentions(edit.text, edit.mentions.ranges, broadcast), known));
 }

@@ -170,7 +170,7 @@ func ToSpace(spaceID uuid.UUID) string {
 }
 
 // ToGuests reaches every guest of a space: what concerns the space as a whole and is theirs to know as
-// well, its name, icon, settings and deletion. Everything else a guest hears goes to their conversations
+// well, its name, icon, settings and deletion, and its emoji, which guests use too. Everything else a guest hears goes to their conversations
 // and to themselves (ToMember).
 func ToGuests(spaceID uuid.UUID) string {
 	return eventPrefix + spaceID.String() + guestsSuffix

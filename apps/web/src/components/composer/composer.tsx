@@ -244,7 +244,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 spaceId: space.id,
                 onPick: (emoji) => {
                   dismissStart();
-                  composer.insertEmoji(`:${emoji.name}:`);
+                  composer.insertEmoji(`:${emoji.name}:`, true);
                 },
               }}
               // The emoji is in the field: work continues there, not at the button.

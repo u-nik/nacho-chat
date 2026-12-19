@@ -2218,7 +2218,7 @@ export const de = {
       submitting: "Wird erzeugt …",
       limitReached: (max: number) => `Ein Bot hat höchstens ${max} gültige Tokens. Widerrufe zuerst eines.`,
       scope: {
-        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
+        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
         "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
         "conversations:write":

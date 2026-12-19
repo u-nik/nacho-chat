@@ -16,7 +16,7 @@ since M4 files with upload, scan status and thumbnail, search, notifications in 
 the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
 the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
 `src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
-Switch, Checkbox, Textarea and NativeSelect. This document describes the target. Whatever it names but nobody needs up to
+Switch, Checkbox, Textarea, NativeSelect and, since v0.60, Tabs. This document describes the target. Whatever it names but nobody needs up to
 M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 

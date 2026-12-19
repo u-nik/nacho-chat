@@ -75,14 +75,8 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
             message.body === ""
               ? messages.files.count(message.attachments.length)
               : summarize(
-                  decodeMentions(
-                    message.body,
-                    message.mentions,
-                    channelName,
-                    knownCodeRanges,
-                    message.groupMentions,
-                    message.customEmoji,
-                  ).text,
+                  decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions)
+                    .text,
                   THREAD_SUMMARY_LENGTH,
                 );
           return (

@@ -9,14 +9,16 @@ import {
   encodeCustomEmoji,
   matchingCustomEmoji,
   reactionLabel,
-  splitEmojiNames,
+  splitEmojiTokens,
   usedCustomEmoji,
   withCustomEmoji,
+  withEmojiNames,
   withoutCustomEmoji,
 } from "../../src/lib/custom-emoji.ts";
 
 const PARROT = "11111111-1111-4111-8111-111111111111";
 const TACO = "22222222-2222-4222-8222-222222222222";
+const OTHER = "33333333-3333-4333-8333-333333333333";
 const EMOJI = [
   { id: PARROT, name: "party_parrot", imageUrl: "/p" },
   { id: TACO, name: "taco", imageUrl: "/t" },
@@ -94,18 +96,23 @@ test("the list after `:` and the picker find a name that starts with what was ty
   );
 });
 
-test("a summary shows :name: of an emoji the message names as the emoji", () => {
-  assert.deepEqual(splitEmojiNames("look :taco: here :nope:", EMOJI), [
+test("a summary shows the token of an emoji the message names as the emoji, and any other token as text", () => {
+  assert.deepEqual(splitEmojiTokens(`look <:${TACO}> here <:${OTHER}> :taco:`, EMOJI), [
     { kind: "text", text: "look " },
     { kind: "emoji", emoji: EMOJI[1] },
-    { kind: "text", text: " here :nope:" },
+    { kind: "text", text: ` here <:${OTHER}> :taco:` },
   ]);
-  assert.deepEqual(splitEmojiNames(":taco::party_parrot:", EMOJI), [
+  assert.deepEqual(splitEmojiTokens(`<:${TACO}><:${PARROT}>`, EMOJI), [
     { kind: "emoji", emoji: EMOJI[1] },
     { kind: "emoji", emoji: EMOJI[0] },
   ]);
-  assert.deepEqual(splitEmojiNames("no emoji", []), [{ kind: "text", text: "no emoji" }]);
-  assert.deepEqual(splitEmojiNames("", EMOJI), []);
+  assert.deepEqual(splitEmojiTokens(`no <:${TACO}>`, []), [{ kind: "text", text: `no <:${TACO}>` }]);
+  assert.deepEqual(splitEmojiTokens("", EMOJI), []);
+});
+
+test("an announcement reads an emoji the message names as :name:", () => {
+  assert.equal(withEmojiNames(`Hurra <:${PARROT}> <:${OTHER}>`, EMOJI), `Hurra :party_parrot: <:${OTHER}>`);
+  assert.equal(withEmojiNames(`Hurra <:${PARROT}>`, []), `Hurra <:${PARROT}>`);
 });
 
 test("a new emoji joins the list by name, and a removed one leaves it", () => {

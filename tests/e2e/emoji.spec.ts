@@ -1,7 +1,15 @@
 import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, openView } from "./support/app.ts";
-import { expectConversation, openConversation, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import {
+  call,
+  expectConversation,
+  openConversation,
+  postMessages,
+  sendMessage,
+  spaceWithTwo,
+} from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { createGroup } from "./support/groups.ts";
 import { reaction, suggestion } from "./support/interaction.ts";
 
 // A picture of 16 by 8 pixels, half red and half blue: small, and still a picture with proportions.
@@ -82,6 +90,15 @@ test("one person adds an emoji to the space; another uses it in a message and as
   await expect(reaction(bens, token)).toHaveAttribute("aria-label", /:party_parrot:/);
   await reaction(bens, token).click();
   await expect(reaction(annas, token)).toHaveAttribute("data-count", "2");
+
+  // A pinned message shows its emoji in the list of pins, and a group it mentions by its handle.
+  const design = await createGroup(page, main.spaceId, "design", "Design");
+  const [pinned] = await postMessages(page, main, [`<@&${design.id}> ${token}`]);
+  await call(page, "PUT", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/pins/${pinned?.id}`);
+  await page.getByTestId("conversation-pins").click();
+  const pin = page.getByTestId("pins").getByTestId("pin-link").first();
+  await expect(pin).toContainText("@design");
+  await expect(customEmoji(pin, parrot.id)).toBeVisible();
 });
 
 test("whoever added an emoji removes it: what used it keeps it, and only owners and admins add more once the switch is off", async ({

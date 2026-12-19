@@ -71,6 +71,13 @@ where e.space_id = @space_id
   and e.removed_at is null
 on conflict do nothing;
 
+-- name: AddCustomEmojiUse :exec
+-- Notes that a reaction of a message uses an emoji the caller found there a moment before: also if it was removed in
+-- between, since the reaction is stored either way and keeps it.
+insert into custom_emoji_uses (space_id, emoji_id, message_id)
+values (@space_id, @emoji_id, @message_id)
+on conflict do nothing;
+
 -- name: ListCustomEmojiRefs :many
 -- The emoji behind tokens of some messages, also removed ones, and of these messages the ones that used each while it
 -- was there: a removed emoji shows only in those. An emoji that does not exist (any more) is missing.

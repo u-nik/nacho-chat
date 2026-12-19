@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { type FormEvent, useEffect, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { LIMITS } from "@/constants/limits";
@@ -49,6 +49,8 @@ export function useAddCustomEmojiForm(space: Space): AddCustomEmojiForm {
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [preparing, setPreparing] = useState(false);
   const [unreadable, setUnreadable] = useState(false);
+  // The name the last file suggested: another file replaces it, as long as the person has not typed their own.
+  const suggested = useRef("");
   // Errors at the fields appear only after the first attempt to add.
   const [checked, setChecked] = useState(false);
   const listKey = customEmojiQueries.list(space.id).queryKey;
@@ -111,9 +113,10 @@ export function useAddCustomEmojiForm(space: Space): AddCustomEmojiForm {
         .then((picture) => {
           setPrepared({ picture, preview: URL.createObjectURL(picture) });
           // The name of the file suggests one, until the person has typed their own.
-          setNameValue((current) =>
-            current === "" ? emojiNameFromFile(file.name, LIMITS.customEmojiNameLength) : current,
-          );
+          const next = emojiNameFromFile(file.name, LIMITS.customEmojiNameLength);
+          const previous = suggested.current;
+          suggested.current = next;
+          setNameValue((current) => (current === "" || current === previous ? next : current));
         })
         .catch(() => {
           setPrepared(null);

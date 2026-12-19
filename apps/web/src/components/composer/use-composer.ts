@@ -43,7 +43,9 @@ interface Composer {
   onIds: (list: string | null, active: string | null) => void;
   submit: () => void;
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
-  insertEmoji: (emoji: string) => void;
+  // `standAlone`: what is inserted is the name of an emoji of the Space, which becomes its token only where it stands on
+  // its own: right behind a letter or a digit, a space goes in front of it.
+  insertEmoji: (emoji: string, standAlone?: boolean) => void;
   // The files that go out with the next message.
   attachments: Attachments;
   // Nothing empty or too long goes out, and nothing while a file is still uploading.
@@ -246,10 +248,11 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
         submit();
       }
     },
-    insertEmoji: (emoji) => {
+    insertEmoji: (emoji, standAlone = false) => {
       const input = inputRef.current;
       const at = input?.selectionStart ?? text.length;
-      field.place({ start: at, end: input?.selectionEnd ?? at }, emoji, null);
+      const glued = standAlone && /[\p{L}\p{N}]/u.test(text[at - 1] ?? "");
+      field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,
     canSend,

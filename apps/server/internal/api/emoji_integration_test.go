@@ -443,3 +443,40 @@ func TestEverybodyInTheSpaceHearsThatTheEmojiChanged(t *testing.T) {
 	}
 	l.quiet(t, append(tabs, outsider)...)
 }
+
+// The export of a space carries its emoji with their pictures, also a removed one that is still kept, which the messages
+// of the file may show (docs/specification.md 3.15, 3.28).
+func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	picture := asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255}))
+	parrot := a.customEmoji(t, ada, acme, "parrot", picture)
+	taco := a.customEmoji(t, ada, acme, "taco", picture)
+	a.say(t, ada, acme, general.Id, "lunch "+emojiToken(taco.Id))
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/emoji/", taco.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove: status %d, body %q", got.status, got.body)
+	}
+	export := exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme")
+	if export.CustomEmoji == nil || len(*export.CustomEmoji) != 2 {
+		t.Fatalf("the export carries the emoji %+v", export.CustomEmoji)
+	}
+	for _, emoji := range *export.CustomEmoji {
+		if emoji.Image.MediaType != openapi.Imagepng || len(emoji.Image.Data) == 0 || emoji.CreatedBy != a.mainMember(t, ada, acme) {
+			t.Errorf("%s is exported as %s with %d bytes by %s", emoji.Name, emoji.Image.MediaType, len(emoji.Image.Data), emoji.CreatedBy)
+		}
+		switch emoji.Id {
+		case parrot.Id:
+			if emoji.Name != "parrot" || emoji.RemovedAt != nil {
+				t.Errorf("parrot is exported as %+v", emoji)
+			}
+		case taco.Id:
+			if emoji.Name != "taco" || emoji.RemovedAt == nil {
+				t.Errorf("the removed taco is exported as %+v", emoji)
+			}
+		default:
+			t.Errorf("the export carries an emoji nobody added: %+v", emoji)
+		}
+	}
+}

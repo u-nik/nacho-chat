@@ -141,18 +141,13 @@ export function withoutCustomEmoji(list: CustomEmojiList | undefined, emojiId: s
 
 export type EmojiTextPart<T> = { kind: "text"; text: string } | { kind: "emoji"; emoji: T };
 
-// A summary of a text in pieces, where each `:name:` of an emoji of the list is the emoji: a summary has lost its
-// tokens to names (decodeMentions), and the list holds only the emoji its message shows.
-export function splitEmojiNames<T extends EmojiNamed>(text: string, emoji: readonly T[]): EmojiTextPart<T>[] {
-  if (emoji.length === 0 || !text.includes(":")) {
-    return text === "" ? [] : [{ kind: "text", text }];
-  }
-  const byName = new Map(emoji.map((entry) => [entry.name, entry]));
+// A summary of a text in pieces, where each token of an emoji the list holds is the emoji: the list holds the emoji its
+// message shows. A token of no emoji of the list stays text, like in the message.
+export function splitEmojiTokens<T extends EmojiNamed>(text: string, emoji: readonly T[]): EmojiTextPart<T>[] {
   const parts: EmojiTextPart<T>[] = [];
   let end = 0;
-  const colonName = new RegExp(COLON_NAME);
-  for (let match = colonName.exec(text); match !== null; match = colonName.exec(text)) {
-    const found = byName.get(match[1] ?? "");
+  for (const match of emoji.length === 0 ? [] : text.matchAll(TOKENS)) {
+    const found = emoji.find((entry) => entry.id === match[1]);
     if (found === undefined) {
       continue;
     }
@@ -160,11 +155,21 @@ export function splitEmojiNames<T extends EmojiNamed>(text: string, emoji: reado
       parts.push({ kind: "text", text: text.slice(end, match.index) });
     }
     parts.push({ kind: "emoji", emoji: found });
-    end = match.index + match[0].length + 1;
-    colonName.lastIndex = end;
+    end = match.index + match[0].length;
   }
   if (end < text.length) {
     parts.push({ kind: "text", text: text.slice(end) });
   }
   return parts;
+}
+
+// A text with the emoji of the list as `:name:`, for what reads a message out, such as the announcement of a new one.
+export function withEmojiNames(text: string, emoji: readonly EmojiNamed[]): string {
+  if (emoji.length === 0) {
+    return text;
+  }
+  return text.replace(TOKENS, (token, id: string) => {
+    const found = emoji.find((entry) => entry.id === id);
+    return found === undefined ? token : `:${found.name}:`;
+  });
 }

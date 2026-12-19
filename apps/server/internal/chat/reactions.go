@@ -116,7 +116,9 @@ func (s *Service) AddReaction(ctx context.Context, who tenant.Principal, spaceID
 			if !live {
 				return "", false, invalidField("emoji", apierror.FieldInvalid)
 			}
-			err = scope.Queries.AddCustomEmojiUses(ctx, dbgen.AddCustomEmojiUsesParams{SpaceID: spaceID, MessageID: messageID, Ids: []uuid.UUID{custom}})
+			// A removal that commits between the check and here does not take the reaction back: the use is noted all the
+			// same, so that the reaction keeps showing the emoji and emoji_cleanup keeps it.
+			err = scope.Queries.AddCustomEmojiUse(ctx, dbgen.AddCustomEmojiUseParams{SpaceID: spaceID, EmojiID: custom, MessageID: messageID})
 			if err != nil {
 				return "", false, fmt.Errorf("note emoji of reaction: %w", err)
 			}
