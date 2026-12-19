@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
@@ -9,6 +9,7 @@ import { bodyProblem, remainingNearLimit } from "@/lib/composer";
 import { trackMentions } from "@/lib/mentions";
 import { editedBody, type MessageEdit, startedEdit } from "@/lib/message-edit";
 import { cachedChannelName } from "@/lib/queries/conversations";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { withScheduled } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
@@ -48,6 +49,7 @@ export function useScheduledEditForm(
   const texts = useMessages().scheduled;
   const queryClient = useQueryClient();
   const closeDialog = useCloseFormDialog();
+  const customEmoji = useQuery(customEmojiQueries.list(space.id)).data?.items;
   // Reading the names back into a text parses it; this happens once per state of the message, not per keystroke.
   const [decoded] = useState(() => new WeakMap<ScheduledMessage, MessageEdit>());
   const decode = (message: ScheduledMessage): MessageEdit => {
@@ -55,7 +57,7 @@ export function useScheduledEditForm(
     if (known !== undefined) {
       return known;
     }
-    const edit = startedEdit(message, (id) => cachedChannelName(queryClient, space.id, id));
+    const edit = startedEdit(message, (id) => cachedChannelName(queryClient, space.id, id), customEmoji);
     decoded.set(message, edit);
     return edit;
   };
@@ -66,8 +68,8 @@ export function useScheduledEditForm(
   const listKey = scheduledQueries.list(space.id).queryKey;
   const { text } = form.draft;
   const body = useMemo(
-    () => editedBody({ messageId: record.id, text, mentions }, broadcast),
-    [record.id, text, mentions, broadcast],
+    () => editedBody({ messageId: record.id, text, mentions }, broadcast, customEmoji),
+    [record.id, text, mentions, broadcast, customEmoji],
   );
 
   const mutation = $api.useMutation("patch", SCHEDULED_MESSAGE_PATH, {

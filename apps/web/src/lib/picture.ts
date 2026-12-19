@@ -78,3 +78,43 @@ export async function preparePicture(file: Blob): Promise<Blob> {
     bitmap.close();
   }
 }
+
+// The size of an image scaled down to fit into a square box with its proportions; one that fits keeps its size. null:
+// the image has no area.
+export function fitInBox(width: number, height: number, box: number): { width: number; height: number } | null {
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width < 1 || height < 1) {
+    return null;
+  }
+  const scale = Math.min(1, box / Math.max(width, height));
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+// Turns a chosen file into the picture of an emoji of the Space (3.28): the whole image, scaled down to fit the box the
+// server keeps, as a PNG. Of an animation the browser draws the first frame; the server converts it once more itself.
+export async function prepareEmojiPicture(file: Blob): Promise<Blob> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    throw new PictureError();
+  }
+  try {
+    const size = fitInBox(bitmap.width, bitmap.height, LIMITS.customEmojiSide);
+    const canvas = document.createElement("canvas");
+    const context = canvas.getContext("2d");
+    if (size === null || context === null) {
+      throw new PictureError();
+    }
+    canvas.width = size.width;
+    canvas.height = size.height;
+    context.imageSmoothingQuality = "high";
+    context.drawImage(bitmap, 0, 0, size.width, size.height);
+    const picture = await encoded(canvas, "image/png");
+    if (picture.size > LIMITS.customEmojiBytes) {
+      throw new PictureError();
+    }
+    return picture;
+  } finally {
+    bitmap.close();
+  }
+}

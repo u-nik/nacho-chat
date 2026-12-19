@@ -1,0 +1,170 @@
+import type { components } from "./api/schema";
+import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
+
+type CustomEmojiList = components["schemas"]["CustomEmojiList"];
+type CustomEmoji = components["schemas"]["CustomEmoji"];
+
+type CodeOf = (text: string) => readonly CodeRange[];
+
+// An emoji of the Space (specification 3.28) is a token in the stored text and a reaction: `<:emojiId>`. The composer
+// shows and takes its name between colons, `:name:`; this file translates in both directions and holds the rules for a
+// name, as the server checks it (`checkEmojiName` in apps/server/internal/spaces).
+
+const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const TOKEN = new RegExp(`^<:(${ID})>$`);
+const TOKENS = new RegExp(`<:(${ID})>`, "g");
+// A name between colons, as far as it could be one: lowercase letters, digits, `-` and `_`.
+const COLON_NAME = /:([a-z0-9_-]+)(?=:)/g;
+const WORD = /[\p{L}\p{N}]/u;
+const NAME_CHARS = /^[a-z0-9_-]+$/;
+
+export const EMOJI_NAME_MIN_LENGTH = 2;
+
+export interface EmojiNamed {
+  id: string;
+  name: string;
+}
+
+export function customEmojiToken(id: string): string {
+  return `<:${id}>`;
+}
+
+// The emoji a reaction names, if it is the token of one; null for a Unicode emoji.
+export function customEmojiIdOf(emoji: string): string | null {
+  return TOKEN.exec(emoji)?.[1] ?? null;
+}
+
+// What a reaction is called for a screen reader and in a list: an emoji of the Space by its name, `:name:`; a Unicode
+// emoji, and a token the message names no emoji for, as it is.
+export function reactionLabel(emoji: string, customEmoji: readonly EmojiNamed[] = []): string {
+  const id = customEmojiIdOf(emoji);
+  const known = id === null ? undefined : customEmoji.find((entry) => entry.id === id);
+  return known === undefined ? emoji : `:${known.name}:`;
+}
+
+// The emoji a stored text names, each once, in order.
+export function customEmojiIn(text: string): string[] {
+  const ids: string[] = [];
+  for (const match of text.matchAll(TOKENS)) {
+    const id = match[1];
+    if (id !== undefined && !ids.includes(id)) {
+      ids.push(id);
+    }
+  }
+  return ids;
+}
+
+// The emoji of the list a stored text uses: what a message shows until the server names them.
+export function usedCustomEmoji<T extends EmojiNamed>(text: string, emoji: readonly T[]): T[] {
+  return customEmojiIn(text).flatMap((id) => emoji.filter((entry) => entry.id === id));
+}
+
+// Turns `:name:` into the token of the Space's emoji of that name, where it stands on its own: not right behind a letter
+// or a digit (a time of day), and not in code, where what was typed goes out. A name no emoji has stays as typed.
+export function encodeCustomEmoji(text: string, emoji: readonly EmojiNamed[], codeOf: CodeOf = codeRanges): string {
+  if (emoji.length === 0 || !text.includes(":")) {
+    return text;
+  }
+  const byName = new Map(emoji.map((entry) => [entry.name, entry.id]));
+  let code: readonly CodeRange[] | null = null;
+  const inCode = (index: number) => {
+    code ??= codeOf(text);
+    return code.some(([start, end]) => start <= index && index < end);
+  };
+  let encoded = "";
+  let end = 0;
+  // The closing colon is only looked at, not taken: after a word that is no emoji it may open the next one.
+  const colonName = new RegExp(COLON_NAME);
+  for (let match = colonName.exec(text); match !== null; match = colonName.exec(text)) {
+    const id = byName.get(match[1] ?? "");
+    if (id === undefined || WORD.test(text[match.index - 1] ?? "") || inCode(match.index)) {
+      continue;
+    }
+    encoded += text.slice(end, match.index) + customEmojiToken(id);
+    end = match.index + match[0].length + 1;
+    colonName.lastIndex = end;
+  }
+  return encoded + text.slice(end);
+}
+
+// What is wrong with the name of a new emoji, with the code of the server's field error; null if nothing is.
+export function emojiNameProblem(
+  name: string,
+  maxLength: number,
+): "required" | "invalid" | "too_short" | "too_long" | null {
+  const length = [...name].length;
+  if (length === 0) {
+    return "required";
+  }
+  if (!NAME_CHARS.test(name)) {
+    return "invalid";
+  }
+  if (length < EMOJI_NAME_MIN_LENGTH) {
+    return "too_short";
+  }
+  return length > maxLength ? "too_long" : null;
+}
+
+// A name to start with, from the name of the file: what is left of it in the letters a name takes.
+export function emojiNameFromFile(fileName: string, maxLength: number): string {
+  const base = fileName.replace(/\.[^.]*$/u, "").toLowerCase();
+  return base
+    .replace(/[^a-z0-9_-]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, maxLength);
+}
+
+// The emoji of the Space whose name contains what was typed: a name that starts with it first, then by name.
+export function matchingCustomEmoji<T extends EmojiNamed>(emoji: readonly T[], query: string, limit: number): T[] {
+  const wanted = query.toLowerCase();
+  const starts = (entry: T) => (entry.name.startsWith(wanted) ? 0 : 1);
+  return emoji
+    .filter((entry) => entry.name.includes(wanted))
+    .sort((left, right) => starts(left) - starts(right) || left.name.localeCompare(right.name))
+    .slice(0, limit);
+}
+
+// The list of the Space's emoji with a new one, by name as the server sorts them.
+export function withCustomEmoji(list: CustomEmojiList | undefined, emoji: CustomEmoji): CustomEmojiList | undefined {
+  if (list === undefined) {
+    return list;
+  }
+  const items = [...list.items.filter((entry) => entry.id !== emoji.id), emoji].sort((left, right) =>
+    left.name < right.name ? -1 : left.name > right.name ? 1 : 0,
+  );
+  return { ...list, items };
+}
+
+export function withoutCustomEmoji(list: CustomEmojiList | undefined, emojiId: string): CustomEmojiList | undefined {
+  return list === undefined ? list : { ...list, items: list.items.filter((entry) => entry.id !== emojiId) };
+}
+
+export type EmojiTextPart<T> = { kind: "text"; text: string } | { kind: "emoji"; emoji: T };
+
+// A summary of a text in pieces, where each `:name:` of an emoji of the list is the emoji: a summary has lost its
+// tokens to names (decodeMentions), and the list holds only the emoji its message shows.
+export function splitEmojiNames<T extends EmojiNamed>(text: string, emoji: readonly T[]): EmojiTextPart<T>[] {
+  if (emoji.length === 0 || !text.includes(":")) {
+    return text === "" ? [] : [{ kind: "text", text }];
+  }
+  const byName = new Map(emoji.map((entry) => [entry.name, entry]));
+  const parts: EmojiTextPart<T>[] = [];
+  let end = 0;
+  const colonName = new RegExp(COLON_NAME);
+  for (let match = colonName.exec(text); match !== null; match = colonName.exec(text)) {
+    const found = byName.get(match[1] ?? "");
+    if (found === undefined) {
+      continue;
+    }
+    if (match.index > end) {
+      parts.push({ kind: "text", text: text.slice(end, match.index) });
+    }
+    parts.push({ kind: "emoji", emoji: found });
+    end = match.index + match[0].length + 1;
+    colonName.lastIndex = end;
+  }
+  if (end < text.length) {
+    parts.push({ kind: "text", text: text.slice(end) });
+  }
+  return parts;
+}

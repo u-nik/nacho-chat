@@ -19,6 +19,7 @@ function message(overrides = {}) {
     thread: null,
     attachments: [],
     previews: [],
+    customEmoji: [],
     revision: 1,
     editedAt: null,
     deletedAt: null,
@@ -80,7 +81,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels and buttons may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons and emoji of the space may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -91,6 +92,7 @@ test("what came with threads, reactions, mentions, groups, files, pins, link pre
     thread,
     attachments,
     previews,
+    customEmoji,
     revision,
     label,
     pinned,
@@ -489,6 +491,7 @@ test("events of a Space name it", () => {
     "scheduled.changed",
     "groups.changed",
     "commands.changed",
+    "emoji.changed",
   ]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);
@@ -627,4 +630,23 @@ test("a message carries its buttons with who may choose and the outcome; what ca
   ]) {
     assert.equal(shown(odd), null);
   }
+});
+
+test("a message names the emoji of the space it shows; what cannot be read of them is dropped, not the message", () => {
+  const parrot = { id: "e1", name: "parrot", imageUrl: "/api/v1/spaces/s1/emoji/e1/image?v=i1" };
+  const event = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      body: "look <:e1>",
+      customEmoji: [{ ...parrot, extra: true }, { id: "e2", name: "" }, { id: "e3", name: "x", imageUrl: 5 }, "e4"],
+    }),
+  });
+  assert.deepEqual(event?.message.customEmoji, [parrot]);
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ customEmoji: "none" }) })
+      ?.message.customEmoji,
+    [],
+  );
 });

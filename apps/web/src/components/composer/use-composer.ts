@@ -4,6 +4,7 @@ import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
+import { encodeCustomEmoji, usedCustomEmoji } from "@/lib/custom-emoji";
 import {
   commandText,
   copiedMentions,
@@ -19,9 +20,10 @@ import {
 import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
 import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
 import { storedText } from "@/lib/text";
-import type { CommandReply, Conversation, Space } from "@/types";
+import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
 import { useEnterSends } from "./use-enter-sends";
@@ -73,8 +75,11 @@ interface Composer {
   };
 }
 
+const NO_EMOJI: CustomEmoji[] = [];
+
 // The composer of a conversation or of a thread in it: the draft (on the device, per account and field), the suggestion
-// lists and sending. The field holds names; the IDs behind them go out.
+// lists and sending. The field holds names; the IDs behind them go out, and an emoji of the Space typed as `:name:` goes
+// out as its token. Without the Space's list of emoji, the name goes out as typed.
 export function useComposer(space: Space, conversation: Conversation, threadRootId: string | null): Composer {
   const account = useSignedInAccount();
   const spaceId = space.id;
@@ -88,6 +93,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
   const sendsOnEnter = useEnterSends();
+  const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items ?? NO_EMOJI;
   useAutosize(inputRef);
 
   const keep = (next: Draft) => {
@@ -119,7 +125,10 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
 
   // What the server would receive: this decides whether the text may go out. An ID is longer than the name it stands
   // for.
-  const body = useMemo(() => storedText(encodeMentions(text, mentions.ranges, broadcast)), [text, mentions, broadcast]);
+  const body = useMemo(
+    () => storedText(encodeCustomEmoji(encodeMentions(text, mentions.ranges, broadcast), customEmoji)),
+    [text, mentions, broadcast, customEmoji],
+  );
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
   // A command carries no files: they stay on the field and do not hold it up.
@@ -197,6 +206,7 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
         mentions: mentionedMembers(submission.body, mentions.ranges),
         mentionsAll: splitMentions(submission.body).some((part) => part.kind === "all"),
         groupMentions: mentionedGroups(submission.body, mentions.ranges),
+        customEmoji: usedCustomEmoji(submission.body, customEmoji),
       },
       attachments.take(),
     );

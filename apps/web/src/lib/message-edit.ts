@@ -1,3 +1,4 @@
+import { type EmojiNamed, encodeCustomEmoji } from "./custom-emoji.ts";
 import {
   decodedMentions,
   decodeMentions,
@@ -60,9 +61,15 @@ export function withKnownNames<M extends Editable>(message: M, known: KnownNames
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even
 // where two people have the same name, and a group with its handle. `channelName` gives a channel's name if it is
-// known.
-export function startedEdit(message: Editable, channelName: (id: string) => string | null): MessageEdit {
-  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions);
+// known. `emoji` are the emoji the Space has now: only theirs become `:name:`, which saving turns back. The token of one
+// that was removed stays as it is, so that saving does not take it from the message or give it the emoji that has its
+// name now.
+export function startedEdit(
+  message: Editable,
+  channelName: (id: string) => string | null,
+  emoji: readonly EmojiNamed[] = [],
+): MessageEdit {
+  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, emoji);
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded) };
 }
 
@@ -100,7 +107,8 @@ export function closedEdit(edit: MessageEdit | null, messageId: string): Message
   return edit !== null && edit.messageId === messageId ? null : edit;
 }
 
-// The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here.
-export function editedBody(edit: MessageEdit, broadcast: boolean): string {
-  return storedText(encodeMentions(edit.text, edit.mentions.ranges, broadcast));
+// The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here; `emoji` are the
+// emoji the Space has now.
+export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiNamed[] = []): string {
+  return storedText(encodeCustomEmoji(encodeMentions(edit.text, edit.mentions.ranges, broadcast), emoji));
 }

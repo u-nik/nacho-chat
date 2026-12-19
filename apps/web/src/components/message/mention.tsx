@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ComponentProps, ReactNode } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { LIMITS } from "@/constants/limits";
 import { channelLookups } from "@/lib/mentions";
 import { conversationQueries } from "@/lib/queries/conversations";
@@ -195,6 +196,11 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
   }
   if (kind === "conversation") {
     return <ChannelReference scope={scope} conversationId={id} />;
+  }
+  if (kind === "emoji") {
+    // A token without an emoji of the Space behind it stays text (3.28).
+    const emoji = scope.customEmoji.find((entry) => entry.id === id);
+    return emoji === undefined ? <span>{children}</span> : <CustomEmojiImage emoji={emoji} />;
   }
   if (kind === "group") {
     const group = scope.groupMentions.find((entry) => entry.id === id);

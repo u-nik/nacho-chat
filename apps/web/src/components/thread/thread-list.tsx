@@ -2,6 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { EmojiText } from "@/components/emoji/emoji-text";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
@@ -68,7 +69,14 @@ export function ThreadList({ space }: { space: Space }) {
               : root.body === ""
                 ? messages.files.count(root.attachments.length)
                 : summarize(
-                    decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text,
+                    decodeMentions(
+                      root.body,
+                      root.mentions,
+                      channelName,
+                      knownCodeRanges,
+                      root.groupMentions,
+                      root.customEmoji,
+                    ).text,
                     THREAD_SUMMARY_LENGTH,
                   );
           return (
@@ -118,7 +126,7 @@ export function ThreadList({ space }: { space: Space }) {
                     )}
                     :{" "}
                   </span>
-                  {text}
+                  <EmojiText text={text} customEmoji={root.customEmoji} />
                 </span>
                 {summary !== null && (
                   <span className="text-caption text-muted">

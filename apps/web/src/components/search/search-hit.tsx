@@ -72,6 +72,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             mentions={message.mentions}
             mentionsAll={message.mentionsAll}
             groupMentions={message.groupMentions}
+            customEmoji={message.customEmoji}
             matches={matches}
             // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"

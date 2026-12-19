@@ -536,3 +536,35 @@ test("what the person's list does not know of a text's channels is looked up tog
   assert.deepEqual(channelLookups(ids, new Set(ids), 100), [], "nothing to ask when the list knows all of them");
   assert.deepEqual(channelLookups([], new Set(), 100), []);
 });
+
+test("an emoji of the space is <:ID> in the text: for editing it becomes :name: while the space has it", () => {
+  const PARROT_ID = "55555555-5555-4555-8555-555555555555";
+  const body = `Hi <:${PARROT_ID}> <@${ADA_ID}>`;
+  assert.deepEqual(splitMentions(body), [
+    { kind: "text", text: "Hi " },
+    { kind: "emoji", id: PARROT_ID },
+    { kind: "text", text: " " },
+    { kind: "member", id: ADA_ID },
+  ]);
+  assert.equal(mentionToken({ kind: "emoji", id: PARROT_ID }), `<:${PARROT_ID}>`);
+  const decoded = decodeMentions(
+    body,
+    [{ id: ADA_ID, name: "Ada" }],
+    () => null,
+    undefined,
+    [],
+    [{ id: PARROT_ID, name: "parrot" }],
+  );
+  assert.equal(decoded.text, "Hi :parrot: @Ada");
+  assert.deepEqual(
+    decoded.ranges.map((range) => range.kind),
+    ["member"],
+  );
+  // Without the emoji, the token stays and goes out again unchanged.
+  assert.equal(decodeMentions(`<:${PARROT_ID}>`, [], () => null).text, `<:${PARROT_ID}>`);
+  // In code it stays what was typed.
+  assert.equal(
+    decodeMentions(`\`<:${PARROT_ID}>\``, [], () => null, undefined, [], [{ id: PARROT_ID, name: "parrot" }]).text,
+    `\`<:${PARROT_ID}>\``,
+  );
+});

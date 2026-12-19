@@ -1,11 +1,15 @@
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Clock, Paperclip, Pencil, SendHorizontal, Trash2, TriangleAlert } from "lucide-react";
+import { useMemo } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { MessageBody } from "@/components/message/message-body";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { usedCustomEmoji } from "@/lib/custom-emoji";
 import { formatDateTime, formatDue } from "@/lib/format";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { failureOf, isFailed } from "@/lib/scheduling";
 import { useLocale, useMessages } from "@/messages";
 import type { Conversation, ScheduledMessage, Space } from "@/types";
@@ -39,6 +43,9 @@ export function ScheduledRow({
 }: ScheduledRowProps) {
   const messages = useMessages();
   const texts = messages.scheduled;
+  // A scheduled message names no emoji: the Space's list shows those it uses.
+  const spaceEmoji = useQuery(customEmojiQueries.list(space.id)).data?.items;
+  const customEmoji = useMemo(() => usedCustomEmoji(message.body, spaceEmoji ?? []), [message.body, spaceEmoji]);
   const locale = useLocale();
   const nameOf = useConversationName(space);
   const failed = isFailed(message);
@@ -83,7 +90,13 @@ export function ScheduledRow({
         </time>
       </p>
       {message.body !== "" && (
-        <MessageBody body={message.body} space={space} mentions={message.mentions} mentionsAll={message.mentionsAll} />
+        <MessageBody
+          body={message.body}
+          space={space}
+          mentions={message.mentions}
+          mentionsAll={message.mentionsAll}
+          customEmoji={customEmoji}
+        />
       )}
       {message.attachments.length > 0 && (
         <ul aria-label={texts.files} className="flex flex-wrap gap-x-4 gap-y-1" data-testid="scheduled-files">

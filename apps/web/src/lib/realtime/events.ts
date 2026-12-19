@@ -273,6 +273,20 @@ function parsePreviews(value: unknown): Schemas["LinkPreview"][] {
   return previews;
 }
 
+// The emoji of the Space a message shows (3.28). Missing in events from an older server: its tokens then stay text.
+function parseCustomEmoji(value: unknown): Schemas["CustomEmojiRef"][] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const emoji: Schemas["CustomEmojiRef"][] = [];
+  for (const entry of value) {
+    if (isRecord(entry) && isId(entry.id) && isId(entry.name) && isId(entry.imageUrl)) {
+      emoji.push({ id: entry.id, name: entry.name, imageUrl: entry.imageUrl });
+    }
+  }
+  return emoji;
+}
+
 function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefined {
   if (!isRecord(value) || !isId(value.emoji) || !isId(value.memberId) || typeof value.added !== "boolean") {
     return undefined;
@@ -281,7 +295,8 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
 }
 
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
-// groups (groupMentions), with webhooks (label) and with buttons (actions) is missing in events from an older server and
+// groups (groupMentions), with webhooks (label), with buttons (actions) and with the emoji of a Space (customEmoji) is
+// missing in events from an older server and
 // then gets the value of a message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
@@ -318,6 +333,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     thread: parseThread(value.thread),
     attachments: parseFiles(value.attachments),
     previews: parsePreviews(value.previews),
+    customEmoji: parseCustomEmoji(value.customEmoji),
     revision: isSeq(value.revision, 1) ? value.revision : 1,
     editedAt: value.editedAt,
     deletedAt: value.deletedAt,
@@ -393,6 +409,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "members.changed":
     case "groups.changed":
     case "commands.changed":
+    case "emoji.changed":
     case "scheduled.changed":
     case "channel-groups.changed":
       return isId(spaceId) ? { type, spaceId } : null;

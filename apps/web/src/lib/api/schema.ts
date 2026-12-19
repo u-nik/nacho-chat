@@ -700,6 +700,96 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/emoji": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Emoji of a Space
+         * @description The emoji the Space has added and not removed, sorted by name, for every member, guests included: they use
+         *     them like everybody else. A Space has at most `customEmojiPerSpace`: whoever needs all of them for the picker
+         *     reads a few pages. A removed emoji is missing here; the messages that used it name it (`Message.customEmoji`).
+         */
+        get: operations["listCustomEmoji"];
+        put?: never;
+        /**
+         * Add an emoji
+         * @description Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
+         *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
+         *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
+         *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
+         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else is
+         *     `invalid_request` with `image` in `fields`. A name is unique among the emoji the Space has not removed
+         *     (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji (`limit_reached`). Every member and
+         *     guest hears `emoji.changed`.
+         */
+        post: operations["createCustomEmoji"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/emoji/{emojiId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * An emoji of a Space
+         * @description An emoji the Space has not removed; a removed one is `not_found`.
+         */
+        get: operations["getCustomEmoji"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove an emoji
+         * @description Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
+         *     reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
+         *     to it any more; a message sent or edited afterwards does not take it up, and nobody reacts with it any more.
+         *     Every member and guest hears `emoji.changed`.
+         */
+        delete: operations["deleteCustomEmoji"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/emoji/{emojiId}/image": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The picture of an emoji
+         * @description For every member and guest of the Space, also of an emoji that was removed, as long as something refers to
+         *     it; afterwards `not_found`. Answers like `getSpaceIcon`: with the identifier of the picture as `v`, the
+         *     browser may keep it for a year.
+         */
+        get: operations["getCustomEmojiImage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/invitations": {
         parameters: {
             query?: never;
@@ -2347,7 +2437,10 @@ export interface paths {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description An emoji, built like the icon of a Space. */
+                /**
+                 * @description An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
+                 *     (`listCustomEmoji`).
+                 */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;
@@ -3389,6 +3482,12 @@ export interface components {
             membersMayManageBots: boolean;
             /** @description Members without the admin role may also create groups, and manage the groups they created. */
             membersMayManageGroups: boolean;
+            /**
+             * @description Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+             *     Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as on.
+             */
+            membersMayAddEmoji: boolean;
             /** @description Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on. */
             guestsMayMentionChannel: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
@@ -3408,6 +3507,7 @@ export interface components {
             membersMayMentionChannel?: boolean;
             membersMayManageBots?: boolean;
             membersMayManageGroups?: boolean;
+            membersMayAddEmoji?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
@@ -3761,6 +3861,27 @@ export interface components {
              *     far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
              */
             workflows?: components["schemas"]["ExportedWorkflow"][];
+            /**
+             * @description The emoji of the Space, by ID, with their pictures: those it has and those it removed that something still
+             *     refers to. Missing in a file of a server that did not know them yet.
+             */
+            customEmoji?: components["schemas"]["ExportedCustomEmoji"][];
+        };
+        ExportedCustomEmoji: {
+            /** Format: uuid */
+            id: string;
+            /** @description Messages carry the emoji as `<:emoji-ID>`; the name is what they show. */
+            name: string;
+            image: components["schemas"]["ExportedPicture"];
+            /**
+             * Format: uuid
+             * @description The member who added it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            removedAt: string | null;
         };
         ExportedSpace: {
             /** Format: uuid */
@@ -3852,9 +3973,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -3863,7 +3984,8 @@ export interface components {
             /**
              * @description The name as it is now; for an invitation by email that is still open, its address; for a user
              *     group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
-             *     for 30 days after it is removed as well. Empty (`""`)
+             *     for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
+             *     refers to it any more. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -3934,6 +4056,7 @@ export interface components {
              *       steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
              *       entry holds an address, a path, a query or the secret.
              *     - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
+             *     - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
              */
             data: {
                 [key: string]: unknown;
@@ -5445,6 +5568,33 @@ export interface components {
             /** @description How many members the channel took in. */
             added: number;
         };
+        /** @description An emoji of the Space (specification 3.28). */
+        CustomEmoji: {
+            /** Format: uuid */
+            id: string;
+            /** @description Unique among the emoji the Space has not removed; a message shows it as `:name:`. */
+            name: string;
+            /** @description Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`. */
+            imageUrl: string;
+            /**
+             * Format: uuid
+             * @description The member who added it; they may remove it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        CustomEmojiList: {
+            items: components["schemas"]["CustomEmoji"][];
+            nextCursor: string | null;
+        };
+        /** @description An emoji of the Space as a message shows it. */
+        CustomEmojiRef: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            imageUrl: string;
+        };
         /** @description A group as a message shows it. */
         GroupRef: {
             /** Format: uuid */
@@ -5523,7 +5673,10 @@ export interface components {
          */
         MessageKind: "text" | "action";
         Reaction: {
-            /** @description The spelling under which the first of them reacted (`putReaction`). */
+            /**
+             * @description The spelling under which the first of them reacted (`putReaction`), or the token of an emoji of the Space
+             *     (`<:emoji-ID>`), which `Message.customEmoji` names.
+             */
             emoji: string;
             /**
              * Format: int64
@@ -5570,7 +5723,8 @@ export interface components {
             kind: components["schemas"]["MessageKind"];
             /**
              * @description Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
-             *     `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`.
+             *     `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`, and an emoji of the
+             *     Space as `<:emoji-ID>`.
              */
             body: string;
             /**
@@ -5587,6 +5741,13 @@ export interface components {
             groupMentions: components["schemas"]["GroupRef"][];
             /** @description One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20. */
             reactions: components["schemas"]["Reaction"][];
+            /**
+             * @description The emoji of the Space behind the tokens in the text and in the reactions, each once, with their name and
+             *     picture. An emoji that was removed is among them only where the message used it while it was there; a
+             *     token with no emoji behind it stays text. Missing in the answers and events of a pod of an earlier release;
+             *     a client then shows the tokens as text.
+             */
+            customEmoji?: components["schemas"]["CustomEmojiRef"][];
             /**
              * @description The files on the message in the order in which they were attached, at most 10; empty for a deleted
              *     message. If the state of a file changes (scan, thumbnail) or a file is removed (`deleteFile`),
@@ -6628,7 +6789,7 @@ export interface components {
          * @description Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
          *     members, their roles, their status or their display names in the Space (`members.changed`), or its
          *     groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
-         *     changed or removed, or the name of the bot they answer as). The client reloads what it shows of it; with
+         *     changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
          *     `members.changed` also the list of its conversations, because with a member of the Space, members of its
          *     channels come and go as well, and direct messages show the names and status of their participants, and
          *     the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
@@ -6637,13 +6798,13 @@ export interface components {
          *     shares a conversation with them joined or left the Space or one of these conversations, or changed
          *     role or status, or they themselves were put into a conversation or taken out of one, a channel of
          *     theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
-         *     reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
+         *     reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space reports no `space.changed`: nobody is
          *     connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
          *     name also comes as `member.updated`; from the next release on, only that way.
          */
         SpaceChangedEvent: {
             /** @enum {string} */
-            type: "space.changed" | "members.changed" | "groups.changed" | "commands.changed";
+            type: "space.changed" | "members.changed" | "groups.changed" | "commands.changed" | "emoji.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -6855,12 +7016,21 @@ export interface components {
         RunId: string;
         ConversationId: string;
         GroupId: string;
+        CustomEmojiId: string;
+        /**
+         * @description The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
+         *     as `:name:`.
+         */
+        CustomEmojiName: string;
         MessageId: string;
         /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
         PreviewPosition: number;
         FileId: string;
         ScheduledMessageId: string;
-        /** @description An emoji, built like the icon of a Space. */
+        /**
+         * @description An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
+         *     (`listCustomEmoji`).
+         */
         Emoji: string;
         /** @description The token from the invitation link. */
         InvitationToken: string;
@@ -7976,6 +8146,149 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listCustomEmoji: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the emoji */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEmojiList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createCustomEmoji: {
+        parameters: {
+            query: {
+                /**
+                 * @description The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
+                 *     as `:name:`.
+                 */
+                name: components["parameters"]["CustomEmojiName"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The added emoji */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEmoji"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCustomEmoji: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The emoji */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CustomEmoji"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCustomEmoji: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The emoji is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCustomEmojiImage: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                emojiId: components["parameters"]["CustomEmojiId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture, a PNG */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -10366,7 +10679,10 @@ export interface operations {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description An emoji, built like the icon of a Space. */
+                /**
+                 * @description An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
+                 *     (`listCustomEmoji`).
+                 */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;
@@ -10393,7 +10709,10 @@ export interface operations {
                 spaceId: components["parameters"]["SpaceId"];
                 conversationId: components["parameters"]["ConversationId"];
                 messageId: components["parameters"]["MessageId"];
-                /** @description An emoji, built like the icon of a Space. */
+                /**
+                 * @description An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
+                 *     (`listCustomEmoji`).
+                 */
                 emoji: components["parameters"]["Emoji"];
             };
             cookie?: never;

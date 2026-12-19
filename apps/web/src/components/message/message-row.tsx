@@ -9,6 +9,7 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
+import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
@@ -173,6 +174,7 @@ export const MessageRow = memo(function MessageRow({
           mentions={message.mentions}
           mentionsAll={message.mentionsAll}
           groupMentions={message.groupMentions}
+          customEmoji={message.customEmoji}
           {...(edited ? { className: FLOWING } : {})}
         />
       )}
@@ -270,7 +272,12 @@ export const MessageRow = memo(function MessageRow({
                 (preview) => handlers.removePreview(message, preview, () => menuRef.current?.focus())
           }
         />
-        <MessageReactions message={message} canReact={!archived} onToggle={(emoji) => handlers.react(message, emoji)} />
+        <MessageReactions
+          message={message}
+          spaceId={space.id}
+          canReact={!archived}
+          onToggle={(emoji) => handlers.react(message, emoji)}
+        />
         {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
       </div>
       {!editing && (
@@ -286,6 +293,7 @@ export const MessageRow = memo(function MessageRow({
               open={reacting}
               onOpenChange={setReacting}
               onPick={(emoji) => handlers.react(message, emoji)}
+              spaceEmoji={{ spaceId: space.id, onPick: (emoji) => handlers.react(message, customEmojiToken(emoji.id)) }}
               testId="message-react"
             >
               <SmilePlus aria-hidden="true" />

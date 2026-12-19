@@ -1,4 +1,4 @@
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
@@ -22,6 +22,7 @@ import { isLastContent, withoutFile } from "@/lib/messages";
 import { pinOf, unpinnedSince } from "@/lib/pins";
 import { reportMutationError } from "@/lib/queries/client";
 import { cachedChannelName } from "@/lib/queries/conversations";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
 import { messageQueries } from "@/lib/queries/messages";
@@ -29,7 +30,7 @@ import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/
 import { threadQueries } from "@/lib/queries/threads";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
-import type { FileAttachment, LinkPreview, Member, Message } from "@/types";
+import type { CustomEmojiRef, FileAttachment, LinkPreview, Member, Message } from "@/types";
 
 const MESSAGE_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REACTION_PATH = `${MESSAGE_PATH}/reactions/{emoji}` as const;
@@ -98,6 +99,8 @@ interface MessageActions {
   editError: unknown;
   // The message for which the "Reactions" dialog is open.
   reactionsOf: string | null;
+  // The emoji of the Space that message shows, for the dialog's list.
+  reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
 }
 
@@ -126,8 +129,10 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const { spaceId, conversationId, ownMemberId, threadRootId, broadcast, markUnread, openThread, onDeleted } = options;
   const messages = useMessages();
   const queryClient = useQueryClient();
+  // The emoji the Space has now: an edit shows theirs as `:name:` and turns the name back on saving.
+  const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items;
   const [edit, setEdit] = useState<MessageEdit | null>(null);
-  const [reactionsOf, setReactionsOf] = useState<string | null>(null);
+  const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
   // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
   // it appears.
   const openId = useRef<string | null>(null);
@@ -334,8 +339,10 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           refused();
           return;
         }
-        const { text } = startedEdit(withKnownNames(message, known), (id) =>
-          cachedChannelName(queryClient, spaceId, id),
+        const { text } = startedEdit(
+          withKnownNames(message, known),
+          (id) => cachedChannelName(queryClient, spaceId, id),
+          customEmoji,
         );
         clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
       },
@@ -343,7 +350,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       startEdit: (message) => {
         resetEdit();
         unfocusedId.current = message.id;
-        setEdit(startedEdit(withKnownNames(message, known), (id) => cachedChannelName(queryClient, spaceId, id)));
+        setEdit(
+          startedEdit(withKnownNames(message, known), (id) => cachedChannelName(queryClient, spaceId, id), customEmoji),
+        );
       },
       takeEditFocus: (message) => {
         const due = unfocusedId.current === message.id;
@@ -422,7 +431,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           addReaction(reaction);
         }
       },
-      showReactions: (message) => setReactionsOf(message.id),
+      showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
       togglePin: (message) => {
         if (pinOf(message) === null) {
           pin(target(message));
@@ -471,9 +480,13 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     dropPreview,
     resetEdit,
     threadRootId,
+    customEmoji,
   ]);
 
-  const editBody = useMemo(() => (edit === null ? null : editedBody(edit, broadcast)), [edit, broadcast]);
+  const editBody = useMemo(
+    () => (edit === null ? null : editedBody(edit, broadcast, customEmoji)),
+    [edit, broadcast, customEmoji],
+  );
 
   return {
     handlers,
@@ -481,7 +494,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     editBody,
     savingId: saving ? savedId : null,
     editError: edit !== null && edit.messageId === savedId ? saveError : null,
-    reactionsOf,
+    reactionsOf: reactionsOf?.id ?? null,
+    reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
   };
 }

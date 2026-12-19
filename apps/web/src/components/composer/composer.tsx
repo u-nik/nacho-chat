@@ -239,6 +239,14 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 dismissStart();
                 composer.insertEmoji(emoji);
               }}
+              // The field holds an emoji of the Space by its name; sending turns it into its token.
+              spaceEmoji={{
+                spaceId: space.id,
+                onPick: (emoji) => {
+                  dismissStart();
+                  composer.insertEmoji(`:${emoji.name}:`);
+                },
+              }}
               // The emoji is in the field: work continues there, not at the button.
               onClosed={(event) => {
                 event.preventDefault();

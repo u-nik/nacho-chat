@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  customEmojiIdOf,
+  customEmojiIn,
+  customEmojiToken,
+  emojiNameFromFile,
+  emojiNameProblem,
+  encodeCustomEmoji,
+  matchingCustomEmoji,
+  reactionLabel,
+  splitEmojiNames,
+  usedCustomEmoji,
+  withCustomEmoji,
+  withoutCustomEmoji,
+} from "../../src/lib/custom-emoji.ts";
+
+const PARROT = "11111111-1111-4111-8111-111111111111";
+const TACO = "22222222-2222-4222-8222-222222222222";
+const EMOJI = [
+  { id: PARROT, name: "party_parrot", imageUrl: "/p" },
+  { id: TACO, name: "taco", imageUrl: "/t" },
+];
+
+test("a reaction is the token of an emoji of the space only as a whole and with an id in lower case", () => {
+  assert.equal(customEmojiToken(PARROT), `<:${PARROT}>`);
+  assert.equal(customEmojiIdOf(`<:${PARROT}>`), PARROT);
+  assert.equal(customEmojiIdOf("👍"), null);
+  assert.equal(customEmojiIdOf(`<:${PARROT}> `), null);
+  assert.equal(customEmojiIdOf("<:aaaaaaaa-1111-4111-8111-111111111111>"), "aaaaaaaa-1111-4111-8111-111111111111");
+  assert.equal(customEmojiIdOf("<:AAAAAAAA-1111-4111-8111-111111111111>"), null);
+});
+
+test(":name: becomes the token of the space's emoji of that name, where it stands on its own and outside code", () => {
+  assert.equal(encodeCustomEmoji("yay :party_parrot:!", EMOJI), `yay <:${PARROT}>!`);
+  assert.equal(encodeCustomEmoji(":taco::party_parrot:", EMOJI), `<:${TACO}><:${PARROT}>`);
+  // A word that is no emoji does not use up the colon that opens the next one.
+  assert.equal(encodeCustomEmoji(":nope::taco:", EMOJI), `:nope:<:${TACO}>`);
+  assert.equal(encodeCustomEmoji("10:taco: and a:taco:", EMOJI), "10:taco: and a:taco:");
+  assert.equal(encodeCustomEmoji("`:taco:` and :taco:", EMOJI), `\`:taco:\` and <:${TACO}>`);
+  assert.equal(encodeCustomEmoji("```\n:taco:\n```", EMOJI), "```\n:taco:\n```");
+  assert.equal(encodeCustomEmoji(":unknown: :Taco:", EMOJI), ":unknown: :Taco:");
+  assert.equal(encodeCustomEmoji(":taco:", []), ":taco:");
+});
+
+test("a stored text names its emoji once each, and those of a list it uses", () => {
+  const text = `<:${TACO}> <:${PARROT}> <:${TACO}> <:33333333-3333-4333-8333-333333333333>`;
+  assert.deepEqual(customEmojiIn(text), [TACO, PARROT, "33333333-3333-4333-8333-333333333333"]);
+  assert.deepEqual(
+    usedCustomEmoji(text, EMOJI).map((entry) => entry.name),
+    ["taco", "party_parrot"],
+  );
+});
+
+test("a reaction is named :name: where the message names its emoji, and as it is otherwise", () => {
+  assert.equal(reactionLabel(`<:${TACO}>`, EMOJI), ":taco:");
+  assert.equal(reactionLabel(`<:${TACO}>`, []), `<:${TACO}>`);
+  assert.equal(reactionLabel("🎉", EMOJI), "🎉");
+});
+
+test("the name of a new emoji follows the rules of the server", () => {
+  assert.equal(emojiNameProblem("", 32), "required");
+  assert.equal(emojiNameProblem("a", 32), "too_short");
+  assert.equal(emojiNameProblem("x".repeat(33), 32), "too_long");
+  for (const name of ["Taco", "ta co", "ta:co", "täco", "😀"]) {
+    assert.equal(emojiNameProblem(name, 32), "invalid", name);
+  }
+  for (const name of ["ok", "x".repeat(32), "a-b_c9"]) {
+    assert.equal(emojiNameProblem(name, 32), null, name);
+  }
+});
+
+test("the name of the file suggests one in the letters a name takes", () => {
+  assert.equal(emojiNameFromFile("Party Parrot.GIF", 32), "party_parrot");
+  assert.equal(emojiNameFromFile("--ok--.png", 32), "--ok--");
+  assert.equal(emojiNameFromFile("Ünïcode!.webp", 32), "n_code");
+  assert.equal(emojiNameFromFile(`${"a".repeat(40)}.png`, 32), "a".repeat(32));
+});
+
+test("the list after `:` and the picker find a name that starts with what was typed first", () => {
+  const emoji = [
+    { id: "1", name: "parrot_party" },
+    { id: "2", name: "party" },
+    { id: "3", name: "a_party" },
+    { id: "4", name: "taco" },
+  ];
+  assert.deepEqual(
+    matchingCustomEmoji(emoji, "party", 10).map((entry) => entry.name),
+    ["party", "a_party", "parrot_party"],
+  );
+  assert.deepEqual(
+    matchingCustomEmoji(emoji, "", 2).map((entry) => entry.name),
+    ["a_party", "parrot_party"],
+  );
+});
+
+test("a summary shows :name: of an emoji the message names as the emoji", () => {
+  assert.deepEqual(splitEmojiNames("look :taco: here :nope:", EMOJI), [
+    { kind: "text", text: "look " },
+    { kind: "emoji", emoji: EMOJI[1] },
+    { kind: "text", text: " here :nope:" },
+  ]);
+  assert.deepEqual(splitEmojiNames(":taco::party_parrot:", EMOJI), [
+    { kind: "emoji", emoji: EMOJI[1] },
+    { kind: "emoji", emoji: EMOJI[0] },
+  ]);
+  assert.deepEqual(splitEmojiNames("no emoji", []), [{ kind: "text", text: "no emoji" }]);
+  assert.deepEqual(splitEmojiNames("", EMOJI), []);
+});
+
+test("a new emoji joins the list by name, and a removed one leaves it", () => {
+  const list = { items: [EMOJI[1]], nextCursor: null };
+  const added = withCustomEmoji(list, EMOJI[0]);
+  assert.deepEqual(
+    added?.items.map((entry) => entry.name),
+    ["party_parrot", "taco"],
+  );
+  assert.deepEqual(withoutCustomEmoji(added, TACO)?.items, [EMOJI[0]]);
+  assert.equal(withCustomEmoji(undefined, EMOJI[0]), undefined);
+});

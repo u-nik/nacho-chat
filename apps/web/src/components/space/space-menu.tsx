@@ -1,5 +1,16 @@
 import { Link, useMatchRoute } from "@tanstack/react-router";
-import { AtSign, Bot, ChevronDown, Link2, Mail, Palette, SlidersHorizontal, Users, Workflow } from "lucide-react";
+import {
+  AtSign,
+  Bot,
+  ChevronDown,
+  Link2,
+  Mail,
+  Palette,
+  SlidersHorizontal,
+  Smile,
+  Users,
+  Workflow,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -47,6 +58,15 @@ export function SpaceMenu({ space }: { space: Space }) {
             <Link to="/s/$slug/groups" params={params} data-testid="nav-groups">
               <AtSign aria-hidden="true" />
               {texts.groups}
+            </Link>
+          </DropdownMenuItem>
+        )}
+        {/* The emoji of the Space (3.28): everybody but a guest sees them here, and whoever may adds and removes. */}
+        {seesWholeSpace(role) && (
+          <DropdownMenuItem asChild>
+            <Link to="/s/$slug/emoji" params={params} data-testid="nav-emoji">
+              <Smile aria-hidden="true" />
+              {texts.emoji}
             </Link>
           </DropdownMenuItem>
         )}

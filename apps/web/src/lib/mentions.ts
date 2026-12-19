@@ -3,11 +3,12 @@ import { type CodeRange, codeRanges } from "./markdown-syntax.ts";
 type CodeOf = (text: string) => readonly CodeRange[];
 
 // Mentions and references to channels are IDs in the text of a message (specification 3.9): `<@memberId>`,
-// `<@channel>`, `<@here>`, `<@&groupId>` (3.21), `<#conversationId>`. Names are displayed and typed (a group by its
-// handle); this file translates in both directions.
+// `<@channel>`, `<@here>`, `<@&groupId>` (3.21), `<#conversationId>`, and so is an emoji of the Space, `<:emojiId>`
+// (3.28). Names are displayed and typed (a group by its handle, an emoji as `:name:`); this file translates in both
+// directions, the emoji on their way out in custom-emoji.ts.
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const TOKEN = new RegExp(`<@(${ID}|channel|here)>|<@&(${ID})>|<#(${ID})>`, "g");
+const TOKEN = new RegExp(`<@(${ID}|channel|here)>|<@&(${ID})>|<#(${ID})>|<:(${ID})>`, "g");
 const WORD = /[\p{L}\p{N}_]/u;
 
 export type MentionPart =
@@ -16,7 +17,9 @@ export type MentionPart =
   // All members of the conversation (`channel`) or those who are present right now (`here`).
   | { kind: "all"; scope: "channel" | "here" }
   | { kind: "group"; id: string }
-  | { kind: "conversation"; id: string };
+  | { kind: "conversation"; id: string }
+  // An emoji of the Space (3.28).
+  | { kind: "emoji"; id: string };
 
 // Splits a text into what stays text and the IDs in it.
 export function splitMentions(text: string): MentionPart[] {
@@ -26,8 +29,10 @@ export function splitMentions(text: string): MentionPart[] {
     if (match.index > end) {
       parts.push({ kind: "text", text: text.slice(end, match.index) });
     }
-    const [token, member, group, conversation] = match;
-    if (conversation !== undefined) {
+    const [token, member, group, conversation, emoji] = match;
+    if (emoji !== undefined) {
+      parts.push({ kind: "emoji", id: emoji });
+    } else if (conversation !== undefined) {
       parts.push({ kind: "conversation", id: conversation });
     } else if (group !== undefined) {
       parts.push({ kind: "group", id: group });
@@ -78,6 +83,8 @@ export function mentionToken(part: Exclude<MentionPart, { kind: "text" }>): stri
       return `<@&${part.id}>`;
     case "conversation":
       return `<#${part.id}>`;
+    case "emoji":
+      return `<:${part.id}>`;
   }
 }
 
@@ -378,16 +385,18 @@ export interface DecodedText {
 
 // Turns a stored text into the one in the composer. An ID whose name is not known stays as it is and goes out again
 // like that; likewise one in code. `codeOf` says where code is; for a summary that sends nothing back, what is known
-// without waiting is enough (knownCodeRanges). `groups` are the groups the message mentions, with their handle.
+// without waiting is enough (knownCodeRanges). `groups` are the groups the message mentions, with their handle, `emoji`
+// the emoji of the Space it shows, which become `:name:`.
 export function decodeMentions(
   body: string,
   members: readonly { id: string; name: string }[],
   channelName: (id: string) => string | null,
   codeOf: CodeOf = codeRanges,
   groups: readonly { id: string; handle: string }[] = [],
+  emoji: readonly { id: string; name: string }[] = [],
 ): DecodedText {
   // Without an ID, the text stays as it is, and nobody needs to parse it.
-  if (!body.includes("<@") && !body.includes("<#")) {
+  if (!body.includes("<@") && !body.includes("<#") && !body.includes("<:")) {
     return { text: body, ranges: [] };
   }
   let text = "";
@@ -434,6 +443,12 @@ export function decodeMentions(
           } else {
             name({ kind: "channel", id: part.id, name: channel });
           }
+          break;
+        }
+        case "emoji": {
+          // A name stands for one emoji of the Space: it needs no range of its own.
+          const known = emoji.find((entry) => entry.id === part.id);
+          text += known === undefined ? `<:${part.id}>` : `:${known.name}:`;
           break;
         }
       }

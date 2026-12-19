@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { isOpaque, squareCrop } from "../../src/lib/picture.ts";
+import { fitInBox, isOpaque, squareCrop } from "../../src/lib/picture.ts";
 
 test("the crop is the center of the image, as wide as its short side", () => {
   assert.deepEqual(squareCrop(900, 300), { left: 300, top: 0, edge: 300, size: LIMITS.pictureSide });
@@ -35,4 +35,13 @@ test("an image is opaque only if every pixel is", () => {
   assert.equal(isOpaque(new Uint8ClampedArray([1, 2, 3, 255, 4, 5, 6, 254])), false);
   assert.equal(isOpaque(new Uint8ClampedArray([255, 255, 255, 0])), false);
   assert.equal(isOpaque(new Uint8ClampedArray([])), true);
+});
+
+test("the picture of an emoji fits the box with its proportions; a smaller one keeps its size", () => {
+  assert.deepEqual(fitInBox(400, 200, 128), { width: 128, height: 64 });
+  assert.deepEqual(fitInBox(100, 500, 128), { width: 26, height: 128 });
+  assert.deepEqual(fitInBox(32, 24, 128), { width: 32, height: 24 });
+  assert.deepEqual(fitInBox(10000, 1, 128), { width: 128, height: 1 });
+  assert.equal(fitInBox(0, 10, 128), null);
+  assert.equal(fitInBox(Number.NaN, 10, 128), null);
 });

@@ -129,6 +129,8 @@ export interface AuditParts {
   command: string;
   // The workflow that was switched on or off in a channel.
   workflow: string;
+  // The name of an emoji of the Space at the time, without its colons.
+  emoji: string;
   // The hosts a workflow that was published calls, as a list; empty if it calls none.
   hosts: string;
   // The other Space a channel is shared with (3.27), by its name; empty if the entry names none.
@@ -231,6 +233,7 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     bot: bot.id === "" ? "" : memberName(bot.object, bot.id, words),
     command: event.action.startsWith("command.") ? text(data, "name") : "",
     workflow: workflow.object === undefined ? workflow.id : objectName(workflow.object, words),
+    emoji: event.action.startsWith("emoji.") ? text(data, "name") : "",
     hosts: words.list(texts(data, "hosts")),
     space: text(data, "space"),
     by: text(data, "by"),
