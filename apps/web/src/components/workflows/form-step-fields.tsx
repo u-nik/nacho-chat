@@ -24,7 +24,15 @@ import {
   repeatsOption,
   withFieldType,
 } from "@/lib/workflow-forms";
-import { type FieldProblem, isStartForm, moveItem, placeholderFor, problemAt, problemUnder } from "@/lib/workflows";
+import {
+  type FieldProblem,
+  isStartForm,
+  messageSettingsProblem,
+  moveItem,
+  placeholderFor,
+  problemAt,
+  problemUnder,
+} from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { FormField as FormFieldValue, WorkflowStep } from "@/types";
 import { Choosers } from "./choosers";
@@ -54,6 +62,7 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
   const titleError = problemAt(problems, `${path}.title`);
   const introError = problemAt(problems, `${path}.intro`);
   const labelError = problemAt(problems, `${path}.buttonLabel`);
+  const kept = messageSettingsProblem(problems, path);
   const message = (code: FieldErrorCode | null, max: number, invalid?: string) =>
     code === null
       ? null
@@ -130,7 +139,7 @@ export function FormStepFields({ step, path, context, onChange }: FormStepFields
         )}
       </FormField>
       <FieldList step={step} path={path} problems={problems} onChange={onChange} />
-      {!start && (
+      {(!start || kept) && (
         <>
           <SendMessageFields step={step} path={path} context={context} onChange={onChange} withText={false} />
           <FormField

@@ -27,6 +27,7 @@ import {
   isDate,
   isStartForm,
   mergeProblems,
+  messageSettingsProblem,
   moveItem,
   NEW_BOT,
   newStep,
@@ -1592,4 +1593,26 @@ test('the texts of the steps that send follow "May address everybody"; the other
   const changed = withMentionChannel(draft([send(STEP_A, { kind: "run_channel" }, "@here"), wait]), true);
   assert.equal(changed.steps[0].text, "<@here>");
   assert.deepEqual(changed.steps[1], wait);
+});
+
+test("what a start form keeps for a message stays in view while it has a problem, and only then", () => {
+  const draftOf = (form) => draft([form]);
+  const at = (form) => messageSettingsProblem(draftProblems(draftOf(form), false), "steps[0]");
+  const form = {
+    id: STEP_A,
+    type: "form",
+    key: "trip",
+    title: "Trip",
+    fields: [{ key: "where", label: "Where", type: "text" }],
+  };
+  assert.ok(isStartForm({ kind: "manual" }, [form], form));
+  assert.equal(at(form), false);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength + 1) }), true);
+  assert.equal(at({ ...form, buttonLabel: "x".repeat(LIMITS.buttonLabelLength) }), false);
+  assert.equal(at({ ...form, expiresInHours: 0 }), true);
+  assert.equal(
+    messageSettingsProblem([{ field: "steps[0].choosers.variables[0]", code: "invalid" }], "steps[0]"),
+    true,
+  );
+  assert.equal(messageSettingsProblem([{ field: "steps[0].title", code: "required" }], "steps[0]"), false);
 });

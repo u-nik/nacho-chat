@@ -1537,8 +1537,22 @@ func TestTheChannelHearsWhenItsWorkflowsChange(t *testing.T) {
 	heard("a published workflow that calls a host", general.Id, side.Id)
 	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://hooks.example.com/b", nil)}})
 	heard("another path of the same host")
-	a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://other.example.org/b", nil)}})
+	published = a.save(t, ada, acme, published, object{"steps": []object{requestStep("https://other.example.org/b", nil)}})
 	heard("another host", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{sendStep("Hi", nil)}})
+	heard("no host any more", general.Id, side.Id)
+	// The form a start by hand opens they show as well (since v0.60), not the key of its step or a form further down.
+	where := []object{formField("where", "text", nil)}
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("trip", "Trip", where, nil)}})
+	heard("a form at the start", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("trip", "Journey", where, nil)}})
+	heard("another title of the form at the start", general.Id, side.Id)
+	published = a.save(t, ada, acme, published, object{"steps": []object{formStep("travel", "Journey", where, nil)}})
+	heard("another key of the step")
+	a.save(t, ada, acme, published, object{"steps": []object{
+		sendStep("Hi", nil), formStep("travel", "Journey", where, object{"to": object{"kind": "run_channel"}}),
+	}})
+	heard("no form at the start any more", general.Id, side.Id)
 	if got := a.call(t, ada, http.MethodDelete, workflowPath(acme, draft.Id, "/channels/", side.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("switch off: status %d, body %q", got.status, got.body)
 	}

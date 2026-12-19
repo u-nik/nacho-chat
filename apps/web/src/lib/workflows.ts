@@ -1216,6 +1216,16 @@ export function problemAt(problems: readonly FieldProblem[], field: string): Fie
   return problems.find((problem) => problem.field === field)?.code ?? null;
 }
 
+// Whether what a form keeps for its message has a problem: at the start it sends none, but the server still checks it.
+export function messageSettingsProblem(problems: readonly FieldProblem[], path: string): boolean {
+  return (
+    problemAt(problems, `${path}.buttonLabel`) !== null ||
+    problemAt(problems, `${path}.expiresInHours`) !== null ||
+    problemUnder(problems, `${path}.to`) !== null ||
+    problemUnder(problems, `${path}.choosers`) !== null
+  );
+}
+
 // Whether something within this part of the record has a problem: the step `steps[2]` for `steps[2].to.memberId`.
 // The code of the first problem at a field or inside it (`path.x`, `path[0]`), null if there is none.
 export function problemUnder(problems: readonly FieldProblem[], path: string): FieldErrorCode | null {

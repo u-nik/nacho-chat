@@ -2070,8 +2070,8 @@ paths:
         whoever may use `<@channel>` themselves sets `mentionChannel` (`forbidden`); leaving it set needs no
         permission. The channels a published workflow is
         switched on in hear `workflows.changed` when its name, emoji, description or trigger changes, or the hosts its
-        web request steps call or whether they send the text of a message (`ChannelWorkflow`). A run that is
-        under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
+        web request steps call or whether they send the text of a message, or the form a start by hand opens
+        (`ChannelWorkflow`). A run that is under way keeps the steps it started with. A workflow that is published or switched off and whose bot was
         removed from the Space is saved no more (`workflow_bot_gone`): it runs nowhere, and its bot stays the one it
         was created with. Where the installation switched outbound integrations off, a workflow that is published or
         switched off is saved with a step `web_request` no more (`integrations_off`). The first save with a step
@@ -8194,7 +8194,7 @@ components:
         channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
         `2026-12-24`; a field left empty is empty, of its type. A draft may leave out everything but `id` and `type`;
         publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
-        away from the first place `to`.
+        `to` except as the first step of a workflow with the trigger `manual`.
       required: [id, type]
       properties:
         id:

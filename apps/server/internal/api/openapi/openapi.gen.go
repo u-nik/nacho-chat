@@ -5855,7 +5855,7 @@ type WorkflowStepDelayUnit string
 // channel, every other field a text: `select` the option, `checkbox` `yes` or `no`, `date` the day as
 // `2026-12-24`; a field left empty is empty, of its type. A draft may leave out everything but `id` and `type`;
 // publishing wants `key`, `title`, at least one field with its key and label, the options of a `select`, and
-// away from the first place `to`.
+// `to` except as the first step of a workflow with the trigger `manual`.
 type WorkflowStepForm struct {
 	// ButtonLabel The label of the button that opens the form, 1 to `buttonLabelLength` characters; `Open form` unless set.
 	ButtonLabel *string `json:"buttonLabel,omitempty"`
