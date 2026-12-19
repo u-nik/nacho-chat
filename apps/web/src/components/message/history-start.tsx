@@ -34,10 +34,17 @@ export function HistoryStart({ spaceId, conversation }: HistoryStartProps) {
       <h2 className="text-heading" data-testid="history-start">
         {texts.start}
       </h2>
-      {line !== null && (
+      {line !== null ? (
         <p className="text-caption text-muted" data-testid="history-created">
           {line}
         </p>
+      ) : (
+        // A channel keeps the line's room while its creator loads: the history below does not move when it arrives.
+        isChannel(conversation) && (
+          <p aria-hidden="true" className="text-caption">
+            {"\u00a0"}
+          </p>
+        )
       )}
     </div>
   );
