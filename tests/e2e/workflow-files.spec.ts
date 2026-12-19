@@ -242,3 +242,45 @@ test("a file that is no workflow says why at the file field", async ({ page, gua
   await expect(dialog).toBeVisible();
   await expect(page.getByTestId("workflows-empty")).toBeAttached();
 });
+
+test("a file read that finishes after a template was chosen names nothing, and its preview waits for the file", async ({
+  page,
+}) => {
+  await spaceOfOne(page);
+  // The browser reads the file only when the test lets it: the template is chosen before the read has finished.
+  await page.evaluate(() => {
+    const read = Blob.prototype.text;
+    const state = window as unknown as { releaseRead?: () => void; readDone?: boolean };
+    Blob.prototype.text = function held(this: Blob) {
+      return new Promise<string>((resolve) => {
+        state.releaseRead = () => {
+          void read.call(this).then((content) => {
+            resolve(content);
+            state.readDone = true;
+          });
+        };
+      });
+    };
+  });
+  const dialog = await newWorkflowFrom(page, "file");
+  await dialog.getByTestId("workflow-file-input").setInputFiles({
+    name: "late.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(JSON.stringify({ format: "nacho.workflow", version: 1, name: "Aus der Datei", steps: [] })),
+  });
+  await expect(dialog.getByTestId("workflow-file-reading")).toBeVisible();
+  await dialog.locator('[data-testid="workflow-way"][data-way="template"]').click();
+  await dialog.locator('[data-testid="workflow-template"][data-key="weekly-check-in"]').click();
+  await expect(dialog.getByTestId("workflow-name-input")).toHaveValue("Wöchentliche Runde");
+  // The read finishes now, while the template is chosen: the names stay the template's.
+  await page.evaluate(() => (window as unknown as { releaseRead: () => void }).releaseRead());
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { readDone?: boolean }).readDone === true))
+    .toBe(true);
+  await expect(dialog.getByTestId("workflow-name-input")).toHaveValue("Wöchentliche Runde");
+  await expect(dialog.getByTestId("workflow-bot-name-input")).toHaveValue("Wöchentliche Runde");
+  // Back at the file, its preview is there.
+  await dialog.locator('[data-testid="workflow-way"][data-way="file"]').click();
+  await expect(dialog.getByTestId("workflow-file-name")).toHaveText("Aus der Datei");
+  await expect(dialog.getByTestId("workflow-name-input")).toHaveValue("Wöchentliche Runde");
+});
