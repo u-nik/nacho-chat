@@ -164,6 +164,24 @@ type CustomCommand struct {
 	Version     int32
 }
 
+type CustomEmoji struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	Name      string
+	ImageID   uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
+	RemovedAt *time.Time
+}
+
+type CustomEmojiUse struct {
+	SpaceID   uuid.UUID
+	EmojiID   uuid.UUID
+	MessageID uuid.UUID
+}
+
 type EventDelivery struct {
 	SpaceID        uuid.UUID
 	ID             uuid.UUID
@@ -524,6 +542,7 @@ type Space struct {
 	MembersMayManageGroups   bool
 	MembersMayManageBots     bool
 	GuestsMayMentionChannel  bool
+	MembersMayAddEmoji       bool
 }
 
 type SpaceIcon struct {

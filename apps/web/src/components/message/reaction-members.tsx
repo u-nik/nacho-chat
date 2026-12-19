@@ -9,15 +9,19 @@ import { Button } from "@/components/ui/button";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { reactionQueries } from "@/lib/queries/reactions";
 import { useMessages } from "@/messages";
+import type { CustomEmojiRef } from "@/types";
+import { ReactionEmoji } from "./reaction-emoji";
 
 interface ReactionMembersProps {
   spaceId: string;
   conversationId: string;
   messageId: string;
+  // The emoji of the Space the message shows (Message.customEmoji).
+  customEmoji: readonly CustomEmojiRef[];
 }
 
 // Who reacted how, across the pages of the API. The list reloads every time it opens: events carry only the counts.
-export function ReactionMembers({ spaceId, conversationId, messageId }: ReactionMembersProps) {
+export function ReactionMembers({ spaceId, conversationId, messageId, customEmoji }: ReactionMembersProps) {
   const messages = useMessages();
   const texts = messages.reactions;
   const query = useInfiniteQuery({
@@ -62,7 +66,9 @@ export function ReactionMembers({ spaceId, conversationId, messageId }: Reaction
               data-member-id={reaction.member.id}
               data-name={name}
             >
-              <span className="flex size-8 shrink-0 items-center justify-center text-title">{reaction.emoji}</span>
+              <span className="flex size-8 shrink-0 items-center justify-center text-title">
+                <ReactionEmoji emoji={reaction.emoji} customEmoji={customEmoji} size="picker" />
+              </span>
               <Avatar id={reaction.member.id} name={reaction.member.name} src={reaction.member.avatarUrl} size="sm" />
               <span className="truncate text-label">{name}</span>
               <BotBadge kind={reaction.member.kind} />

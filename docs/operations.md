@@ -799,6 +799,14 @@ a step is set to send to such a variable, such as `trigger.channel`. A run cance
 it leaves the answers of a form sent just before at the message, and so does a workflow removed while a `worker` of the
 release before closes its forms (specification, section 9).
 
+The release that brings the emoji of a Space (its release notes say "emoji of a Space"; specification 3.28) needs a
+precaution as well, once. An `api` pod of the release before answers the new routes with `404 not_found`, refuses a
+reaction with an emoji of the Space as no emoji, and stores a message with one without noting its use: once that emoji is
+removed, such a message shows the emoji as text, and the cleanup does not keep the emoji for it. Let the rollout of `api`
+finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A `worker` of the release before that
+takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
+takes it, and nothing waits for it (specification, section 9).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so

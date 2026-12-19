@@ -17,6 +17,8 @@ export interface OutgoingMessage {
   mentionsAll: boolean;
   // The groups the text mentions, with the handle from the composer.
   groupMentions: OutgoingGroupMention[];
+  // The emoji of the Space the text shows, from the Space's list.
+  customEmoji: OutgoingCustomEmoji[];
   // The files that go out with it: already uploaded, with the server's ID.
   attachments: OutgoingAttachment[];
   // What the last attempt failed on; null while it is running.
@@ -33,6 +35,12 @@ export interface OutgoingGroupMention {
   handle: string;
 }
 
+export interface OutgoingCustomEmoji {
+  id: string;
+  name: string;
+  imageUrl: string;
+}
+
 export function queued(
   outbox: readonly OutgoingMessage[],
   clientId: string,
@@ -42,6 +50,7 @@ export function queued(
   mentionsAll = false,
   attachments: readonly OutgoingAttachment[] = [],
   groupMentions: readonly OutgoingGroupMention[] = [],
+  customEmoji: readonly OutgoingCustomEmoji[] = [],
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -57,6 +66,7 @@ export function queued(
       mentions: [...mentions],
       mentionsAll,
       groupMentions: [...groupMentions],
+      customEmoji: [...customEmoji],
       attachments: [...attachments],
     },
   ];

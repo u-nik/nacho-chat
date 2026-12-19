@@ -30,7 +30,7 @@ import (
 // that does not exist or is deleted (ErrMessageGone); for a request, each stays the error it is.
 func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string, added bool,
 	change func(scope *tenant.Scope, key string) (spelling string, changed bool, err error)) (openapi.Message, error) {
-	if !validate.IsEmoji(emoji) {
+	if _, custom := customEmojiOf(emoji); !custom && !validate.IsEmoji(emoji) {
 		return openapi.Message{}, invalidField("emoji", apierror.FieldInvalid)
 	}
 	var result openapi.Message
@@ -104,9 +104,25 @@ func spellingOf(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, k
 }
 
 // AddReaction puts an emoji of the acting member on a message. Whoever has reacted that way already, under
-// whichever spelling, gets the message as it is.
+// whichever spelling, gets the message as it is. An emoji of the space is a reaction only while the space has it:
+// the token of a removed emoji, or of an emoji of another space, is refused like anything that is no emoji.
 func (s *Service) AddReaction(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, emoji string) (openapi.Message, error) {
 	return s.react(ctx, who, spaceID, conversationID, messageID, emoji, true, func(scope *tenant.Scope, key string) (string, bool, error) {
+		if custom, ok := customEmojiOf(emoji); ok {
+			live, err := scope.Queries.IsLiveCustomEmoji(ctx, dbgen.IsLiveCustomEmojiParams{SpaceID: spaceID, ID: custom})
+			if err != nil {
+				return "", false, fmt.Errorf("look up emoji of the space: %w", err)
+			}
+			if !live {
+				return "", false, invalidField("emoji", apierror.FieldInvalid)
+			}
+			// A removal that commits between the check and here does not take the reaction back: the use is noted all the
+			// same, so that the reaction keeps showing the emoji and emoji_cleanup keeps it.
+			err = scope.Queries.AddCustomEmojiUse(ctx, dbgen.AddCustomEmojiUseParams{SpaceID: spaceID, EmojiID: custom, MessageID: messageID})
+			if err != nil {
+				return "", false, fmt.Errorf("note emoji of reaction: %w", err)
+			}
+		}
 		spelling, known, err := spellingOf(ctx, scope, messageID, key)
 		if err != nil {
 			return "", false, err

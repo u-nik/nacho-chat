@@ -23,7 +23,7 @@ function type(edit, messageId, text) {
 }
 
 test("an edit starts with the text of the message", () => {
-  assert.deepEqual(startedEdit(A, unknown), { messageId: "m-a", text: "Erste", mentions: NOBODY });
+  assert.deepEqual(startedEdit(A, unknown), { messageId: "m-a", text: "Erste", mentions: NOBODY, emoji: [] });
 });
 
 test("the field shows names instead of IDs, and the IDs are saved again", () => {
@@ -93,7 +93,7 @@ test("saving drops trailing whitespace, as the server counts", () => {
 
 test("the typed text belongs to the edit and survives its row being unmounted", () => {
   const typed = type(startedEdit(A, unknown), "m-a", "Erste, verbessert");
-  assert.deepEqual(typed, { messageId: "m-a", text: "Erste, verbessert", mentions: NOBODY });
+  assert.deepEqual(typed, { messageId: "m-a", text: "Erste, verbessert", mentions: NOBODY, emoji: [] });
   // Input from a field that is no longer open changes nothing.
   assert.equal(type(typed, "m-b", "fremd"), typed);
   assert.equal(type(null, "m-a", "zu spät"), null);
@@ -134,4 +134,49 @@ test("names an event left out come from what the client knows, so that an edit s
   const nothing = { member: () => null, group: () => null };
   assert.equal(withKnownNames(message, nothing), message);
   assert.equal(withKnownNames({ ...message, body: "plain" }, known).mentions.length, 1);
+});
+
+test("an edit shows the space's emoji by name and saves them as the same emoji, also once removed or renamed in between", () => {
+  const PARTY = "33333333-3333-4333-8333-333333333333";
+  const NEWER = "44444444-4444-4444-8444-444444444444";
+  const GONE = "55555555-5555-4555-8555-555555555555";
+  const message = { id: "m-e", body: `Hurra <:${PARTY}> und <:${GONE}>`, mentions: [] };
+  const edit = startedEdit(message, unknown, [{ id: PARTY, name: "party", imageUrl: "/p" }]);
+  // Only the emoji the space has become names; the token of one it removed stays as it is.
+  assert.equal(edit.text, `Hurra :party: und <:${GONE}>`);
+  assert.deepEqual(edit.emoji, [{ id: PARTY, name: "party" }]);
+  assert.equal(editedBody(edit, false, [{ id: PARTY, name: "party" }]), message.body);
+  // Removed while the edit is open, and the name taken by a new emoji: saving keeps the emoji the message had.
+  assert.equal(editedBody(edit, false, [{ id: NEWER, name: "party" }]), message.body);
+  // A name typed during the edit turns into the emoji the space has now.
+  const typed = type(edit, "m-e", `${edit.text} :taco:`);
+  assert.equal(editedBody(typed, false, [{ id: NEWER, name: "taco" }]), `${message.body} <:${NEWER}>`);
+});
+
+test("an edit shows a removed emoji the message names by its name and saves it as that emoji, unless a newer one has the name", () => {
+  const OLD = "66666666-6666-4666-8666-666666666666";
+  const NEW = "77777777-7777-4777-8777-777777777777";
+  const message = {
+    id: "m-r",
+    body: `Hurra <:${OLD}>`,
+    mentions: [],
+    customEmoji: [{ id: OLD, name: "party", imageUrl: "/old" }],
+  };
+  const others = [{ id: NEW, name: "taco", imageUrl: "/new" }];
+  const edit = startedEdit(message, unknown, others);
+  assert.equal(edit.text, "Hurra :party:");
+  assert.equal(editedBody(edit, false, others), message.body);
+  // The Space has a newer emoji of that name: the removed one keeps its token, and the name means the newer one.
+  const live = [{ id: NEW, name: "party", imageUrl: "/new" }];
+  const taken = startedEdit(message, unknown, live);
+  assert.equal(taken.text, message.body);
+  assert.equal(editedBody(type(taken, "m-r", `${taken.text} :party:`), false, live), `${message.body} <:${NEW}>`);
+  // Two emoji of one name in one text keep their tokens: the name would not tell them apart.
+  const both = { ...message, body: `<:${OLD}> <:${NEW}>` };
+  const ambiguous = startedEdit(both, unknown, live);
+  assert.equal(ambiguous.text, both.body);
+  assert.equal(editedBody(ambiguous, false, live), both.body);
+  // Where saving would leave the name as text, behind a letter or in an address, the token stays.
+  const glued = startedEdit({ ...message, body: `abc<:${OLD}> https://x.de/<:${OLD}>` }, unknown, others);
+  assert.equal(glued.text, `abc<:${OLD}> https://x.de/<:${OLD}>`);
 });

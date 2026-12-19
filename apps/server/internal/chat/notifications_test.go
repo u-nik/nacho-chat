@@ -109,13 +109,14 @@ func TestTheTitleOfANotificationSaysWhoWroteWhere(t *testing.T) {
 }
 
 func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
-	bob, open, hidden, design := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	bob, open, hidden, design, party := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	channels := map[uuid.UUID]string{open: "open"}
 	message := func(body string) openapi.Message {
 		return openapi.Message{
 			Body: body, Kind: openapi.Text, Author: openapi.MemberRef{Name: "Ada"},
 			Mentions:      []openapi.MemberRef{{Id: bob, Name: "Bob"}},
 			GroupMentions: []openapi.GroupRef{{Id: design, Handle: "design"}},
+			CustomEmoji:   &[]openapi.CustomEmojiRef{{Id: party, Name: "party_parrot"}},
 		}
 	}
 	files := func(names ...string) openapi.Message {
@@ -141,6 +142,8 @@ func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 		{"everybody", "en", message("<@channel> and <@here>"), "@channel and @here"},
 		{"a group", "en", message("hi <@&" + design.String() + ">"), "hi @design"},
 		{"a group that is gone", "en", message("hi <@&" + uuid.NewString() + ">"), "hi @…"},
+		{"an emoji of the space", "en", message("yay <:" + party.String() + ">"), "yay :party_parrot:"},
+		{"an emoji the message does not name", "en", message("yay <:" + design.String() + ">"), "yay <:" + design.String() + ">"},
 		{"several lines", "en", message("one\n\n  two\tthree "), "one two three"},
 		{"markup stays", "en", message("**bold** `code`"), "**bold** `code`"},
 		{"an action", "en", action, "Ada waves at @Bob"},

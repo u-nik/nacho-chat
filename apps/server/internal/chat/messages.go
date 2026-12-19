@@ -130,6 +130,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		reacted := row.Reacted
 		reactions[row.MessageID] = append(reactions[row.MessageID], openapi.Reaction{Emoji: row.Emoji, Count: row.Count, Reacted: &reacted})
 	}
+	emoji, err := customEmojiRefs(ctx, scope, messages, reactions)
+	if err != nil {
+		return nil, err
+	}
 
 	for i, message := range messages {
 		view := openapi.Message{
@@ -168,6 +172,11 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		if own := reactions[message.ID]; own != nil {
 			view.Reactions = own
 		}
+		used := []openapi.CustomEmojiRef{}
+		if own := emoji[message.ID]; own != nil {
+			used = own
+		}
+		view.CustomEmoji = &used
 		if files := attachments[message.ID]; files != nil {
 			view.Attachments = files
 		}
@@ -682,6 +691,9 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if err := recordMentions(ctx, scope, message, post.named, nil); err != nil {
 		return openapi.Message{}, false, err
 	}
+	if err := recordEmojiUses(ctx, scope, message); err != nil {
+		return openapi.Message{}, false, err
+	}
 	if err := attach(ctx, scope, message, post.Attachments, post.scheduled); err != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
 	}
@@ -1024,6 +1036,9 @@ func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uu
 		return message, fmt.Errorf("update message: %w", err)
 	}
 	if err := recordMentions(ctx, scope, message, named, &before); err != nil {
+		return message, err
+	}
+	if err := recordEmojiUses(ctx, scope, message); err != nil {
 		return message, err
 	}
 	if err := index(ctx, scope, message.ID); err != nil {

@@ -170,6 +170,7 @@ export const de = {
     channel_shared:
       "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
     command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
@@ -239,6 +240,7 @@ export const de = {
     workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
     sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
+    emoji: "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -353,6 +355,7 @@ export const de = {
       colors: "Deine Farben in diesem Space",
       members: "Mitglieder",
       groups: "Gruppen",
+      emoji: "Emoji",
       invitations: "Einladungen",
       integrations: "Integrationen",
       workflows: "Workflows",
@@ -766,6 +769,17 @@ export const de = {
     search: "Emoji suchen",
     none: "Kein Emoji gefunden.",
     loading: "Emoji werden geladen …",
+    // The picker's tabs where the emoji of the Space can be picked as well (3.28).
+    tabs: {
+      unicode: "Emoji",
+      space: "Dieser Space",
+    },
+    space: {
+      search: "Emoji dieses Space suchen",
+      loading: "Emoji dieses Space werden geladen …",
+      none: "Kein Emoji dieses Space gefunden.",
+      empty: "Dieser Space hat noch keine eigenen Emoji.",
+    },
     groups: {
       0: "Smileys und Emotionen",
       1: "Menschen und Körper",
@@ -1048,6 +1062,8 @@ export const de = {
       // Shown with a dot between them, which screen readers leave out.
       commandBot: (description: string, bot: string) =>
         description === "" ? [`Antwortet als ${bot}`] : [description, `antwortet als ${bot}`],
+      // Next to an emoji of the Space in the list after `:`.
+      spaceEmoji: "Dieser Space",
     },
     command: {
       onlyYou: "Nur du siehst das.",
@@ -1289,6 +1305,61 @@ export const de = {
       },
     },
   },
+  customEmoji: {
+    title: "Emoji",
+    description: "Die eigenen Emoji dieses Space: Alle hier verwenden sie in Nachrichten und als Reaktion, mit :name:.",
+    list: "Emoji dieses Space",
+    empty: "Dieser Space hat noch keine eigenen Emoji.",
+    add: {
+      open: "Emoji hinzufügen",
+      title: "Emoji hinzufügen",
+      description: "Ein Bild und ein Name, unter dem es alle in diesem Space verwenden.",
+      picture: "Bild",
+      choose: "Bild auswählen",
+      change: "Anderes Bild",
+      preparing: "Wird gelesen …",
+      previewAlt: "Vorschau des Emoji",
+      pictureHint: (side: number) =>
+        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel; von einer Animation bleibt das erste Bild.`,
+      imageErrors: {
+        required: "Bitte wähle ein Bild aus.",
+        unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
+        too_short: "Dieses Bild wird nicht angenommen.",
+        too_long: "Dieses Bild ist zu groß.",
+        invalid: "Dieses Bild wird nicht angenommen.",
+        reserved: "Dieses Bild wird nicht angenommen.",
+        not_allowed: "Dieses Bild wird nicht angenommen.",
+      } satisfies Record<FieldErrorCode | "unreadable", string>,
+      name: "Name",
+      nameHint: (max: number) =>
+        `Kleinbuchstaben, Ziffern, - und _, 2 bis ${max} Zeichen. In Nachrichten steht das Emoji als :name:.`,
+      namePlaceholder: "z. B. party_parrot",
+      nameErrors: (max: number) =>
+        ({
+          required: "Bitte gib einen Namen ein.",
+          too_short: "Mindestens 2 Zeichen.",
+          too_long: `Höchstens ${max} Zeichen.`,
+          invalid: "Nur Kleinbuchstaben, Ziffern, - und _.",
+          reserved: "Dieser Name ist reserviert.",
+          not_allowed: "Dieser Name ist nicht erlaubt.",
+          taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
+        }) satisfies Record<FieldErrorCode | "taken", string>,
+      submit: "Hinzufügen",
+      submitting: "Wird hinzugefügt …",
+      added: (name: string) => `:${name}: wurde hinzugefügt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Emoji. Entferne zuerst ein anderes.`,
+    },
+    remove: {
+      open: (name: string) => `:${name}: entfernen`,
+      confirm: {
+        title: (name: string) => `:${name}: entfernen?`,
+        text: "Der Name ist danach wieder frei. Nachrichten und Reaktionen, die das Emoji schon verwenden, zeigen es weiterhin; neue können es nicht mehr verwenden.",
+        confirm: "Emoji entfernen",
+      },
+      done: (name: string) => `:${name}: wurde entfernt`,
+      failed: "Das Emoji wurde nicht entfernt",
+    },
+  },
   groups: {
     title: "Gruppen",
     description: "Eine Gruppe erwähnt mit einem Namen alle, die zu ihr gehören.",
@@ -1494,6 +1565,10 @@ export const de = {
         label: "Mitglieder dürfen Gruppen anlegen",
         hint: "Sie verwalten dann die Gruppen, die sie angelegt haben. Sonst legen nur Owner und Admins Gruppen an.",
       },
+      membersMayAddEmoji: {
+        label: "Mitglieder dürfen Emoji hinzufügen",
+        hint: "Sonst fügen nur Owner und Admins Emoji hinzu. Wer ein Emoji hinzugefügt hat, entfernt es in jedem Fall wieder.",
+      },
       linkPreviews: {
         label: "Vorschauen für Links",
         hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
@@ -1521,6 +1596,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    emoji: {
+      title: "Emoji",
+      text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Ob Mitglieder Emoji hinzufügen dürfen, stellst du oben bei den Rechten ein.",
+      open: "Emoji verwalten",
+    },
     auditLog: {
       title: "Audit-Protokoll",
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
@@ -1575,6 +1655,7 @@ export const de = {
         content: "Nachrichten und Dateien",
         integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Workflows",
+        emoji: "Emoji",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1585,6 +1666,7 @@ export const de = {
         content: "Alles zu Nachrichten und Dateien",
         integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Alles zu Workflows",
+        emoji: "Alles zu Emoji",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1639,6 +1721,8 @@ export const de = {
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
         "workflow.reissued": "Neues Secret eines Workflows",
         "workflow.address_reissued": "Workflow-Adresse ersetzt",
+        "emoji.created": "Emoji hinzugefügt",
+        "emoji.removed": "Emoji entfernt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1678,6 +1762,7 @@ export const de = {
       "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
       "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.membersMayAddEmoji": "Mitglieder dürfen Emoji hinzufügen",
       "settings.membersMayManageBots": "Mitglieder dürfen Bots verwalten",
       picture: "Bild",
       "settings.linkPreviews": "Link-Vorschauen",
@@ -1842,6 +1927,8 @@ export const de = {
       "subscription.reissued": ({ actor, target }) =>
         `${actor} hat einem Event-Abonnement von ${target} ein neues Secret gegeben`,
       "subscription.removed": ({ actor, target }) => `${actor} hat ein Event-Abonnement von ${target} entfernt`,
+      "emoji.created": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: hinzugefügt`,
+      "emoji.removed": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -2150,7 +2237,7 @@ export const de = {
       submitting: "Wird erzeugt …",
       limitReached: (max: number) => `Ein Bot hat höchstens ${max} gültige Tokens. Widerrufe zuerst eines.`,
       scope: {
-        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
+        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
         "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
         "conversations:write":

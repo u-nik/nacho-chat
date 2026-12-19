@@ -36,6 +36,7 @@ export type {
   ReadState,
   UnreadCounts,
 } from "./conversation";
+export type { CustomEmoji, CustomEmojiList, CustomEmojiRef } from "./emoji";
 export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";

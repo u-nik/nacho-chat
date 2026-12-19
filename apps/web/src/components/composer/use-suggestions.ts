@@ -1,12 +1,13 @@
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { EMOJI_SUGGESTIONS, GROUP_SUGGESTIONS_MAX, SUGGESTIONS_MAX } from "@/constants/chat";
+import { EMOJI_SUGGESTIONS, GROUP_SUGGESTIONS_MAX, SPACE_EMOJI_SUGGESTIONS, SUGGESTIONS_MAX } from "@/constants/chat";
 import { skinToneOf } from "@/lib/emoji";
 import type { Trigger } from "@/lib/mentions";
 import { canMentionChannel, canMentionGroup, seesWholeSpace } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationQueries } from "@/lib/queries/conversations";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { emojiQueries } from "@/lib/queries/emoji";
 import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
@@ -20,6 +21,7 @@ import {
   mentionSuggestions,
   type Suggestion,
   stillMatching,
+  withSpaceEmoji,
 } from "@/lib/suggestions";
 import { useSettled } from "@/lib/use-settled";
 import { useLocale } from "@/messages";
@@ -29,7 +31,8 @@ const NONE: Suggestion[] = [];
 
 // What the suggestion list shows for what is typed at the caret. The server searches members; groups (at most a few
 // hundred per Space) come from the Space's list, channels from the person's list and the public ones of the Space,
-// commands from the server, emoji from the language's data, in the skin tone the account prefers. The server is asked
+// commands from the server, emoji from the Space's list first and then from the language's data, in the skin tone the
+// account prefers. The server is asked
 // once the typing rests; until its answer is there, the list shows of the previous matches what still matches. If a
 // fetch fails, the list stays empty: the field accepts the text anyway. A guest has no directory of channels and sees no
 // group: for them, channels come from their own list alone, and the Space's groups are not asked for (3.3).
@@ -64,6 +67,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     placeholderData: keepPreviousData,
   });
   const emoji = useQuery({ ...emojiQueries.all(locale), enabled: kind === "emoji" });
+  const spaceEmoji = useQuery({ ...customEmojiQueries.list(space.id), enabled: kind === "emoji" });
   const commands = useQuery({ ...commandQueries.list(space.id), enabled: kind === "command" });
 
   return useMemo(() => {
@@ -90,7 +94,13 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
           SUGGESTIONS_MAX,
         );
       case "emoji":
-        return emojiSuggestions(emoji.data ?? [], query, skinTone, EMOJI_SUGGESTIONS);
+        return withSpaceEmoji(
+          spaceEmoji.data?.items ?? [],
+          emojiSuggestions(emoji.data ?? [], query, skinTone, EMOJI_SUGGESTIONS),
+          query,
+          EMOJI_SUGGESTIONS,
+          SPACE_EMOJI_SUGGESTIONS,
+        );
       case "command":
         return commandSuggestions(commands.data?.items ?? [], query);
     }
@@ -110,6 +120,7 @@ export function useSuggestions(space: Space, conversation: Conversation, trigger
     own.data,
     browsed.data,
     emoji.data,
+    spaceEmoji.data,
     commands.data,
   ]);
 }

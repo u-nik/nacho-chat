@@ -66,3 +66,18 @@ func TestANameInACopyFormsNoToken(t *testing.T) {
 		t.Fatal("a name addresses everybody")
 	}
 }
+
+// An emoji of the space a text comes from is nothing in the other space: the copy shows its name, and the token of an
+// emoji nobody knows stays as it was (docs/specification.md 3.28).
+func TestAnEmojiOfTheSpaceBecomesItsNameInTheCopy(t *testing.T) {
+	party, gone, ada := uuid.New(), uuid.New(), uuid.New()
+	texts := tokenTexts{
+		members: map[uuid.UUID]memberText{ada: {name: "Ada"}},
+		emoji:   map[uuid.UUID]string{party: "party_parrot"},
+	}
+	body := "<:" + party.String() + "> <@" + ada.String() + "> <:" + gone.String() + ">"
+	want := ":party_parrot: @Ada <:" + gone.String() + ">"
+	if got := translateText(body, texts, nil); got != want {
+		t.Errorf("translateText(%q) = %q, want %q", body, got, want)
+	}
+}
