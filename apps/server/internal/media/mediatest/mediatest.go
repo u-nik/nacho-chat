@@ -38,6 +38,7 @@ type LiveKit struct {
 	mu      sync.Mutex
 	rooms   map[string][]Participant
 	removed []string
+	closed  []string
 	failing bool
 	session int
 }
@@ -71,6 +72,13 @@ func (l *LiveKit) Removed() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return slices.Clone(l.removed)
+}
+
+// Closed is which rooms api or worker deleted, in order.
+func (l *LiveKit) Closed() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return slices.Clone(l.closed)
 }
 
 // Join puts identity into room, without telling anybody, and returns the session.
@@ -174,7 +182,12 @@ func (l *LiveKit) serve(w http.ResponseWriter, r *http.Request) {
 	content, _ := io.ReadAll(r.Body)
 	_ = json.Unmarshal(content, &body)
 	video, _ := claims["video"].(map[string]any)
-	if claims == nil || claims["iss"] != Key || video["roomAdmin"] != true || video["room"] != body["room"] {
+	allowed := video["roomAdmin"] == true && video["room"] == body["room"]
+	if r.URL.Path == "/twirp/livekit.RoomService/DeleteRoom" {
+		// As LiveKit: deleting a room takes a token that may create rooms.
+		allowed = video["roomCreate"] == true
+	}
+	if claims == nil || claims["iss"] != Key || !allowed {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"code":"unauthenticated","msg":"permissions denied"}`))
 		return
@@ -183,6 +196,12 @@ func (l *LiveKit) serve(w http.ResponseWriter, r *http.Request) {
 	defer l.mu.Unlock()
 	if l.failing {
 		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
+	if r.URL.Path == "/twirp/livekit.RoomService/DeleteRoom" {
+		l.closed = append(l.closed, body["room"])
+		delete(l.rooms, body["room"])
+		_, _ = w.Write([]byte(`{}`))
 		return
 	}
 	people, ok := l.rooms[body["room"]]

@@ -652,8 +652,10 @@ it. That LiveKit must report to `http://nacho-api.<namespace>.svc:9090/calls/eve
 the chart lets in what `namespaceSelector` and `podSelector` select and refuses to render without either. It creates a
 room at the first join (`room.auto_create: true`), removes it 20 seconds after the last person left
 (`room.departure_timeout`) and bounds it at `calls.maxParticipants` (`room.max_participants`), as the chart's does;
-how browsers reach its media and TURN is up to whoever runs it. Nacho uses its tokens, two calls of its room service
-(`ListParticipants`, `RemoveParticipant`) and its webhooks. The chart brings LiveKit v1.13.11; try another version
+how browsers reach its media and TURN is up to whoever runs it. Nacho uses its tokens, three calls of its room service
+(`ListParticipants`, `RemoveParticipant`, `DeleteRoom`) and its webhooks. Every key that LiveKit knows can sign tokens
+for Nacho's rooms; the comparison every minute takes out anybody Nacho did not let in, but until then they are in the
+call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The chart brings LiveKit v1.13.11; try another version
 before relying on it.
 
 ### Sizing of calls
@@ -1095,7 +1097,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
-| NachoMediaRequestsFailing | `participants` or `remove`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? Logs of `worker`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
+| NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |

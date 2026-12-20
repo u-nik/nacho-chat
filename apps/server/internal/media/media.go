@@ -79,6 +79,7 @@ type Server struct {
 const (
 	opParticipants = "participants"
 	opRemove       = "remove"
+	opClose        = "close"
 	opEvent        = "event"
 )
 
@@ -89,7 +90,7 @@ func New(cfg Config) *Server {
 		Help: "Requests to the API of the media server of calls and reports from it, by operation and result: ok, or error.",
 	}, []string{"operation", "result"})
 	// Every series from the start: a rate over a counter that appears late misses its first increase.
-	for _, operation := range []string{opParticipants, opRemove, opEvent} {
+	for _, operation := range []string{opParticipants, opRemove, opClose, opEvent} {
 		requests.WithLabelValues(operation, "ok")
 		requests.WithLabelValues(operation, "error")
 	}
@@ -132,6 +133,7 @@ type Grant struct {
 type videoGrant struct {
 	RoomJoin          bool     `json:"roomJoin,omitempty"`
 	RoomAdmin         bool     `json:"roomAdmin,omitempty"`
+	RoomCreate        bool     `json:"roomCreate,omitempty"`
 	Room              string   `json:"room,omitempty"`
 	CanPublish        *bool    `json:"canPublish,omitempty"`
 	CanSubscribe      *bool    `json:"canSubscribe,omitempty"`
@@ -297,7 +299,7 @@ func (s *Server) Participants(ctx context.Context, room string) ([]Participant, 
 			Identity string `json:"identity"`
 		} `json:"participants"`
 	}
-	err := s.call(ctx, opParticipants, "ListParticipants", room, map[string]string{"room": room}, &answer)
+	err := s.call(ctx, opParticipants, "ListParticipants", admin(room), map[string]string{"room": room}, &answer)
 	if errors.Is(err, ErrNoRoom) {
 		return []Participant{}, nil
 	}
@@ -314,15 +316,32 @@ func (s *Server) Participants(ctx context.Context, room string) ([]Participant, 
 // Remove takes the member identity out of room. Somebody who is not there, or a room that does not exist, is no
 // error: they are out.
 func (s *Server) Remove(ctx context.Context, room, identity string) error {
-	err := s.call(ctx, opRemove, "RemoveParticipant", room, map[string]string{"room": room, "identity": identity}, nil)
+	err := s.call(ctx, opRemove, "RemoveParticipant", admin(room), map[string]string{"room": room, "identity": identity}, nil)
 	if errors.Is(err, ErrNoRoom) {
 		return nil
 	}
 	return err
 }
 
-// call makes one request to the room service of the media server, as an administrator of room.
-func (s *Server) call(ctx context.Context, operation, method, room string, request, answer any) (err error) {
+// Close deletes room: whoever is in it is out at once, with the reason that the room was deleted. A room that does
+// not exist is no error. Somebody whose token still holds could open it anew by joining; the report of that join
+// closes it again.
+func (s *Server) Close(ctx context.Context, room string) error {
+	// LiveKit lets only a token that may create rooms delete one.
+	err := s.call(ctx, opClose, "DeleteRoom", videoGrant{RoomCreate: true}, map[string]string{"room": room}, nil)
+	if errors.Is(err, ErrNoRoom) {
+		return nil
+	}
+	return err
+}
+
+// admin is what api needs to manage the people in room.
+func admin(room string) videoGrant {
+	return videoGrant{RoomAdmin: true, Room: room}
+}
+
+// call makes one request to the room service of the media server, with a token that grants what the method needs.
+func (s *Server) call(ctx context.Context, operation, method string, grant videoGrant, request, answer any) (err error) {
 	defer func() {
 		result := "ok"
 		if err != nil && !errors.Is(err, ErrNoRoom) {
@@ -333,7 +352,7 @@ func (s *Server) call(ctx context.Context, operation, method, room string, reque
 	now := s.now()
 	token, err := s.sign(claims{
 		Issuer: s.key, NotBefore: now.Add(-leeway).Unix(), Expires: now.Add(adminLifetime).Unix(),
-		Video: &videoGrant{RoomAdmin: true, Room: room},
+		Video: &grant,
 	})
 	if err != nil {
 		return err
@@ -362,6 +381,8 @@ func (s *Server) call(ctx context.Context, operation, method, room string, reque
 		var failure struct {
 			Code string `json:"code"`
 		}
+		// The code only makes the error clearer: an answer that is no JSON, such as the page of a proxy, leaves it empty,
+		// and the status alone decides.
 		_ = json.Unmarshal(content, &failure)
 		if resp.StatusCode == http.StatusNotFound || failure.Code == "not_found" {
 			return ErrNoRoom

@@ -371,9 +371,9 @@ tests:
               description: >-
                 For a quarter of an hour every attempt of participants between api or worker and the media server
                 has failed. participants and remove: the media server does not answer, so calls everybody has left
-                stay open and people removed from a conversation stay in its call. event: api rejects the media
-                server's reports, usually because its key pair is not the one in secrets.calls; conversations then no
-                longer show who is in a call (5.15).
+                stay open and people removed from a conversation stay in its call. close: people stay in the call of a
+                deleted channel. event: api rejects the media server's reports, usually because its key pair is not
+                the one in secrets.calls; conversations then no longer show who is in a call (5.15).
 
   - name: Failed backup runs
     interval: 1m

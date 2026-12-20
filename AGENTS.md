@@ -171,7 +171,11 @@ findings:
   (`skip locked`) and queues the calls after all. Adding and removing an emoji of a Space take the lock of the Space;
   removing then holds the emoji with `for no key update`, which does not wait for whoever notes that a message or a
   reaction uses it (`custom_emoji_uses`, whose foreign key holds the emoji with `for key share`). `emoji_cleanup` skips
-  an emoji that someone holds.
+  an emoji that someone holds. Starting an audio or video call (specification 3.29) locks the conversation, then
+  writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
+  message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
+  locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
+  its entry any more.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services

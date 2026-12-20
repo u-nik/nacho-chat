@@ -719,6 +719,10 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 	if err := queries.MarkConversationDeleted(ctx, dbgen.MarkConversationDeletedParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return fmt.Errorf("delete channel: %w", err)
 	}
+	// A call in it ends with it, before the purge takes the call along.
+	if err := s.closeCalls(ctx, tx, queries, spaceID, conversationID); err != nil {
+		return err
+	}
 	if err := dropScheduledOfConversation(ctx, queries, outbox, spaceID, conversationID); err != nil {
 		return err
 	}

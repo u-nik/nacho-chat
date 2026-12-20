@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -348,14 +349,21 @@ func TestWorkerComparesACallWithItsRoom(t *testing.T) {
 
 	call := a.startCall(t, ada, acme, lounge.Id)
 	name := room(acme, lounge.Id, call.Id)
-	// Neither report arrives.
+	// Neither report arrives. Nor one of somebody api never let in: a token of another key of a media server shared
+	// with other applications.
 	a.livekit.Join(name, miaMember.String())
 	a.livekit.Join(name, bobMember.String())
+	a.livekit.Join(name, "stranger")
+	// The same ID in capitals is somebody else to the media server, not mia.
+	shouting := strings.ToUpper(miaMember.String())
+	a.livekit.Join(name, shouting)
 	a.checkCallsNow(t)
 	eventually(t, "mia noted as present", func() bool {
 		return slices.Equal(presentIDs(a.conversation(t, ada, acme, lounge.Id).Call), []uuid.UUID{miaMember})
 	})
 	eventually(t, "bob taken out", func() bool { return slices.Contains(a.livekit.Removed(), name+" "+bobMember.String()) })
+	eventually(t, "the stranger taken out", func() bool { return slices.Contains(a.livekit.Removed(), name+" stranger") })
+	eventually(t, "the other spelling taken out", func() bool { return slices.Contains(a.livekit.Removed(), name+" "+shouting) })
 
 	gone := func(what string) {
 		t.Helper()
@@ -455,6 +463,55 @@ func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
 		t.Fatalf("delete space: status %d, body %q", got.status, got.body)
 	}
 	goes("the space was deleted", inGeneral.Id, generalRoom)
+}
+
+// A channel deleted while its call runs ends the call at once and closes its room: the purge of the channel takes the
+// call along within seconds, before any comparison. Whoever joins the room later with an old token closes it again.
+func TestACallEndsWhenItsChannelIsDeleted(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	lounge := a.channel(t, ada, acme, "lounge", nil)
+	a.addTo(t, ada, acme, lounge.Id, miaMember)
+	call := a.startCall(t, ada, acme, lounge.Id)
+	name := room(acme, lounge.Id, call.Id)
+	a.enter(t, name, acme.Membership.MemberId)
+	a.enter(t, name, miaMember)
+
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, lounge.Id), nil); got.status != http.StatusNoContent {
+		t.Fatalf("delete channel: status %d, body %q", got.status, got.body)
+	}
+	// Without a worker yet, nothing has purged the channel.
+	if a.count(t, "select count(*) from calls where id = $1 and ended_at is not null", call.Id) != 1 {
+		t.Error("the call runs on in the deleted channel")
+	}
+	// Mia joins with a token from before, while the call is still there. The purge may come before the job that takes
+	// her out: here it does, and that job closes the room as well.
+	late := a.livekit.Join(name, miaMember.String())
+	if code := a.report(t, mediatest.Joined(name, late)); code != http.StatusOK {
+		t.Fatalf("report of joining: status %d", code)
+	}
+	a.sql(t, "delete from calls where id = $1", call.Id)
+	a.startWorker(t)
+	eventually(t, "the room closed after the deletion and after the late join", func() bool {
+		return slices.Equal(a.livekit.Closed(), []string{name, name})
+	})
+	if in := a.livekit.In(name); len(in) != 0 {
+		t.Errorf("still in the room: %v", in)
+	}
+	eventually(t, "the channel purged", func() bool {
+		return a.count(t, "select count(*) from conversations where id = $1", lounge.Id) == 0
+	})
+
+	// Somebody whose token still holds opens the room anew once the call is gone: the report of that closes it again.
+	if code := a.report(t, mediatest.Joined(name, a.livekit.Join(name, miaMember.String()))); code != http.StatusOK {
+		t.Fatalf("report of joining: status %d", code)
+	}
+	eventually(t, "the room closed again", func() bool { return len(a.livekit.Closed()) == 3 })
+	if in := a.livekit.In(name); len(in) != 0 {
+		t.Errorf("still in the room: %v", in)
+	}
 }
 
 // A call in a direct message rings: the other person is notified, and the notification offers to join while the call

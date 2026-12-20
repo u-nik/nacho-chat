@@ -25,13 +25,16 @@ import (
 // the media server carries what is said and shown. api decides who may join and hands out a token for the room of the
 // call alone, whose name the server derives from Space, conversation and call, never the client. The media server
 // reports who joins and leaves, signed, to the internal port of api (CallEvent); a job of worker compares that with
-// the room every minute and takes out whoever may no longer be there (CallCheckArgs), and one more takes somebody out
-// at once when they leave the conversation or the Space (CallLeaveArgs). The entry of the call in the history is a
+// the room every minute and takes out whoever may no longer be there (CallCheckArgs), one more takes somebody out
+// at once when they leave the conversation or the Space (CallLeaveArgs), and one closes the room of a call whose
+// channel is deleted (CallCloseArgs). The entry of the call in the history is a
 // message of the kind `call`, written when it starts in the name of who started it, so that a direct message rings
 // through the notifications like a message, and changed when it ends.
 //
 // Starting locks the conversation, as sending does; every later change of a call locks the call and then its message
-// (conversation, call, message).
+// (conversation, call, message). Deleting a channel ends its call after the conversation and touches no message: the
+// purge, which locks the messages and then reaches the call through the cascade, finds it ended, and nothing locks an
+// ended call and then its message.
 
 // QueueCalls is the queue of the jobs of calls: a worker of the release before calls does not work it, so it takes
 // none of them and fails none as unknown during a rollout; they wait for a new worker.
@@ -45,7 +48,14 @@ const (
 	// which ends a call at once, may get lost.
 	callEmptyGrace = 2 * time.Minute
 	callAttempts   = 10
+	// callJobTimeout bounds one run of a job of calls: a request to the media server takes up to five seconds, and the
+	// comparison makes one for everybody it takes out.
+	callJobTimeout = 5 * time.Minute
 )
+
+// errMedia marks a failure of the media server. The metric of its requests and its alert report it, so a job that
+// fails with it logs no warning every minute.
+var errMedia = errors.New("the media server failed")
 
 // Media is the media server, as the service needs it (media.Server).
 type Media interface {
@@ -53,6 +63,7 @@ type Media interface {
 	Token(grant media.Grant) (string, time.Time, error)
 	Participants(ctx context.Context, room string) ([]media.Participant, error)
 	Remove(ctx context.Context, room, identity string) error
+	Close(ctx context.Context, room string) error
 }
 
 // UseMedia switches calls on: server is the media server, maxPeople how many people may be in one call at once.
@@ -426,7 +437,12 @@ func (s *Service) CallEvent(ctx context.Context, event media.Event) error {
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 		call, err := scope.Queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: spaceID, ID: callID})
 		if isNoRows(err) || (err == nil && call.ConversationID != conversationID) {
-			return nil
+			if event.Kind != media.ParticipantJoined {
+				return nil
+			}
+			// The room of a call that is gone, such as one of a deleted channel, takes nobody in: whoever joins with a
+			// token from before closes it again.
+			return s.closeRoom(ctx, scope.Tx, event.Room)
 		}
 		if err != nil {
 			return fmt.Errorf("lock call: %w", err)
@@ -465,6 +481,8 @@ func (s *Service) CallEvent(ctx context.Context, event media.Event) error {
 func (s *Service) joined(ctx context.Context, scope *tenant.Scope, call dbgen.Call, event media.Event) error {
 	memberID, ok := memberOf(event.Participant)
 	if !ok {
+		// Nobody api let in, but a token of another key of a media server shared with other applications: the
+		// comparison takes them out (reconcile).
 		return nil
 	}
 	allowed := false
@@ -487,10 +505,12 @@ func (s *Service) joined(ctx context.Context, scope *tenant.Scope, call dbgen.Ca
 	return nil
 }
 
-// memberOf is the member a participant of a room is; a token of api names nobody else.
+// memberOf is the member a participant of a room is; a token of api names nobody else, and always in the spelling of
+// uuid.UUID.String. Another spelling of the same ID, which uuid.Parse accepts as well, is somebody else: the media
+// server knows them by it, and only by it takes them out.
 func memberOf(p media.Participant) (uuid.UUID, bool) {
 	id, err := uuid.Parse(p.Identity)
-	return id, err == nil
+	return id, err == nil && id.String() == p.Identity
 }
 
 // mayBeInCall reports whether the member may be in the call: an active person who belongs to its conversation, which
@@ -576,6 +596,40 @@ func (s *Service) leaveCalls(ctx context.Context, tx pgx.Tx, queries *dbgen.Quer
 	return nil
 }
 
+// closeCalls ends the running call of a channel that is deleted and closes its room after the transaction: the purge
+// takes the call along within seconds, and with it what the comparison would need to take anybody out. Nobody hears of
+// the end; the channel is gone for everybody. The caller holds the conversation.
+func (s *Service) closeCalls(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, spaceID, conversationID uuid.UUID) error {
+	running, err := queries.ListRunningCalls(ctx, dbgen.ListRunningCallsParams{SpaceID: spaceID, ConversationID: &conversationID})
+	if err != nil {
+		return fmt.Errorf("look up running calls: %w", err)
+	}
+	for _, call := range running {
+		ended, err := queries.EndCall(ctx, dbgen.EndCallParams{SpaceID: spaceID, ID: call.ID, At: s.now()})
+		if isNoRows(err) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("end call: %w", err)
+		}
+		if err := queries.LeaveEndedCall(ctx, dbgen.LeaveEndedCallParams{SpaceID: spaceID, CallID: call.ID, EndedAt: *ended.EndedAt}); err != nil {
+			return fmt.Errorf("note departures at end of call: %w", err)
+		}
+		if err := s.closeRoom(ctx, tx, roomOf(spaceID, conversationID, call.ID)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// closeRoom queues the closing of a room at the media server, after the transaction.
+func (s *Service) closeRoom(ctx context.Context, tx pgx.Tx, room string) error {
+	if _, err := s.jobs.InsertTx(ctx, tx, CallCloseArgs{Room: room}, nil); err != nil {
+		return fmt.Errorf("queue closing of room of call: %w", err)
+	}
+	return nil
+}
+
 // LeaveCalls takes a member who is locked out of the Space, or becomes a guest, out of the calls they may no longer
 // be in. The calls of a conversation they are still in, they stay in.
 func (s *Service) LeaveCalls(ctx context.Context, change Change, memberID uuid.UUID) error {
@@ -605,6 +659,10 @@ func NewCallCheckWorker(service *Service) *CallCheckWorker {
 	return &CallCheckWorker{service: service}
 }
 
+func (w *CallCheckWorker) Timeout(*river.Job[CallCheckArgs]) time.Duration {
+	return callJobTimeout
+}
+
 func (w *CallCheckWorker) Work(ctx context.Context, job *river.Job[CallCheckArgs]) error {
 	done, err := w.service.checkCall(ctx, job.Args)
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -613,7 +671,11 @@ func (w *CallCheckWorker) Work(ctx context.Context, job *river.Job[CallCheckArgs
 	if err != nil {
 		// The next look comes all the same: a media server that does not answer now may answer in a minute. A snooze
 		// counts no attempt.
-		slog.WarnContext(ctx, "call could not be checked", "spaceId", job.Args.SpaceID, "callId", job.Args.CallID, "error", err)
+		level := slog.LevelWarn
+		if errors.Is(err, errMedia) {
+			level = slog.LevelDebug
+		}
+		slog.Log(ctx, level, "call could not be checked", "spaceId", job.Args.SpaceID, "callId", job.Args.CallID, "error", err)
 		return river.JobSnooze(callCheckInterval)
 	}
 	if done {
@@ -648,9 +710,9 @@ func (s *Service) checkCall(ctx context.Context, args CallCheckArgs) (bool, erro
 	// media server it is empty until people join again.
 	participants, err := s.media.Participants(ctx, room)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("%w: %w", errMedia, err)
 	}
-	var out []uuid.UUID
+	var out []string
 	ended := false
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		locked, err := scope.Queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: args.SpaceID, ID: args.CallID})
@@ -674,23 +736,26 @@ func (s *Service) checkCall(ctx context.Context, args CallCheckArgs) (bool, erro
 	if err != nil {
 		return false, err
 	}
-	for _, memberID := range out {
-		if err := s.media.Remove(ctx, room, memberID.String()); err != nil {
-			return false, err
+	for _, identity := range out {
+		if err := s.media.Remove(ctx, room, identity); err != nil {
+			return false, fmt.Errorf("%w: %w", errMedia, err)
 		}
 	}
 	return ended, nil
 }
 
-// reconcile makes what the database says of who is in a call what the room says, and returns whom to take out, how
-// many who may be there are, and since when nothing changed: the start or the last join or departure. The caller
-// holds the call.
-func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen.Call, participants []media.Participant) ([]uuid.UUID, int, time.Time, error) {
+// reconcile makes what the database says of who is in a call what the room says, and returns whom to take out (their
+// identities in the room), how many who may be there are, and since when nothing changed: the start or the last join
+// or departure. The caller holds the call.
+func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen.Call, participants []media.Participant) ([]string, int, time.Time, error) {
 	inRoom := map[uuid.UUID]string{}
 	var ids []uuid.UUID
+	var out []string
 	for _, p := range participants {
 		id, ok := memberOf(p)
 		if !ok {
+			// Nobody api let in: a token of another key of a media server shared with other applications.
+			out = append(out, p.Identity)
 			continue
 		}
 		inRoom[id] = p.Session
@@ -714,11 +779,11 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 	}
 	now := s.now()
 	changed := false
-	var out []uuid.UUID
+	present := 0
 	for _, id := range ids {
 		if !slices.Contains(allowed, id) {
 			// Out of the call already, also while the media server has yet to take them out of its room.
-			out = append(out, id)
+			out = append(out, id.String())
 			if row, ok := noted[id]; ok && row.Present {
 				left, err := scope.Queries.LeaveCall(ctx, dbgen.LeaveCallParams{
 					SpaceID: call.SpaceID, CallID: call.ID, MemberID: id, Session: row.Session, At: now,
@@ -730,6 +795,7 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 			}
 			continue
 		}
+		present++
 		row, ok := noted[id]
 		if ok && row.Present && row.Session == inRoom[id] {
 			continue
@@ -756,7 +822,7 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 		callChanged(scope, call.ConversationID, call.ID)
 		quiet = now
 	}
-	return out, len(ids) - len(out), quiet, nil
+	return out, present, quiet, nil
 }
 
 // endNow ends a call at once.
@@ -797,12 +863,17 @@ func NewCallLeaveWorker(service *Service) *CallLeaveWorker {
 	return &CallLeaveWorker{service: service}
 }
 
+func (w *CallLeaveWorker) Timeout(*river.Job[CallLeaveArgs]) time.Duration {
+	return callJobTimeout
+}
+
 func (w *CallLeaveWorker) Work(ctx context.Context, job *river.Job[CallLeaveArgs]) error {
 	s, args := w.service, job.Args
 	if s.media == nil {
 		return nil
 	}
 	var rooms []string
+	closing := ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
 		running, err := scope.Queries.ListRunningCalls(ctx, dbgen.ListRunningCallsParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
 		if err != nil {
@@ -823,9 +894,13 @@ func (w *CallLeaveWorker) Work(ctx context.Context, job *river.Job[CallLeaveArgs
 		// The call may have ended in the meantime: its room, if it still exists, takes nobody in any more.
 		if args.CallID != nil && !slices.ContainsFunc(running, func(c dbgen.Call) bool { return c.ID == *args.CallID }) {
 			call, err := scope.Queries.GetCall(ctx, dbgen.GetCallParams{SpaceID: args.SpaceID, ID: *args.CallID})
-			if err == nil {
+			switch {
+			case err == nil:
 				rooms = append(rooms, roomOf(call.SpaceID, call.ConversationID, call.ID))
-			} else if !isNoRows(err) {
+			case isNoRows(err) && args.ConversationID != nil:
+				// The call is gone since, with its channel: its room takes nobody in.
+				closing = roomOf(args.SpaceID, *args.ConversationID, *args.CallID)
+			case !isNoRows(err):
 				return fmt.Errorf("load call: %w", err)
 			}
 		}
@@ -842,5 +917,40 @@ func (w *CallLeaveWorker) Work(ctx context.Context, job *river.Job[CallLeaveArgs
 			return err
 		}
 	}
+	if closing != "" {
+		return s.media.Close(ctx, closing)
+	}
 	return nil
+}
+
+// CallCloseArgs closes a room at the media server: the room of a call whose channel was deleted, or one somebody joined
+// after its call was gone. Whoever is in it is out at once.
+type CallCloseArgs struct {
+	Room string `json:"room"`
+}
+
+func (CallCloseArgs) Kind() string { return "call_close" }
+
+func (CallCloseArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: QueueCalls, MaxAttempts: callAttempts}
+}
+
+type CallCloseWorker struct {
+	river.WorkerDefaults[CallCloseArgs]
+	service *Service
+}
+
+func NewCallCloseWorker(service *Service) *CallCloseWorker {
+	return &CallCloseWorker{service: service}
+}
+
+func (w *CallCloseWorker) Timeout(*river.Job[CallCloseArgs]) time.Duration {
+	return callJobTimeout
+}
+
+func (w *CallCloseWorker) Work(ctx context.Context, job *river.Job[CallCloseArgs]) error {
+	if w.service.media == nil {
+		return nil
+	}
+	return w.service.media.Close(ctx, job.Args.Room)
 }

@@ -552,7 +552,8 @@ calls:
   podLabels: {}
   # A LiveKit outside the chart, in the same cluster: it reports joins and leaves to
   # http://<prefix>-api.<namespace>.svc:9090/calls/events with the key of secrets.calls as webhook.api_key, and
-  # bounds its rooms at maxParticipants itself (docs/operations.md, Calls).
+  # bounds its rooms at maxParticipants itself (docs/operations.md, Calls). Every key it knows can sign tokens for
+  # Nacho's rooms: it should know only this installation's.
   external:
     # How browsers reach it, https only, for example https://calls.example.com. Set, the installation has calls.
     publicURL: ""

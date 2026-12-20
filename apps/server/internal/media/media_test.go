@@ -182,7 +182,12 @@ func (r *roomService) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	content, _ := io.ReadAll(req.Body)
 	_ = json.Unmarshal(content, &body)
 	r.requests = append(r.requests, req.URL.Path+" "+body["room"]+" "+body["identity"])
-	if video["roomAdmin"] != true || video["room"] != body["room"] || req.Header.Get("Content-Type") != "application/json" {
+	allowed := video["roomAdmin"] == true && video["room"] == body["room"]
+	if req.URL.Path == "/twirp/livekit.RoomService/DeleteRoom" {
+		// As LiveKit: deleting a room takes a token that may create rooms; the administrator of the room may not.
+		allowed = video["roomCreate"] == true
+	}
+	if !allowed || req.Header.Get("Content-Type") != "application/json" {
 		w.WriteHeader(http.StatusUnauthorized)
 		_, _ = w.Write([]byte(`{"code":"unauthenticated","msg":"permissions denied"}`))
 		return
@@ -209,6 +214,9 @@ func (r *roomService) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			return
 		}
 		r.rooms[body["room"]] = slices.DeleteFunc(people, func(p string) bool { return p == body["identity"] })
+		_, _ = w.Write([]byte(`{}`))
+	case "/twirp/livekit.RoomService/DeleteRoom":
+		delete(r.rooms, body["room"])
 		_, _ = w.Write([]byte(`{}`))
 	default:
 		w.WriteHeader(http.StatusInternalServerError)
@@ -248,6 +256,28 @@ func TestParticipantsAndRemove(t *testing.T) {
 	}
 }
 
+func TestCloseDeletesTheRoom(t *testing.T) {
+	rooms := &roomService{t: t, rooms: map[string][]string{"room-1": {"member-1", "member-2"}}}
+	api := httptest.NewServer(rooms)
+	defer api.Close()
+	s := server(t, api.URL)
+	ctx := context.Background()
+
+	if err := s.Close(ctx, "room-1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, there := rooms.rooms["room-1"]; there {
+		t.Errorf("room-1 is still there: %v", rooms.rooms)
+	}
+	// A room that is gone already is no error.
+	if err := s.Close(ctx, "room-1"); err != nil {
+		t.Errorf("close again: %v", err)
+	}
+	if got := testutil.ToFloat64(s.requests.WithLabelValues(opClose, "ok")); got != 2 {
+		t.Errorf("counted %v closings", got)
+	}
+}
+
 func TestAFailingMediaServerIsAnError(t *testing.T) {
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -259,6 +289,9 @@ func TestAFailingMediaServerIsAnError(t *testing.T) {
 	}
 	if err := s.Remove(context.Background(), "room-1", "member-1"); err == nil {
 		t.Error("remove: no error")
+	}
+	if err := s.Close(context.Background(), "room-1"); err == nil {
+		t.Error("close: no error")
 	}
 	if got := testutil.ToFloat64(s.requests.WithLabelValues(opParticipants, "error")); got != 1 {
 		t.Errorf("counted %v failed requests", got)
