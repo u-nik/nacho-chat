@@ -288,13 +288,32 @@ test("a line that reads otherwise however it is written leaves every other part 
   assert.ok(items3.endsWith("\n- <https://x.example>**\\!**"), items3);
 });
 
-test("a list in a text too long for the parser is written as in the first pass: no text written reads back", () => {
-  // Every line differs from what it reads back as, the list too.
-  const count = Math.ceil(MARKDOWN_LENGTH_MAX / 4) + 10;
+test("a list in a text too long for the parser is written at once: no text written reads back", () => {
+  // Every line differs from what it reads back as, the list too. Comparing the blocks read back with the editor's once
+  // took a table of the blocks squared: over a minute here.
+  const count = Math.ceil((2 * MARKDOWN_LENGTH_MAX) / 4);
   const lines = Array.from({ length: count }, () => lineOf(run("x", ITALIC)));
   const list = { type: "list", ordered: false, start: 1, spread: false, items: [{ children: [run("y")], list: null }] };
+  const started = performance.now();
   const { text } = writeField([...lines, EMPTY_LINE, list], null);
+  const took = performance.now() - started;
   assert.equal(text, `${Array.from({ length: count }, () => "*x*").join("\n")}\n\n- y`);
+  assert.ok(took < 10_000, `${Math.round(took)} ms`);
+});
+
+test("a text that fits the parser's limit as it is loaded is read back, whatever the names were numbered when written", () => {
+  // Checking each line numbers the names anew, so a pass's own numbering can make the text longer than it is loaded.
+  const lines = Array.from({ length: 40 }, (_, index) =>
+    lineOf(
+      { type: "mention", pick: { kind: "member", id: `id-${index}`, name: `m${index}` }, format: 0 },
+      run(" https://x.example"),
+      run("!", BOLD),
+    ),
+  );
+  const blocks = [...lines, EMPTY_LINE, lineOf(run("a".repeat(MARKDOWN_LENGTH_MAX - 1230)))];
+  const { text, ranges } = writeField(blocks, null);
+  assert.ok(text.startsWith("@m0 <https://x.example>**\\!**\n"), text.slice(0, 40));
+  assert.equal(fingerprint(readField(text, ranges).blocks), fingerprint(blocks));
 });
 
 test("an address in the text of a link is escaped like any other text: it links nothing there", () => {

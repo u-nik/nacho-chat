@@ -14,6 +14,7 @@ import {
   type TextRun,
 } from "./document.ts";
 import {
+  markNames,
   markOf,
   marksIn,
   needsBlankLine,
@@ -72,35 +73,34 @@ const PASSES: readonly Pass[] = [
   { from: "full", checking: true, kept: "none" },
 ];
 
-// How many blocks read back differ from the ones wanted: those of either that are not in their longest common sequence.
-// What both begin and end with is left out first, so that a text differing in one place costs as many steps as blocks.
+// How many blocks read back differ from the ones wanted: those of either that are not in their longest common sequence,
+// as many as the shortest edit from one to the other takes (Myers, "An O(ND) difference algorithm"). The steps grow with
+// the blocks times the blocks that differ, not with the blocks squared.
 function differing(read: readonly Block[], wanted: readonly Block[]): number {
   const left = wanted.map((block) => fingerprint([block]));
   const right = read.map((block) => fingerprint([block]));
-  let start = 0;
-  while (start < left.length && start < right.length && left[start] === right[start]) {
-    start += 1;
-  }
-  let end = 0;
-  while (
-    end < left.length - start &&
-    end < right.length - start &&
-    left[left.length - 1 - end] === right[right.length - 1 - end]
-  ) {
-    end += 1;
-  }
-  const lefts = left.slice(start, left.length - end);
-  const rights = right.slice(start, right.length - end);
-  // The common sequence of lefts[i..] and rights[j..], row by row: `below` holds the row after `row`.
-  let below = new Int32Array(rights.length + 1);
-  let row = new Int32Array(rights.length + 1);
-  for (let i = lefts.length - 1; i >= 0; i -= 1) {
-    for (let j = rights.length - 1; j >= 0; j -= 1) {
-      row[j] = lefts[i] === rights[j] ? (below[j + 1] ?? 0) + 1 : Math.max(below[j] ?? 0, row[j + 1] ?? 0);
+  const most = left.length + right.length;
+  // reach[k + most + 1]: how far into `left` an edit of the length tried so far gets on diagonal k (blocks of `left`
+  // passed minus blocks of `right` passed).
+  const reach = new Int32Array(2 * most + 3);
+  for (let edits = 0; edits <= most; edits += 1) {
+    for (let k = -edits; k <= edits; k += 2) {
+      // One block of `right` more (from diagonal k + 1), or one of `left` more (from k - 1), whichever gets further.
+      const down = reach[k + most + 2] ?? 0;
+      const across = reach[k + most] ?? 0;
+      let x = k === -edits || (k !== edits && across < down) ? down : across + 1;
+      let y = x - k;
+      while (x < left.length && y < right.length && left[x] === right[y]) {
+        x += 1;
+        y += 1;
+      }
+      reach[k + most + 1] = x;
+      if (x >= left.length && y >= right.length) {
+        return edits;
+      }
     }
-    [below, row] = [row, below];
   }
-  return lefts.length + rights.length - 2 * (below[0] ?? 0);
+  return most;
 }
 
 const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
@@ -854,24 +854,29 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   // Where no pass reads back, the text of the first checking pass whose blocks differ least (the first pass escapes no
   // part further where it does not read back), where no text can be read, the first.
   let best: { field: Field; differing: number } | null = null;
-  // What each text written reads back as, so that a pass writing what an earlier one wrote (in a new text every part is
-  // new) is not read again. `null`: too long for the parser, it reads back line by line (markdown-syntax.ts) and shows
-  // none of the blocks.
-  const reads = new Map<string, readonly Block[] | null>();
+  // Each text written, read as it is when loaded (`readField`: the names numbered by place), so that a pass writing what
+  // an earlier one wrote (in a new text every part is new) is neither read nor compared again. `read` is `null` for a
+  // text too long for the parser: it reads back line by line (markdown-syntax.ts) and shows none of the blocks.
+  const tried = new Map<string, { read: readonly Block[] | null; differing: number | null }>();
   for (const pass of PASSES) {
     const writer = new Writer(source?.parts ?? null, pass);
-    const marked = writer.document(normal, pass.from);
-    const field = unmark(marked, writer.picks);
+    const field = unmark(writer.document(normal, pass.from), writer.picks);
     const key = JSON.stringify(field);
-    let read = reads.get(key);
-    if (read === undefined) {
-      read = marked.length > MARKDOWN_LENGTH_MAX ? null : readMarked(marked, writer.picks).blocks;
+    let reading = tried.get(key);
+    if (reading === undefined) {
+      const { marked, picks } = markNames(field.text, field.ranges);
+      const read = marked.length > MARKDOWN_LENGTH_MAX ? null : readMarked(marked, picks).blocks;
       if (read !== null && fingerprint(read) === whole) {
         return field;
       }
-      reads.set(key, read);
+      reading = { read, differing: null };
+      tried.set(key, reading);
     }
-    const count = pass.checking && read !== null ? differing(read, normal) : Number.POSITIVE_INFINITY;
+    let count = Number.POSITIVE_INFINITY;
+    if (pass.checking && reading.read !== null) {
+      reading.differing ??= differing(reading.read, normal);
+      count = reading.differing;
+    }
     if (best === null || count < best.differing) {
       best = { field, differing: count };
     }
