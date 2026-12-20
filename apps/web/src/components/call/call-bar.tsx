@@ -23,9 +23,9 @@ export function CallBar({ space, conversation }: CallBarProps) {
   const callId = call?.id ?? null;
   const wanted = useCallStore((state) => state.wanted !== null && state.wanted === callId);
   const { join } = actions;
-  // The person chose "Join" on the call's notification.
+  // The person chose "Join" on the call's notification; not in the desktop app, which offers no calls.
   useEffect(() => {
-    if (wanted && callId !== null && takeWantedCall(callId)) {
+    if (callsHere && wanted && callId !== null && takeWantedCall(callId)) {
       join(conversation, callId);
     }
   }, [wanted, callId, join, conversation]);
