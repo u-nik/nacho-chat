@@ -1445,6 +1445,10 @@ func (s *Service) copyReactions(ctx context.Context, scope *tenant.Scope, messag
 	}
 	wanted := map[key]string{}
 	for _, reaction := range source.reactions {
+		// An emoji of the other space is nothing in this one (docs/specification.md 3.28): such a reaction stays there.
+		if _, custom := customEmojiOf(reaction.Emoji); custom {
+			continue
+		}
 		wanted[key{reaction.EmojiKey, shadows[reaction.MemberID]}] = reaction.Emoji
 	}
 	changed := false

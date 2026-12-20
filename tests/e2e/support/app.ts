@@ -17,6 +17,7 @@ export interface SpaceSeed {
 export type SpaceView =
   | "members"
   | "groups"
+  | "emoji"
   | "invitations"
   | "integrations"
   | "workflows"
@@ -123,6 +124,7 @@ export function conversationUrl(slug: string, conversationId = "[0-9a-f-]{36}"):
 const MENU_VIEWS: ReadonlySet<SpaceView> = new Set([
   "members",
   "groups",
+  "emoji",
   "invitations",
   "integrations",
   "workflows",

@@ -11,10 +11,12 @@
 package workflows
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"regexp"
 	"slices"
@@ -58,6 +60,11 @@ const (
 
 	// maxTimeZoneLength bounds the name of a time zone; the longest of the zone database has 32 characters.
 	maxTimeZoneLength = 64
+
+	// MaxRecordBytes bounds a workflow as its editor saves it, the whole record as JSON: a save carries no more in the
+	// body of a request (64 KiB, internal/api). A creation may carry more, a file of up to MaxFileBytes, and makes no
+	// workflow its editor could not save.
+	MaxRecordBytes = 64 << 10
 )
 
 // States of a workflow as the database stores them, and why the system switched one off.
@@ -374,10 +381,16 @@ type form struct {
 
 // readForm checks the fields of a workflow that are no trigger and no step.
 func readForm(fields *validate.Fields, name, description, emoji, timeZone string, mentionChannel bool) form {
+	return readFormAt(fields, func(field string) string { return field }, name, description, emoji, timeZone, mentionChannel)
+}
+
+// readFormAt is readForm for fields that a request may carry elsewhere: at says where each is (source.file.name for the
+// name of a file).
+func readFormAt(fields *validate.Fields, at func(field string) string, name, description, emoji, timeZone string, mentionChannel bool) form {
 	read := form{
-		name:           fields.Line("name", name, 1, MaxWorkflowNameLength),
-		description:    fields.Text("description", description, 0, MaxWorkflowDescriptionLength),
-		emoji:          fields.Emoji("emoji", emoji),
+		name:           fields.Line(at("name"), name, 1, MaxWorkflowNameLength),
+		description:    fields.Text(at("description"), description, 0, MaxWorkflowDescriptionLength),
+		emoji:          fields.Emoji(at("emoji"), emoji),
 		timeZone:       strings.TrimSpace(timeZone),
 		mentionChannel: mentionChannel,
 	}
@@ -387,16 +400,20 @@ func readForm(fields *validate.Fields, name, description, emoji, timeZone string
 	// An IANA name as browsers take it, Area/Location, and one the zone database knows. Not "Local", the zone of the
 	// server, nor what only a file of the database is called ("posixrules", "Factory").
 	if !zoneName.MatchString(read.timeZone) || len(read.timeZone) > maxTimeZoneLength {
-		fields.Add("timeZone", apierror.FieldInvalid)
+		fields.Add(at("timeZone"), apierror.FieldInvalid)
 	} else if _, err := time.LoadLocation(read.timeZone); err != nil {
-		fields.Add("timeZone", apierror.FieldInvalid)
+		fields.Add(at("timeZone"), apierror.FieldInvalid)
 	}
 	return read
 }
 
-// Create adds a workflow to the space as a draft, acting as an existing bot or as one created with it. A workflow
-// with a web request step gets its secret, which the answer shows once.
-func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.WorkflowCreate) (openapi.SavedWorkflow, error) {
+// Create adds a workflow to the space as a draft, acting as an existing bot or as one created with it: empty, or made
+// from a source (a file, a copy of a workflow of the space or a template), which draftOf reads into its trigger and
+// steps as a save of a draft reads them; nothing is published, switched on or called. The answer lists the places
+// of such a draft that still need a choice. A workflow with a web request step gets its secret, which the answer
+// shows once. language is what the browser prefers; it chooses the language of a template unless the account has
+// chosen one.
+func (s *Service) Create(ctx context.Context, who tenant.Principal, language string, spaceID uuid.UUID, body openapi.WorkflowCreate) (openapi.CreatedWorkflow, error) {
 	fields := &validate.Fields{}
 	text := func(value *string) string {
 		if value == nil {
@@ -404,7 +421,10 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 		}
 		return *value
 	}
-	read := readForm(fields, body.Name, text(body.Description), text(body.Emoji), text(body.TimeZone), body.MentionChannel != nil && *body.MentionChannel)
+	mentionChannel := body.MentionChannel != nil && *body.MentionChannel
+	// A copy that does not say may address everybody as the workflow it copies does, as read in its transaction, where
+	// whoever copies may let it (inheritMention).
+	inheritMention := body.MentionChannel == nil && body.Source != nil && body.Source.Kind == openapi.WorkflowSourceCopy
 	var botName, botDescription string
 	switch {
 	case body.Bot != nil && body.BotId != nil:
@@ -414,39 +434,48 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 	case body.Bot != nil:
 		botName, botDescription = spaces.BotFields(fields, "bot", *body.Bot)
 	}
-	var steps []openapi.WorkflowStep
-	if body.Steps != nil {
-		steps = *body.Steps
+	var read form
+	var made definition
+	var file document
+	if body.Source == nil {
+		read = readForm(fields, text(body.Name), text(body.Description), text(body.Emoji), text(body.TimeZone), mentionChannel)
+		var trigger openapi.WorkflowTrigger
+		if body.Trigger != nil {
+			trigger = *body.Trigger
+		}
+		var steps []openapi.WorkflowStep
+		if body.Steps != nil {
+			steps = *body.Steps
+		}
+		made = readDefinition(fields, trigger, steps, false, s.guard())
+	} else {
+		// The trigger and the steps come from the source; what the request names besides takes the place of the
+		// document's own.
+		if body.Trigger != nil {
+			fields.Add("trigger", apierror.FieldNotAllowed)
+		}
+		if body.Steps != nil {
+			fields.Add("steps", apierror.FieldNotAllowed)
+		}
+		file = readSource(fields, *body.Source)
 	}
-	made := readDefinition(fields, body.Trigger, steps, false, s.guard())
 	if err := fields.Err(); err != nil {
-		return openapi.SavedWorkflow{}, err
-	}
-	trigger, list, err := made.stored()
-	if err != nil {
-		return openapi.SavedWorkflow{}, err
+		return openapi.CreatedWorkflow{}, err
 	}
 	workflowID, err := uuid.NewV7()
 	if err != nil {
-		return openapi.SavedWorkflow{}, err
+		return openapi.CreatedWorkflow{}, err
 	}
 	botID := uuid.Nil
 	if body.BotId != nil {
 		botID = *body.BotId
 	} else if botID, err = uuid.NewV7(); err != nil {
-		return openapi.SavedWorkflow{}, err
-	}
-	var signing *string
-	var sealed []byte
-	if len(webRequests(made.steps)) > 0 {
-		created, seal, err := s.newSecret()
-		if err != nil {
-			return openapi.SavedWorkflow{}, err
-		}
-		signing, sealed = &created, seal
+		return openapi.CreatedWorkflow{}, err
 	}
 
 	var view openapi.Workflow
+	var signing *string
+	gaps := []openapi.WorkflowGap{}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -455,7 +484,7 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 			return err
 		}
 		// Only whoever may address everybody at once lets a workflow do it.
-		if read.mentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
+		if mentionChannel && !scope.Member.Can(authz.MentionChannel, scope.Settings()) {
 			return apierror.Forbidden()
 		}
 		count, err := scope.Queries.CountWorkflows(ctx, spaceID)
@@ -464,6 +493,35 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 		}
 		if count >= MaxWorkflowsPerSpace {
 			return apierror.LimitReached("a space has at most 50 workflows")
+		}
+		origin := map[string]any{}
+		if body.Source != nil {
+			doc, at, err := s.sourceDocument(ctx, scope, who, language, *body.Source, file, origin)
+			if err != nil {
+				return err
+			}
+			if inheritMention {
+				mentionChannel = doc.mentionChannel && scope.Member.Can(authz.MentionChannel, scope.Settings())
+			}
+			fields := &validate.Fields{}
+			place := func(own *string, field string) (string, string) {
+				if own != nil {
+					return *own, field
+				}
+				return map[string]string{"name": doc.name, "description": doc.description, "emoji": doc.emoji, "timeZone": doc.timeZone}[field], at + "." + field
+			}
+			name, nameAt := place(body.Name, "name")
+			description, descriptionAt := place(body.Description, "description")
+			emoji, emojiAt := place(body.Emoji, "emoji")
+			zone, zoneAt := place(body.TimeZone, "timeZone")
+			paths := map[string]string{"name": nameAt, "description": descriptionAt, "emoji": emojiAt, "timeZone": zoneAt}
+			read = readFormAt(fields, func(field string) string { return paths[field] }, name, description, emoji, zone, mentionChannel)
+			if made, gaps, err = s.draftOf(ctx, scope, doc, fields, at); err != nil {
+				return err
+			}
+			if err := fields.Err(); err != nil {
+				return err
+			}
 		}
 		if body.Bot != nil {
 			err = spaces.AddBot(ctx, scope, botID, botName, botDescription)
@@ -474,6 +532,13 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 		if err != nil {
 			return err
 		}
+		trigger, list, err := made.stored()
+		if err != nil {
+			return err
+		}
+		if err := fitsASave(read, trigger, list, body.Source); err != nil {
+			return err
+		}
 		err = scope.Queries.CreateWorkflow(ctx, dbgen.CreateWorkflowParams{
 			SpaceID: spaceID, ID: workflowID, Name: read.name, Description: read.description, Emoji: read.emoji,
 			TimeZone: read.timeZone, MemberID: botID, Trigger: trigger, Steps: list,
@@ -482,22 +547,186 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, spaceID uuid
 		if err != nil {
 			return fmt.Errorf("create workflow: %w", err)
 		}
-		if sealed != nil {
+		// A secret of its own, also for a copy: the one of the workflow it copies stays with that one.
+		if len(webRequests(made.steps)) > 0 {
+			created, sealed, err := s.newSecret()
+			if err != nil {
+				return err
+			}
 			if err := scope.Queries.SetWorkflowSecret(ctx, dbgen.SetWorkflowSecretParams{SpaceID: spaceID, ID: workflowID, Secret: sealed}); err != nil {
 				return fmt.Errorf("give workflow its secret: %w", err)
 			}
+			signing = &created
 		}
-		err = record(ctx, scope, audit.WorkflowCreated, workflowID, map[string]any{"bot": botID.String(), "mentionChannel": read.mentionChannel})
-		if err != nil {
+		data := map[string]any{"bot": botID.String(), "mentionChannel": read.mentionChannel}
+		maps.Copy(data, origin)
+		if err := record(ctx, scope, audit.WorkflowCreated, workflowID, data); err != nil {
 			return err
 		}
 		view, err = s.show(ctx, scope, workflowID)
 		return err
 	})
 	if err != nil {
-		return openapi.SavedWorkflow{}, err
+		return openapi.CreatedWorkflow{}, err
 	}
-	return saved(view, signing)
+	answer, err := saved(view, signing)
+	if err != nil {
+		return openapi.CreatedWorkflow{}, err
+	}
+	return createdWith(answer, gaps)
+}
+
+// fitsASave refuses a workflow larger than its editor could save (MaxRecordBytes): at the file it came from, at the
+// source of a copy or a template, or at the steps of the request.
+func fitsASave(read form, trigger, steps []byte, source *openapi.WorkflowSource) error {
+	// Written anew without escaping <, > and &, as the editor's save carries them: a mention as it stands, not as the
+	// stored form escapes it (\u003c).
+	parsed := func(raw []byte) (any, error) {
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		decoder.UseNumber()
+		var value any
+		return value, decoder.Decode(&value)
+	}
+	triggerValue, err := parsed(trigger)
+	if err != nil {
+		return err
+	}
+	stepsValue, err := parsed(steps)
+	if err != nil {
+		return err
+	}
+	var record bytes.Buffer
+	encoder := json.NewEncoder(&record)
+	encoder.SetEscapeHTML(false)
+	err = encoder.Encode(map[string]any{
+		"name": read.name, "description": read.description, "emoji": read.emoji, "timeZone": read.timeZone,
+		"trigger": triggerValue, "steps": stepsValue, "mentionChannel": read.mentionChannel,
+	})
+	if err != nil {
+		return err
+	}
+	// Encode ends with a line break the save does not carry, and writes U+2028 and U+2029 as six bytes each, which the
+	// save carries as the three of UTF-8.
+	separators := 3 * (separatorsIn(read.name) + separatorsIn(read.description) + separatorsIn(triggerValue) + separatorsIn(stepsValue))
+	if record.Len()-1-separators <= MaxRecordBytes {
+		return nil
+	}
+	switch {
+	case source == nil:
+		return invalidField("steps", apierror.FieldTooLong)
+	case source.Kind == openapi.WorkflowSourceFile:
+		return invalidField("source.file", apierror.FieldTooLong)
+	default:
+		return invalidField("source", apierror.FieldTooLong)
+	}
+}
+
+// separatorsIn counts the line and paragraph separators (U+2028, U+2029) in the texts of a JSON value.
+func separatorsIn(value any) int {
+	switch given := value.(type) {
+	case string:
+		return strings.Count(given, "\u2028") + strings.Count(given, "\u2029")
+	case map[string]any:
+		count := 0
+		for key, inner := range given {
+			count += separatorsIn(key) + separatorsIn(inner)
+		}
+		return count
+	case []any:
+		count := 0
+		for _, inner := range given {
+			count += separatorsIn(inner)
+		}
+		return count
+	}
+	return 0
+}
+
+// readSource checks where a new workflow comes from, as far as that goes without the database: its kind with the one
+// field it takes, and the file of a file as readFile reads it.
+func readSource(fields *validate.Fields, given openapi.WorkflowSource) document {
+	if !given.Kind.Valid() {
+		fields.Add("source.kind", apierror.FieldInvalid)
+		return document{}
+	}
+	// A field of another kind is not_allowed as soon as it is there, also empty; the kind's own must say something.
+	for _, one := range []struct {
+		field           string
+		own, given, set bool
+	}{
+		{"source.file", given.Kind == openapi.WorkflowSourceFile, given.File != nil, given.File != nil},
+		{"source.workflowId", given.Kind == openapi.WorkflowSourceCopy, given.WorkflowId != nil, given.WorkflowId != nil && *given.WorkflowId != uuid.Nil},
+		{"source.key", given.Kind == openapi.WorkflowSourceTemplate, given.Key != nil, given.Key != nil && *given.Key != ""},
+	} {
+		switch {
+		case !one.own && one.given:
+			fields.Add(one.field, apierror.FieldNotAllowed)
+		case one.own && !one.set:
+			fields.Add(one.field, apierror.FieldRequired)
+		}
+	}
+	if given.Kind == openapi.WorkflowSourceFile && given.File != nil {
+		found, _ := readFile(fields, "source.file", *given.File)
+		return found
+	}
+	return document{}
+}
+
+// sourceDocument returns the document a new workflow is made from and the field of the request it is read at: the file
+// of a file, read before; a workflow of the space as fileOf writes it, for a copy; a template in the language of the
+// account. origin is what the audit log notes about where it came from.
+func (s *Service) sourceDocument(ctx context.Context, scope *tenant.Scope, who tenant.Principal, language string, given openapi.WorkflowSource, file document, origin map[string]any) (document, string, error) {
+	origin["source"] = string(given.Kind)
+	switch given.Kind {
+	case openapi.WorkflowSourceCopy:
+		found, err := load(ctx, scope, *given.WorkflowId)
+		if isNotFound(err) {
+			// The workflow is named in the body: one that is not one of the space is a matter of the field.
+			return document{}, "", invalidField("source.workflowId", apierror.FieldInvalid)
+		}
+		if err != nil {
+			return document{}, "", err
+		}
+		exported, err := fileOf(ctx, scope, found.row)
+		if err != nil {
+			return document{}, "", err
+		}
+		origin["workflow"] = found.row.ID.String()
+		doc, err := documentOf(exported)
+		doc.mentionChannel = found.row.MentionChannel
+		return doc, "source", err
+	case openapi.WorkflowSourceTemplate:
+		reads, err := readerLanguage(ctx, scope, who, language)
+		if err != nil {
+			return document{}, "", err
+		}
+		template, ok, err := s.offeredTemplate(reads, *given.Key)
+		if err != nil {
+			return document{}, "", err
+		}
+		if !ok {
+			return document{}, "", invalidField("source.key", apierror.FieldInvalid)
+		}
+		origin["template"] = template.key
+		return template.doc, "source", nil
+	default:
+		return file, "source.file", nil
+	}
+}
+
+// createdWith returns a workflow as its creation answers it: as a save, with the places that still need a choice.
+func createdWith(answer openapi.SavedWorkflow, gaps []openapi.WorkflowGap) (openapi.CreatedWorkflow, error) {
+	// Through JSON, as saved does, so that no field is left out.
+	raw, err := json.Marshal(answer)
+	if err != nil {
+		return openapi.CreatedWorkflow{}, err
+	}
+	var made openapi.CreatedWorkflow
+	if err := json.Unmarshal(raw, &made); err != nil {
+		return openapi.CreatedWorkflow{}, err
+	}
+	made.Gaps = gaps
+	return made, nil
 }
 
 // sameJSON reports whether two documents say the same, whatever the order of their keys: the database stores one

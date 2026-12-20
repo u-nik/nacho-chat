@@ -81,6 +81,8 @@ const (
 	AuditActionCommandCreated          AuditAction = "command.created"
 	AuditActionCommandRemoved          AuditAction = "command.removed"
 	AuditActionCommandUpdated          AuditAction = "command.updated"
+	AuditActionEmojiCreated            AuditAction = "emoji.created"
+	AuditActionEmojiRemoved            AuditAction = "emoji.removed"
 	AuditActionFileBlocked             AuditAction = "file.blocked"
 	AuditActionGroupCreated            AuditAction = "group.created"
 	AuditActionGroupDeleted            AuditAction = "group.deleted"
@@ -157,6 +159,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionCommandRemoved:
 		return true
 	case AuditActionCommandUpdated:
+		return true
+	case AuditActionEmojiCreated:
+		return true
+	case AuditActionEmojiRemoved:
 		return true
 	case AuditActionFileBlocked:
 		return true
@@ -250,6 +256,7 @@ func (e AuditAction) Valid() bool {
 // Defines values for AuditObjectType.
 const (
 	AuditObjectTypeConversation AuditObjectType = "conversation"
+	AuditObjectTypeEmoji        AuditObjectType = "emoji"
 	AuditObjectTypeFile         AuditObjectType = "file"
 	AuditObjectTypeGroup        AuditObjectType = "group"
 	AuditObjectTypeInvitation   AuditObjectType = "invitation"
@@ -264,6 +271,8 @@ const (
 func (e AuditObjectType) Valid() bool {
 	switch e {
 	case AuditObjectTypeConversation:
+		return true
+	case AuditObjectTypeEmoji:
 		return true
 	case AuditObjectTypeFile:
 		return true
@@ -1360,6 +1369,7 @@ func (e SidebarSectionName) Valid() bool {
 // Defines values for SpaceChangedEventType.
 const (
 	CommandsChanged SpaceChangedEventType = "commands.changed"
+	EmojiChanged    SpaceChangedEventType = "emoji.changed"
 	GroupsChanged   SpaceChangedEventType = "groups.changed"
 	MembersChanged  SpaceChangedEventType = "members.changed"
 	SpaceChanged    SpaceChangedEventType = "space.changed"
@@ -1369,6 +1379,8 @@ const (
 func (e SpaceChangedEventType) Valid() bool {
 	switch e {
 	case CommandsChanged:
+		return true
+	case EmojiChanged:
 		return true
 	case GroupsChanged:
 		return true
@@ -1579,6 +1591,21 @@ func (e WorkflowDestinationKind) Valid() bool {
 	}
 }
 
+// Defines values for WorkflowFileFormat.
+const (
+	WorkflowFileFormatNacho WorkflowFileFormat = "nacho.workflow"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowFileFormat enum.
+func (e WorkflowFileFormat) Valid() bool {
+	switch e {
+	case WorkflowFileFormatNacho:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for WorkflowInactiveReason.
 const (
 	WorkflowInactiveReasonArchived        WorkflowInactiveReason = "archived"
@@ -1666,6 +1693,27 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureRequestFailed:
 		return true
 	case WorkflowRunFailureThreadGone:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WorkflowSourceKind.
+const (
+	WorkflowSourceCopy     WorkflowSourceKind = "copy"
+	WorkflowSourceFile     WorkflowSourceKind = "file"
+	WorkflowSourceTemplate WorkflowSourceKind = "template"
+)
+
+// Valid indicates whether the value is a known member of the WorkflowSourceKind enum.
+func (e WorkflowSourceKind) Valid() bool {
+	switch e {
+	case WorkflowSourceCopy:
+		return true
+	case WorkflowSourceFile:
+		return true
+	case WorkflowSourceTemplate:
 		return true
 	default:
 		return false
@@ -2294,10 +2342,13 @@ type AuditEvent struct {
 	//   new secret. No entry holds the address or the secret.
 	// - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
 	//   `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+	//   `workflow.created`: `bot`, its bot, and for one made from a source, `source` (`file`, `copy` with
+	//   `workflow`, the workflow it copies, or `template` with `template`, the key of the template);
 	//   `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
 	//   steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
 	//   entry holds an address, a path, a query or the secret.
 	// - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
+	// - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
 	Data map[string]any     `json:"data"`
 	Id   openapi_types.UUID `json:"id"`
 
@@ -2325,7 +2376,8 @@ type AuditObject struct {
 
 	// Name The name as it is now; for an invitation by email that is still open, its address; for a user
 	// group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
-	// for 30 days after it is removed as well. Empty (`""`)
+	// for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
+	// refers to it any more. Empty (`""`)
 	// for what has no name of its own: a member whose account was deleted, a direct conversation, a
 	// message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
 	// for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -2882,6 +2934,86 @@ type CreatedIncomingWebhook struct {
 	Webhook IncomingWebhook `json:"webhook"`
 }
 
+// CreatedWorkflow A workflow as its creation answers it.
+type CreatedWorkflow struct {
+	// Bot The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone.
+	Bot MemberRef `json:"bot"`
+
+	// ChannelCount In how many channels the workflow is switched on, private channels the member does not see included.
+	ChannelCount int       `json:"channelCount"`
+	CreatedAt    time.Time `json:"createdAt"`
+
+	// CreatedBy A member as shown next to a message or in a list.
+	CreatedBy MemberRef `json:"createdBy"`
+
+	// Description What the workflow is for, at most `workflowDescriptionLength` characters; empty if nobody said.
+	Description string `json:"description"`
+
+	// Emoji Exactly one emoji, built like the icon of a Space, or empty.
+	Emoji string `json:"emoji"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// Gaps The places of a workflow made from a `source` that still need a choice, in the order of the steps:
+	// a member or a channel the document named that is not here, a mention of one in a text that is now
+	// the name it had, and what a template leaves to be chosen (a channel, a member, an address). Empty
+	// without a source.
+	Gaps []WorkflowGap `json:"gaps"`
+
+	// HasSecret Whether the workflow has a secret to sign the calls of its web request steps with. The secret itself is
+	// shown only when it is created (`SavedWorkflow`, `createWorkflowSecret`).
+	HasSecret bool               `json:"hasSecret"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
+	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
+
+	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
+	// `null` if it never did since it was planned: a schedule planned anew, by publishing it or by saving a
+	// published one with another schedule or time zone, starts without it.
+	LastScheduledAt *time.Time `json:"lastScheduledAt"`
+
+	// MentionChannel Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`.
+	MentionChannel bool `json:"mentionChannel"`
+
+	// Name 1 to `workflowNameLength` characters on one line; the label of what a run sends.
+	Name string `json:"name"`
+
+	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
+	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	NextRunAt *time.Time `json:"nextRunAt"`
+
+	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
+	// if this save created it, with the first step `web_request`; `null` otherwise. It is never shown
+	// again.
+	Secret *string `json:"secret"`
+
+	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
+	// switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
+	// switches it on.
+	State WorkflowState `json:"state"`
+
+	// Steps At most `stepsPerWorkflow` steps, counted through the whole tree; a draft may have none.
+	Steps []WorkflowStep `json:"steps"`
+
+	// TimeZone The IANA name of the time zone in which a step writes a time, such as `Europe/Berlin`; `UTC` unless set.
+	TimeZone string `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
+	Trigger   WorkflowTrigger `json:"trigger"`
+	UpdatedAt time.Time       `json:"updatedAt"`
+}
+
 // CustomCommand A slash command of the Space that calls one of its systems, without its secret: that is shown once.
 type CustomCommand struct {
 	// Bot The bot the command answers as; `status` is `removed` once the bot is gone.
@@ -3022,6 +3154,34 @@ type CustomCommandUpdate struct {
 	Name        *string `json:"name,omitempty"`
 	Url         *string `json:"url,omitempty"`
 	UsageHint   *string `json:"usageHint,omitempty"`
+}
+
+// CustomEmoji An emoji of the Space (specification 3.28).
+type CustomEmoji struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy The member who added it; they may remove it.
+	CreatedBy openapi_types.UUID `json:"createdBy"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// ImageUrl Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+	ImageUrl string `json:"imageUrl"`
+
+	// Name Unique among the emoji the Space has not removed; a message shows it as `:name:`.
+	Name string `json:"name"`
+}
+
+// CustomEmojiList defines model for CustomEmojiList.
+type CustomEmojiList struct {
+	Items      []CustomEmoji `json:"items"`
+	NextCursor *string       `json:"nextCursor"`
+}
+
+// CustomEmojiRef An emoji of the Space as a message shows it.
+type CustomEmojiRef struct {
+	Id       openapi_types.UUID `json:"id"`
+	ImageUrl string             `json:"imageUrl"`
+	Name     string             `json:"name"`
 }
 
 // DirectConversationOpen defines model for DirectConversationOpen.
@@ -3348,6 +3508,22 @@ type ExportedConversationMembership struct {
 
 	// NotificationLevel Empty as long as the default of the conversation applies.
 	NotificationLevel *NotificationLevel `json:"notificationLevel"`
+}
+
+// ExportedCustomEmoji defines model for ExportedCustomEmoji.
+type ExportedCustomEmoji struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy The member who added it.
+	CreatedBy openapi_types.UUID `json:"createdBy"`
+	Id        openapi_types.UUID `json:"id"`
+
+	// Image A picture as the server stored it.
+	Image ExportedPicture `json:"image"`
+
+	// Name Messages carry the emoji as `<:emoji-ID>`; the name is what they show.
+	Name      string     `json:"name"`
+	RemovedAt *time.Time `json:"removedAt"`
 }
 
 // ExportedFile The details of a file on a message; the content is not in the export file.
@@ -4256,15 +4432,22 @@ type Message struct {
 	Author MemberRef `json:"author"`
 
 	// Body Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
-	// `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`.
+	// `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`, and an emoji of the
+	// Space as `<:emoji-ID>`.
 	Body string `json:"body"`
 
 	// ClientId The identifier the sending client assigned.
 	ClientId       openapi_types.UUID `json:"clientId"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
 	CreatedAt      time.Time          `json:"createdAt"`
-	DeletedAt      *time.Time         `json:"deletedAt"`
-	EditedAt       *time.Time         `json:"editedAt"`
+
+	// CustomEmoji The emoji of the Space behind the tokens in the text and in the reactions, each once, with their name and
+	// picture. An emoji that was removed is among them only where the message used it while it was there; a
+	// token with no emoji behind it stays text. Missing in the answers and events of a pod of an earlier release;
+	// a client then shows the tokens as text.
+	CustomEmoji *[]CustomEmojiRef `json:"customEmoji,omitempty"`
+	DeletedAt   *time.Time        `json:"deletedAt"`
+	EditedAt    *time.Time        `json:"editedAt"`
 
 	// GroupMentions The groups of the Space mentioned in the text, with their current handle, at most
 	// `groupMentionsPerMessage`. The token of a group that does not exist (any more) stays text.
@@ -4683,7 +4866,8 @@ type Reaction struct {
 	// Count How many members reacted this way.
 	Count int64 `json:"count"`
 
-	// Emoji The spelling under which the first of them reacted (`putReaction`).
+	// Emoji The spelling under which the first of them reacted (`putReaction`), or the token of an emoji of the Space
+	// (`<:emoji-ID>`), which `Message.customEmoji` names.
 	Emoji string `json:"emoji"`
 
 	// Reacted Whether the requesting member is among them. Missing in events: they go to everyone, and every
@@ -5046,7 +5230,7 @@ type Space struct {
 // SpaceChangedEvent Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
 // members, their roles, their status or their display names in the Space (`members.changed`), or its
 // groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
-// changed or removed, or the name of the bot they answer as). The client reloads what it shows of it; with
+// changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
 // `members.changed` also the list of its conversations, because with a member of the Space, members of its
 // channels come and go as well, and direct messages show the names and status of their participants, and
 // the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
@@ -5055,7 +5239,7 @@ type Space struct {
 // shares a conversation with them joined or left the Space or one of these conversations, or changed
 // role or status, or they themselves were put into a conversation or taken out of one, a channel of
 // theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
-// reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
+// reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space reports no `space.changed`: nobody is
 // connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
 // name also comes as `member.updated`; from the next release on, only that way.
 type SpaceChangedEvent struct {
@@ -5094,7 +5278,11 @@ type SpaceExport struct {
 	// AuditEvents The audit log, by time.
 	AuditEvents   []ExportedAuditEvent   `json:"auditEvents"`
 	Conversations []ExportedConversation `json:"conversations"`
-	ExportedAt    time.Time              `json:"exportedAt"`
+
+	// CustomEmoji The emoji of the Space, by ID, with their pictures: those it has and those it removed that something still
+	// refers to. Missing in a file of a server that did not know them yet.
+	CustomEmoji *[]ExportedCustomEmoji `json:"customEmoji,omitempty"`
+	ExportedAt  time.Time              `json:"exportedAt"`
 
 	// ExportedBy Member ID of the owner who exported. What they can read determines the content.
 	ExportedBy openapi_types.UUID `json:"exportedBy"`
@@ -5155,7 +5343,12 @@ type SpaceSettings struct {
 	// fetched any more, also not for links still waiting; previews already shown stay. Where the
 	// installation has switched previews off (`linkPreviews` in the public configuration), the setting
 	// has no effect.
-	LinkPreviews             bool `json:"linkPreviews"`
+	LinkPreviews bool `json:"linkPreviews"`
+
+	// MembersMayAddEmoji Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+	// Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
+	// earlier release; a client then takes it as on.
+	MembersMayAddEmoji       bool `json:"membersMayAddEmoji"`
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
 	// MembersMayInvite Members without the admin role may also invite.
@@ -5180,6 +5373,7 @@ type SpaceSettingsUpdate struct {
 	GuestsMayMentionChannel  *bool `json:"guestsMayMentionChannel,omitempty"`
 	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
 	LinkPreviews             *bool `json:"linkPreviews,omitempty"`
+	MembersMayAddEmoji       *bool `json:"membersMayAddEmoji,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
 	MembersMayInvite         *bool `json:"membersMayInvite,omitempty"`
 	MembersMayManageBots     *bool `json:"membersMayManageBots,omitempty"`
@@ -5533,7 +5727,9 @@ type WorkflowComparison struct {
 // WorkflowComparisonOperator defines model for WorkflowComparison.Operator.
 type WorkflowComparisonOperator string
 
-// WorkflowCreate Exactly one of `botId` and `bot`.
+// WorkflowCreate Exactly one of `botId` and `bot`. Without `source`, `name` and `trigger` are required. With `source`, the draft
+// takes its name, emoji, description, time zone, trigger and steps from the document; `name`, `emoji`,
+// `description` and `timeZone` here take the place of the document's, and `trigger` and `steps` are `not_allowed`.
 type WorkflowCreate struct {
 	// Bot A bot created with the workflow, an ordinary bot of the Space from then on.
 	Bot *BotCreate `json:"bot,omitempty"`
@@ -5542,12 +5738,21 @@ type WorkflowCreate struct {
 	BotId *openapi_types.UUID `json:"botId,omitempty"`
 
 	// Description Several lines are allowed.
-	Description    *string         `json:"description,omitempty"`
-	Emoji          *string         `json:"emoji,omitempty"`
-	MentionChannel *bool           `json:"mentionChannel,omitempty"`
-	Name           string          `json:"name"`
-	Steps          *[]WorkflowStep `json:"steps,omitempty"`
-	TimeZone       *string         `json:"timeZone,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Emoji       *string `json:"emoji,omitempty"`
+
+	// MentionChannel Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+	// may as the workflow it copies may, as the server reads it, where whoever copies may give it.
+	MentionChannel *bool   `json:"mentionChannel,omitempty"`
+	Name           *string `json:"name,omitempty"`
+
+	// Source What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+	// of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+	Source *WorkflowSource `json:"source,omitempty"`
+	Steps  *[]WorkflowStep `json:"steps,omitempty"`
+
+	// TimeZone The time zone; unless set, that of the document of `source`, otherwise `UTC`.
+	TimeZone *string `json:"timeZone,omitempty"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -5556,7 +5761,7 @@ type WorkflowCreate struct {
 	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
 	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
 	// workflow without changing its trigger.
-	Trigger WorkflowTrigger `json:"trigger"`
+	Trigger *WorkflowTrigger `json:"trigger,omitempty"`
 }
 
 // WorkflowDestination Where a step sends: into the channel of the run (`run_channel`), into another channel of the Space
@@ -5575,6 +5780,63 @@ type WorkflowDestination struct {
 
 // WorkflowDestinationKind defines model for WorkflowDestination.Kind.
 type WorkflowDestinationKind string
+
+// WorkflowFile A workflow as a file (specification 3.25), which `exportWorkflow` writes and `createWorkflow` reads. It leaves
+// out the bot, the activations, the secret, the addresses of a trigger `webhook`, `mentionChannel`, the runs and
+// every ID of the workflow and its steps, which a draft made from it gets anew; the addresses of web request steps
+// are in it. The members, channels and groups its steps name
+// stay IDs, with the names they had in `members`, `channels` and `groups`: in the same Space they are found
+// again, elsewhere the names say what to choose. `version` lets a later release read the files of an earlier
+// one; a release refuses a file of a later version.
+type WorkflowFile struct {
+	Channels    []WorkflowFileName `json:"channels"`
+	Description string             `json:"description"`
+	Emoji       string             `json:"emoji"`
+	Format      WorkflowFileFormat `json:"format"`
+	Groups      []WorkflowFileName `json:"groups"`
+	Members     []WorkflowFileName `json:"members"`
+	Name        string             `json:"name"`
+
+	// Steps The steps as `WorkflowStep` describes them, without `id`, also in the lists of a step `branch`.
+	Steps    []map[string]any `json:"steps"`
+	TimeZone string           `json:"timeZone"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
+	Trigger WorkflowTrigger `json:"trigger"`
+
+	// Version The version of the format; this release writes and reads `1`.
+	Version int `json:"version"`
+}
+
+// WorkflowFileFormat defines model for WorkflowFile.Format.
+type WorkflowFileFormat string
+
+// WorkflowFileName defines model for WorkflowFileName.
+type WorkflowFileName struct {
+	Id openapi_types.UUID `json:"id"`
+
+	// Name The name it had: of a member as it showed, of a channel without `#`, of a group its handle; `null` for a
+	// member, channel or group that was gone, and for a channel whoever exported it did not see.
+	Name *string `json:"name"`
+}
+
+// WorkflowGap defines model for WorkflowGap.
+type WorkflowGap struct {
+	// Field The field by its path as a field error names it, such as `steps[1].to.conversationId`,
+	// `steps[0].choosers.memberIds` or `steps[2].text`; several places in one list or one text each have an
+	// entry.
+	Field string `json:"field"`
+
+	// Name The name the document gave what stood there, a channel without `#` and a group by its handle; `null`
+	// where it gave none, and for what a template leaves to be chosen.
+	Name *string `json:"name"`
+}
 
 // WorkflowHookCall The body of `POST /hooks/workflows/{activationId}/{secret}`, outside `/api/v1`: one JSON object whose keys are
 // the variables of the trigger `webhook` and whose values are strings. Keys the trigger does not declare are
@@ -5819,6 +6081,23 @@ type WorkflowSecret struct {
 	// Secret The new secret, 32 random bytes in URL-safe Base64. It is never shown again.
 	Secret string `json:"secret"`
 }
+
+// WorkflowSource What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+// of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+type WorkflowSource struct {
+	// File The file as it was read, a `WorkflowFile` as JSON, at most `workflowFileBytes` bytes in UTF-8.
+	File *string `json:"file,omitempty"`
+
+	// Key The key of a template from `listWorkflowTemplates`.
+	Key  *string            `json:"key,omitempty"`
+	Kind WorkflowSourceKind `json:"kind"`
+
+	// WorkflowId The workflow of the Space to copy, as `exportWorkflow` would export it.
+	WorkflowId *openapi_types.UUID `json:"workflowId,omitempty"`
+}
+
+// WorkflowSourceKind defines model for WorkflowSource.Kind.
+type WorkflowSourceKind string
 
 // WorkflowState `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
 // switched on in. `disabled`: the system switched it off because its runs kept failing; publishing it again
@@ -6119,6 +6398,30 @@ type WorkflowStepWebRequest struct {
 // WorkflowStepWebRequestType defines model for WorkflowStepWebRequest.Type.
 type WorkflowStepWebRequestType string
 
+// WorkflowTemplate A template of a workflow, with what starts a workflow made from it (`trigger`).
+type WorkflowTemplate struct {
+	Description string `json:"description"`
+	Emoji       string `json:"emoji"`
+
+	// Key What `createWorkflow` takes in `source.key`.
+	Key  string `json:"key"`
+	Name string `json:"name"`
+
+	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
+	// by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
+	// keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
+	// included, and a bot joining start nothing, so that no workflow starts itself or another in a loop; a person a
+	// bot adds joins like anybody added. A system outside starts one through the address of the trigger `webhook`.
+	// And a workflow starts at a time somebody chose (`schedule`). A client that does not know a kind shows the
+	// workflow without changing its trigger.
+	Trigger WorkflowTrigger `json:"trigger"`
+}
+
+// WorkflowTemplateList defines model for WorkflowTemplateList.
+type WorkflowTemplateList struct {
+	Items []WorkflowTemplate `json:"items"`
+}
+
 // WorkflowTrigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
 // by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
 // keyword, a reaction with an emoji, a person joining. What a bot writes or reacts, a workflow's own messages
@@ -6321,6 +6624,12 @@ type ConversationId = openapi_types.UUID
 
 // Cursor defines model for Cursor.
 type Cursor = string
+
+// CustomEmojiId defines model for CustomEmojiId.
+type CustomEmojiId = openapi_types.UUID
+
+// CustomEmojiName defines model for CustomEmojiName.
+type CustomEmojiName = string
 
 // DeliveryId defines model for DeliveryId.
 type DeliveryId = openapi_types.UUID
@@ -6606,6 +6915,29 @@ type UpdateCustomCommandParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
 	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ListCustomEmojiParams defines parameters for ListCustomEmoji.
+type ListCustomEmojiParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// CreateCustomEmojiParams defines parameters for CreateCustomEmoji.
+type CreateCustomEmojiParams struct {
+	// Name The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
+	// as `:name:`.
+	Name CustomEmojiName `form:"name" json:"name"`
+}
+
+// GetCustomEmojiImageParams defines parameters for GetCustomEmojiImage.
+type GetCustomEmojiImageParams struct {
+	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+	// `iconUrl`). It changes with every new picture.
+	V *PictureVersion `form:"v,omitempty" json:"v,omitempty"`
 }
 
 // GetFileContentParams defines parameters for GetFileContent.
@@ -7840,6 +8172,21 @@ type ServerInterface interface {
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListCustomEmoji Emoji of a Space
+	// (GET /api/v1/spaces/{spaceId}/emoji)
+	ListCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListCustomEmojiParams)
+	// CreateCustomEmoji Add an emoji
+	// (POST /api/v1/spaces/{spaceId}/emoji)
+	CreateCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CreateCustomEmojiParams)
+	// DeleteCustomEmoji Remove an emoji
+	// (DELETE /api/v1/spaces/{spaceId}/emoji/{emojiId})
+	DeleteCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId)
+	// GetCustomEmoji An emoji of a Space
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
+	GetCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId)
+	// GetCustomEmojiImage The picture of an emoji
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
+	GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams)
 	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -7987,6 +8334,9 @@ type ServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListThreadsParams)
+	// ListWorkflowTemplates The templates of workflows
+	// (GET /api/v1/spaces/{spaceId}/workflow-templates)
+	ListWorkflowTemplates(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListWorkflows The workflows of a Space
 	// (GET /api/v1/spaces/{spaceId}/workflows)
 	ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams)
@@ -8014,6 +8364,9 @@ type ServerInterface interface {
 	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
 	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
 	CreateWorkflowChannelAddress(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId, conversationId ConversationId)
+	// ExportWorkflow A workflow as a file
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/export)
+	ExportWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId)
@@ -12363,6 +12716,224 @@ func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter,
 	handler.ServeHTTP(w, r)
 }
 
+// ListCustomEmoji operation middleware
+func (siw *ServerInterfaceWrapper) ListCustomEmoji(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListCustomEmojiParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCustomEmoji(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCustomEmoji operation middleware
+func (siw *ServerInterfaceWrapper) CreateCustomEmoji(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateCustomEmojiParams
+
+	// ------------- Required query parameter "name" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "name", r.URL.Query(), &params.Name, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "name"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCustomEmoji(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCustomEmoji operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCustomEmoji(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCustomEmoji(w, r, spaceId, emojiId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCustomEmoji operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomEmoji(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomEmoji(w, r, spaceId, emojiId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetCustomEmojiImage operation middleware
+func (siw *ServerInterfaceWrapper) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "emojiId" -------------
+	var emojiId CustomEmojiId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "emojiId", r.PathValue("emojiId"), &emojiId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "emojiId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetCustomEmojiImageParams
+
+	// ------------- Optional query parameter "v" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "v", r.URL.Query(), &params.V, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "v"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "v", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCustomEmojiImage(w, r, spaceId, emojiId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSpaceExport operation middleware
 func (siw *ServerInterfaceWrapper) GetSpaceExport(w http.ResponseWriter, r *http.Request) {
 
@@ -14504,6 +15075,32 @@ func (siw *ServerInterfaceWrapper) ListThreads(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// ListWorkflowTemplates operation middleware
+func (siw *ServerInterfaceWrapper) ListWorkflowTemplates(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListWorkflowTemplates(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListWorkflows operation middleware
 func (siw *ServerInterfaceWrapper) ListWorkflows(w http.ResponseWriter, r *http.Request) {
 
@@ -14872,6 +15469,41 @@ func (siw *ServerInterfaceWrapper) CreateWorkflowChannelAddress(w http.ResponseW
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateWorkflowChannelAddress(w, r, spaceId, workflowId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ExportWorkflow operation middleware
+func (siw *ServerInterfaceWrapper) ExportWorkflow(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "workflowId" -------------
+	var workflowId WorkflowId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "workflowId", r.PathValue("workflowId"), &workflowId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "workflowId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ExportWorkflow(w, r, spaceId, workflowId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15327,6 +15959,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups/{groupId}/members", wrapper.ListGroupMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups/{groupId}/members/{memberId}", wrapper.DeleteGroupMember)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/groups/{groupId}/members/{memberId}", wrapper.PutGroupMember)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji", wrapper.ListCustomEmoji)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji", wrapper.CreateCustomEmoji)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.DeleteCustomEmoji)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}", wrapper.GetCustomEmoji)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/emoji/{emojiId}/image", wrapper.GetCustomEmojiImage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.ListInvitations)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations", wrapper.CreateInvitation)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/invitations/{invitationId}", wrapper.DeleteInvitation)
@@ -15343,11 +15980,13 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens", wrapper.CreateBotToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.DeleteBotToken)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/bots/{botId}/tokens/{tokenId}", wrapper.GetBotToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflow-templates", wrapper.ListWorkflowTemplates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.ListWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows", wrapper.CreateWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.DeleteWorkflow)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.GetWorkflow)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}", wrapper.UpdateWorkflow)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/export", wrapper.ExportWorkflow)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.DeleteWorkflowPublication)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/publication", wrapper.PutWorkflowPublication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/workflows/{workflowId}/secrets", wrapper.CreateWorkflowSecret)
@@ -20565,6 +21204,235 @@ func (response OpenDirectConversationdefaultJSONResponse) VisitOpenDirectConvers
 	return err
 }
 
+type ListCustomEmojiRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListCustomEmojiParams
+}
+
+type ListCustomEmojiResponseObject interface {
+	VisitListCustomEmojiResponse(w http.ResponseWriter) error
+}
+
+type ListCustomEmoji200JSONResponse CustomEmojiList
+
+func (response ListCustomEmoji200JSONResponse) VisitListCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCustomEmojidefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListCustomEmojidefaultJSONResponse) VisitListCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCustomEmojiRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  CreateCustomEmojiParams
+	Body    io.Reader
+}
+
+type CreateCustomEmojiResponseObject interface {
+	VisitCreateCustomEmojiResponse(w http.ResponseWriter) error
+}
+
+type CreateCustomEmoji201ResponseHeaders struct {
+	Location string
+}
+
+type CreateCustomEmoji201JSONResponse struct {
+	Body    CustomEmoji
+	Headers CreateCustomEmoji201ResponseHeaders
+}
+
+func (response CreateCustomEmoji201JSONResponse) VisitCreateCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCustomEmojidefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateCustomEmojidefaultJSONResponse) VisitCreateCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCustomEmojiRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+}
+
+type DeleteCustomEmojiResponseObject interface {
+	VisitDeleteCustomEmojiResponse(w http.ResponseWriter) error
+}
+
+type DeleteCustomEmoji204Response struct {
+}
+
+func (response DeleteCustomEmoji204Response) VisitDeleteCustomEmojiResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCustomEmojidefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteCustomEmojidefaultJSONResponse) VisitDeleteCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomEmojiRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+}
+
+type GetCustomEmojiResponseObject interface {
+	VisitGetCustomEmojiResponse(w http.ResponseWriter) error
+}
+
+type GetCustomEmoji200JSONResponse CustomEmoji
+
+func (response GetCustomEmoji200JSONResponse) VisitGetCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomEmojidefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomEmojidefaultJSONResponse) VisitGetCustomEmojiResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCustomEmojiImageRequestObject struct {
+	SpaceId SpaceId       `json:"spaceId"`
+	EmojiId CustomEmojiId `json:"emojiId"`
+	Params  GetCustomEmojiImageParams
+}
+
+type GetCustomEmojiImageResponseObject interface {
+	VisitGetCustomEmojiImageResponse(w http.ResponseWriter) error
+}
+
+type GetCustomEmojiImage200ResponseHeaders struct {
+	CacheControl string
+}
+
+type GetCustomEmojiImage200ImageResponse struct {
+	Body          io.Reader
+	Headers       GetCustomEmojiImage200ResponseHeaders
+	ContentType   string
+	ContentLength int64
+}
+
+func (response GetCustomEmojiImage200ImageResponse) VisitGetCustomEmojiImageResponse(w http.ResponseWriter) error {
+
+	w.Header().Set("Content-Type", response.ContentType)
+	if response.ContentLength != 0 {
+		w.Header().Set("Content-Length", fmt.Sprint(response.ContentLength))
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Cache-Control", response.Headers.CacheControl, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Cache-Control: %w", err)
+		}
+		w.Header().Set("Cache-Control", v)
+	}
+	w.WriteHeader(200)
+
+	if closer, ok := response.Body.(io.ReadCloser); ok {
+		defer closer.Close()
+	}
+	_, err := io.Copy(w, response.Body)
+	return err
+}
+
+type GetCustomEmojiImagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCustomEmojiImagedefaultJSONResponse) VisitGetCustomEmojiImageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSpaceExportRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -22685,6 +23553,45 @@ func (response ListThreadsdefaultJSONResponse) VisitListThreadsResponse(w http.R
 	return err
 }
 
+type ListWorkflowTemplatesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListWorkflowTemplatesResponseObject interface {
+	VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error
+}
+
+type ListWorkflowTemplates200JSONResponse WorkflowTemplateList
+
+func (response ListWorkflowTemplates200JSONResponse) VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListWorkflowTemplatesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListWorkflowTemplatesdefaultJSONResponse) VisitListWorkflowTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListWorkflowsRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListWorkflowsParams
@@ -22740,7 +23647,7 @@ type CreateWorkflow201ResponseHeaders struct {
 }
 
 type CreateWorkflow201JSONResponse struct {
-	Body    SavedWorkflow
+	Body    CreatedWorkflow
 	Headers CreateWorkflow201ResponseHeaders
 }
 
@@ -23077,6 +23984,60 @@ type CreateWorkflowChannelAddressdefaultJSONResponse struct {
 }
 
 func (response CreateWorkflowChannelAddressdefaultJSONResponse) VisitCreateWorkflowChannelAddressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportWorkflowRequestObject struct {
+	SpaceId    SpaceId    `json:"spaceId"`
+	WorkflowId WorkflowId `json:"workflowId"`
+}
+
+type ExportWorkflowResponseObject interface {
+	VisitExportWorkflowResponse(w http.ResponseWriter) error
+}
+
+type ExportWorkflow200ResponseHeaders struct {
+	ContentDisposition string
+}
+
+type ExportWorkflow200JSONResponse struct {
+	Body    WorkflowFile
+	Headers ExportWorkflow200ResponseHeaders
+}
+
+func (response ExportWorkflow200JSONResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Content-Disposition", response.Headers.ContentDisposition, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Content-Disposition: %w", err)
+		}
+		w.Header().Set("Content-Disposition", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ExportWorkflowdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ExportWorkflowdefaultJSONResponse) VisitExportWorkflowResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -23709,6 +24670,21 @@ type StrictServerInterface interface {
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
+	// ListCustomEmoji Emoji of a Space
+	// (GET /api/v1/spaces/{spaceId}/emoji)
+	ListCustomEmoji(ctx context.Context, request ListCustomEmojiRequestObject) (ListCustomEmojiResponseObject, error)
+	// CreateCustomEmoji Add an emoji
+	// (POST /api/v1/spaces/{spaceId}/emoji)
+	CreateCustomEmoji(ctx context.Context, request CreateCustomEmojiRequestObject) (CreateCustomEmojiResponseObject, error)
+	// DeleteCustomEmoji Remove an emoji
+	// (DELETE /api/v1/spaces/{spaceId}/emoji/{emojiId})
+	DeleteCustomEmoji(ctx context.Context, request DeleteCustomEmojiRequestObject) (DeleteCustomEmojiResponseObject, error)
+	// GetCustomEmoji An emoji of a Space
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId})
+	GetCustomEmoji(ctx context.Context, request GetCustomEmojiRequestObject) (GetCustomEmojiResponseObject, error)
+	// GetCustomEmojiImage The picture of an emoji
+	// (GET /api/v1/spaces/{spaceId}/emoji/{emojiId}/image)
+	GetCustomEmojiImage(ctx context.Context, request GetCustomEmojiImageRequestObject) (GetCustomEmojiImageResponseObject, error)
 	// GetSpaceExport Export of the Space
 	// (GET /api/v1/spaces/{spaceId}/export)
 	GetSpaceExport(ctx context.Context, request GetSpaceExportRequestObject) (GetSpaceExportResponseObject, error)
@@ -23856,6 +24832,9 @@ type StrictServerInterface interface {
 	// ListThreads Threads the member follows
 	// (GET /api/v1/spaces/{spaceId}/threads)
 	ListThreads(ctx context.Context, request ListThreadsRequestObject) (ListThreadsResponseObject, error)
+	// ListWorkflowTemplates The templates of workflows
+	// (GET /api/v1/spaces/{spaceId}/workflow-templates)
+	ListWorkflowTemplates(ctx context.Context, request ListWorkflowTemplatesRequestObject) (ListWorkflowTemplatesResponseObject, error)
 	// ListWorkflows The workflows of a Space
 	// (GET /api/v1/spaces/{spaceId}/workflows)
 	ListWorkflows(ctx context.Context, request ListWorkflowsRequestObject) (ListWorkflowsResponseObject, error)
@@ -23883,6 +24862,9 @@ type StrictServerInterface interface {
 	// CreateWorkflowChannelAddress Give the activation of a workflow a new address
 	// (POST /api/v1/spaces/{spaceId}/workflows/{workflowId}/channels/{conversationId}/addresses)
 	CreateWorkflowChannelAddress(ctx context.Context, request CreateWorkflowChannelAddressRequestObject) (CreateWorkflowChannelAddressResponseObject, error)
+	// ExportWorkflow A workflow as a file
+	// (GET /api/v1/spaces/{spaceId}/workflows/{workflowId}/export)
+	ExportWorkflow(ctx context.Context, request ExportWorkflowRequestObject) (ExportWorkflowResponseObject, error)
 	// DeleteWorkflowPublication Unpublish a workflow
 	// (DELETE /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication)
 	DeleteWorkflowPublication(ctx context.Context, request DeleteWorkflowPublicationRequestObject) (DeleteWorkflowPublicationResponseObject, error)
@@ -27134,6 +28116,144 @@ func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.R
 	}
 }
 
+// ListCustomEmoji operation middleware
+func (sh *strictHandler) ListCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListCustomEmojiParams) {
+	var request ListCustomEmojiRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCustomEmoji(ctx, request.(ListCustomEmojiRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCustomEmoji")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCustomEmojiResponseObject); ok {
+		if err := validResponse.VisitListCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCustomEmoji operation middleware
+func (sh *strictHandler) CreateCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CreateCustomEmojiParams) {
+	var request CreateCustomEmojiRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	request.Body = r.Body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateCustomEmoji(ctx, request.(CreateCustomEmojiRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCustomEmoji")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCustomEmojiResponseObject); ok {
+		if err := validResponse.VisitCreateCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCustomEmoji operation middleware
+func (sh *strictHandler) DeleteCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId) {
+	var request DeleteCustomEmojiRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCustomEmoji(ctx, request.(DeleteCustomEmojiRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCustomEmoji")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCustomEmojiResponseObject); ok {
+		if err := validResponse.VisitDeleteCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomEmoji operation middleware
+func (sh *strictHandler) GetCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId) {
+	var request GetCustomEmojiRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomEmoji(ctx, request.(GetCustomEmojiRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomEmoji")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomEmojiResponseObject); ok {
+		if err := validResponse.VisitGetCustomEmojiResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCustomEmojiImage operation middleware
+func (sh *strictHandler) GetCustomEmojiImage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, emojiId CustomEmojiId, params GetCustomEmojiImageParams) {
+	var request GetCustomEmojiImageRequestObject
+
+	request.SpaceId = spaceId
+	request.EmojiId = emojiId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCustomEmojiImage(ctx, request.(GetCustomEmojiImageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCustomEmojiImage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCustomEmojiImageResponseObject); ok {
+		if err := validResponse.VisitGetCustomEmojiImageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetSpaceExport operation middleware
 func (sh *strictHandler) GetSpaceExport(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
 	var request GetSpaceExportRequestObject
@@ -28539,6 +29659,32 @@ func (sh *strictHandler) ListThreads(w http.ResponseWriter, r *http.Request, spa
 	}
 }
 
+// ListWorkflowTemplates operation middleware
+func (sh *strictHandler) ListWorkflowTemplates(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListWorkflowTemplatesRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListWorkflowTemplates(ctx, request.(ListWorkflowTemplatesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListWorkflowTemplates")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListWorkflowTemplatesResponseObject); ok {
+		if err := validResponse.VisitListWorkflowTemplatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListWorkflows operation middleware
 func (sh *strictHandler) ListWorkflows(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListWorkflowsParams) {
 	var request ListWorkflowsRequestObject
@@ -28792,6 +29938,33 @@ func (sh *strictHandler) CreateWorkflowChannelAddress(w http.ResponseWriter, r *
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateWorkflowChannelAddressResponseObject); ok {
 		if err := validResponse.VisitCreateWorkflowChannelAddressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ExportWorkflow operation middleware
+func (sh *strictHandler) ExportWorkflow(w http.ResponseWriter, r *http.Request, spaceId SpaceId, workflowId WorkflowId) {
+	var request ExportWorkflowRequestObject
+
+	request.SpaceId = spaceId
+	request.WorkflowId = workflowId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ExportWorkflow(ctx, request.(ExportWorkflowRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ExportWorkflow")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ExportWorkflowResponseObject); ok {
+		if err := validResponse.VisitExportWorkflowResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

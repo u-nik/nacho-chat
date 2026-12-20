@@ -2,6 +2,7 @@ import { AtSign, UsersRound } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
@@ -114,6 +115,18 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
             {suggestion.emoji}
           </span>
           <span className="truncate">{suggestion.label}</span>
+        </>
+      );
+    case "customEmoji":
+      return (
+        <>
+          <span className="flex size-8 shrink-0 items-center justify-center">
+            <CustomEmojiImage emoji={suggestion} size="picker" decorative />
+          </span>
+          <span className="truncate">
+            :<Marked text={suggestion.name} query={query} />:
+          </span>
+          <span className="truncate text-caption text-muted">{texts.spaceEmoji}</span>
         </>
       );
     case "command":

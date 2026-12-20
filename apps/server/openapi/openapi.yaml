@@ -151,7 +151,7 @@ x-error-codes: [internal, invalid_request, not_found]
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
 # Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
-# adding one; the quota when registering a file; the member's scheduled messages when scheduling one; the Space's
+# adding one; the Space's emoji when adding one; the quota when registering a file; the member's scheduled messages when scheduling one; the Space's
 # workflows when creating one, a workflow's channels and a channel's workflows when switching one on; the account's
 # client settings when storing a new key. The uploads per hour answer with `rate_limited`: there, waiting helps.
 # `scheduleMinSeconds` and `scheduleMaxDays` bound how far ahead a message is scheduled.
@@ -187,6 +187,13 @@ x-limits:
   pictureBytes: 524288
   pictureSourceSide: 1024
   pictureSide: 256
+  # The emoji of a Space: how many it has that are not removed, the length of a name, and the picture: bytes and the
+  # longest side of what is uploaded, and the box the server fits it into.
+  customEmojiPerSpace: 500
+  customEmojiNameLength: 32
+  customEmojiBytes: 262144
+  customEmojiSourceSide: 1024
+  customEmojiSide: 128
   searchQueryLength: 200
   botsPerSpace: 50
   botNameLength: 80
@@ -220,6 +227,8 @@ x-limits:
   commandResponseMinutes: 30
   commandResponseUses: 5
   workflowsPerSpace: 50
+  # The largest file of a workflow that `createWorkflow` reads, in bytes.
+  workflowFileBytes: 262144
   workflowNameLength: 80
   workflowDescriptionLength: 1000
   stepsPerWorkflow: 50
@@ -320,6 +329,7 @@ tags:
   - name: notifications
   - name: audit
   - name: groups
+  - name: emoji
   - name: webhooks
   - name: workflows
   - name: subscriptions
@@ -1593,6 +1603,156 @@ paths:
           description: The member no longer belongs to the group.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/emoji:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listCustomEmoji
+      x-scope: "spaces:read"
+      tags: [emoji]
+      summary: Emoji of a Space
+      description: |
+        The emoji the Space has added and not removed, sorted by name, for every member, guests included: they use
+        them like everybody else. A Space has at most `customEmojiPerSpace`: whoever needs all of them for the picker
+        reads a few pages. A removed emoji is missing here; the messages that used it name it (`Message.customEmoji`).
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the emoji
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomEmojiList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createCustomEmoji
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [emoji]
+      summary: Add an emoji
+      description: |
+        Owners and admins add emoji, members too while the Space allows it (`settings.membersMayAddEmoji`, on by
+        default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
+        WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
+        and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
+        `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else is
+        `invalid_request` with `image` in `fields`. A name is unique among the emoji the Space has not removed
+        (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji (`limit_reached`). Every member and
+        guest hears `emoji.changed`.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - emoji_name_taken
+        - limit_reached
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/CustomEmojiName"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "201":
+          description: The added emoji
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomEmoji"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/emoji/{emojiId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/CustomEmojiId"
+    get:
+      operationId: getCustomEmoji
+      x-scope: "spaces:read"
+      tags: [emoji]
+      summary: An emoji of a Space
+      description: An emoji the Space has not removed; a removed one is `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, insufficient_scope, internal]
+      responses:
+        "200":
+          description: The emoji
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CustomEmoji"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteCustomEmoji
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [emoji]
+      summary: Remove an emoji
+      description: |
+        Whoever added the emoji removes it, and so do owners and admins. Its name is free again at once. Messages and
+        reactions that used it keep showing it (`Message.customEmoji`, `getCustomEmojiImage`) until nothing refers
+        to it any more; a message that did not use it before does not take it up by being sent or edited afterwards,
+        and nobody reacts with it any more.
+        Every member and guest hears `emoji.changed`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "204":
+          description: The emoji is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/emoji/{emojiId}/image:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/CustomEmojiId"
+    get:
+      operationId: getCustomEmojiImage
+      x-scope: "spaces:read"
+      tags: [emoji]
+      summary: The picture of an emoji
+      description: |
+        For every member and guest of the Space, also of an emoji that was removed, as long as something refers to
+        it; afterwards `not_found`. Answers like `getSpaceIcon`: with the identifier of the picture as `v`, the
+        browser may keep it for a year.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, insufficient_scope, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The picture, a PNG
+          headers:
+            Cache-Control:
+              description: |
+                If the request names the current picture with `v`, the browser may keep the response: this
+                address never serves a different one. Otherwise it asks anew every time.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/invitations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2002,6 +2162,33 @@ paths:
           description: The token is no longer valid.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflow-templates:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listWorkflowTemplates
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: The templates of workflows
+      description: |
+        For those who may manage bots: the templates the server brings, in their order, each with its name, its
+        description and what starts it, in the language of the account (where it follows the browser, the language
+        of the request), as the list of commands. A template with a step the installation does not run (a step
+        `web_request` where outbound integrations are off) is not in the list. `createWorkflow` makes a draft from one
+        by its `key`. The list is small and has no pages.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The templates
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTemplateList"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -2045,6 +2232,20 @@ paths:
         (`forbidden`). A Space has at most `workflowsPerSpace` workflows, and a new bot counts toward `botsPerSpace`
         (`limit_reached`). A workflow with a step `web_request` gets its secret here, in `secret` of the answer and
         nowhere else; an address the installation may not call is `not_allowed` already here.
+
+        With `source` the draft is made from a document (`WorkflowFile`): a file (`kind` `file`, at most
+        `workflowFileBytes` bytes), a copy of a workflow of the Space (`copy`), or a template of the server (`template`,
+        `listWorkflowTemplates`). It is read as a save of a draft reads a workflow; nothing is published, switched on
+        or called. A member or a channel the document names that is not here (an active member of the Space, a channel
+        whoever creates it sees) is left empty, and a mention of one in a text is written as the name it had; the
+        answer lists these places in `gaps`, and those a template leaves to be chosen. What the source does not
+        allow is refused at its field: `source.file` for a file that is too long or no JSON object,
+        `source.file.format` and `source.file.version` for another format or a later version, and every other
+        field of the file behind `source.file.` (`source.file.steps[2].type` for a type of step this installation does
+        not know, `source.file.steps[0].URL` for a key of the trigger or a step spelled otherwise than here); `source.workflowId` for a workflow that is not one of the Space, `source.key` for a template that
+        is not offered here. The body may carry a file of `workflowFileBytes`, but no workflow is made that its editor
+        could not save, 64 KiB as JSON: `too_long` at `source.file`, at `source` for a copy or a template, at `steps`
+        without a source.
       x-guest: forbidden
       x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, limit_reached, internal]
       requestBody:
@@ -2055,7 +2256,7 @@ paths:
               $ref: "#/components/schemas/WorkflowCreate"
       responses:
         "201":
-          description: The workflow, with its secret if this created it
+          description: The workflow, with its secret if this created it, and the places that still need a choice
           headers:
             Location:
               $ref: "#/components/headers/Location"
@@ -2064,7 +2265,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/SavedWorkflow"
+                $ref: "#/components/schemas/CreatedWorkflow"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}:
@@ -2163,6 +2364,37 @@ paths:
       responses:
         "204":
           description: The workflow is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/workflows/{workflowId}/export:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/WorkflowId"
+    get:
+      operationId: exportWorkflow
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [workflows]
+      summary: A workflow as a file
+      description: |
+        For those who may manage bots: the workflow as a document (`WorkflowFile`) that `createWorkflow` takes as
+        `source` in this or another Space. It holds the name, emoji, description, time zone, trigger and steps, and
+        the names the members, channels and groups its steps name had; never its bot, its activations, the secret of
+        its web request steps, the addresses of its trigger `webhook`, its runs or an ID of the workflow and its steps.
+        A channel whoever exports does not see is named by its ID alone. An export is not recorded in the audit log.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The file
+          headers:
+            Content-Disposition:
+              $ref: "#/components/headers/ExportFile"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowFile"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/workflows/{workflowId}/publication:
@@ -5851,6 +6083,24 @@ components:
       schema:
         type: string
         format: uuid
+    CustomEmojiId:
+      name: emojiId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    CustomEmojiName:
+      name: name
+      in: query
+      required: true
+      description: |
+        The name of the emoji: 2 to `customEmojiNameLength` lowercase letters, digits, `_` and `-`. A message shows it
+        as `:name:`.
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 32
     MessageId:
       name: messageId
       in: path
@@ -5885,11 +6135,13 @@ components:
       name: emoji
       in: path
       required: true
-      description: An emoji, built like the icon of a Space.
+      description: |
+        An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
+        (`listCustomEmoji`).
       schema:
         type: string
         minLength: 1
-        maxLength: 16
+        maxLength: 39
     InvitationToken:
       name: token
       in: path
@@ -6295,6 +6547,7 @@ components:
         - guestsMayMentionChannel
         - membersMayManageBots
         - membersMayManageGroups
+        - membersMayAddEmoji
         - invitationLinksEnabled
         - searchLanguage
         - linkPreviews
@@ -6314,6 +6567,12 @@ components:
           type: boolean
           description: |
             Members without the admin role may also create groups, and manage the groups they created.
+        membersMayAddEmoji:
+          type: boolean
+          description: |
+            Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
+            Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
+            earlier release; a client then takes it as on.
         guestsMayMentionChannel:
           type: boolean
           description: Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
@@ -6341,6 +6600,8 @@ components:
         membersMayManageBots:
           type: boolean
         membersMayManageGroups:
+          type: boolean
+        membersMayAddEmoji:
           type: boolean
         guestsMayMentionChannel:
           type: boolean
@@ -6973,6 +7234,36 @@ components:
             far as the file carries those channels. Missing in a file of a server that did not know workflows yet.
           items:
             $ref: "#/components/schemas/ExportedWorkflow"
+        customEmoji:
+          type: array
+          description: |
+            The emoji of the Space, by ID, with their pictures: those it has and those it removed that something still
+            refers to. Missing in a file of a server that did not know them yet.
+          items:
+            $ref: "#/components/schemas/ExportedCustomEmoji"
+    ExportedCustomEmoji:
+      type: object
+      required: [id, name, image, createdBy, createdAt, removedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Messages carry the emoji as `<:emoji-ID>`; the name is what they show.
+        image:
+          $ref: "#/components/schemas/ExportedPicture"
+        createdBy:
+          type: string
+          format: uuid
+          description: The member who added it.
+        createdAt:
+          type: string
+          format: date-time
+        removedAt:
+          type: string
+          format: date-time
+          nullable: true
     ExportedSpace:
       type: object
       required: [id, slug, name, icon, iconImage, settings, createdAt, deletedAt]
@@ -7180,9 +7471,11 @@ components:
         - channel.unshared
         - channel.share_invited
         - channel.share_revoked
+        - emoji.created
+        - emoji.removed
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group, token, workflow]
+      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -7199,7 +7492,8 @@ components:
           description: |
             The name as it is now; for an invitation by email that is still open, its address; for a user
             group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
-            for 30 days after it is removed as well. Empty (`""`)
+            for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
+            refers to it any more. Empty (`""`)
             for what has no name of its own: a member whose account was deleted, a direct conversation, a
             message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
             for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -7275,10 +7569,13 @@ components:
               new secret. No entry holds the address or the secret.
             - `workflow.created`, `workflow.updated`, `workflow.published`, `workflow.unpublished`,
               `workflow.disabled`, `workflow.removed`, `workflow.reissued`: the target is the workflow.
+              `workflow.created`: `bot`, its bot, and for one made from a source, `source` (`file`, `copy` with
+              `workflow`, the workflow it copies, or `template` with `template`, the key of the template);
               `workflow.updated`: `changed`, the fields; `workflow.published`: `hosts`, the hosts its web request
               steps call, if it has any; `workflow.disabled`: `reason`; `workflow.reissued`: it has a new secret. No
               entry holds an address, a path, a query or the secret.
             - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
+            - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -8786,9 +9083,13 @@ components:
           nullable: true
     WorkflowCreate:
       type: object
-      description: Exactly one of `botId` and `bot`.
-      required: [name, trigger]
+      description: |
+        Exactly one of `botId` and `bot`. Without `source`, `name` and `trigger` are required. With `source`, the draft
+        takes its name, emoji, description, time zone, trigger and steps from the document; `name`, `emoji`,
+        `description` and `timeZone` here take the place of the document's, and `trigger` and `steps` are `not_allowed`.
       properties:
+        source:
+          $ref: "#/components/schemas/WorkflowSource"
         name:
           type: string
           minLength: 1
@@ -8803,7 +9104,7 @@ components:
         timeZone:
           type: string
           maxLength: 64
-          default: UTC
+          description: The time zone; unless set, that of the document of `source`, otherwise `UTC`.
         botId:
           type: string
           format: uuid
@@ -8821,7 +9122,148 @@ components:
             $ref: "#/components/schemas/WorkflowStep"
         mentionChannel:
           type: boolean
-          default: false
+          description: |
+            Whether a step may address everybody; `false` unless set, except for a copy (`source` `copy`), which then
+            may as the workflow it copies may, as the server reads it, where whoever copies may give it.
+    WorkflowSource:
+      type: object
+      description: |
+        What a new workflow is made from: a file (`file`), a copy of a workflow of the Space (`copy`), or a template
+        of the server (`template`). Each kind takes its one field; a field of another kind is `not_allowed`.
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [file, copy, template]
+          x-enum-varnames: [WorkflowSourceFile, WorkflowSourceCopy, WorkflowSourceTemplate]
+        file:
+          type: string
+          description: |
+            The file as it was read, a `WorkflowFile` as JSON, at most `workflowFileBytes` bytes in UTF-8.
+        workflowId:
+          type: string
+          format: uuid
+          description: The workflow of the Space to copy, as `exportWorkflow` would export it.
+        key:
+          type: string
+          maxLength: 64
+          description: The key of a template from `listWorkflowTemplates`.
+    CreatedWorkflow:
+      description: A workflow as its creation answers it.
+      allOf:
+        - $ref: "#/components/schemas/SavedWorkflow"
+        - type: object
+          required: [gaps]
+          properties:
+            gaps:
+              type: array
+              description: |
+                The places of a workflow made from a `source` that still need a choice, in the order of the steps:
+                a member or a channel the document named that is not here, a mention of one in a text that is now
+                the name it had, and what a template leaves to be chosen (a channel, a member, an address). Empty
+                without a source.
+              items:
+                $ref: "#/components/schemas/WorkflowGap"
+    WorkflowGap:
+      type: object
+      required: [field, name]
+      properties:
+        field:
+          type: string
+          description: |
+            The field by its path as a field error names it, such as `steps[1].to.conversationId`,
+            `steps[0].choosers.memberIds` or `steps[2].text`; several places in one list or one text each have an
+            entry.
+        name:
+          type: string
+          nullable: true
+          description: |
+            The name the document gave what stood there, a channel without `#` and a group by its handle; `null`
+            where it gave none, and for what a template leaves to be chosen.
+    WorkflowFile:
+      type: object
+      description: |
+        A workflow as a file (specification 3.25), which `exportWorkflow` writes and `createWorkflow` reads. It leaves
+        out the bot, the activations, the secret, the addresses of a trigger `webhook`, `mentionChannel`, the runs and
+        every ID of the workflow and its steps, which a draft made from it gets anew; the addresses of web request steps
+        are in it. The members, channels and groups its steps name
+        stay IDs, with the names they had in `members`, `channels` and `groups`: in the same Space they are found
+        again, elsewhere the names say what to choose. `version` lets a later release read the files of an earlier
+        one; a release refuses a file of a later version.
+      required: [format, version, name, emoji, description, timeZone, trigger, steps, members, channels, groups]
+      properties:
+        format:
+          type: string
+          enum: [nacho.workflow]
+          x-enum-varnames: [WorkflowFileFormatNacho]
+        version:
+          type: integer
+          description: The version of the format; this release writes and reads `1`.
+        name:
+          type: string
+        emoji:
+          type: string
+        description:
+          type: string
+        timeZone:
+          type: string
+        trigger:
+          $ref: "#/components/schemas/WorkflowTrigger"
+        steps:
+          type: array
+          description: The steps as `WorkflowStep` describes them, without `id`, also in the lists of a step `branch`.
+          items:
+            type: object
+            additionalProperties: true
+        members:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+        channels:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowFileName"
+    WorkflowFileName:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          nullable: true
+          description: |
+            The name it had: of a member as it showed, of a channel without `#`, of a group its handle; `null` for a
+            member, channel or group that was gone, and for a channel whoever exported it did not see.
+    WorkflowTemplate:
+      type: object
+      description: A template of a workflow, with what starts a workflow made from it (`trigger`).
+      required: [key, name, description, emoji, trigger]
+      properties:
+        key:
+          type: string
+          description: What `createWorkflow` takes in `source.key`.
+        name:
+          type: string
+        description:
+          type: string
+        emoji:
+          type: string
+        trigger:
+          $ref: "#/components/schemas/WorkflowTrigger"
+    WorkflowTemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkflowTemplate"
     WorkflowUpdate:
       type: object
       description: The whole record of a workflow as its form saves it; the bot stays the one it was created with.
@@ -10030,6 +10472,50 @@ components:
         added:
           type: integer
           description: How many members the channel took in.
+    CustomEmoji:
+      type: object
+      description: An emoji of the Space (specification 3.28).
+      required: [id, name, imageUrl, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          description: Unique among the emoji the Space has not removed; a message shows it as `:name:`.
+        imageUrl:
+          type: string
+          description: Where its picture is (`getCustomEmojiImage`), with the identifier of the picture as `v`.
+        createdBy:
+          type: string
+          format: uuid
+          description: The member who added it; they may remove it.
+        createdAt:
+          type: string
+          format: date-time
+    CustomEmojiList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/CustomEmoji"
+        nextCursor:
+          type: string
+          nullable: true
+    CustomEmojiRef:
+      type: object
+      description: An emoji of the Space as a message shows it.
+      required: [id, name, imageUrl]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        imageUrl:
+          type: string
     GroupRef:
       type: object
       description: A group as a message shows it.
@@ -10164,7 +10650,9 @@ components:
       properties:
         emoji:
           type: string
-          description: The spelling under which the first of them reacted (`putReaction`).
+          description: |
+            The spelling under which the first of them reacted (`putReaction`), or the token of an emoji of the Space
+            (`<:emoji-ID>`), which `Message.customEmoji` names.
         count:
           type: integer
           format: int64
@@ -10241,7 +10729,8 @@ components:
           type: string
           description: |
             Markdown; empty for a deleted message. Mentions and references appear in it as identifiers:
-            `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`.
+            `<@member-ID>`, `<@channel>`, `<@here>`, `<@&group-ID>` and `<#conversation-ID>`, and an emoji of the
+            Space as `<:emoji-ID>`.
         mentions:
           type: array
           description: |
@@ -10264,6 +10753,15 @@ components:
           description: One entry per emoji, ordered by the oldest reaction that still exists per emoji; at most 20.
           items:
             $ref: "#/components/schemas/Reaction"
+        customEmoji:
+          type: array
+          description: |
+            The emoji of the Space behind the tokens in the text and in the reactions, each once, with their name and
+            picture. An emoji that was removed is among them only where the message used it while it was there; a
+            token with no emoji behind it stays text. Missing in the answers and events of a pod of an earlier release;
+            a client then shows the tokens as text.
+          items:
+            $ref: "#/components/schemas/CustomEmojiRef"
         attachments:
           type: array
           description: |
@@ -11834,7 +12332,7 @@ components:
         Something about the Space has changed: name, icon, settings or deletion (`space.changed`), or its
         members, their roles, their status or their display names in the Space (`members.changed`), or its
         groups or who belongs to them (`groups.changed`), or its own slash commands (`commands.changed`: created,
-        changed or removed, or the name of the bot they answer as). The client reloads what it shows of it; with
+        changed or removed, or the name of the bot they answer as), or its emoji (`emoji.changed`: added or removed). The client reloads what it shows of it; with
         `members.changed` also the list of its conversations, because with a member of the Space, members of its
         channels come and go as well, and direct messages show the names and status of their participants, and
         the groups, because whoever leaves the Space leaves its groups without a `groups.changed` of its own.
@@ -11843,14 +12341,14 @@ components:
         shares a conversation with them joined or left the Space or one of these conversations, or changed
         role or status, or they themselves were put into a conversation or taken out of one, a channel of
         theirs was deleted, everybody was put into it, or a direct conversation with them was opened. `groups.changed` and `commands.changed` do not
-        reach a guest. Restoring a deleted Space reports no `space.changed`: nobody is
+        reach a guest; `emoji.changed` does, since guests use the emoji of the Space as well. Restoring a deleted Space reports no `space.changed`: nobody is
         connected to a deleted Space. Every active member hears `memberships.changed` instead. A new display
         name also comes as `member.updated`; from the next release on, only that way.
       required: [type, spaceId]
       properties:
         type:
           type: string
-          enum: [space.changed, members.changed, groups.changed, commands.changed]
+          enum: [space.changed, members.changed, groups.changed, commands.changed, emoji.changed]
         spaceId:
           type: string
           format: uuid

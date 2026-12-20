@@ -339,6 +339,16 @@ func lookUpAuditObjects(ctx context.Context, scope *tenant.Scope, wanted map[str
 			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetWorkflow), Id: row.ID, Name: named(row.Name)})
 		}
 	}
+	if len(wanted[audit.TargetEmoji]) > 0 {
+		// A removed emoji keeps its name until nothing refers to it any more and it is deleted.
+		rows, err := queries.ListAuditCustomEmoji(ctx, dbgen.ListAuditCustomEmojiParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetEmoji])})
+		if err != nil {
+			return nil, fmt.Errorf("list emoji of the audit log: %w", err)
+		}
+		for _, row := range rows {
+			found.add(openapi.AuditObject{Type: openapi.AuditObjectType(audit.TargetEmoji), Id: row.ID, Name: named(row.Name)})
+		}
+	}
 	if len(wanted[audit.TargetInvitation]) > 0 {
 		rows, err := queries.ListAuditInvitations(ctx, dbgen.ListAuditInvitationsParams{SpaceID: spaceID, Ids: ids(wanted[audit.TargetInvitation])})
 		if err != nil {

@@ -1,0 +1,25 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Report from a system",
+  "emoji": "📡",
+  "description": "Posts what another system reports through the address of the workflow, such as a build or an alert.",
+  "timeZone": "UTC",
+  "trigger": {
+    "kind": "webhook",
+    "variables": [
+      { "key": "title", "type": "text", "required": true },
+      { "key": "details", "type": "text", "required": false }
+    ]
+  },
+  "steps": [
+    {
+      "type": "send_message",
+      "to": { "kind": "run_channel" },
+      "text": "**{{trigger.data.title}}**\n{{trigger.data.details}}"
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

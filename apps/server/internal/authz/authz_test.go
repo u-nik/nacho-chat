@@ -18,7 +18,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 	closed := authz.Settings{}
 	everything := authz.Settings{
 		MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true,
-		MembersMayManageBots: true, MembersMayManageGroups: true,
+		MembersMayManageBots: true, MembersMayManageGroups: true, MembersMayAddEmoji: true,
 	}
 	cases := []struct {
 		name                        string
@@ -48,6 +48,8 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"manage bots, members may", authz.ManageBots, everything, true, true, true, false},
 		{"manage bots, members may not", authz.ManageBots, open, true, true, false, false},
 		{"share channels with another space", authz.ShareChannels, everything, true, true, false, false},
+		{"add an emoji, members may", authz.AddEmoji, everything, true, true, true, false},
+		{"add an emoji, members may not", authz.AddEmoji, open, true, true, false, false},
 		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {
@@ -368,5 +370,35 @@ func TestNoBotSharesAChannel(t *testing.T) {
 	bot := authz.Member{Role: authz.RoleAdmin, Bot: true}
 	if bot.Can(authz.ShareChannels, authz.Settings{}) {
 		t.Fatal("a bot may share a channel")
+	}
+}
+
+// Whoever added an emoji removes it, whatever the space allows its members now, and owners and admins remove every
+// emoji; a guest and a bot remove none (docs/specification.md 3.28).
+func TestRemovingAnEmoji(t *testing.T) {
+	mia := member(authz.RoleMember)
+	bot := mia
+	bot.Bot = true
+	cases := []struct {
+		name      string
+		who       authz.Member
+		createdBy uuid.UUID
+		want      bool
+	}{
+		{"an owner, an emoji of somebody else", member(authz.RoleOwner), uuid.New(), true},
+		{"an admin, an emoji of somebody else", member(authz.RoleAdmin), uuid.New(), true},
+		{"a member, their own emoji", mia, mia.ID, true},
+		{"a member, an emoji of somebody else", mia, uuid.New(), false},
+		{"a guest who added it as a member", authz.Member{ID: mia.ID, Role: authz.RoleGuest}, mia.ID, false},
+		{"a bot, an emoji it is named for", bot, bot.ID, false},
+	}
+	for _, tc := range cases {
+		if got := tc.who.CanRemoveEmoji(tc.createdBy); got != tc.want {
+			t.Errorf("%s: allowed = %t, want %t", tc.name, got, tc.want)
+		}
+	}
+	// A bot adds none either, whatever the space allows its members.
+	if bot.Can(authz.AddEmoji, authz.Settings{MembersMayAddEmoji: true}) {
+		t.Error("a bot may add an emoji")
 	}
 }

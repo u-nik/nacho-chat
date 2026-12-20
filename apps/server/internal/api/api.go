@@ -32,8 +32,8 @@ const csrfHeader = "X-Nacho-Csrf"
 
 // maxBodyBytes bounds the body of a request. The generated code reads a body before the session is
 // checked, so this bound is what keeps a stranger from making the server read without end. Only the answers
-// to a form may be larger (largerBodies); a longer body cannot be read and is answered as invalid_request,
-// also a workflow whose steps together are larger.
+// to a form and the file of a workflow may be larger (largerBodies); a longer body cannot be read and is answered
+// as invalid_request, also a workflow whose steps together are larger.
 const maxBodyBytes = 64 << 10
 
 // maxAnswersBytes bounds a body that carries the answers to a form: chat.MaxFormFields answers of up to
@@ -41,10 +41,15 @@ const maxBodyBytes = 64 << 10
 // around them.
 const maxAnswersBytes = chat.MaxFormFields*chat.MaxFormLongTextLength*4 + 16<<10
 
+// maxWorkflowFileBytes bounds a body that carries the file of a workflow as a string (WorkflowSource.file): a JSON file
+// written as a string takes two bytes at the most for each of its own, for a quote, a backslash, a line break or a tab,
+// with room for the rest of the request.
+const maxWorkflowFileBytes = workflows.MaxFileBytes*2 + 16<<10
+
 // largerBodies lists the routes whose body may be larger than maxBodyBytes, by the pattern they are mounted
 // under. A picture instead of JSON is read by the operation itself, after the session is checked; one byte
 // more than a picture may have lets it tell a picture that is too large from one that just fits. The answers
-// to a form are JSON that, within the limits of a form, can be larger.
+// to a form and the file a workflow is made from are JSON that, within their limits, can be larger.
 var largerBodies = map[string]int64{
 	"PUT /api/v1/account/avatar":                                                                    pictures.MaxBytes + 1,
 	"PUT /api/v1/spaces/{spaceId}/icon":                                                             pictures.MaxBytes + 1,
@@ -52,6 +57,8 @@ var largerBodies = map[string]int64{
 	"PUT /api/v1/spaces/{spaceId}/bots/{botId}/picture":                                             pictures.MaxBytes + 1,
 	"POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/submissions": maxAnswersBytes,
 	"POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs":                    maxAnswersBytes,
+	"POST /api/v1/spaces/{spaceId}/workflows":                                                       maxWorkflowFileBytes,
+	"POST /api/v1/spaces/{spaceId}/emoji":                                                           pictures.EmojiBytes + 1,
 }
 
 func limitBody(next http.Handler) http.Handler {
@@ -120,6 +127,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeleteMemberAvatar":             ratelimit.Pictures,
 	"PutBotPicture":                  ratelimit.Pictures,
 	"DeleteBotPicture":               ratelimit.Pictures,
+	"CreateCustomEmoji":              ratelimit.Pictures,
+	"DeleteCustomEmoji":              ratelimit.Pictures,
 	"PutNotificationLevel":           ratelimit.Notifications,
 	"PutPushSubscription":            ratelimit.Notifications,
 	"DeletePushSubscription":         ratelimit.Notifications,

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   assignableRoles,
+  canAddEmoji,
   canAddToChannel,
   canCreateChannel,
   canCreateGroup,
@@ -21,6 +22,7 @@ import {
   canMentionChannel,
   canMentionGroup,
   canReadAuditLog,
+  canRemoveEmoji,
   canRemoveFile,
   canRenameChannel,
   canShareChannels,
@@ -365,4 +367,24 @@ test("the member list offers nothing on somebody of another space, not even to a
 
 test("owners and admins share channels with other spaces, as the server's ShareChannels says", () => {
   assert.deepEqual(ANY_ROLE.map(canShareChannels), [true, true, false, false, false]);
+});
+
+test("owners and admins add emoji, members while the space allows it; whoever added one removes it, a guest none", () => {
+  const off = { membersMayAddEmoji: false };
+  assert.deepEqual(
+    ["owner", "admin", "member", "guest"].map((role) => canAddEmoji(role, { membersMayAddEmoji: true })),
+    [true, true, true, false],
+  );
+  assert.deepEqual(
+    ["owner", "admin", "member", "guest"].map((role) => canAddEmoji(role, off)),
+    [true, true, false, false],
+  );
+  // A pod of the previous release does not name the switch: it is on by default.
+  assert.equal(canAddEmoji("member", {}), true);
+  for (const role of ["owner", "admin"]) {
+    assert.equal(canRemoveEmoji({ memberId: "me", role }, "someone"), true, role);
+  }
+  assert.equal(canRemoveEmoji({ memberId: "me", role: "member" }, "me"), true);
+  assert.equal(canRemoveEmoji({ memberId: "me", role: "member" }, "someone"), false);
+  assert.equal(canRemoveEmoji({ memberId: "me", role: "guest" }, "me"), false);
 });
