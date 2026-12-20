@@ -327,6 +327,17 @@ test("a name with a character the field stands for names with stays a name when 
     $setLink("https://x.example/a\uFDD0");
   });
   assert.equal(fieldOf(linked, plain).text, "Wow! see [#3](https://x.example/a\uFFFD) & [x] stuff");
+  // A name in a code fence's info string, placed by the text field or a paste, is text there and stays as written.
+  const info = newEditor();
+  const kept = loadField(info, "```js @Anna Smith\nx\n```\n\n__kept__", [{ ...ANNA, at: 6 }]);
+  edit(info, () => {
+    $getRoot().selectEnd();
+    $getSelection().insertText("!");
+  });
+  assert.deepEqual(fieldOf(info, kept), {
+    text: "```js @Anna Smith\nx\n```\n\n**kept**!",
+    ranges: [{ ...ANNA, at: 6 }],
+  });
   // And the language of a code block.
   const fenced = newEditor();
   const before = loadField(fenced, "```js\nx\n```\n\nsee #3", []);

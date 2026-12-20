@@ -3,8 +3,7 @@ import { type MentionPick, pickText } from "../mentions.ts";
 // The characters the field stands for names with (U+FDD0 to U+FDEF, read.ts), which no text needs.
 const MARK_CHAR = /[\uFDD0-\uFDEF]/gu;
 
-// Text that comes into the editor from elsewhere, and a name the editor holds as text: characters a mark is made of
-// become replacement characters, as reading the stored text makes them.
+// Text from elsewhere and a name held as text: mark characters become U+FFFD, as reading the stored text makes them.
 export function withoutMarks(text: string): string {
   return text.replace(MARK_CHAR, "\uFFFD");
 }

@@ -341,7 +341,8 @@ class Reader {
         return [
           {
             type: "code",
-            language: [node.lang, node.meta].filter(Boolean).join(" "),
+            // A name in the info string is text there too.
+            language: this.plain([node.lang, node.meta].filter(Boolean).join(" ")),
             text: this.plain(node.value ?? ""),
           },
         ];
