@@ -156,6 +156,9 @@ test("whoever loses the channel loses the call in it", async ({ page, newSession
   guard.allowStatus(404, MESSAGES_PATH);
   // A track of Ben's still on its way reaches Anna after he is out; livekit-client drops it with a console error.
   guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
+  // The media server closes Ben's data channels before his client has handled the leave; livekit-client logs errors.
+  guard.allowConsole(/^DataChannel error on \w+: User-Initiated Abort/);
+  guard.allowConsole(/^publisher data channel '\w+' closed unexpectedly/);
   await removeFromChannel(page, channel, bensId);
   await expect(bensPage.getByTestId("toast-call-end-removed")).toBeVisible(MEDIA);
   await expect(bensPage.getByTestId("call-stage")).toHaveCount(0);
