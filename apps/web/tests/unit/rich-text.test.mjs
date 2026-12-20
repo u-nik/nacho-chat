@@ -277,6 +277,24 @@ test("a line that reads otherwise however it is written leaves every other part 
   const open = readField("see __this__:\n\n```\nnpm install", []);
   const closed = writeField([...open.blocks, EMPTY_LINE, line], open.source).text;
   assert.ok(closed.startsWith("see __this__:\n\n```\nnpm install\n```\n\n"), closed);
+  // A new part beside it that reads back only escaped further is escaped further, though it differs no less otherwise.
+  const listed = readField("__Note__\n\n- one", []);
+  const at = listed.blocks.findIndex((block) => block.type === "list");
+  const list = listed.blocks[at];
+  const items = [...list.items, { children: line.children, list: null }, { children: glued.children, list: null }];
+  const added = listed.blocks.map((block, index) => (index === at ? { ...list, items } : block));
+  const items3 = writeField(added, listed.source).text;
+  assert.ok(items3.startsWith("__Note__\n\n- one\n- "), items3);
+  assert.ok(items3.endsWith("\n- <https://x.example>**\\!**"), items3);
+});
+
+test("a list in a text too long for the parser is written as in the first pass: no text written reads back", () => {
+  // Every line differs from what it reads back as, the list too.
+  const count = Math.ceil(MARKDOWN_LENGTH_MAX / 4) + 10;
+  const lines = Array.from({ length: count }, () => lineOf(run("x", ITALIC)));
+  const list = { type: "list", ordered: false, start: 1, spread: false, items: [{ children: [run("y")], list: null }] };
+  const { text } = writeField([...lines, EMPTY_LINE, list], null);
+  assert.equal(text, `${Array.from({ length: count }, () => "*x*").join("\n")}\n\n- y`);
 });
 
 test("an address in the text of a link is escaped like any other text: it links nothing there", () => {
