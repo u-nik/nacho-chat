@@ -157,11 +157,11 @@ class Reader {
     this.picks = picks;
   }
 
-  // Text in code and addresses shows names as text.
+  // Text in code and addresses shows names as text, as the editor holds text (`withoutMarks`).
   private plain(value: string): string {
     return value.replace(MARK_LEFT, (_, digits: string) => {
       const pick = this.picks[indexOf(digits)];
-      return pick === undefined ? "" : pickText(pick);
+      return pick === undefined ? "" : withoutMarks(pickText(pick));
     });
   }
 
@@ -230,7 +230,11 @@ class Reader {
               children.push(
                 inline.type === "text"
                   ? inline
-                  : { type: "text", text: inline.type === "mention" ? pickText(inline.pick) : "", format },
+                  : {
+                      type: "text",
+                      text: inline.type === "mention" ? withoutMarks(pickText(inline.pick)) : "",
+                      format,
+                    },
               );
             }
           }

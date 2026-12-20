@@ -29,16 +29,20 @@ const ANNA_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a91";
 const BO_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a92";
 const DESIGN_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a93";
 const GENERAL_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a94";
+const EVE_ID = "0190a3f2-7c1e-7d4a-9b2f-3e5d6c7b8a95";
 const ANNA = { kind: "member", id: ANNA_ID, name: "Anna Smith" };
 const MEMBERS = [
   { id: ANNA_ID, name: "Anna Smith" },
   { id: BO_ID, name: "Bo" },
+  // A character the rich-text field stands for names with (U+FDD0), which the server does not refuse in a name.
+  { id: EVE_ID, name: "Eve\uFDD0" },
 ];
 const GROUPS = [{ id: DESIGN_ID, handle: "design" }];
 const channelName = (id) => (id === GENERAL_ID ? "general" : null);
 
 const M = `<@${ANNA_ID}>`;
 const M2 = `<@${BO_ID}>`;
+const M3 = `<@${EVE_ID}>`;
 const G = `<@&${DESIGN_ID}>`;
 const C = `<#${GENERAL_ID}>`;
 
@@ -80,6 +84,8 @@ const CORPUS = [
   ["bare url", "go to https://example.com/x?y=1 now"],
   ["mention", `hi ${M}, look`],
   ["two mentions", `${M} and ${M2}`],
+  ["a name with a noncharacter", `hi ${M3}, look`],
+  ["a name with a noncharacter in the text of a link", `[see ${M3}](https://x.example)`],
   ["group and broadcast", `${G} <@channel> <@here>`],
   ["channel", `moved to ${C}`],
   ["emoji", "nice 👍🏽 ❤️ 🇩🇪"],
@@ -294,6 +300,17 @@ test("a name with a character the field stands for names with stays a name when 
   const { text, ranges } = writeField(blocks, null);
   assert.equal(text, "@Eve\uFDD0 hi");
   assert.equal(fingerprint(readField(text, ranges).blocks), fingerprint(blocks));
+  // In code it is text, as the editor holds it: the code is unchanged when something else changes.
+  const editor = newEditor();
+  const source = loadField(editor, "~~~\n@Eve\uFDD0\n~~~\n\n__kept__", [{ ...eve, at: 4 }]);
+  edit(editor, () => {
+    $getRoot().selectEnd();
+    $getSelection().insertText("!");
+  });
+  assert.deepEqual(fieldOf(editor, source), {
+    text: "~~~\n@Eve\uFDD0\n~~~\n\n**kept**!",
+    ranges: [{ ...eve, at: 4 }],
+  });
 });
 
 test("a list in a text too long for the parser is written at once: no text written reads back", () => {
@@ -310,7 +327,8 @@ test("a list in a text too long for the parser is written at once: no text writt
 });
 
 test("two lines that read otherwise however they are written, far apart, are compared at the cost of the text", () => {
-  // Between them the blocks agree: a comparison of every block with every other once took seconds here.
+  // Between them the blocks agree: a comparison of every block with every other once took seconds here. Four times the
+  // blocks take about four times as long, not sixteen, whatever the speed of the machine.
   const design = { kind: "group", id: DESIGN_ID, name: "design" };
   const line = () =>
     lineOf(
@@ -319,12 +337,21 @@ test("two lines that read otherwise however they are written, far apart, are com
       { type: "mention", pick: design, format: STRIKETHROUGH },
       run("a", BOLD | STRIKETHROUGH),
     );
-  const empty = Array.from({ length: MARKDOWN_LENGTH_MAX - 1000 }, () => EMPTY_LINE);
-  const started = performance.now();
-  const { text } = writeField([line(), ...empty, line()], null);
-  const took = performance.now() - started;
-  assert.equal(text.split("\n").length, empty.length + 2);
-  assert.ok(took < 1_500, `${Math.round(took)} ms`);
+  const apart = (count) => [line(), ...Array.from({ length: count }, () => EMPTY_LINE), line()];
+  const fastest = (blocks) => {
+    let least = Number.POSITIVE_INFINITY;
+    for (let round = 0; round < 5; round += 1) {
+      const started = performance.now();
+      writeField(blocks, null);
+      least = Math.min(least, performance.now() - started);
+    }
+    return least;
+  };
+  const count = MARKDOWN_LENGTH_MAX - 1000;
+  assert.equal(writeField(apart(count), null).text.split("\n").length, count + 2);
+  const all = fastest(apart(count));
+  const quarter = fastest(apart(count / 4));
+  assert.ok(all < 8 * quarter && all < 10_000, `${Math.round(all)} ms, a quarter of it ${Math.round(quarter)} ms`);
 });
 
 test("a text that fits the parser's limit as it is loaded is read back, whatever the names were numbered when written", () => {
