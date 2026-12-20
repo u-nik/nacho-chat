@@ -5989,7 +5989,11 @@ export interface components {
              *     the answers of a pod of an earlier release.
              */
             shared?: components["schemas"]["ConversationShare"] | null;
-            /** Format: date-time */
+            /**
+             * Format: date-time
+             * @description When the conversation was created; for the copy of a shared channel, when this Space accepted the
+             *     invitation. Clients show it with `createdBy` at the start of a channel.
+             */
             createdAt: string;
         };
         /**

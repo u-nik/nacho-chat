@@ -2714,7 +2714,10 @@ type CommandRun struct {
 // Conversation defines model for Conversation.
 type Conversation struct {
 	ArchivedAt *time.Time `json:"archivedAt"`
-	CreatedAt  time.Time  `json:"createdAt"`
+
+	// CreatedAt When the conversation was created; for the copy of a shared channel, when this Space accepted the
+	// invitation. Clients show it with `createdBy` at the start of a channel.
+	CreatedAt time.Time `json:"createdAt"`
 
 	// CreatedBy Member ID; empty for the main channel of a Space that predates channels.
 	CreatedBy   *openapi_types.UUID `json:"createdBy"`
