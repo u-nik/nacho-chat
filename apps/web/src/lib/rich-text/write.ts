@@ -45,24 +45,47 @@ type Escaping = "careful" | "full";
 
 const ESCALATION: Record<Escaping, readonly Escaping[]> = { careful: ["careful", "full"], full: ["full"] };
 
-// What a pass keeps as the read text spelled it: every part that has not changed, or of those only the parts that meet
-// the same parts as in the read text.
-type Kept = "all" | "joints";
+// What a pass keeps as the read text spelled it: every part that has not changed; of those only the parts that meet the
+// same parts as in the read text; nothing.
+type Kept = "all" | "joints" | "none";
+
+interface Pass {
+  from: Escaping;
+  checking: boolean;
+  kept: Kept;
+}
 
 // How the whole text is written, one pass after another until it reads back as it is: first without reading each part
 // written anew on its own (while a person types, the whole text is read once), then reading each one and escaping more
 // where it does not read back, then with every sign escaped in every part written anew. An unchanged part can read
 // otherwise next to a new neighbour (a code fence the text left open, code indented after a list): then the parts at
-// each joint the read text did not have are written anew. If no pass reads back, the one marked `stands` does: it keeps
-// every unchanged part and escapes each part written anew only as far as that part needs, so what reads otherwise is
-// in that part alone.
-const PASSES: readonly { from: Escaping; checking: boolean; kept: Kept; stands?: true }[] = [
+// each joint the read text did not have are written anew, at last every part. Where nothing reads back, `writeField`
+// takes the text whose blocks differ least from the editor's, of two the one that keeps more of the read text.
+const PASSES: readonly Pass[] = [
   { from: "careful", checking: false, kept: "all" },
-  { from: "careful", checking: true, kept: "all", stands: true },
+  { from: "careful", checking: true, kept: "all" },
   { from: "full", checking: true, kept: "all" },
   { from: "careful", checking: true, kept: "joints" },
   { from: "full", checking: true, kept: "joints" },
+  { from: "careful", checking: true, kept: "none" },
+  { from: "full", checking: true, kept: "none" },
 ];
+
+// How many blocks read back differ from the ones wanted: those of either that are not in their longest common sequence.
+function differing(read: readonly Block[], wanted: readonly Block[]): number {
+  const left = wanted.map((block) => fingerprint([block]));
+  const right = read.map((block) => fingerprint([block]));
+  const width = right.length + 1;
+  // common[i * width + j]: how long the common sequence of left[i..] and right[j..] is.
+  const common = new Array<number>((left.length + 1) * width).fill(0);
+  const at = (i: number, j: number): number => common[i * width + j] ?? 0;
+  for (let i = left.length - 1; i >= 0; i -= 1) {
+    for (let j = right.length - 1; j >= 0; j -= 1) {
+      common[i * width + j] = left[i] === right[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  return left.length + right.length - 2 * at(0, 0);
+}
 
 const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
 
@@ -379,7 +402,7 @@ class Writer {
   private readonly checking: boolean;
   private readonly kept: Kept;
 
-  constructor(spellings: Map<string, SourcePart[]> | null, { checking, kept }: { checking: boolean; kept: Kept }) {
+  constructor(spellings: Map<string, SourcePart[]> | null, { checking, kept }: Pass) {
     this.spellings = spellings;
     this.checking = checking;
     this.kept = kept;
@@ -663,7 +686,7 @@ class Writer {
     let paragraph: Block[] = [];
     let paragraphGap = 0;
     const add = (part: Block[], before: number): void => {
-      parts.push({ blocks: part, gap: before, spelling: this.spelling(part) });
+      parts.push({ blocks: part, gap: before, spelling: this.kept === "none" ? null : this.spelling(part) });
     };
     const flush = (): void => {
       if (paragraph.length > 0) {
@@ -812,17 +835,20 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   if (plain !== null && plain.marked.length > MARKDOWN_LENGTH_MAX) {
     return unmark(plain.marked, plain.picks);
   }
-  // What stands if no pass reads back: the text of the pass marked so, which every run through all passes writes.
-  let stands = { marked: "", picks: [] as MentionPick[] };
+  // Where no pass reads back, the text of the first pass whose blocks differ least.
+  let best: { marked: string; picks: MentionPick[]; differing: number } | null = null;
   for (const pass of PASSES) {
     const writer = new Writer(source?.parts ?? null, pass);
-    const written = { marked: writer.document(normal, pass.from), picks: writer.picks };
-    if (fingerprint(readMarked(written.marked, written.picks).blocks) === whole) {
-      return unmark(written.marked, written.picks);
+    const marked = writer.document(normal, pass.from);
+    const read = readMarked(marked, writer.picks).blocks;
+    if (fingerprint(read) === whole) {
+      return unmark(marked, writer.picks);
     }
-    if (pass.stands === true) {
-      stands = written;
+    const count = differing(read, normal);
+    if (best === null || count < best.differing) {
+      best = { marked, picks: writer.picks, differing: count };
     }
   }
-  return unmark(stands.marked, stands.picks);
+  // `PASSES` is never empty: some pass has written the text.
+  return best === null ? { text: "", ranges: [] } : unmark(best.marked, best.picks);
 }

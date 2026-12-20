@@ -232,6 +232,19 @@ test("an unchanged part that reads otherwise next to a new neighbour is written 
         ),
       "__Note__\n\nsee:\n\n- Run this:\n\n```\nnpm install\n```",
     ],
+    // What stood before the first part is gone: `3) x` after code was a paragraph, alone it is a list.
+    ["    code\n3) x\n\n__kept__", (blocks) => blocks.slice(1), "3\\) x\n\n__kept__"],
+    // An empty line after a code fence the text left open.
+    ["Run:\n\n```sh\nnpm install", (blocks) => [...blocks, EMPTY_LINE], "Run:\n\n```sh\nnpm install\n```\n"],
+    // Inside a quote written anew, parts kept as the read text spelled them meet anew too.
+    [
+      "Run this:\n\n    npm install\n\nand later again:\n\n    npm install",
+      (blocks) => [
+        { type: "quote", children: [item("Run this:"), blocks.find((block) => block.type === "code")] },
+        lineOf(run("and later again:")),
+      ],
+      "> - Run this:\n>\n> ```\n> npm install\n> ```\n\nand later again:",
+    ],
   ];
   for (const [stored, change, expected] of cases) {
     const { blocks, source } = readField(stored, []);
@@ -255,6 +268,15 @@ test("a line that reads otherwise however it is written leaves every other part 
   );
   const { text } = writeField([...blocks, EMPTY_LINE, line], source);
   assert.ok(text.startsWith(`${stored}\n\n`), text);
+  // In the same paragraph, the other lines are escaped only as far as each needs.
+  const [first, ...rest] = blocks;
+  const glued = lineOf(run("https://x.example"), run("!", BOLD));
+  const paragraph = writeField([first, glued, line, ...rest], source).text;
+  assert.ok(paragraph.startsWith("**Note**: see #1!\n<https://x.example>**\\!**\n~~"), paragraph);
+  // A code fence left open before it is closed, so that the line does not become code.
+  const open = readField("see __this__:\n\n```\nnpm install", []);
+  const closed = writeField([...open.blocks, EMPTY_LINE, line], open.source).text;
+  assert.ok(closed.startsWith("see __this__:\n\n```\nnpm install\n```\n\n"), closed);
 });
 
 test("an address in the text of a link is escaped like any other text: it links nothing there", () => {
