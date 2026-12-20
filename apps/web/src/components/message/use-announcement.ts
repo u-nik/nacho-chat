@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ANNOUNCEMENT_LENGTH } from "@/constants/chat";
+import { withEmojiNames } from "@/lib/custom-emoji";
 import { memberLabel } from "@/lib/members";
 import { arrivedSince, summarize } from "@/lib/messages";
 import { useMessages } from "@/messages";
@@ -38,7 +39,7 @@ export function useAnnouncement(
           // A message without text carries files: the announcement then says how many.
           arrived.body === ""
             ? texts.files.count(arrived.attachments.length)
-            : summarize(arrived.body, ANNOUNCEMENT_LENGTH),
+            : summarize(withEmojiNames(arrived.body, arrived.customEmoji ?? []), ANNOUNCEMENT_LENGTH),
         ),
       });
     }

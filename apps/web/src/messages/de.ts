@@ -132,6 +132,22 @@ export const de = {
   notifications: {
     region: "Benachrichtigungen",
   },
+  // Im Browser: die Bestätigung, mit der die Desktop-App die Anmeldung dieses Browsers übernimmt (/app-sign-in).
+  appSignIn: {
+    title: "In der App anmelden",
+    question: (email: string) => `Die Nacho-App möchte sich als ${email} anmelden.`,
+    hint: "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
+    changed:
+      "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer sich die App anmeldet, und bestätige noch einmal.",
+    confirm: "In der App anmelden",
+    cancel: "Abbrechen",
+    signedOut: "Du bist in diesem Browser nicht angemeldet.",
+    signIn: "Anmelden",
+    done: "Dein Browser fragt gleich, ob er die App öffnen darf. Danach geht es in der App weiter.",
+    open: "App öffnen",
+    stay: "Im Browser weiter",
+    invalid: "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal.",
+  },
   signedOut: {
     title: "Du bist abgemeldet",
     text: "Deine Sitzung ist in allen Tabs dieses Browsers beendet.",
@@ -170,6 +186,7 @@ export const de = {
     channel_shared:
       "Dieser Channel ist mit einem anderen Space geteilt. Solange das gilt, wird er weder archiviert noch Standard- oder Hauptchannel.",
     group_handle_taken: "Eine Gruppe mit diesem Handle gibt es schon.",
+    emoji_name_taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
     command_failed:
       "Das System hinter diesem Command hat keine brauchbare Antwort gegeben. Versuch es später noch einmal oder frag, wer den Command eingerichtet hat.",
     command_name_taken: "Einen Command mit diesem Namen gibt es schon.",
@@ -239,6 +256,7 @@ export const de = {
     workflows: "Die Workflows dieses Space verwalten nur Owner und Admins.",
     auditLog: "Das Audit-Protokoll eines Space lesen nur Owner.",
     sharedChannels: "Die geteilten Channels eines Space verwalten nur Owner und Admins.",
+    emoji: "Gäste verwenden die Emoji eines Space, verwalten sie aber nicht.",
   },
   loading: "Wird geladen …",
   discard: {
@@ -353,6 +371,7 @@ export const de = {
       colors: "Deine Farben in diesem Space",
       members: "Mitglieder",
       groups: "Gruppen",
+      emoji: "Emoji",
       invitations: "Einladungen",
       integrations: "Integrationen",
       workflows: "Workflows",
@@ -772,6 +791,17 @@ export const de = {
     search: "Emoji suchen",
     none: "Kein Emoji gefunden.",
     loading: "Emoji werden geladen …",
+    // The picker's tabs where the emoji of the Space can be picked as well (3.28).
+    tabs: {
+      unicode: "Emoji",
+      space: "Dieser Space",
+    },
+    space: {
+      search: "Emoji dieses Space suchen",
+      loading: "Emoji dieses Space werden geladen …",
+      none: "Kein Emoji dieses Space gefunden.",
+      empty: "Dieser Space hat noch keine eigenen Emoji.",
+    },
     groups: {
       0: "Smileys und Emotionen",
       1: "Menschen und Körper",
@@ -1054,6 +1084,8 @@ export const de = {
       // Shown with a dot between them, which screen readers leave out.
       commandBot: (description: string, bot: string) =>
         description === "" ? [`Antwortet als ${bot}`] : [description, `antwortet als ${bot}`],
+      // Next to an emoji of the Space in the list after `:`.
+      spaceEmoji: "Dieser Space",
     },
     command: {
       onlyYou: "Nur du siehst das.",
@@ -1295,6 +1327,61 @@ export const de = {
       },
     },
   },
+  customEmoji: {
+    title: "Emoji",
+    description: "Die eigenen Emoji dieses Space: Alle hier verwenden sie in Nachrichten und als Reaktion, mit :name:.",
+    list: "Emoji dieses Space",
+    empty: "Dieser Space hat noch keine eigenen Emoji.",
+    add: {
+      open: "Emoji hinzufügen",
+      title: "Emoji hinzufügen",
+      description: "Ein Bild und ein Name, unter dem es alle in diesem Space verwenden.",
+      picture: "Bild",
+      choose: "Bild auswählen",
+      change: "Anderes Bild",
+      preparing: "Wird gelesen …",
+      previewAlt: "Vorschau des Emoji",
+      pictureHint: (side: number) =>
+        `PNG, JPEG, GIF oder WebP. Nacho verkleinert es auf höchstens ${side} × ${side} Pixel; von einer Animation bleibt das erste Bild.`,
+      imageErrors: {
+        required: "Bitte wähle ein Bild aus.",
+        unreadable: "Diese Datei lässt sich nicht als Bild lesen.",
+        too_short: "Dieses Bild wird nicht angenommen.",
+        too_long: "Dieses Bild ist zu groß.",
+        invalid: "Dieses Bild wird nicht angenommen.",
+        reserved: "Dieses Bild wird nicht angenommen.",
+        not_allowed: "Dieses Bild wird nicht angenommen.",
+      } satisfies Record<FieldErrorCode | "unreadable", string>,
+      name: "Name",
+      nameHint: (max: number) =>
+        `Kleinbuchstaben, Ziffern, - und _, 2 bis ${max} Zeichen. In Nachrichten steht das Emoji als :name:.`,
+      namePlaceholder: "z. B. party_parrot",
+      nameErrors: (max: number) =>
+        ({
+          required: "Bitte gib einen Namen ein.",
+          too_short: "Mindestens 2 Zeichen.",
+          too_long: `Höchstens ${max} Zeichen.`,
+          invalid: "Nur Kleinbuchstaben, Ziffern, - und _.",
+          reserved: "Dieser Name ist reserviert.",
+          not_allowed: "Dieser Name ist nicht erlaubt.",
+          taken: "Ein Emoji mit diesem Namen gibt es in diesem Space schon.",
+        }) satisfies Record<FieldErrorCode | "taken", string>,
+      submit: "Hinzufügen",
+      submitting: "Wird hinzugefügt …",
+      added: (name: string) => `:${name}: wurde hinzugefügt`,
+      limitReached: (max: number) => `Ein Space hat höchstens ${max} Emoji. Entferne zuerst ein anderes.`,
+    },
+    remove: {
+      open: (name: string) => `:${name}: entfernen`,
+      confirm: {
+        title: (name: string) => `:${name}: entfernen?`,
+        text: "Der Name ist danach wieder frei. Nachrichten und Reaktionen, die das Emoji schon verwenden, zeigen es weiterhin; neue können es nicht mehr verwenden.",
+        confirm: "Emoji entfernen",
+      },
+      done: (name: string) => `:${name}: wurde entfernt`,
+      failed: "Das Emoji wurde nicht entfernt",
+    },
+  },
   groups: {
     title: "Gruppen",
     description: "Eine Gruppe erwähnt mit einem Namen alle, die zu ihr gehören.",
@@ -1500,6 +1587,10 @@ export const de = {
         label: "Mitglieder dürfen Gruppen anlegen",
         hint: "Sie verwalten dann die Gruppen, die sie angelegt haben. Sonst legen nur Owner und Admins Gruppen an.",
       },
+      membersMayAddEmoji: {
+        label: "Mitglieder dürfen Emoji hinzufügen",
+        hint: "Sonst fügen nur Owner und Admins Emoji hinzu. Wer ein Emoji hinzugefügt hat, entfernt es in jedem Fall wieder.",
+      },
       linkPreviews: {
         label: "Vorschauen für Links",
         hint: "Nacho ruft die Seite hinter den ersten drei Links einer Nachricht auf und zeigt Titel, Beschreibung und Bild darunter.",
@@ -1527,6 +1618,11 @@ export const de = {
       languages: { de: "Deutsch", en: "Englisch" } satisfies Record<SearchLanguage, string>,
     },
     saved: "Einstellungen gespeichert",
+    emoji: {
+      title: "Emoji",
+      text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Ob Mitglieder Emoji hinzufügen dürfen, stellst du oben bei den Rechten ein.",
+      open: "Emoji verwalten",
+    },
     auditLog: {
       title: "Audit-Protokoll",
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
@@ -1581,6 +1677,7 @@ export const de = {
         content: "Nachrichten und Dateien",
         integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Workflows",
+        emoji: "Emoji",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1591,6 +1688,7 @@ export const de = {
         content: "Alles zu Nachrichten und Dateien",
         integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Alles zu Workflows",
+        emoji: "Alles zu Emoji",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1645,6 +1743,8 @@ export const de = {
         "workflow.deactivated": "Workflow in einem Channel ausgeschaltet",
         "workflow.reissued": "Neues Secret eines Workflows",
         "workflow.address_reissued": "Workflow-Adresse ersetzt",
+        "emoji.created": "Emoji hinzugefügt",
+        "emoji.removed": "Emoji entfernt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -1684,6 +1784,7 @@ export const de = {
       "settings.membersMayCreateChannels": "Mitglieder dürfen Channels anlegen",
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
       "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
+      "settings.membersMayAddEmoji": "Mitglieder dürfen Emoji hinzufügen",
       "settings.membersMayManageBots": "Mitglieder dürfen Bots verwalten",
       picture: "Bild",
       "settings.linkPreviews": "Link-Vorschauen",
@@ -1814,8 +1915,14 @@ export const de = {
           ? `${actor} hat den Command /${command} geändert`
           : `${actor} hat den Command /${command} geändert: ${changed}`,
       "command.removed": ({ actor, command }) => `${actor} hat den Command /${command} entfernt`,
-      "workflow.created": ({ actor, target, bot }) =>
-        `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
+      "workflow.created": ({ actor, target, bot, source, workflow }) =>
+        source === "file"
+          ? `${actor} hat den Workflow ${target} aus einer Datei angelegt, der als ${bot} handelt`
+          : source === "copy"
+            ? `${actor} hat den Workflow ${target} als Kopie von ${workflow} angelegt, der als ${bot} handelt`
+            : source === "template"
+              ? `${actor} hat den Workflow ${target} aus einer Vorlage angelegt, der als ${bot} handelt`
+              : `${actor} hat den Workflow ${target} angelegt, der als ${bot} handelt`,
       "workflow.updated": ({ actor, target, changed }) =>
         changed === ""
           ? `${actor} hat den Workflow ${target} geändert`
@@ -1848,6 +1955,8 @@ export const de = {
       "subscription.reissued": ({ actor, target }) =>
         `${actor} hat einem Event-Abonnement von ${target} ein neues Secret gegeben`,
       "subscription.removed": ({ actor, target }) => `${actor} hat ein Event-Abonnement von ${target} entfernt`,
+      "emoji.created": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: hinzugefügt`,
+      "emoji.removed": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -2156,7 +2265,7 @@ export const de = {
       submitting: "Wird erzeugt …",
       limitReached: (max: number) => `Ein Bot hat höchstens ${max} gültige Tokens. Widerrufe zuerst eines.`,
       scope: {
-        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen",
+        "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
         "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
         "conversations:write":
@@ -2304,6 +2413,97 @@ export const de = {
       submitting: "Wird angelegt …",
       limitReached: (workflows: number, bots: number) =>
         `Eine Grenze ist erreicht: Ein Space hat höchstens ${workflows} Workflows und ${bots} Bots.`,
+      way: "Beginnen mit",
+      ways: { empty: "Leer", template: "Einer Vorlage", file: "Einer Datei" },
+      templates: "Vorlagen",
+      templatesPending: "Vorlagen werden geladen …",
+      chooseTemplate: "Wähle eine Vorlage.",
+      file: "Datei",
+      fileHint: (kilobytes: number) =>
+        `Ein Workflow, den ein Space von Nacho exportiert hat, höchstens ${kilobytes} KB. Er wird ein Entwurf; nichts läuft, bevor du ihn veröffentlichst.`,
+      fileReading: "Die Datei wird gelesen …",
+      pickFile: "Datei wählen",
+      pickAnother: "Andere Datei wählen",
+      chooseFile: "Wähle eine Datei.",
+      fileProblem: {
+        too_large: (kilobytes: number) => `Die Datei ist zu groß: höchstens ${kilobytes} KB.`,
+        not_json: "Die Datei ist kein Workflow: Sie ist kein JSON.",
+        format: "Die Datei ist kein Workflow von Nacho.",
+        later_version: "Die Datei stammt aus einer neueren Version von Nacho, die diese Installation noch nicht liest.",
+        version: "Die Datei nennt keine Version, die Nacho kennt.",
+        unreadable: "Die Datei ließ sich nicht lesen.",
+      },
+      refused: {
+        file: "Die Datei ist kein Workflow, den diese Installation lesen kann.",
+        tooLong: (kilobytes: number) =>
+          `Die Datei ist zu groß: höchstens ${kilobytes} KB, und der Workflow darin muss sich im Editor speichern lassen.`,
+        format: "Die Datei ist kein Workflow von Nacho.",
+        version: "Die Datei stammt aus einer neueren Version von Nacho, die diese Installation noch nicht liest.",
+        step: (type: string) => `Diese Installation kennt keinen Schritt der Art „${type}“.`,
+        trigger: (kind: string) => `Diese Installation kennt keinen Auslöser der Art „${kind}“.`,
+        field: (field: string) => `Die Datei enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
+        template: "Diese Vorlage gibt es hier nicht mehr. Wähle eine andere.",
+        copy: "Diesen Workflow gibt es nicht mehr.",
+        place: {
+          step: (position: number) => `Schritt ${position}`,
+          branch: (position: number) => `Zweig ${position}`,
+          otherwise: "Sonst",
+          separator: ", ",
+        },
+        draft: (field: string) => `Der Workflow enthält etwas, das diese Installation nicht annimmt (bei ${field}).`,
+        draftTooLong: "Der Workflow ist zu groß, um ihn im Editor zu speichern.",
+      },
+      preview: "Was die Datei tut",
+      starts: (trigger: string) => `Startet: ${trigger}`,
+      previewSteps: "Schritte",
+      noSteps: "Noch keine Schritte.",
+      tooManySteps: (max: number) =>
+        `Die Datei hat mehr Schritte, als ein Workflow haben darf (höchstens ${max}); hier stehen die ersten. Diese Installation nimmt sie nicht an.`,
+      unknownStep: (type: string) =>
+        type === "" ? "Ein Schritt, den Nacho nicht kennt" : `Ein Schritt der Art „${type}“`,
+      calls: (hosts: string) => `Ruft auf: ${hosts}`,
+      callsWarning:
+        "Ein Workflow von jemand anderem kann, was er liest, an dessen System schicken. Prüfe die Adressen, bevor du ihn veröffentlichst.",
+      sendsMessageText: "Schickt dabei den Text von Nachrichten mit.",
+    },
+    duplicate: {
+      title: "Workflow duplizieren",
+      description:
+        "Die Kopie ist ein Entwurf mit denselben Schritten, ohne die Channels, in denen das Original eingeschaltet ist, und mit einem eigenen Geheimnis.",
+      name: (name: string) => `${name} (Kopie)`,
+      submit: "Duplizieren und öffnen",
+      noMentionChannel:
+        "Das Original darf alle ansprechen. Die Kopie darf es nicht, denn nur wer @channel selbst verwenden darf, erlaubt es; Schritte mit @channel, @here oder großen Gruppen schlagen in ihr fehl.",
+    },
+    origin: {
+      file: "Aus einer Datei angelegt",
+      copy: "Eine Kopie",
+      template: "Aus einer Vorlage angelegt",
+    },
+    gaps: {
+      intro: "Wähle aus, was markiert ist, bevor du den Workflow veröffentlichst.",
+      publishTitle: "Trotzdem veröffentlichen?",
+      publishText: (count: number) =>
+        count === 1
+          ? "Oben steht noch eine Stelle, die anders ist als im Original. Prüfe sie, bevor der Workflow läuft."
+          : `Oben stehen noch ${count} Stellen, die anders sind als im Original. Prüfe sie, bevor der Workflow läuft.`,
+      list: "Was noch eine Wahl braucht",
+      channel: (step: string, name: string | null) =>
+        name === null ? `${step}: Wähle einen Channel.` : `${step}: Wähle einen Channel (im Original: #${name}).`,
+      member: (step: string, name: string | null) =>
+        name === null ? `${step}: Wähle eine Person.` : `${step}: Wähle eine Person (im Original: ${name}).`,
+      address: (step: string) => `${step}: Gib die Adresse ein.`,
+      text: (step: string, name: string | null) =>
+        name === null
+          ? `${step}: Der Text erwähnt jemanden, den es in diesem Space nicht gibt.`
+          : `${step}: Der Text erwähnte ${name}, der Name steht jetzt als Text da.`,
+    },
+    menu: {
+      label: (name: string) => `Mehr zu ${name}`,
+      duplicate: "Duplizieren",
+      export: "Exportieren",
+      exportFailed: "Der Workflow wurde nicht exportiert",
+      saveFirst: "Nimmt, was gespeichert ist: Speichere zuerst.",
     },
     editor: {
       title: "Workflow",
@@ -3303,7 +3503,7 @@ export const de = {
         "Wenn etwas 15 Minuten ungelesen bleibt und du nicht bei Nacho bist. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde.",
       sound: "Ton abspielen",
       soundHint:
-        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
+        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast, und in der Desktop-App. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
     },
     device: {
       title: "Dieser Browser",
@@ -3333,6 +3533,16 @@ export const de = {
         text: (app: string) =>
           `Benachrichtigungen kommen hier nur in der App auf dem Home-Bildschirm an. Tippe in Safari auf „Teilen“ und dann auf „Zum Home-Bildschirm“, öffne ${app} von dort und erlaube die Benachrichtigungen in der App.`,
       },
+    },
+    // In der Desktop-App: Sie zeigt Benachrichtigungen selbst, solange sie läuft, auch mit geschlossenem Fenster.
+    desktop: {
+      title: "Diese App",
+      text: "Die App zeigt Benachrichtigungen, solange sie läuft, auch wenn ihr Fenster geschlossen ist.",
+      access:
+        "Ob die App Benachrichtigungen zeigen darf, stellst du in den Einstellungen deines Systems ein. Ob Nacho dazu einen Ton spielt, wählst du oben mit „Ton abspielen“.",
+      // Wenn der Text einer Benachrichtigung gerade nicht zu bekommen ist.
+      unknownTitle: "Nacho",
+      unknownBody: "Es gibt Neues für dich.",
     },
     // Die Leiste über dem Inhalt, solange dieser Browser noch nicht gefragt wurde.
     prompt: {

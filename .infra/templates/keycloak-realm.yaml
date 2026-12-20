@@ -74,7 +74,8 @@ data:
     accessTokenLifespan: 300
     ssoSessionIdleTimeout: {{ .Values.keycloak.session.idleSeconds }}
     ssoSessionMaxLifespan: {{ .Values.keycloak.session.maxSeconds }}
-    # Several api pods renew the same session; a refresh token must therefore be valid more than once
+    # Several api pods renew the same session, and the session of the desktop app renews with a copy of the token of
+    # the browser's (docs/specification.md 5.3); a refresh token must therefore be valid more than once
     # (apps/server/internal/auth/sessions.go).
     revokeRefreshToken: false
 

@@ -36,8 +36,8 @@ const (
 	stopTimeout            = 30 * time.Second
 )
 
-// SessionCleanupArgs removes sessions whose refresh token has run out. Nothing accepts them any more; the
-// job only keeps the table small.
+// SessionCleanupArgs removes sessions whose refresh token has run out and the codes of an app's sign-in that
+// have run out. Nothing accepts them any more; the job only keeps the tables small.
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
@@ -58,6 +58,10 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	}
 	if removed > 0 {
 		slog.InfoContext(ctx, "expired sessions removed", "count", removed)
+	}
+	// The codes of an app's sign-in that nobody exchanged (docs/specification.md 5.3).
+	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
+		return fmt.Errorf("delete expired codes of the desktop sign-in: %w", err)
 	}
 	return nil
 }
@@ -227,6 +231,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
+	if err := river.AddWorkerSafely(workers, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
+		return nil, err
+	}
 	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants)); err != nil {
 		return nil, err
 	}
@@ -356,6 +363,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
 			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
 			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+			periodic(spaces.EmojiCleanupInterval, spaces.EmojiCleanupArgs{}),
 			periodic(spaces.GuestExpiryInterval, spaces.GuestExpiryArgs{}),
 			periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
 			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),

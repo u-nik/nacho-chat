@@ -12,6 +12,7 @@ import { LIMITS } from "@/constants/limits";
 import { STEP_TYPES } from "@/constants/workflows";
 import { publicConfig } from "@/lib/public-config";
 import { cn } from "@/lib/utils";
+import { holdsGap } from "@/lib/workflow-files";
 import { moveItem, newStep, offeredStepTypes, stepNotAllowed, variablesAt, webRequests } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowStep } from "@/types";
@@ -72,7 +73,7 @@ export function StepList({ steps, path, level, label, onChange, context }: StepL
               path={`${path}[${index}]`}
               level={level}
               context={context}
-              initiallyOpen={step.id === added}
+              initiallyOpen={step.id === added || holdsGap(context.gaps, `${path}[${index}]`)}
               onChange={(next) => onChange((list) => list.map((entry) => (entry.id === next.id ? next : entry)))}
               onEdit={(edit) => onChange((list) => list.map((entry) => (entry.id === step.id ? edit(entry) : entry)))}
               onMove={(offset) =>

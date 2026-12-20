@@ -14,6 +14,7 @@ import {
   steppedKey,
   stillMatching,
   suggestionKey,
+  withSpaceEmoji,
 } from "../../src/lib/suggestions.ts";
 
 const channel = (id, name, kind = "public", archivedAt = null) => ({ id, name, kind, archivedAt });
@@ -279,4 +280,27 @@ test("the @ list keeps a few places for groups however many members match", () =
     "broadcast:channel",
   ]);
   assert.deepEqual(keys(mentionSuggestions(members, [], broadcast, 8, 3)).length, 8);
+});
+
+test("after `:` the emoji of the space come first, with up to their share of the places, and go in as :name:", () => {
+  const space = [
+    { id: "e1", name: "party_parrot", imageUrl: "/e1" },
+    { id: "e2", name: "partyline", imageUrl: "/e2" },
+    { id: "e3", name: "a_party", imageUrl: "/e3" },
+    { id: "e4", name: "taco", imageUrl: "/e4" },
+  ];
+  const unicode = [
+    { kind: "emoji", emoji: "🎉", label: "party popper" },
+    { kind: "emoji", emoji: "🥳", label: "partying face" },
+  ];
+  const found = withSpaceEmoji(space, unicode, "party", 4, 2);
+  assert.deepEqual(
+    found.map((entry) => suggestionKey(entry)),
+    ["customEmoji:e1", "customEmoji:e2", "emoji:🎉", "emoji:🥳"],
+  );
+  assert.deepEqual(insertOf(found[0]), { text: ":party_parrot:", pick: null });
+  assert.deepEqual(
+    withSpaceEmoji(space, unicode, "taco", 8, 4).map((entry) => suggestionKey(entry)),
+    ["customEmoji:e4", "emoji:🎉", "emoji:🥳"],
+  );
 });

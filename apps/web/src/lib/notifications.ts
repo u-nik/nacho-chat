@@ -107,6 +107,37 @@ export function playsSound(verdict: WorkerVerdict, activated: boolean | undefine
   return verdict.shown && verdict.sound && activated !== false;
 }
 
+// What became of a question the page asks the server for a notification of the desktop app: the answer, no session,
+// gone, or no answer to go by.
+export type Asked<T> = { data: T } | { failed: "unauthenticated" | "not_found" | "other" };
+
+// The switches in the profile as they count for a notification of the desktop app, by the rules of the service worker
+// (public/sw.js, switches), which the app does without: as the server names them at this moment, since another device
+// may have changed them; if it does not answer, as the page knows them; without a session, none. A pod of an earlier
+// release does not name the sound: then it is off.
+export function desktopSwitches(
+  asked: Asked<{ notifications: { browser: boolean; sound?: boolean } }>,
+  known: { browser: boolean; sound?: boolean } | undefined,
+): { browser: boolean; sound: boolean } {
+  if ("data" in asked) {
+    return { browser: asked.data.notifications.browser, sound: asked.data.notifications.sound === true };
+  }
+  if (asked.failed === "unauthenticated" || known === undefined) {
+    return { browser: false, sound: false };
+  }
+  return { browser: known.browser, sound: known.sound === true };
+}
+
+// What the desktop app shows of a message (public/sw.js, decide): nothing for a message that is gone, or whose
+// conversation the person has left, and nothing once the session has ended; without its text (null) that there is
+// something.
+export function desktopNoticeText<T>(asked: Asked<T>): { show: false } | { show: true; text: T | null } {
+  if ("data" in asked) {
+    return { show: true, text: asked.data };
+  }
+  return asked.failed === "other" ? { show: true, text: null } : { show: false };
+}
+
 // What the number on the app's icon counts: the unread direct messages and mentions across all Spaces. The page and the
 // service worker (public/sw.js, BADGE_KINDS) ask the list of unread notifications for these kinds only.
 export const BADGE_KINDS = ["direct", "mention"] as const satisfies readonly NotificationKind[];

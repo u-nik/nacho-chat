@@ -226,20 +226,5 @@ func channelNames(ctx context.Context, scope *tenant.Scope, body string) (map[uu
 			ids = append(ids, id)
 		}
 	}
-	names := map[uuid.UUID]string{}
-	if len(ids) == 0 {
-		return names, nil
-	}
-	rows, err := scope.Queries.ListVisibleChannelNames(ctx, dbgen.ListVisibleChannelNamesParams{
-		SpaceID: scope.Space.ID, Ids: ids, MemberID: scope.Member.ID, SeesPublic: scope.Member.SeesWholeSpace(),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("load names of channels: %w", err)
-	}
-	for _, row := range rows {
-		if row.Name != nil {
-			names[row.ID] = *row.Name
-		}
-	}
-	return names, nil
+	return ChannelNames(ctx, scope, ids)
 }

@@ -15,6 +15,7 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
+| `apps/desktop/` | Desktop client (Tauri, Rust): a window onto an installation's web client, with a number on the icon, notifications and `nacho://` links; [its README](apps/desktop/README.md) |
 | `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack |

@@ -26,7 +26,8 @@ Rules for the web client are in `apps/web/AGENTS.md` and are binding for every c
 The root holds only these folders and the files that operate from there (`Taskfile.yml`, README, LICENSE,
 AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
-- `apps/`: everything that ships: `server`, `web`, `keycloak`.
+- `apps/`: everything that ships: `server`, `web`, `keycloak`, and `desktop`, the desktop client (Tauri, Rust), which
+  shows an installation's own web client in a window of its own.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
   secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
@@ -58,7 +59,15 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   Whoever changes how the chart uses an external data store or an existing Keycloak runs `task test:install:external`
   or `task test:install:keycloak`; CI runs them, and the bundled installation on the oldest Kubernetes, on every build
   of `main`. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built
-  files runs `task test:rollout`; CI does not run it.
+  files runs `task test:rollout`; CI does not run it. Whoever changes `apps/desktop` runs `task desktop:check` (needs
+  Rust; not part of `task check`, specification 7.5), and whoever changes how the app and the web client talk to each
+  other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
+  apps do not update with the server, and an installation meets apps of any earlier release. What they rely on stays
+  as it is: the bridge (version 1), `/auth/login` and `/auth/register`, `/auth/app` with its parameters and its
+  redirect without a challenge, `/auth/app/session` with its form and its answer, the link back into the app, the
+  `build` of `GET /api/version`, the file host in the `img-src` of the page's content security policy, and the paths
+  that are no page. A change adds the new way next to the old one (specification 5.12); a comment at each names the
+  app's side.
   All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
@@ -168,7 +177,10 @@ findings:
   of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
   `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
   same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
-  (`skip locked`) and queues the calls after all.
+  (`skip locked`) and queues the calls after all. Adding and removing an emoji of a Space take the lock of the Space;
+  removing then holds the emoji with `for no key update`, which does not wait for whoever notes that a message or a
+  reaction uses it (`custom_emoji_uses`, whose foreign key holds the emoji with `for key share`). `emoji_cleanup` skips
+  an emoji that someone holds.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
@@ -233,8 +245,9 @@ findings:
   download URLs, only for cleared files, and only after a permission check (specification 5.10, 7.4). The prefix
   `web/` in the bucket belongs to `internal/web` alone: what lies there, `api` serves as scripts of the application
   (specification 4.2, 5.12). No upload URL and no other key is built under it.
-- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon)
-  before storing it (`imaging.MakeSquare`); what arrived is never stored or served (specification 5.10).
+- The server rewrites an image that a request brings along (avatar, a member's picture in a Space, a Space's icon, the
+  picture of an emoji of a Space) before storing it (`imaging.MakeSquare`, for the emoji `imaging.MakeFittedPNG`); what
+  arrived is never stored or served (specification 5.10).
 - Of PostgreSQL and object storage, the application uses only what a managed service also offers: no extensions and
   no features of a specific S3 server without prior agreement.
 - Migrations stay short: while one is running, no pod starts. Anything that can take minutes runs as a job.
@@ -265,7 +278,8 @@ findings:
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the
   queries in `memberships.sql` that spell it out for lists). A test goes through every operation as a guest, so a new
   operation is decided when it enters the description; what the Space has built for itself (groups, bots, webhooks, its
-  own commands, workflows) is closed to guests. An event about a message is built for everybody in the conversation,
+  own commands, workflows) is closed to guests; its emoji are the exception, which guests use like everybody but add and
+  remove none. An event about a message is built for everybody in the conversation,
   never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
   operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or

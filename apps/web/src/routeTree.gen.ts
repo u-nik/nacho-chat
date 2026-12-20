@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
+import { Route as AppSignInRouteImport } from './routes/app-sign-in'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
@@ -21,6 +22,7 @@ import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
 import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
+import { Route as AppSSlugEmojiRouteImport } from './routes/_app/s/$slug/emoji'
 import { Route as AppSSlugGroupsRouteImport } from './routes/_app/s/$slug/groups'
 import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
@@ -43,6 +45,11 @@ const AppRoute = AppRouteImport.update({
 const AccountDeletedRoute = AccountDeletedRouteImport.update({
   id: '/account-deleted',
   path: '/account-deleted',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppSignInRoute = AppSignInRouteImport.update({
+  id: '/app-sign-in',
+  path: '/app-sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginFailedRoute = LoginFailedRouteImport.update({
@@ -94,6 +101,11 @@ const AppSSlugAuditLogRoute = AppSSlugAuditLogRouteImport.update({
 const AppSSlugChannelsRoute = AppSSlugChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugEmojiRoute = AppSSlugEmojiRouteImport.update({
+  id: '/emoji',
+  path: '/emoji',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
 const AppSSlugGroupsRoute = AppSSlugGroupsRouteImport.update({
@@ -174,6 +186,7 @@ const AppSSlugCConversationIdMMessageIdRoute =
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
@@ -182,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
@@ -200,6 +214,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
@@ -208,6 +223,7 @@ export interface FileRoutesByTo {
   '/invitations/$token': typeof AppInvitationsTokenRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
@@ -227,6 +243,7 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
   '/account-deleted': typeof AccountDeletedRoute
+  '/app-sign-in': typeof AppSignInRoute
   '/login-failed': typeof LoginFailedRoute
   '/signed-out': typeof SignedOutRoute
   '/_app/account': typeof AppAccountRoute
@@ -236,6 +253,7 @@ export interface FileRoutesById {
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
+  '/_app/s/$slug/emoji': typeof AppSSlugEmojiRoute
   '/_app/s/$slug/groups': typeof AppSSlugGroupsRoute
   '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
@@ -257,6 +275,7 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/account'
@@ -265,6 +284,7 @@ export interface FileRouteTypes {
     | '/invitations/$token'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/emoji'
     | '/s/$slug/groups'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
@@ -283,6 +303,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/account'
@@ -291,6 +312,7 @@ export interface FileRouteTypes {
     | '/invitations/$token'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
+    | '/s/$slug/emoji'
     | '/s/$slug/groups'
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
@@ -309,6 +331,7 @@ export interface FileRouteTypes {
     | '__root__'
     | '/_app'
     | '/account-deleted'
+    | '/app-sign-in'
     | '/login-failed'
     | '/signed-out'
     | '/_app/account'
@@ -318,6 +341,7 @@ export interface FileRouteTypes {
     | '/_app/invitations/$token'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
+    | '/_app/s/$slug/emoji'
     | '/_app/s/$slug/groups'
     | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
@@ -338,6 +362,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccountDeletedRoute: typeof AccountDeletedRoute
+  AppSignInRoute: typeof AppSignInRoute
   LoginFailedRoute: typeof LoginFailedRoute
   SignedOutRoute: typeof SignedOutRoute
 }
@@ -356,6 +381,13 @@ declare module '@tanstack/react-router' {
       path: '/account-deleted'
       fullPath: '/account-deleted'
       preLoaderRoute: typeof AccountDeletedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/app-sign-in': {
+      id: '/app-sign-in'
+      path: '/app-sign-in'
+      fullPath: '/app-sign-in'
+      preLoaderRoute: typeof AppSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login-failed': {
@@ -426,6 +458,13 @@ declare module '@tanstack/react-router' {
       path: '/channels'
       fullPath: '/s/$slug/channels'
       preLoaderRoute: typeof AppSSlugChannelsRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/emoji': {
+      id: '/_app/s/$slug/emoji'
+      path: '/emoji'
+      fullPath: '/s/$slug/emoji'
+      preLoaderRoute: typeof AppSSlugEmojiRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/groups': {
@@ -549,6 +588,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
 interface AppSSlugRouteRouteChildren {
   AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
+  AppSSlugEmojiRoute: typeof AppSSlugEmojiRoute
   AppSSlugGroupsRoute: typeof AppSSlugGroupsRoute
   AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
@@ -567,6 +607,7 @@ interface AppSSlugRouteRouteChildren {
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
+  AppSSlugEmojiRoute: AppSSlugEmojiRoute,
   AppSSlugGroupsRoute: AppSSlugGroupsRoute,
   AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
@@ -608,6 +649,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AccountDeletedRoute: AccountDeletedRoute,
+  AppSignInRoute: AppSignInRoute,
   LoginFailedRoute: LoginFailedRoute,
   SignedOutRoute: SignedOutRoute,
 }

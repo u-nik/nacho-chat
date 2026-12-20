@@ -1,0 +1,62 @@
+{
+  "format": "nacho.workflow",
+  "version": 1,
+  "name": "Request with approval",
+  "emoji": "✅",
+  "description": "Collects a request in a form and asks one person to approve or decline it; the requester hears the answer.",
+  "timeZone": "UTC",
+  "trigger": { "kind": "manual" },
+  "steps": [
+    {
+      "type": "form",
+      "key": "request",
+      "title": "Request",
+      "intro": "Describe what you need. The approver gets your request with buttons to decide.",
+      "fields": [
+        { "key": "what", "label": "What do you need?", "type": "text", "required": true },
+        { "key": "why", "label": "Why?", "type": "long_text", "required": false }
+      ]
+    },
+    {
+      "type": "send_buttons",
+      "key": "decision",
+      "to": { "kind": "member" },
+      "text": "{{trigger.member}} asks for your approval:\n**{{steps.request.what}}**\n{{steps.request.why}}",
+      "buttons": [
+        { "label": "Approve", "style": "primary" },
+        { "label": "Decline", "style": "danger" }
+      ]
+    },
+    {
+      "type": "branch",
+      "branches": [
+        {
+          "name": "Approved",
+          "conditions": [{ "variable": "steps.decision.button", "operator": "equals", "value": "Approve" }],
+          "steps": [
+            {
+              "type": "send_message",
+              "to": { "kind": "variable", "variable": "trigger.member" },
+              "text": "{{steps.decision.member}} approved your request: {{steps.request.what}}"
+            }
+          ]
+        },
+        {
+          "name": "Declined",
+          "conditions": [{ "variable": "steps.decision.button", "operator": "equals", "value": "Decline" }],
+          "steps": [
+            {
+              "type": "send_message",
+              "to": { "kind": "variable", "variable": "trigger.member" },
+              "text": "{{steps.decision.member}} declined your request: {{steps.request.what}}"
+            }
+          ]
+        }
+      ],
+      "otherwise": []
+    }
+  ],
+  "members": [],
+  "channels": [],
+  "groups": []
+}

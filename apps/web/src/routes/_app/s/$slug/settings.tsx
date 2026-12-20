@@ -4,6 +4,7 @@ import { ContentPage } from "@/components/layout/content-page";
 import { Notice } from "@/components/layout/notice";
 import { DangerZone } from "@/components/settings/danger-zone";
 import { SpaceAuditLog } from "@/components/settings/space-audit-log";
+import { SpaceEmoji } from "@/components/settings/space-emoji";
 import { SpaceExport } from "@/components/settings/space-export";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { SpaceUsage } from "@/components/settings/space-usage";
@@ -48,6 +49,7 @@ function Settings() {
               <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
             </div>
           </Area>
+          <SpaceEmoji slug={space.slug} />
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}

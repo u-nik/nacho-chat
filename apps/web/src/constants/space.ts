@@ -13,6 +13,7 @@ export const RIGHT_SWITCHES = [
   "membersMayMentionChannel",
   "guestsMayMentionChannel",
   "membersMayManageGroups",
+  "membersMayAddEmoji",
   "membersMayManageBots",
 ] as const satisfies readonly SwitchKey[];
 

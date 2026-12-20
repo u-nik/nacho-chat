@@ -106,6 +106,8 @@ export const THREAD_SUMMARY_LENGTH = 200;
 // This many matches are shown by the emoji picker's search, this many by the composer's suggestion list.
 export const EMOJI_SEARCH_RESULTS = 64;
 export const EMOJI_SUGGESTIONS = 8;
+// Of these, the emoji of the Space keep up to this many places (3.28).
+export const SPACE_EMOJI_SUGGESTIONS = 4;
 // The picker's grid has this many emoji per row, the skin tones of one emoji this many.
 export const EMOJI_COLUMNS = 8;
 // With a finger every emoji is a target of 44 px: fewer fit next to each other.

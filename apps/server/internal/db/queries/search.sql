@@ -1,6 +1,6 @@
 -- name: IndexMessages :exec
--- Rewrites the search index of the given messages: the text without the identifiers of mentions and
--- channels (internal/chat/mentions.go), plus the names of the files, once as written and once split at
+-- Rewrites the search index of the given messages: the text without the identifiers of mentions, channels
+-- and emoji of the Space (internal/chat/mentions.go), plus the names of the files, once as written and once split at
 -- their separators. Without the second, "report" would not find the file "report_final.pdf": the full-text
 -- search reads a file name as one word.
 -- The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
@@ -13,7 +13,7 @@
 insert into message_search (space_id, message_id, search)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
-                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
+                   regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
                    regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
 from messages m
 join spaces s on s.id = m.space_id

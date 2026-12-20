@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-cancel"
+description = "Enables the start_cancel command without any pre-configured scope."
+commands.allow = ["start_cancel"]
+
+[[permission]]
+identifier = "deny-start-cancel"
+description = "Denies the start_cancel command without any pre-configured scope."
+commands.deny = ["start_cancel"]

@@ -16,6 +16,7 @@ test("a sent message waits under its client ID, and only once", () => {
       mentions: [],
       mentionsAll: false,
       groupMentions: [],
+      customEmoji: [],
       attachments: [],
     },
   ]);

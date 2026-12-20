@@ -1,3 +1,4 @@
+import { type EmojiNamed, encodeCustomEmoji, usedCustomEmoji } from "./custom-emoji.ts";
 import {
   decodedMentions,
   decodeMentions,
@@ -18,6 +19,9 @@ export interface MessageEdit {
   text: string;
   // Where the field names people and channels: the field holds names, the IDs behind them are stored.
   mentions: FieldMentions;
+  // The emoji of the Space the text showed as `:name:` when the edit started: saving turns these names back into the
+  // same emoji, also if one is removed meanwhile and another takes its name.
+  emoji: readonly EmojiNamed[];
 }
 
 interface Editable {
@@ -26,6 +30,9 @@ interface Editable {
   mentions: readonly { id: string; name: string }[];
   // A message of a server from before groups carries none.
   groupMentions?: readonly { id: string; handle: string }[];
+  // The emoji of the Space the message shows, a removed one included (Message.customEmoji); a scheduled message names
+  // none, and a server from before them neither.
+  customEmoji?: readonly EmojiNamed[] | undefined;
 }
 
 // What the client knows beyond a message: the name of a member and the handle of a group by ID, null if unknown.
@@ -60,10 +67,23 @@ export function withKnownNames<M extends Editable>(message: M, known: KnownNames
 
 // An edit starts with the message's text as the person typed it: with names instead of IDs, each with its own ID, even
 // where two people have the same name, and a group with its handle. `channelName` gives a channel's name if it is
-// known.
-export function startedEdit(message: Editable, channelName: (id: string) => string | null): MessageEdit {
-  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions);
-  return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded) };
+// known. An emoji becomes `:name:` where the message names it (a removed one included) or the Space has it now
+// (`emoji`); the edit remembers which emoji each name stood for, so that saving turns it back into the same one. An
+// emoji whose name another one in the text or of the Space has keeps its token: the name would not tell them apart, and
+// a name typed or picked during the edit means the emoji the Space has now.
+export function startedEdit(
+  message: Editable,
+  channelName: (id: string) => string | null,
+  emoji: readonly EmojiNamed[] = [],
+): MessageEdit {
+  const named = message.customEmoji ?? [];
+  const known = [...named, ...emoji.filter((entry) => !named.some((own) => own.id === entry.id))];
+  const used = usedCustomEmoji(message.body, known);
+  const namesake = (entry: EmojiNamed) =>
+    [...used, ...emoji].some((other) => other.name === entry.name && other.id !== entry.id);
+  const shown = used.filter((entry) => !namesake(entry)).map(({ id, name }) => ({ id, name }));
+  const decoded = decodeMentions(message.body, message.mentions, channelName, undefined, message.groupMentions, shown);
+  return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
 
 // Input applies only to the edit that is open; `caret` is where the caret is after it. The names keep their IDs while
@@ -100,7 +120,9 @@ export function closedEdit(edit: MessageEdit | null, messageId: string): Message
   return edit !== null && edit.messageId === messageId ? null : edit;
 }
 
-// The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here.
-export function editedBody(edit: MessageEdit, broadcast: boolean): string {
-  return storedText(encodeMentions(edit.text, edit.mentions.ranges, broadcast));
+// The text as the server would store it. `broadcast`: the person may use `@channel` and `@here` here; `emoji` are the
+// emoji the Space has now, below those the edit started with.
+export function editedBody(edit: MessageEdit, broadcast: boolean, emoji: readonly EmojiNamed[] = []): string {
+  const known = [...edit.emoji, ...emoji.filter((entry) => !edit.emoji.some((own) => own.name === entry.name))];
+  return storedText(encodeCustomEmoji(encodeMentions(edit.text, edit.mentions.ranges, broadcast), known));
 }

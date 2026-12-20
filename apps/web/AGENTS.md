@@ -16,7 +16,7 @@ since M4 files with upload, scan status and thumbnail, search, notifications in 
 the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
 the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
 `src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
-Switch, Checkbox, Textarea and NativeSelect. This document describes the target. Whatever it names but nobody needs up to
+Switch, Checkbox, Textarea, NativeSelect and, since v0.64, Tabs. This document describes the target. Whatever it names but nobody needs up to
 M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 
@@ -178,14 +178,19 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and P intercepts the app's keyboard shortcuts. A list gets its name through the `label` prop on `CommandList`; cmdk
   sets `aria-label` and `id` itself and overrides whatever is passed to it. Whoever refers to the list from outside
   (`aria-controls`, `aria-activedescendant`) therefore reads its `id` from the element.
-- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`). Translation happens only in
-  `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`); no component builds or reads IDs itself. They are rendered
+- The composer holds names, the stored text holds IDs (`<@…>`, `<#…>`, and `<:…>` for an emoji of the Space, shown as
+  `:name:`). Translation happens only in `src/lib/mentions.ts` (`encodeMentions`, `decodeMentions`) and, for the
+  emoji, `src/lib/custom-emoji.ts` (`encodeCustomEmoji`); no component builds or reads IDs itself. They are rendered
   through the Markdown plugin `markMentions` and the `Mention` component. The channels a message refers to that the
   person's list does not know are looked up together, one call per message (`conversationQueries.references`). Its
   key is its own, not under the lists of channels: those reload with every change to any public channel in the whole
   Space, a lookup only with a change to one of its channels (`referencesTo`). Nothing is translated inside code
   (`codeRanges` from `src/lib/markdown-syntax.ts`), and a command whose arguments know no mentions receives the text
   as typed (`commandText`).
+- The emoji of a Space come from its list (`customEmojiQueries.list`, `docs/specification.md` 3.28): the picker shows
+  them in a tab of their own only where an emoji goes into a message or becomes a reaction (`spaceEmoji`), never for an
+  icon or a workflow. A message shows them from `Message.customEmoji` (`CustomEmojiImage`), a reaction through
+  `ReactionEmoji`.
 - Emoji come from `emojibase-data` through `src/lib/emoji.ts`, each with its skin tones. The tone an account prefers is
   `emojiSkinTone` in the profile (`skinToneOf`); only `inSkinTone` applies it, for the picker and for the list after
   `:`. The other tones of one emoji open next to it after a long press, a right click or the shortcut `emoji.skinTones`
@@ -249,6 +254,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
   is not confirmed in time reports with `seen` too and has the browser fetch the current worker
   (`registration.update()`). The browser asks for permission only on a click by the person.
+- In the desktop app (`apps/desktop`, `docs/specification.md` 3.16, 5.12) there is no service worker and no push: the
+  page has the app show notifications and set the number on its icon. Only `src/lib/desktop.ts` talks to the app
+  (`window.nachoDesktop`); what passes between them, and what the page checks of it, is in
+  `src/lib/desktop-protocol.ts`. What the app shows (`src/lib/desktop-notifier.ts`) follows the rules of the worker's `decide`
+  (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
+  `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
+  the page checks for before it uses it.
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's

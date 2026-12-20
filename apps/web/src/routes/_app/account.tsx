@@ -7,8 +7,10 @@ import { ProfilePicture } from "@/components/account/profile-picture";
 import { ExportButton } from "@/components/export/export-button";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
+import { DesktopNotifications } from "@/components/notifications/desktop-notifications";
 import { DeviceNotifications } from "@/components/notifications/device-notifications";
 import { HomeScreenHint } from "@/components/notifications/home-screen-hint";
+import { inDesktopApp } from "@/lib/desktop";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/account")({
@@ -22,14 +24,24 @@ function Profile() {
       <ProfilePicture />
       <ProfileForm />
       <AppearanceSection />
-      <Section
-        title={messages.notify.device.title}
-        description={messages.notify.device.text}
-        testId="profile-device-notifications"
-      >
-        <HomeScreenHint />
-        <DeviceNotifications />
-      </Section>
+      {inDesktopApp() ? (
+        <Section
+          title={messages.notify.desktop.title}
+          description={messages.notify.desktop.text}
+          testId="profile-device-notifications"
+        >
+          <DesktopNotifications />
+        </Section>
+      ) : (
+        <Section
+          title={messages.notify.device.title}
+          description={messages.notify.device.text}
+          testId="profile-device-notifications"
+        >
+          <HomeScreenHint />
+          <DeviceNotifications />
+        </Section>
+      )}
       <Section title={messages.profile.security.title} description={messages.profile.security.text}>
         <AccountSecurity />
       </Section>

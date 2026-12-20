@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nacho</title>
+    <link rel="stylesheet" href="start.css" />
+    <script type="module" src="start.js"></script>
+  </head>
+  <body>
+    <main class="card">
+      <header class="brand">
+        <img src="nacho.svg" alt="" width="40" height="40" />
+        <h1 class="display">Nacho</h1>
+      </header>
+
+      <section id="choose" hidden>
+        <div id="known" hidden>
+          <h2 class="heading" data-text="known">Your installations</h2>
+          <ul id="installations" class="list"></ul>
+          <p id="known-error" class="caption danger" role="alert" hidden></p>
+        </div>
+        <form id="add" novalidate>
+          <h2 class="heading" data-text="add">Add an installation</h2>
+          <p id="offered" class="caption muted" hidden></p>
+          <label class="label" for="address" data-text="address">Address</label>
+          <input
+            id="address"
+            name="address"
+            type="text"
+            inputmode="url"
+            autocomplete="url"
+            autocapitalize="off"
+            spellcheck="false"
+            placeholder="chat.example.com"
+            aria-describedby="address-hint address-error"
+            required
+          />
+          <p id="address-hint" class="caption muted" data-text="hint">The address at which you use Nacho in the browser.</p>
+          <p id="address-error" class="caption danger" role="alert" hidden></p>
+          <button id="connect" class="button primary" type="submit" data-text="connect">Connect</button>
+        </form>
+      </section>
+
+      <section id="waiting" hidden aria-live="polite">
+        <h2 class="title" data-text="waitingTitle">Continue in your browser</h2>
+        <p id="waiting-text" class="body muted"></p>
+        <p id="waiting-error" class="caption danger" role="alert" hidden></p>
+        <div class="actions">
+          <button id="browser" class="button primary" type="button" data-text="browser">Open the browser again</button>
+          <button id="cancel" class="button outline" type="button" data-text="cancel">Cancel</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

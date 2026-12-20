@@ -230,6 +230,40 @@ tasks:
       - npm run api:check
       - npm run build
 
+  # The desktop client needs Rust and, on Linux, the libraries of its web view, which `task check` does not need; its
+  # checks are a task of their own until CI runs them (#148, docs/specification.md 7.5).
+  desktop:install:
+    internal: true
+    dir: apps/desktop
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  desktop:check:
+    desc: Check the desktop client (needs Rust)
+    dir: apps/desktop
+    deps: [desktop:install]
+    cmds:
+      - npm run lint
+      - cargo fmt --manifest-path src-tauri/Cargo.toml --check
+      - cargo clippy --manifest-path src-tauri/Cargo.toml --locked --all-targets -- --deny warnings
+      - cargo test --manifest-path src-tauri/Cargo.toml --locked
+
+  desktop:dev:
+    desc: Start the desktop client from the sources
+    dir: apps/desktop
+    deps: [desktop:install]
+    cmds:
+      - npm run dev
+
+  desktop:build:
+    desc: Build the desktop client for this system, unsigned (apps/desktop/src-tauri/target/release/bundle)
+    dir: apps/desktop
+    deps: [desktop:install]
+    cmds:
+      - npm run build
+
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]

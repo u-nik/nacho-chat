@@ -15,6 +15,8 @@ export interface MentionScope {
   channels: readonly string[];
   // The groups the server recognized in the message, with their current handle.
   groupMentions: readonly { id: string; handle: string }[];
+  // The emoji of the Space the message shows (Message.customEmoji), with name and picture.
+  customEmoji: readonly { id: string; name: string; imageUrl: string }[];
 }
 
 export const MentionScopeContext = createContext<MentionScope | null>(null);

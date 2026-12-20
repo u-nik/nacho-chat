@@ -7,6 +7,7 @@ import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
+import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
@@ -281,6 +282,14 @@ function commandsChanged(queryClient: QueryClient, spaceId: string): void {
   spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
+// An emoji of the Space came or went (3.28): the picker, the list after `:` and the settings read the list. Everybody in
+// the Space hears it at the same moment, guests included; the lists that are shown reload spread out.
+function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
+  const list = { queryKey: customEmojiQueries.list(spaceId).queryKey, exact: true };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -399,6 +408,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "commands.changed":
       commandsChanged(queryClient, event.spaceId);
+      return;
+    case "emoji.changed":
+      customEmojiChanged(queryClient, event.spaceId);
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

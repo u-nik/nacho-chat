@@ -50,6 +50,14 @@ type ApiToken struct {
 	LastUsedAt *time.Time
 }
 
+type AppSignInCode struct {
+	CodeHash  []byte
+	SessionID uuid.UUID
+	Challenge []byte
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type AuditEvent struct {
 	SpaceID    uuid.UUID
 	ID         uuid.UUID
@@ -162,6 +170,24 @@ type CustomCommand struct {
 	CreatedBy   uuid.UUID
 	CreatedAt   time.Time
 	Version     int32
+}
+
+type CustomEmoji struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	Name      string
+	ImageID   uuid.UUID
+	MediaType string
+	Data      []byte
+	CreatedBy uuid.UUID
+	CreatedAt time.Time
+	RemovedAt *time.Time
+}
+
+type CustomEmojiUse struct {
+	SpaceID   uuid.UUID
+	EmojiID   uuid.UUID
+	MessageID uuid.UUID
 }
 
 type EventDelivery struct {
@@ -524,6 +550,7 @@ type Space struct {
 	MembersMayManageGroups   bool
 	MembersMayManageBots     bool
 	GuestsMayMentionChannel  bool
+	MembersMayAddEmoji       bool
 }
 
 type SpaceIcon struct {
