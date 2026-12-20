@@ -1,4 +1,4 @@
-import type { Page, Request } from "@playwright/test";
+import type { Page, Request, Route } from "@playwright/test";
 import {
   addMember,
   apiError,
@@ -17,6 +17,7 @@ import {
 import {
   addToChannel,
   bodyAt,
+  call,
   changeChannel,
   channelMemberRow,
   channelRow,
@@ -78,7 +79,7 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   page,
   newSession,
 }) => {
-  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
   // The main channel has no topic: its header names the members alone, without the dot.
   await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
   await expect(page.getByTestId("conversation-meta-separator")).toHaveCount(0);
@@ -120,6 +121,11 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(page.getByTestId("conversation-meta")).toHaveText("1 Mitglied·Alles zum Entwurf");
   await expect(page.getByTestId("conversation-meta-separator")).toHaveAttribute("aria-hidden", "true");
   await sendMessage(page, "Willkommen im neuen Channel");
+  // Its start says who created it and when: today, so without the year.
+  await expect(page.getByTestId("history-start")).toBeVisible();
+  await expect(page.getByTestId("history-created")).toHaveText(
+    new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ von ${anna.name} angelegt\\.$`, "u"),
+  );
 
   // For Ben it appears in the list without a reload, but not in the sidebar: he does not belong to it.
   const row = channelRow(bensPage, name);
@@ -162,6 +168,65 @@ test('a new public channel shows up in the sidebar and immediately under "Browse
   await expect(row.getByTestId("channel-join")).toHaveCount(0);
   await row.getByTestId("channel-open").click();
   await expectConversation(bensPage, name);
+});
+
+test("the start of a channel names its creator only while the reader sees them as a member", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const name = `start-${unique()}`;
+  const channel = await createChannel(bensPage, space, name);
+  await postMessages(bensPage, channel, ["Hallo"]);
+  await joinChannel(page, space, channel);
+  await openConversation(page, name);
+  const created = page.getByTestId("history-created");
+  const byBen = new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ von ${ben.name} angelegt\\.$`, "u");
+  const dayOnly = new RegExp(`^#${name} wurde am \\d{1,2}\\. \\p{L}+ angelegt\\.$`, "u");
+  await expect(created).toHaveText(byBen);
+
+  // Whom the reader does not see (a guest, specification 3.16), the line leaves unnamed.
+  const creator = `/api/v1/spaces/${channel.spaceId}/members/${await ownMemberId(bensPage, space)}`;
+  const isCreator = (url: URL) => url.pathname === creator;
+  const failing = (status: number, code: string) => (route: Route) =>
+    route.request().method() === "GET" ? route.fulfill(apiError(status, code)) : route.fallback();
+  guard.allowStatus(404, creator);
+  await page.route(isCreator, failing(404, "not_found"));
+  await page.reload();
+  await expect(created).toHaveText(dayOnly);
+  await page.unroute(isCreator);
+
+  // A lookup that fails otherwise does not pass for that: the line stays away.
+  guard.allowStatus(403, creator);
+  await page.route(isCreator, failing(403, "forbidden"));
+  await page.reload();
+  await expect(page.getByTestId("history-start")).toHaveAttribute("data-creator", "failed");
+  await expect(created).toHaveCount(0);
+  await page.unroute(isCreator);
+
+  // Once Ben is removed from the Space, the open channel names only the day, without a reload.
+  await page.reload();
+  await expectConversation(page, name);
+  await expect(created).toHaveText(byBen);
+  await call(page, "DELETE", creator);
+  await expect(created).toHaveText(dayOnly, SPREAD_TIMEOUT);
+});
+
+test("at 320 px, the start of a channel whose name has no break wraps instead of scrolling sideways", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  // As long as a name may be, without a hyphen to break at.
+  const name = "w".repeat(80);
+  const channel = await createChannel(page, space, name);
+  await postMessages(page, channel, ["Hallo"]);
+  await openConversation(page, name);
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(page.getByTestId("history-created")).toHaveText(new RegExp(`^#${name} wurde am .+ angelegt\\.$`));
+  const scroller = page.getByTestId("history-scroller");
+  expect(await scroller.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
 });
 
 test("a private channel stays hidden from outsiders and appears as soon as someone adds them", async ({
@@ -1178,6 +1243,9 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-kind", "dm");
   await sendMessage(page, "Hallo Ben");
   await expect(conversationLink(bensPage, anna.name)).toHaveAttribute("data-unread", "1");
+  // Its start says nothing about who opened it.
+  await expect(page.getByTestId("history-start")).toHaveAttribute("data-creator", "known");
+  await expect(page.getByTestId("history-created")).toHaveCount(0);
 
   // Choosing the same person again lands in the same conversation; no second one is created.
   await openView(page, "members");

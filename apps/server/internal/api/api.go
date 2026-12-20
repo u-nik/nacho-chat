@@ -334,6 +334,8 @@ func missingBody() error {
 	return apierror.InvalidRequest("request body is missing")
 }
 
+// GetVersion names the build. The desktop app takes an object with a non-empty `build` as the sign of an installation
+// of Nacho (apps/desktop/src-tauri/src/check.rs, is_version).
 func (s *Server) GetVersion(context.Context, openapi.GetVersionRequestObject) (openapi.GetVersionResponseObject, error) {
 	return openapi.GetVersion200JSONResponse{Build: buildinfo.Build}, nil
 }

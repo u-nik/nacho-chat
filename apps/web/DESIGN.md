@@ -175,6 +175,13 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   its source, plus `font-sans`, `font-mono`, `radius-control`, `radius-surface` and `shadow-raised`. If one of them
   changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. The pages are dark when the system
   is: they have no setting of their own. The logo above the card is `public/favicon.svg`, copied into the theme.
+- The first-run screen of the desktop app (`../desktop/src/start.css`) is a page of the app and cannot load
+  `globals.css` either. It repeats `background`, `surface`, `surface-raised`, `foreground`, `muted`, `border`,
+  `control`, `accent`, `accent-hover`, `accent-foreground`, `danger` and `focus` in light and dark, plus `font-sans`,
+  `radius-control`, `radius-surface`, `shadow-raised`, `dur-1`, `ease-out` and the sizes, line heights, weights and
+  letter spacing of the text styles, each with a comment naming its source. `desktop-start.test.mjs` holds them to this
+  file. The screen follows the system's light or dark. Its logo is `public/favicon.svg`, copied as
+  `../desktop/src/nacho.svg`.
 
 ## Colors of one's own
 
@@ -362,8 +369,9 @@ In the history, a message is a row of the 40 px avatar, a 12 px gap and the text
 is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its
 time in the avatar's place only while it is hovered, has focus or has its menu open, with any pointer. A hovered row is
 `surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
-accent line. The history begins with "This is where the conversation begins." in `text-heading`; an empty conversation
-shows its icon in a 48 px circle on `surface-raised` above its title and text.
+accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
+created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
+`surface-raised` above its title and text.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the

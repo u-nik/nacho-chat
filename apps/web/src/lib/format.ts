@@ -84,6 +84,19 @@ export function formatDay(locale: string, iso: string, now: Date): string {
   }).format(date);
 }
 
+// A day inside a sentence, without the weekday ("2. Dezember"); the year only if it is not the current one.
+export function formatCalendarDay(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    ...(date.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }),
+  }).format(date);
+}
+
 // When something is due, inside a sentence: yesterday, today and tomorrow in words, otherwise with weekday and date; the
 // year only if it is not the current one. Always with the time.
 export function formatDue(locale: string, iso: string, now: Date): string {

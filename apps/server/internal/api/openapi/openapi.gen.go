@@ -2779,7 +2779,10 @@ type Conversation struct {
 
 	// Call The call that runs in the conversation, for its members; `null` without one and for whoever does not belong
 	// to the conversation. Missing in the answers of a pod of an earlier release.
-	Call      *Call     `json:"call"`
+	Call *Call `json:"call"`
+
+	// CreatedAt When the conversation was created; for the copy of a shared channel, when this Space accepted the
+	// invitation. Clients show it with `createdBy` at the start of a channel.
 	CreatedAt time.Time `json:"createdAt"`
 
 	// CreatedBy Member ID; empty for the main channel of a Space that predates channels.

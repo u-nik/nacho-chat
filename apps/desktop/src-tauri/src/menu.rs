@@ -1,0 +1,203 @@
+//! The menu of the app and its tray (docs/specification.md 3.16). The commands of the Go menu carry no keys of their
+//! own: the page keeps its keyboard shortcuts, which a person can change (apps/web/src/constants/hotkeys.ts), and the
+//! menu only opens the same views.
+
+use tauri::menu::{AboutMetadata, CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem, Submenu};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Wry};
+use tauri_plugin_autostart::ManagerExt;
+
+use crate::shell;
+use crate::texts::texts;
+
+const TRAY: &str = "tray";
+const SWITCH: &str = "switch";
+const AUTOSTART: &str = "autostart";
+const QUIT: &str = "quit";
+const OPEN: &str = "open";
+const RELOAD: &str = "reload";
+const ZOOM_IN: &str = "zoom-in";
+const ZOOM_OUT: &str = "zoom-out";
+const ZOOM_RESET: &str = "zoom-reset";
+const SWITCHER: &str = "switcher";
+const SHORTCUTS: &str = "shortcuts";
+
+pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
+    let t = texts();
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
+    let start_at_login = CheckMenuItem::with_id(app, AUTOSTART, t.start_at_login, true, autostart, None::<&str>)?;
+    let switch = MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, QUIT, t.quit, true, Some("CmdOrCtrl+Q"))?;
+    let separator = || PredefinedMenuItem::separator(app);
+
+    let edit = Submenu::with_items(
+        app,
+        t.edit,
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, Some(t.undo))?,
+            &PredefinedMenuItem::redo(app, Some(t.redo))?,
+            &separator()?,
+            &PredefinedMenuItem::cut(app, Some(t.cut))?,
+            &PredefinedMenuItem::copy(app, Some(t.copy))?,
+            &PredefinedMenuItem::paste(app, Some(t.paste))?,
+            &PredefinedMenuItem::select_all(app, Some(t.select_all))?,
+        ],
+    )?;
+    let reload = MenuItem::with_id(app, RELOAD, t.reload, true, Some("CmdOrCtrl+R"))?;
+    let actual_size = MenuItem::with_id(app, ZOOM_RESET, t.actual_size, true, Some("CmdOrCtrl+0"))?;
+    let zoom_in = MenuItem::with_id(app, ZOOM_IN, t.zoom_in, true, Some("CmdOrCtrl+="))?;
+    let zoom_out = MenuItem::with_id(app, ZOOM_OUT, t.zoom_out, true, Some("CmdOrCtrl+-"))?;
+    let fullscreen = PredefinedMenuItem::fullscreen(app, Some(t.fullscreen))?;
+    let separator_view = separator()?;
+    let mut view_items: Vec<&dyn IsMenuItem<Wry>> = vec![&reload, &separator_view, &actual_size, &zoom_in, &zoom_out];
+    let separator_fullscreen = separator()?;
+    if cfg!(target_os = "macos") {
+        view_items.extend([&separator_fullscreen as &dyn IsMenuItem<Wry>, &fullscreen]);
+    }
+    let view = Submenu::with_items(app, t.view, true, &view_items)?;
+    let go = Submenu::with_items(
+        app,
+        t.go,
+        true,
+        &[
+            &MenuItem::with_id(app, SWITCHER, t.quick_switcher, true, None::<&str>)?,
+            &MenuItem::with_id(app, SHORTCUTS, t.shortcuts, true, None::<&str>)?,
+        ],
+    )?;
+
+    if cfg!(target_os = "macos") {
+        let about = AboutMetadata {
+            name: Some("Nacho".into()),
+            version: Some(app.package_info().version.to_string()),
+            ..Default::default()
+        };
+        let application = Submenu::with_items(
+            app,
+            "Nacho",
+            true,
+            &[
+                &PredefinedMenuItem::about(app, Some(t.about), Some(about))?,
+                &separator()?,
+                &start_at_login,
+                &switch,
+                &separator()?,
+                &PredefinedMenuItem::services(app, Some(t.services))?,
+                &separator()?,
+                &PredefinedMenuItem::hide(app, Some(t.hide))?,
+                &PredefinedMenuItem::hide_others(app, Some(t.hide_others))?,
+                &PredefinedMenuItem::show_all(app, Some(t.show_all))?,
+                &separator()?,
+                &quit,
+            ],
+        )?;
+        let window = Submenu::with_items(
+            app,
+            t.window,
+            true,
+            &[
+                &PredefinedMenuItem::minimize(app, Some(t.minimize))?,
+                &PredefinedMenuItem::maximize(app, Some(t.maximize))?,
+                &separator()?,
+                &PredefinedMenuItem::close_window(app, Some(t.close_window))?,
+            ],
+        )?;
+        Menu::with_items(app, &[&application, &edit, &view, &go, &window])
+    } else {
+        let file = Submenu::with_items(
+            app,
+            t.file,
+            true,
+            &[
+                &switch,
+                &start_at_login,
+                &separator()?,
+                &PredefinedMenuItem::close_window(app, Some(t.close_window))?,
+                &quit,
+            ],
+        )?;
+        Menu::with_items(app, &[&file, &edit, &view, &go])
+    }
+}
+
+pub fn handle(app: &AppHandle, event: &MenuEvent) {
+    match event.id().as_ref() {
+        OPEN => shell::soon(app, shell::show_main),
+        SWITCH => shell::soon(app, shell::open_start),
+        QUIT => app.exit(0),
+        AUTOSTART => toggle_autostart(app),
+        RELOAD => {
+            if let Some(window) = shell::main_window(app) {
+                let _ = window.reload();
+            }
+        }
+        ZOOM_IN => shell::zoom(app, 1),
+        ZOOM_OUT => shell::zoom(app, -1),
+        ZOOM_RESET => shell::zoom(app, 0),
+        command @ (SWITCHER | SHORTCUTS) => {
+            let request = serde_json::json!({ "type": "command", "command": command });
+            shell::soon(app, move |app| {
+                shell::show_main(app);
+                shell::deliver(app, &request);
+            });
+        }
+        _ => {}
+    }
+}
+
+fn toggle_autostart(app: &AppHandle) {
+    let autolaunch = app.autolaunch();
+    let enabled = autolaunch.is_enabled().unwrap_or(false);
+    let result = if enabled { autolaunch.disable() } else { autolaunch.enable() };
+    if let Err(error) = result {
+        eprintln!("nacho: start at login not changed: {error}");
+    }
+    let enabled = autolaunch.is_enabled().unwrap_or(enabled);
+    if let Some(item) = app.menu().and_then(|menu| find_check(&menu.items().unwrap_or_default())) {
+        let _ = item.set_checked(enabled);
+    }
+}
+
+fn find_check(items: &[tauri::menu::MenuItemKind<Wry>]) -> Option<CheckMenuItem<Wry>> {
+    items.iter().find_map(|item| match item {
+        tauri::menu::MenuItemKind::Check(check) if check.id().as_ref() == AUTOSTART => Some(check.clone()),
+        tauri::menu::MenuItemKind::Submenu(submenu) => find_check(&submenu.items().unwrap_or_default()),
+        _ => None,
+    })
+}
+
+pub fn tray(app: &AppHandle) -> tauri::Result<()> {
+    let t = texts();
+    let menu = Menu::with_items(
+        app,
+        &[
+            &MenuItem::with_id(app, OPEN, t.open, true, None::<&str>)?,
+            &MenuItem::with_id(app, SWITCH, t.switch_installation, true, None::<&str>)?,
+            &PredefinedMenuItem::separator(app)?,
+            &MenuItem::with_id(app, QUIT, t.quit, true, None::<&str>)?,
+        ],
+    )?;
+    let mut tray = TrayIconBuilder::with_id(TRAY)
+        .tooltip("Nacho")
+        .menu(&menu)
+        // macOS opens the menu with a click; elsewhere a click brings the window.
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                shell::soon(tray.app_handle(), shell::show_main);
+            }
+        });
+    if let Some(icon) = app.default_window_icon() {
+        tray = tray.icon(icon.clone());
+    }
+    tray.build(app)?;
+    Ok(())
+}
+
+/// The tooltip of the tray names the unread conversations.
+pub fn refresh_tray(app: &AppHandle, unread: i64) {
+    if let Some(tray) = app.tray_by_id(TRAY) {
+        let text = if unread > 0 { (texts().unread)(unread) } else { "Nacho".to_owned() };
+        let _ = tray.set_tooltip(Some(text));
+    }
+}

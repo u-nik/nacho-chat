@@ -1,0 +1,40 @@
+[package]
+name = "nacho-desktop"
+version = "0.0.0"
+description = "The desktop client of Nacho"
+edition = "2024"
+rust-version = "1.92"
+license = "Apache-2.0"
+publish = false
+
+# Dependencies and their reasons: docs/specification.md section 6. Versions are pinned; Cargo.lock holds the rest.
+[build-dependencies]
+tauri-build = { version = "=2.8.1", features = [] }
+
+[dependencies]
+tauri = { version = "=2.13.1", features = ["tray-icon", "image-png"] }
+tauri-plugin-deep-link = "=2.6.3"
+tauri-plugin-single-instance = { version = "=2.5.5", features = ["deep-link"] }
+tauri-plugin-notification = "=2.8.1"
+tauri-plugin-autostart = "=2.7.0"
+tauri-plugin-opener = "=2.7.3"
+# Already in Tauri's tree; the app only adds TLS from the operating system for the check of an address.
+reqwest = { version = "=0.13.5", default-features = false, features = ["native-tls"] }
+sys-locale = "=0.3.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2"
+# Already in Tauri's tree, through url: the paths of links as the server reads them.
+percent-encoding = "2"
+sha2 = "0.11"
+getrandom = "0.4"
+base64 = "0.23"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The web view of Linux checks spelling only when asked to (docs/specification.md 3.16).
+webkit2gtk = "=3.1.0"
+
+[profile.release]
+codegen-units = 1
+lto = true
+strip = true

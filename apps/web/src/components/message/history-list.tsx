@@ -16,11 +16,13 @@ import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 import { DayDivider } from "./day-divider";
+import { HistoryStart } from "./history-start";
 import { MessageRow } from "./message-row";
 import { OutgoingMessage } from "./outgoing-message";
 import { ReactionsDialog } from "./reactions-dialog";
 import { UnreadDivider } from "./unread-divider";
 import { useAnnouncement } from "./use-announcement";
+import { useCreator } from "./use-creator";
 import { useHistory } from "./use-history";
 import { useHistoryScroll } from "./use-history-scroll";
 import { useMessageActions } from "./use-message-actions";
@@ -86,6 +88,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
+  const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
   const unread = conversation.membership?.unreadCount ?? 0;
@@ -163,9 +166,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <h2 className="px-4 pt-4 pb-2 text-heading md:px-6" data-testid="history-start">
-                      {texts.start}
-                    </h2>
+                    <HistoryStart conversation={conversation} creator={creator} />
                   )}
                   {row.startsDay && (
                     <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />

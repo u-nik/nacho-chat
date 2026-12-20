@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -331,15 +332,30 @@ func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
 // EndByProvider ends the sessions Keycloak has ended on its side: an admin signed the person out or the
 // person did so in the account console. A session that merely runs out there is not reported; it ends
 // here when its token can no longer be renewed. Nothing is sent back to Keycloak.
+//
+// The sessions are locked first and deleted in a statement after it: a copy for the desktop app that is under
+// way (StartFromAppCode) is committed by then and ends with them.
 func (m *Manager) EndByProvider(ctx context.Context, token LogoutToken) error {
+	tx, err := m.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	queries := m.queries.WithTx(tx)
 	var ended []uuid.UUID
-	var err error
 	if sessionID := claimedIdentifier(token.SessionID); sessionID != "" {
-		ended, err = m.queries.DeleteSessionsOfProviderSession(ctx, sessionID)
+		if _, err = queries.LockSessionsOfProviderSession(ctx, sessionID); err == nil {
+			ended, err = queries.DeleteSessionsOfProviderSession(ctx, sessionID)
+		}
 	} else {
-		ended, err = m.queries.DeleteSessionsOfAccountByProviderID(ctx, token.Subject)
+		if _, err = queries.LockSessionsOfAccountByProviderID(ctx, token.Subject); err == nil {
+			ended, err = queries.DeleteSessionsOfAccountByProviderID(ctx, token.Subject)
+		}
 	}
 	if err != nil {
+		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
 	}
 	for _, sessionID := range ended {
@@ -348,28 +364,38 @@ func (m *Manager) EndByProvider(ctx context.Context, token LogoutToken) error {
 	return nil
 }
 
-// End signs the session out. Here it ends at once; the sign-out at Keycloak is a job in the same
-// transaction, so it is neither lost nor does it depend on Keycloak answering right now.
+// End signs the session out. Here it ends at once, and with it the sessions on the same sign-in at Keycloak, the
+// desktop app's copy among them (StartFromAppCode); the sign-out at Keycloak is a job in the same transaction, so it
+// is neither lost nor does it depend on Keycloak answering right now.
 func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("end session: %w", err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	sealed, err := m.queries.WithTx(tx).DeleteSession(ctx, sessionID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+	queries := m.queries.WithTx(tx)
+	// First the lock, then the deletion in a statement of its own, as in EndByProvider: a copy for the app that is
+	// under way holds the session it copies, and only a statement after the wait sees the copy.
+	if _, err := queries.LockSessionWithCopies(ctx, sessionID); err != nil {
+		return fmt.Errorf("lock session: %w", err)
 	}
+	ended, err := queries.DeleteSessionWithCopies(ctx, sessionID)
 	if err != nil {
 		return fmt.Errorf("delete session: %w", err)
 	}
-	if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: sealed}, nil); err != nil {
+	own := slices.IndexFunc(ended, func(row dbgen.DeleteSessionWithCopiesRow) bool { return row.Own })
+	if own < 0 {
+		return nil
+	}
+	if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken}, nil); err != nil {
 		return fmt.Errorf("queue sign-out at identity provider: %w", err)
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("end session: %w", err)
 	}
-	m.announceEnd(ctx, sessionID)
+	for _, row := range ended {
+		m.announceEnd(ctx, row.ID)
+	}
 	return nil
 }
 

@@ -254,6 +254,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
   is not confirmed in time reports with `seen` too and has the browser fetch the current worker
   (`registration.update()`). The browser asks for permission only on a click by the person.
+- In the desktop app (`apps/desktop`, `docs/specification.md` 3.16, 5.12) there is no service worker and no push: the
+  page has the app show notifications and set the number on its icon. Only `src/lib/desktop.ts` talks to the app
+  (`window.nachoDesktop`); what passes between them, and what the page checks of it, is in
+  `src/lib/desktop-protocol.ts`. What the app shows (`src/lib/desktop-notifier.ts`) follows the rules of the worker's `decide`
+  (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
+  `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
+  the page checks for before it uses it.
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's
@@ -297,7 +304,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 
 - Server data goes through React Query; no custom fetch effects, promise caches or revision counters. Loading, error and
   empty states are visible in every view; errors are not swallowed. Only the suggestion lists on the composer
-  (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. A search whose
+  (`use-suggestions.ts`) may stay silent: they help with writing, and the text goes out without them too. So may the
+  lookup of a single member for a name within a message or the history: a mention the message does not name keeps its
+  text (`MemberReference` in `mention.tsx`), and the start of a channel leaves out the line about its creator
+  (`use-creator.ts`, `docs/specification.md` 3.16). A caption is not worth an error notice in the history. A search whose
   response is pending shows that instead of reporting "no results". The only exception to counting is `noteChange` in
   `src/lib/queries/changes.ts`: it records in the cache what arrived for a query and could not be written there,
   because nothing is stored yet or what is stored does not show it (`docs/specification.md` 5.12). No second such place is added. `watchMuting` in `src/lib/queries/muting.ts` is not

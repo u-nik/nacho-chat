@@ -115,6 +115,8 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 			// Uploads go to the object store, and images of messages come from there.
 			"connect-src 'self' wss://app.nacho.example https://files.nacho.example",
 			"img-src 'self' data: blob: https://files.nacho.example",
+			// The confirmation of the desktop app's sign-in leads from a form into the app.
+			"form-action 'self' nacho:",
 		} {
 			if !strings.Contains(policy, directive) {
 				t.Errorf("%s: policy lacks %q", target, directive)

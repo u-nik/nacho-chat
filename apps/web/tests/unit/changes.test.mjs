@@ -9,6 +9,7 @@ import {
   isObserved,
   noteChange,
   reloadAfterFetch,
+  reloadLaterUnder,
   reloadShownOrDrop,
   reloadUnder,
   trimUnlessShown,
@@ -131,6 +132,156 @@ test("a first fetch that nobody shows is awaited until it is there; afterwards i
   assert.deepEqual(state?.data, { n: 1 });
   assert.equal(state?.fetchStatus, "idle");
   assert.equal(state?.isInvalidated, true);
+});
+
+test("whoever shows a query reloads it after the fetch in flight, unless the caller reloads it later itself", async () => {
+  for (const later of [false, true]) {
+    const queryClient = client();
+    const responses = [];
+    const hide = show(queryClient, () => {
+      const response = pending();
+      responses.push(response);
+      return response.promise;
+    });
+    await turn();
+    assert.equal(responses.length, 1);
+    reloadAfterFetch(queryClient, KEY, { later });
+    responses[0]?.answer({ n: 1 });
+    await turn();
+    // A reload at once would fetch alongside the caller's own a moment later (members.changed spreads it out).
+    assert.equal(responses.length, later ? 1 : 2, later ? "only marked" : "reloaded at once");
+    if (later) {
+      assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+    }
+    responses[1]?.answer({ n: 2 });
+    await turn();
+    hide();
+  }
+});
+
+// Shows the query and hands every request to the test, unanswered.
+function showAnsweringLater(queryClient) {
+  const responses = [];
+  const hide = show(queryClient, () => {
+    const response = pending();
+    responses.push(response);
+    return response.promise;
+  });
+  return { responses, hide };
+}
+
+// What reloadLaterUnder leaves for later, to be run when the test says so.
+function deferred() {
+  const reloads = [];
+  return {
+    later: (reload) => {
+      reloads.push(reload);
+    },
+    run: () => {
+      for (const reload of reloads.splice(0)) {
+        reload();
+      }
+    },
+  };
+}
+
+const PREFIX = KEY.slice(0, 2);
+
+test("what is loaded under a prefix counts as stale at once and reloads where it is shown, once, only later", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const { responses, hide } = showAnsweringLater(queryClient);
+  await turn();
+  assert.equal(responses.length, 0, "the data counts as fresh");
+  const delay = deferred();
+  reloadLaterUnder(queryClient, PREFIX, delay.later);
+  await turn();
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+  assert.equal(responses.length, 0, "nothing reloads before the delay is over");
+  delay.run();
+  await turn();
+  assert.equal(responses.length, 1);
+  responses[0]?.answer({ n: 1 });
+  await turn();
+  assert.deepEqual(queryClient.getQueryData(KEY), { n: 1 });
+  assert.equal(responses.length, 1);
+  hide();
+});
+
+test("what loaded under a prefix after the event is not loaded a second time when the delay is over", async () => {
+  const queryClient = client();
+  queryClient.setQueryData(KEY, { n: 0 });
+  const delay = deferred();
+  reloadLaterUnder(queryClient, PREFIX, delay.later);
+  // A view shows it within the delay: as it is stale, it loads at once.
+  const { responses, hide } = showAnsweringLater(queryClient);
+  await turn();
+  assert.equal(responses.length, 1);
+  responses[0]?.answer({ n: 1 });
+  await turn();
+  delay.run();
+  await turn();
+  assert.equal(responses.length, 1);
+  hide();
+});
+
+test("a first fetch in flight under a prefix is followed by a reload of its own, even if the delay ends before it", async () => {
+  for (const delayEndsFirst of [true, false]) {
+    const queryClient = client();
+    const { responses, hide } = showAnsweringLater(queryClient);
+    await turn();
+    assert.equal(responses.length, 1);
+    const delay = deferred();
+    reloadLaterUnder(queryClient, PREFIX, delay.later);
+    // A refetch would only join a first fetch: its answer, from before, would stay.
+    if (delayEndsFirst) {
+      delay.run();
+      await turn();
+    }
+    responses[0]?.answer({ n: 1 });
+    await turn();
+    assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+    if (!delayEndsFirst) {
+      assert.equal(responses.length, 1, "the fetch that ends does not reload at once");
+      delay.run();
+      await turn();
+    }
+    assert.equal(responses.length, 2, delayEndsFirst ? "the delay ended first" : "the fetch ended first");
+    responses[1]?.answer({ n: 2 });
+    await turn();
+    assert.deepEqual(queryClient.getQueryData(KEY), { n: 2 });
+    hide();
+  }
+});
+
+test("under a prefix, what nobody shows is only marked; what failed and what lies elsewhere is left alone", async () => {
+  const queryClient = client();
+  const failed = [...PREFIX, { params: { path: { spaceId: "failed" } } }];
+  const elsewhere = ["get", "/other"];
+  queryClient.setQueryData(KEY, { n: 0 });
+  queryClient.setQueryData(elsewhere, { n: 0 });
+  let fetches = 0;
+  const count = () => {
+    fetches += 1;
+    return Promise.reject(new Error("forbidden"));
+  };
+  await queryClient.fetchQuery({ queryKey: failed, queryFn: count }).catch(() => {});
+  // A view shows the failure without asking again (useCreator, retryOnMount: false).
+  const unsubscribe = new QueryObserver(queryClient, {
+    queryKey: failed,
+    queryFn: count,
+    retryOnMount: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  }).subscribe(() => {});
+  const delay = deferred();
+  reloadLaterUnder(queryClient, PREFIX, delay.later);
+  delay.run();
+  await turn();
+  assert.equal(fetches, 1, "the failed lookup is the caller's to repeat");
+  assert.equal(queryClient.getQueryState(KEY)?.isInvalidated, true);
+  assert.equal(queryClient.getQueryState(KEY)?.fetchStatus, "idle", "nobody shows it");
+  assert.equal(queryClient.getQueryState(elsewhere)?.isInvalidated, false);
+  unsubscribe();
 });
 
 test("after a failed fetch the query counts as stale too", async () => {
