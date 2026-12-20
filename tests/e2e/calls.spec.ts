@@ -154,8 +154,7 @@ test("whoever loses the channel loses the call in it", async ({ page, newSession
   guard.allowStatus(404, CONVERSATION_PATH);
   guard.allowStatus(404, READ_STATE_PATH);
   guard.allowStatus(404, MESSAGES_PATH);
-  // Ben leaves the room abruptly: a track of his that was still on its way reaches Anna after his departure, and
-  // livekit-client drops it with an error in the console.
+  // A track of Ben's still on its way reaches Anna after he is out; livekit-client drops it with a console error.
   guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
   await removeFromChannel(page, channel, bensId);
   await expect(bensPage.getByTestId("toast-call-end-removed")).toBeVisible(MEDIA);

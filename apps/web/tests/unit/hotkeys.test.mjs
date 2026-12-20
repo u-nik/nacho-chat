@@ -132,7 +132,7 @@ test("a shortcut that also fires in the composer leaves the rule for text fields
 });
 
 test("the microphone in a call comes before the element with the focus, also with a person's own binding", () => {
-  // A menu button with the focus would otherwise take Space for itself (3.29: anywhere while in a call).
+  // A focused menu button would otherwise take Space for itself (3.29).
   assert.deepEqual(HOTKEYS["call.microphone"].options, { ignoreInputs: false, capture: true });
   const declarations = declaredFor({ "call.microphone": ["G", "M"] });
   assert.deepEqual(declarations["call.microphone"].options, { ignoreInputs: "auto", capture: true });

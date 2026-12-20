@@ -35,9 +35,8 @@ export const HOTKEYS = defineAppHotkeys({
   "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },
   // Not Mod+Shift+P: Firefox keeps that for a private window.
   "pins.toggle": { hotkey: "Mod+Shift+L", meta: { group: "navigation" } },
-  // Only while the person is in a call; also while writing, as with Slack's huddles. Before the element with the focus
-  // sees the key: a menu button keeps the focus after its menu closes, and Radix opens the menu again on Space, even
-  // with modifiers, which would swallow the shortcut (ignoreDefaultPrevented in account-hotkeys.tsx).
+  // Only while the person is in a call; also while writing, as with Slack's huddles.
+  // Capture: a focused Radix menu button takes Space for itself, even with modifiers.
   "call.microphone": {
     hotkey: "Mod+Shift+Space",
     meta: { group: "calls" },
