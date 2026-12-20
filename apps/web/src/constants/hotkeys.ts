@@ -1,7 +1,7 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
 // The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
-export const HOTKEY_GROUPS = ["navigation", "emoji", "help"] as const;
+export const HOTKEY_GROUPS = ["navigation", "formatting", "emoji", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
 // Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
@@ -36,6 +36,17 @@ export const HOTKEYS = defineAppHotkeys({
   // Not Mod+Shift+P: Firefox keeps that for a private window.
   "pins.toggle": { hotkey: "Mod+Shift+L", meta: { group: "navigation" } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
+  // In the rich-text composer and the edit field alone (specification 3.7); the digits count by their place on the
+  // keyboard, whatever Shift makes of them.
+  "format.bold": { hotkey: "Mod+B", meta: { group: "formatting" } },
+  "format.italic": { hotkey: "Mod+I", meta: { group: "formatting" } },
+  "format.strikethrough": { hotkey: "Mod+Shift+X", meta: { group: "formatting" } },
+  "format.code": { hotkey: "Mod+E", meta: { group: "formatting" } },
+  "format.link": { hotkey: "Mod+Shift+U", meta: { group: "formatting" } },
+  "format.numberedList": { hotkey: "Mod+Shift+7", meta: { group: "formatting" } },
+  "format.bulletList": { hotkey: "Mod+Shift+8", meta: { group: "formatting" } },
+  "format.quote": { hotkey: "Mod+Shift+9", meta: { group: "formatting" } },
+  "format.codeBlock": { hotkey: "Mod+Alt+Shift+C", meta: { group: "formatting" } },
 });
 
 export type HotkeyId = keyof typeof HOTKEYS;

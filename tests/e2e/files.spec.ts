@@ -30,6 +30,7 @@ import {
   pngFile,
   textFile,
 } from "./support/files.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
@@ -380,7 +381,7 @@ test("sending waits until every file is uploaded", async ({ page, newSession }) 
   await expect(page.getByTestId("composer-send")).toBeDisabled();
   // Enter does not send anything now either: the text stays.
   await page.getByTestId("composer-input").press("Enter");
-  await expect(page.getByTestId("composer-input")).toHaveValue("Mit Anhang");
+  await expectField(page.getByTestId("composer-input")).toHaveValue("Mit Anhang");
   await expect(history(page)).toHaveAttribute("data-last-seq", "0");
 
   release();
@@ -519,7 +520,7 @@ test("files can also be added by dropping them on the field and by pasting from 
   });
   await expect(pending(page, "eingefügt.txt")).toHaveAttribute("data-status", "ready");
   // The file was pasted, not its name as text.
-  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  await expectField(page.getByTestId("composer-input")).toHaveValue("");
 
   await page.getByTestId("composer-send").click();
   const sent = messageAt(page, 1);

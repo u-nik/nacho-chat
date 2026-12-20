@@ -306,6 +306,14 @@ export function insertMention(
   };
 }
 
+// The field's names as the rich-text field reports them with its text: it knows whom each one means. Whom they name
+// comes first among the known, for the text field.
+export function replacedMentions(mentions: FieldMentions, ranges: readonly MentionRange[]): FieldMentions {
+  return ranges.length === 0 && mentions.ranges.length === 0
+    ? mentions
+    : { ranges: [...ranges], known: touched(mentions.known, ranges) };
+}
+
 // Whom the copied part of the field names comes first among the known: pasted, the names mean them again.
 export function copiedMentions(mentions: FieldMentions, start: number, end: number): FieldMentions {
   const copied = mentions.ranges.filter((range) => range.at >= start && rangeEnd(range) <= end);

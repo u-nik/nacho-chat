@@ -1,0 +1,603 @@
+import { MARKDOWN_LENGTH_MAX } from "../../constants/chat.ts";
+import type { MentionPick, MentionRange } from "../mentions.ts";
+import {
+  type Block,
+  BOLD,
+  CODE,
+  fingerprint,
+  type Inline,
+  ITALIC,
+  isBlank,
+  type ListBlock,
+  normalBlocks,
+  STRIKETHROUGH,
+  type TextRun,
+} from "./document.ts";
+import { markOf, marksIn, needsBlankLine, readMarked, type Source, type Spelling, unmark } from "./read.ts";
+
+// Writes the blocks of the rich-text composer (document.ts) as the Markdown of the composer's field: the text with the
+// names of members, groups and channels and where they stand (their ranges). A text that has not changed is written
+// back as it was, and so is every part of it that has not changed. What changed is written as a careful person would
+// type it, and read back with the parser of the rendering: only if that shows the same is it taken. Otherwise it is
+// written plainer, and as a last resort with every sign escaped.
+
+export interface Field {
+  text: string;
+  ranges: MentionRange[];
+}
+
+// How much is escaped: only what Markdown would otherwise read, or every sign that could mean something.
+type Escaping = "careful" | "full";
+
+const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
+
+const DELIMITER: Record<number, string> = { [BOLD]: "**", [ITALIC]: "*", [STRIKETHROUGH]: "~~" };
+
+// What Markdown counts as punctuation and as space next to a format's sign (CommonMark, "flanking").
+const PUNCTUATION = /[\p{P}\p{S}]/u;
+const SPACE = /\s/u;
+const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/u;
+
+// Where a sign could start something: an address in angle brackets (`<https://…>`, `<a@b.c>`), a character reference,
+// a link, an address written as it is.
+const AUTOLINK = /^<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+)>/u;
+const REFERENCE = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/u;
+const ADDRESS = /(?:https?:\/\/|www\.)[^\s<]*/giu;
+// The name of an emoji of the Space as the composer writes it (custom-emoji.ts): sending turns it into the emoji, so an
+// escape inside would keep it text. Kept as it is wherever it still reads as text.
+const SHORTCODE = /:[a-z0-9_-]+:/gu;
+
+// What at the start of a line would begin a block: a quote, a list item.
+const BULLET_START = /^[-+*](?=[ \t]|$)/u;
+const ORDERED_START = /^(\d{1,9})([.)])(?=[ \t]|$)/u;
+
+type CharKind = "space" | "punctuation" | "other";
+
+// The parser looks at one UTF-16 unit: a character beyond (an emoji, say) is neither space nor punctuation to it.
+function kindOf(char: string): CharKind {
+  if (char === "" || SPACE.test(char)) {
+    return "space";
+  }
+  return char.length === 1 && PUNCTUATION.test(char) ? "punctuation" : "other";
+}
+
+function lastChar(text: string): string {
+  return [...text.slice(-2)].pop() ?? "";
+}
+
+function firstChar(text: string): string {
+  return [...text.slice(0, 2)][0] ?? "";
+}
+
+// A character as a reference, which Markdown reads as the character but counts as punctuation next to a format's sign.
+function reference(char: string): string {
+  return `&#${char.codePointAt(0) ?? 0};`;
+}
+
+// Text as code: the fence is longer than any run of backticks in it; a space keeps it apart from a backtick at its edge
+// and keeps spaces at both edges (Markdown drops one on each side).
+function codeSpan(text: string): string {
+  const runs = new Set(text.match(/`+/gu) ?? []);
+  let fence = "`";
+  while (runs.has(fence)) {
+    fence += "`";
+  }
+  const pad =
+    text.startsWith("`") || text.endsWith("`") || (text.startsWith(" ") && text.endsWith(" ") && text.trim() !== "")
+      ? " "
+      : "";
+  return fence + pad + text + pad + fence;
+}
+
+function destination(url: string): string {
+  return /^[^\s()<>\\]*$/u.test(url) ? url : `<${url.replace(/[<>\\]/gu, "\\$&")}>`;
+}
+
+// Where in a text addresses stand: inside them nothing is escaped, they become links as they are. Likewise the names of
+// emoji (`SHORTCODE`).
+function ranges(text: string, pattern: RegExp): [number, number][] {
+  return [...text.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length]);
+}
+
+// Escapes what in a run of text Markdown would read as something else. `before`, `after`: the characters around it in
+// the line ("" at its edges); `lineStart`: the run starts the line; `link`: the run is the text of a link.
+function escapeText(
+  text: string,
+  {
+    before,
+    after,
+    lineStart,
+    link,
+    escaping,
+  }: { before: string; after: string; lineStart: boolean; link: boolean; escaping: Escaping },
+): string {
+  const chars = [...text];
+  const addresses = escaping === "careful" ? ranges(text, ADDRESS) : [];
+  const shortcodes = escaping === "careful" ? ranges(text, SHORTCODE) : [];
+  let out = "";
+  let offset = 0;
+  chars.forEach((char, index) => {
+    const at = offset;
+    offset += char.length;
+    const previous = index === 0 ? before : (chars[index - 1] ?? "");
+    const next = index === chars.length - 1 ? after : (chars[index + 1] ?? "");
+    const rest = text.slice(at);
+    const inAddress = addresses.some(([start, end]) => at >= start && at < end);
+    const inShortcode = shortcodes.some(([start, end]) => at > start && at < end - 1);
+    const spaced = kindOf(previous) === "space" && kindOf(next) === "space";
+    let escaped: boolean;
+    switch (char) {
+      case "\\":
+        // At the end of a run, the sign of a format may follow.
+        escaped = index === chars.length - 1 || ASCII_PUNCTUATION.test(next);
+        break;
+      case "`":
+        escaped = true;
+        break;
+      case "*":
+      case "~":
+        escaped = escaping === "full" || (!inAddress && !spaced);
+        break;
+      case "_":
+        escaped =
+          escaping === "full" ||
+          (!inAddress && !inShortcode && !spaced && !(kindOf(previous) === "other" && kindOf(next) === "other"));
+        break;
+      case "[":
+        escaped = link || escaping === "full" || (!inAddress && /\]\(/u.test(rest));
+        break;
+      case "]":
+        escaped = link || escaping === "full";
+        break;
+      case "<":
+        escaped = escaping === "full" || AUTOLINK.test(rest);
+        break;
+      case "&":
+        escaped = escaping === "full" || REFERENCE.test(rest);
+        break;
+      case ">":
+      case "!":
+      case "#":
+      case "|":
+        escaped = escaping === "full";
+        break;
+      default:
+        escaped = false;
+    }
+    out += escaped ? `\\${char}` : char;
+  });
+  if (!lineStart) {
+    return out;
+  }
+  // At the start of a line: a quote, a list item.
+  if (out.startsWith(">") || BULLET_START.test(out)) {
+    return `\\${out}`;
+  }
+  return out.replace(ORDERED_START, "$1\\$2");
+}
+
+// The format all text of an inline has, as far as Markdown marks it around it.
+function outerFormat(inline: Inline): number {
+  if (inline.type === "link") {
+    return inline.children.reduce((format, run) => format & run.format, BOLD | ITALIC | STRIKETHROUGH);
+  }
+  return inline.type === "break" ? 0 : inline.format & (BOLD | ITALIC | STRIKETHROUGH);
+}
+
+// The first character an inline is written with (for escaping and for the signs of formats next to it).
+function leadingChar(inline: Inline | undefined): string {
+  if (inline === undefined || inline.type === "break") {
+    return "";
+  }
+  if (inline.type === "text") {
+    return (inline.format & CODE) !== 0 ? "`" : firstChar(inline.text);
+  }
+  return inline.type === "mention" ? "<" : "[";
+}
+
+// The signs that close and open formats between two runs. Markdown reads a sign as closing only if it follows other
+// text than space, and after punctuation only if space or punctuation follows; as opening only if it precedes other text
+// than space, and before punctuation only if space or punctuation precedes it. Signs of the same character in a row are
+// read as one. Where a sign would not be read, the character next to it becomes a reference, which counts as
+// punctuation.
+function boundary(
+  closing: readonly number[],
+  opening: readonly number[],
+  before: string,
+  after: string,
+): { text: string; referenceBefore: boolean; referenceAfter: boolean } {
+  const runs: { text: string; closes: boolean; opens: boolean }[] = [];
+  for (const [mark, opens] of [
+    ...closing.map((mark) => [mark, false] as const),
+    ...opening.map((mark) => [mark, true] as const),
+  ]) {
+    const sign = DELIMITER[mark] ?? "";
+    const last = runs[runs.length - 1];
+    if (last !== undefined && last.text[0] === sign[0]) {
+      last.text += sign;
+      last.closes ||= !opens;
+      last.opens ||= opens;
+    } else {
+      runs.push({ text: sign, closes: !opens, opens });
+    }
+  }
+  let referenceBefore = false;
+  let referenceAfter = false;
+  let beforeKind = kindOf(before);
+  let afterKind = kindOf(after);
+  // A format closed and opened again around a space (formats that overlap): the space becomes a reference.
+  if (runs[0]?.closes === true && beforeKind === "space" && before !== "") {
+    referenceBefore = true;
+    beforeKind = "punctuation";
+  }
+  if (runs[runs.length - 1]?.opens === true && afterKind === "space" && after !== "") {
+    referenceAfter = true;
+    afterKind = "punctuation";
+  }
+  for (let pass = 0; pass < 2; pass += 1) {
+    runs.forEach((run, index) => {
+      const previous = index === 0 ? beforeKind : "punctuation";
+      const next = index === runs.length - 1 ? afterKind : "punctuation";
+      if (run.closes && previous === "punctuation" && next === "other") {
+        referenceAfter = true;
+        afterKind = "punctuation";
+      }
+      if (run.opens && next === "punctuation" && previous === "other") {
+        referenceBefore = true;
+        beforeKind = "punctuation";
+      }
+    });
+  }
+  return { text: runs.map((run) => run.text).join(""), referenceBefore, referenceAfter };
+}
+
+interface Unit {
+  blocks: Block[];
+  markdown: string;
+  // Empty lines before it.
+  gap: number;
+}
+
+class Writer {
+  readonly picks: MentionPick[] = [];
+  private readonly escaping: Escaping;
+  private readonly spellings: Map<string, Spelling[]> | null;
+  private readonly used = new Map<string, number>();
+
+  constructor(escaping: Escaping, spellings: Map<string, Spelling[]> | null) {
+    this.escaping = escaping;
+    this.spellings = spellings;
+  }
+
+  private mention(pick: MentionPick): string {
+    const mark = markOf(this.picks.length);
+    this.picks.push(pick);
+    return mark;
+  }
+
+  // How the read text spelled a part that is the same, with its marks numbered anew; null for a new part.
+  private spelled(blocks: Block[]): string | null {
+    if (this.spellings === null) {
+      return null;
+    }
+    const key = fingerprint(blocks);
+    const used = this.used.get(key) ?? 0;
+    const spelling = this.spellings.get(key)?.[used];
+    if (spelling === undefined) {
+      return null;
+    }
+    this.used.set(key, used + 1);
+    let markdown = "";
+    let end = 0;
+    for (const mark of marksIn(spelling.markdown, spelling.picks)) {
+      markdown += spelling.markdown.slice(end, mark.index) + (mark.pick === undefined ? "" : this.mention(mark.pick));
+      end = mark.index + mark.length;
+    }
+    return markdown + spelling.markdown.slice(end);
+  }
+
+  // One line of text: formats as `**`, `*` and `~~` around the runs that have them, opened in the order in which they
+  // end later and closed where the next run does not have them.
+  line(inlines: readonly Inline[], { link = false, lineStart = true } = {}): string {
+    let out = "";
+    const open: number[] = [];
+    // Where signs stand in the line, and whether they open a format.
+    const signs: { start: number; end: number; opens: boolean }[] = [];
+    // The character that ends at `end` becomes a reference. If an opening sign stands right before it, that sign now
+    // precedes punctuation, and the character before the sign must not be other text.
+    const referenceAt = (end: number): void => {
+      const char = lastChar(out.slice(0, end));
+      const start = end - char.length;
+      // A backslash left before the reference would escape it.
+      const replacement =
+        ((/\\+$/u.exec(out.slice(0, start))?.[0].length ?? 0) % 2 === 1 ? "\\" : "") + reference(char);
+      out = out.slice(0, start) + replacement + out.slice(end);
+      for (const sign of signs) {
+        if (sign.start >= end) {
+          sign.start += replacement.length - char.length;
+          sign.end += replacement.length - char.length;
+        }
+      }
+      const sign = signs.find((candidate) => candidate.end === start && candidate.opens);
+      if (sign !== undefined && kindOf(lastChar(out.slice(0, sign.start))) === "other") {
+        referenceAt(sign.start);
+      }
+    };
+    const reach = (from: number, mark: number): number => {
+      let to = from;
+      while (to < inlines.length && (outerFormat(inlines[to] as Inline) & mark) !== 0) {
+        to += 1;
+      }
+      return to - from;
+    };
+    const step = (wanted: number, index: number, written: (before: string, lineStart: boolean) => string): void => {
+      let keep = 0;
+      while (keep < open.length && (wanted & (open[keep] ?? 0)) !== 0) {
+        keep += 1;
+      }
+      const closing = open.splice(keep).reverse();
+      const opening = MARKS.filter((mark) => (wanted & mark) !== 0 && !open.includes(mark)).sort(
+        (left, right) => reach(index, right) - reach(index, left),
+      );
+      open.push(...opening);
+      const signed = closing.length > 0 || opening.length > 0;
+      let text = written(signed ? "*" : lastChar(out), lineStart && out === "" && !signed);
+      if (signed) {
+        const boundaryAt = boundary(closing, opening, lastChar(out), firstChar(text));
+        if (boundaryAt.referenceBefore) {
+          referenceAt(out.length);
+        }
+        if (boundaryAt.referenceAfter) {
+          const char = firstChar(text);
+          text = reference(char) + text.slice(char.length);
+        }
+        signs.push({ start: out.length, end: out.length + boundaryAt.text.length, opens: opening.length > 0 });
+        out += boundaryAt.text;
+      }
+      out += text;
+    };
+    inlines.forEach((inline, index) => {
+      const format = outerFormat(inline);
+      const next = inlines[index + 1];
+      // Where the formats change, a sign follows the inline.
+      const after = (next === undefined ? 0 : outerFormat(next)) === format ? leadingChar(next) : "*";
+      step(format, index, (before, start) => this.inline(inline, { before, after, lineStart: start, link }));
+    });
+    step(0, inlines.length, () => "");
+    return out;
+  }
+
+  private inline(
+    inline: Inline,
+    context: { before: string; after: string; lineStart: boolean; link: boolean },
+  ): string {
+    switch (inline.type) {
+      case "text":
+        return (inline.format & CODE) !== 0
+          ? codeSpan(inline.text)
+          : escapeText(inline.text, { ...context, escaping: this.escaping });
+      case "mention":
+        return this.mention(inline.pick);
+      case "link": {
+        const outer = outerFormat(inline);
+        const children = inline.children.map((run): TextRun => ({ ...run, format: run.format & ~outer }));
+        return `[${this.line(children, { link: true, lineStart: false })}](${destination(inline.url)})`;
+      }
+      case "break":
+        return "";
+    }
+  }
+
+  // The lines of a list item's text, without empty lines at its edges and with one where it has several.
+  private itemLines(inlines: readonly Inline[]): string[] {
+    const lines: Inline[][] = [[]];
+    for (const inline of inlines) {
+      if (inline.type === "break") {
+        lines.push([]);
+      } else {
+        lines[lines.length - 1]?.push(inline);
+      }
+    }
+    const written = lines.map((line) => this.line(line));
+    while (written[0] === "") {
+      written.shift();
+    }
+    while (written[written.length - 1] === "") {
+      written.pop();
+    }
+    return written.filter((line, index) => line !== "" || written[index - 1] !== "");
+  }
+
+  // A list: `-` for its items, or numbers counted from its start; `sign` keeps it apart from a list of the same kind
+  // right before it.
+  private list(list: ListBlock, sign: string): string {
+    const lines: string[] = [];
+    list.items.forEach((item, index) => {
+      if (index > 0 && list.spread) {
+        lines.push("");
+      }
+      const marker = list.ordered ? `${list.start + index}${sign}` : sign;
+      const indent = " ".repeat(marker.length + 1);
+      const [first, ...rest] = this.itemLines(item.children);
+      const nested = item.list === null ? [] : this.list(item.list, item.list.ordered ? "." : "-").split("\n");
+      // In a spread list, a blank line also sets an item's text apart from the list in it.
+      const apart = list.spread && first !== undefined && nested.length > 0 ? [""] : [];
+      lines.push(first === undefined ? marker : `${marker} ${first}`);
+      for (const line of [...rest, ...apart, ...nested]) {
+        lines.push(line === "" ? "" : indent + line);
+      }
+    });
+    return lines.join("\n");
+  }
+
+  private code(block: Extract<Block, { type: "code" }>): string {
+    const tilde = block.language.includes("`");
+    const char = tilde ? "~" : "`";
+    const longest = Math.max(
+      2,
+      ...[...block.text.matchAll(tilde ? /^ {0,3}(~+)/gmu : /^ {0,3}(`+)/gmu)].map((match) => match[1]?.length ?? 0),
+    );
+    const fence = char.repeat(longest + 1);
+    return `${fence}${block.language}\n${block.text === "" ? "" : `${block.text}\n`}${fence}`;
+  }
+
+  private fresh(blocks: Block[], previous: Unit | undefined): string {
+    const [block] = blocks;
+    switch (block?.type) {
+      case "list": {
+        // Two lists of the same kind in a row stay two with another sign.
+        const signOf = (markdown: string | undefined): string | undefined =>
+          /^ {0,3}(?:\d{1,9}([.)])|([-*+]))/u
+            .exec(markdown ?? "")
+            ?.slice(1)
+            .find(Boolean);
+        const before = previous?.blocks[0]?.type === "list" ? signOf(previous.markdown) : undefined;
+        const sign = block.ordered ? (before === "." ? ")" : ".") : before === "-" ? "*" : "-";
+        return this.list(block, sign);
+      }
+      case "quote": {
+        const inner = this.sequence(block.children);
+        return inner === ""
+          ? ">"
+          : inner
+              .split("\n")
+              .map((line) => (line === "" ? ">" : `> ${line}`))
+              .join("\n");
+      }
+      case "code":
+        return this.code(block);
+      default:
+        return blocks.map((line) => (line.type === "line" ? this.line(line.children) : "")).join("\n");
+    }
+  }
+
+  // The parts of a sequence of blocks: lines in a row form a paragraph, every other block is a part of its own.
+  private units(blocks: readonly Block[]): { units: Unit[]; empties: number } {
+    const units: Unit[] = [];
+    let gap = 0;
+    let paragraph: Block[] = [];
+    let paragraphGap = 0;
+    const add = (part: Block[], before: number): void => {
+      const previous = units[units.length - 1];
+      units.push({ blocks: part, markdown: this.spelled(part) ?? this.fresh(part, previous), gap: before });
+    };
+    const flush = (): void => {
+      if (paragraph.length > 0) {
+        add(paragraph, paragraphGap);
+        paragraph = [];
+      }
+    };
+    for (const block of blocks) {
+      if (isBlank(block)) {
+        flush();
+        gap += 1;
+      } else if (block.type === "line") {
+        if (paragraph.length === 0) {
+          paragraphGap = gap;
+          gap = 0;
+        }
+        paragraph.push(block);
+      } else {
+        flush();
+        add([block], gap);
+        gap = 0;
+      }
+    }
+    flush();
+    return { units, empties: gap };
+  }
+
+  private join(units: readonly Unit[]): string {
+    return units
+      .map((unit, index) => {
+        const previous = units[index - 1];
+        const before = previous?.blocks[previous.blocks.length - 1];
+        const after = unit.blocks[0];
+        if (previous === undefined || before === undefined || after === undefined) {
+          return unit.markdown;
+        }
+        const needed = needsBlankLine(before, after, unit.markdown) ? 1 : 0;
+        return "\n".repeat(1 + unit.gap + needed) + unit.markdown;
+      })
+      .join("");
+  }
+
+  // The blocks of a quote: empty lines at its edges show nothing.
+  private sequence(blocks: readonly Block[]): string {
+    return this.join(this.units(blocks).units);
+  }
+
+  // The whole text: empty lines before and after it stay.
+  document(blocks: readonly Block[]): string {
+    const { units, empties } = this.units(blocks);
+    const [first] = units;
+    if (first === undefined) {
+      // A text of empty lines; the editor always has one.
+      return "\n".repeat(Math.max(0, empties - 1));
+    }
+    const before = first.gap;
+    first.gap = 0;
+    return "\n".repeat(before) + this.join(units) + "\n".repeat(empties);
+  }
+}
+
+// Lines as they are, names as marks; null where there is more than lines.
+function plainText(blocks: readonly Block[]): { marked: string; picks: MentionPick[] } | null {
+  const picks: MentionPick[] = [];
+  const lines: string[] = [];
+  for (const block of blocks) {
+    if (block.type !== "line") {
+      return null;
+    }
+    lines.push(
+      block.children
+        .map((inline) => {
+          if (inline.type === "mention") {
+            picks.push(inline.pick);
+            return markOf(picks.length - 1);
+          }
+          return inline.type === "text"
+            ? inline.text
+            : inline.type === "link"
+              ? inline.children.map((run) => run.text).join("")
+              : "\n";
+        })
+        .join(""),
+    );
+  }
+  return { marked: lines.join("\n"), picks };
+}
+
+const ATTEMPTS: readonly { spelled: boolean; escaping: Escaping }[] = [
+  { spelled: true, escaping: "careful" },
+  { spelled: false, escaping: "careful" },
+  { spelled: false, escaping: "full" },
+];
+
+// Writes the editor's blocks as the field's text and ranges. `source`: what the editor read; what has not changed since
+// is written back as it was.
+export function writeField(blocks: readonly Block[], source: Source | null): Field {
+  const normal = normalBlocks(blocks);
+  const whole = JSON.stringify(normal);
+  if (source !== null && whole === source.whole) {
+    return { text: source.text, ranges: source.ranges };
+  }
+  // A text too long for the parser shows as typed (markdown-syntax.ts): the editor read it line by line, and so it is
+  // written.
+  const plain = plainText(normal);
+  if (plain !== null && plain.marked.length > MARKDOWN_LENGTH_MAX) {
+    return unmark(plain.marked, plain.picks);
+  }
+  let written = { marked: "", picks: [] as MentionPick[] };
+  for (const attempt of ATTEMPTS) {
+    if (attempt.spelled && (source === null || source.parts.size === 0)) {
+      continue;
+    }
+    const writer = new Writer(attempt.escaping, attempt.spelled ? (source?.parts ?? null) : null);
+    written = { marked: writer.document(normal), picks: writer.picks };
+    if (fingerprint(readMarked(written.marked, written.picks).blocks) === whole) {
+      break;
+    }
+  }
+  return unmark(written.marked, written.picks);
+}

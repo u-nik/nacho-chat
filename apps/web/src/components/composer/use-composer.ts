@@ -1,10 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { type KeyboardEvent, type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
+import { pasteCarriesFiles } from "@/lib/files";
 import {
   commandText,
   copiedMentions,
@@ -13,6 +14,7 @@ import {
   mentionedGroups,
   mentionedMembers,
   NO_MENTIONS,
+  replacedMentions,
   splitMentions,
   submissionOf,
   trackMentions,
@@ -22,27 +24,40 @@ import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { useTypingSignal } from "@/lib/realtime/use-typing";
+import type { FieldKey } from "@/lib/rich-text/view";
 import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
 import { useEnterSends } from "./use-enter-sends";
+import { type RichField, useRichField } from "./use-rich-field";
 import { useRunCommand } from "./use-run-command";
 import { useScheduleMessage } from "./use-schedule-message";
 import { useSendMessage } from "./use-send-message";
-import { type OpenSuggestions, useSuggestionField } from "./use-suggestion-field";
+import { type ListProps, type OpenSuggestions, useSuggestionField } from "./use-suggestion-field";
 
 interface Composer {
+  // The text area, while it shows: in the text field with Markdown, and until the rich-text field is there.
   inputRef: RefObject<HTMLTextAreaElement | null>;
+  // The rich-text field (specification 3.7); without its controller the text area shows.
+  rich: RichField;
+  mode: ComposerModeSetting;
+  // The element the person writes in, whichever shows.
+  fieldElement: () => HTMLElement | null;
+  focus: () => void;
   text: string;
   change: (text: string, caret: number) => void;
   // Part of the text was copied or cut: pasted, its names mean the same people again.
   copy: (start: number, end: number) => void;
-  // What the text area takes over from the suggestion lists.
+  // What the text area takes over from the suggestion lists, and what the rich-text field does.
   fieldProps: ReturnType<typeof useSuggestionField>["fieldProps"];
+  listProps: ListProps;
   onIds: (list: string | null, active: string | null) => void;
   submit: () => void;
-  onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
+  onKeyDown: (event: FieldKey) => void;
+  // Pasting into the field; true: the clipboard brought files, which go out with the message.
+  paste: (clipboard: DataTransfer) => boolean;
   // `standAlone`: what is inserted is the name of an emoji of the Space, which becomes its token only where it stands on
   // its own: right behind a letter or a digit, a space goes in front of it.
   insertEmoji: (emoji: string, standAlone?: boolean) => void;
@@ -81,8 +96,14 @@ const NO_EMOJI: CustomEmoji[] = [];
 
 // The composer of a conversation or of a thread in it: the draft (on the device, per account and field), the suggestion
 // lists and sending. The field holds names; the IDs behind them go out, and an emoji of the Space typed as `:name:` goes
-// out as its token. Without the Space's list of emoji, the name goes out as typed.
-export function useComposer(space: Space, conversation: Conversation, threadRootId: string | null): Composer {
+// out as its token. Without the Space's list of emoji, the name goes out as typed. The rich-text field and the text
+// area are two views of the same text. `onWrite`: the person goes on writing (typing, picking an emoji, Enter).
+export function useComposer(
+  space: Space,
+  conversation: Conversation,
+  threadRootId: string | null,
+  onWrite: () => void = () => {},
+): Composer {
   const account = useSignedInAccount();
   const spaceId = space.id;
   const conversationId = conversation.id;
@@ -140,6 +161,27 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     ? bodyProblem(body) === null && !running
     : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
 
+  const mode = useComposerMode();
+  const rich = useRichField({
+    wanted: mode.mode === "rich",
+    text,
+    ranges: mentions.ranges,
+    known: mentions.known,
+    locked: running,
+    inputRef,
+    change: (next, ranges) => {
+      onWrite();
+      store({ text: next, mentions: next === "" ? NO_MENTIONS : replacedMentions(mentions, ranges) });
+      if (next !== text) {
+        command.forget();
+        scheduler.forget();
+      }
+    },
+    key: (event) => onKeyDown(event),
+    paste: (clipboard) => paste(clipboard),
+  });
+  const controller = rich.controller;
+
   const field = useSuggestionField({
     space,
     conversation,
@@ -147,9 +189,17 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     text,
     ranges: mentions.ranges,
     commands: true,
+    caretText: controller === null ? undefined : rich.view.caret,
     insert: (range, inserted, pick) => {
       // What is on its way no longer changes the emoji picker either.
       if (running) {
+        return null;
+      }
+      if (controller !== null) {
+        if (controller.insert(range, inserted, pick)) {
+          command.forget();
+          scheduler.forget();
+        }
         return null;
       }
       const insertion = insertMention(mentions, text, range, inserted, pick);
@@ -160,21 +210,41 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     },
   });
 
+  const fieldElement = (): HTMLElement | null => (controller !== null ? rich.root.current : inputRef.current);
+  const focus = () => {
+    if (controller !== null) {
+      controller.focus();
+    } else {
+      inputRef.current?.focus();
+    }
+  };
+
   // Whoever switched here by keyboard keeps writing here. This means the conversation's composer, not a thread's.
   useEffect(() => {
     if (threadRootId !== null) {
       return;
     }
+    const richWanted = mode.mode === "rich";
     return registerComposer(conversationId, () => {
-      const input = inputRef.current;
-      input?.focus();
-      return input !== null && document.activeElement === input;
+      if (controller !== null) {
+        controller.focus();
+      } else {
+        inputRef.current?.focus();
+      }
+      // The text area that shows until the rich-text field is there does not fulfill the request: it waits for the field.
+      if (richWanted && controller === null) {
+        return false;
+      }
+      const element = controller !== null ? rich.root.current : inputRef.current;
+      return element?.contains(document.activeElement) ?? false;
     });
-  }, [conversationId, threadRootId]);
+  }, [conversationId, threadRootId, controller, rich.root, mode.mode]);
 
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.
-  const runCommand = (encoded: string) => command.run(commandText(storedText(text), encoded, commands ?? []));
+  // In the rich-text field the text is Markdown; arguments that are none go out as the field shows them.
+  const runCommand = (encoded: string) =>
+    command.run(commandText(storedText(controller?.typedText() ?? text), encoded, commands ?? []));
 
   const runQueued = useEffectEvent(() => {
     setQueued(false);
@@ -215,10 +285,41 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
     store({ text: "", mentions: NO_MENTIONS });
   };
 
+  // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
+  // list.
+  const onKeyDown = (event: FieldKey) => {
+    if (isComposing(event.nativeEvent) || field.listKey(event)) {
+      return;
+    }
+    if (isSubmitKey(event.nativeEvent, sendsOnEnter)) {
+      event.preventDefault();
+      // Enter sends without changing the text first.
+      onWrite();
+      submit();
+    }
+  };
+
+  const paste = (clipboard: DataTransfer): boolean => {
+    const files = [...clipboard.files];
+    if (
+      running ||
+      !pasteCarriesFiles(files.length, clipboard.getData("text/plain"), clipboard.types.includes("text/html"))
+    ) {
+      return false;
+    }
+    attachments.add(files);
+    return true;
+  };
+
   return {
     inputRef,
+    rich,
+    mode,
+    fieldElement,
+    focus,
     text,
     change: (next, at) => {
+      onWrite();
       field.changed(at);
       // The names keep their IDs while the text around them changes; one whose text changes loses its ID.
       store({ text: next, mentions: trackMentions(mentions, text, next, at) });
@@ -235,20 +336,21 @@ export function useComposer(space: Space, conversation: Conversation, threadRoot
       }
     },
     fieldProps: field.fieldProps,
+    listProps: field.listProps,
     onIds: field.onIds,
     submit,
-    onKeyDown: (event) => {
-      // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
-      // list.
-      if (isComposing(event.nativeEvent) || field.listKey(event)) {
+    onKeyDown,
+    paste,
+    insertEmoji: (emoji, standAlone = false) => {
+      onWrite();
+      if (controller !== null) {
+        if (!running) {
+          controller.insertText(emoji, (before) => standAlone && needsSpaceBefore(before, before.length));
+          command.forget();
+          scheduler.forget();
+        }
         return;
       }
-      if (isSubmitKey(event.nativeEvent, sendsOnEnter)) {
-        event.preventDefault();
-        submit();
-      }
-    },
-    insertEmoji: (emoji, standAlone = false) => {
       const input = inputRef.current;
       const at = input?.selectionStart ?? text.length;
       const glued = standAlone && needsSpaceBefore(text, at);

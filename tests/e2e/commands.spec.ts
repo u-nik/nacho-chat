@@ -1,5 +1,6 @@
 import { confirmAlert, openSpaceMenu, openView } from "./support/app.ts";
 import { bodyAt, messageAt, spaceWithTwo } from "./support/chat.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { suggestion } from "./support/interaction.ts";
 
@@ -61,7 +62,7 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await input.press("Enter");
   const reply = bensPage.getByTestId("command-reply");
   await expect(reply).toContainText("Only you see this answer");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await reply.getByTestId("command-reply-dismiss").click();
   await expect(reply).toHaveCount(0);
 
@@ -77,7 +78,7 @@ test("a custom command calls its system and answers as its bot, privately or in 
 
   await input.fill("/status api");
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(bodyAt(bensPage, 1)).toHaveText("The command posted this");
   await expect(messageAt(bensPage, 1).getByTestId("message-author")).toHaveText("Statusbot");
   await expect(messageAt(bensPage, 1).getByTestId("bot-badge")).toBeVisible();

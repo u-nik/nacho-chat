@@ -13,6 +13,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { attach, pending, textFile } from "./support/files.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { inHistory, openThread, replyAt, replyInThread, shortcut, suggestion } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -209,7 +210,7 @@ test("/search and a keyboard shortcut lead into the search", async ({ page }) =>
   await input.pressSequentially("/sea");
   await expect(suggestion(page, "command:search")).toHaveAttribute("aria-selected", "true");
   await input.press("Tab");
-  await expect(input).toHaveValue("/search ");
+  await expectField(input).toHaveValue("/search ");
   await input.pressSequentially("Vertrag");
   await input.press("Enter");
   await expect(page.getByTestId("search")).toBeVisible();
@@ -223,7 +224,7 @@ test("/search and a keyboard shortcut lead into the search", async ({ page }) =>
   await hits.getByTestId("search-hit-link").click();
   await expectConversation(page, main.name);
   await expect(messageAt(page, 1)).toHaveAttribute("data-highlighted", "true");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 
   // The same command again is a new search: it also finds what was written since.
   await postMessages(page, main, ["Der zweite Vertrag folgt"]);

@@ -1,0 +1,175 @@
+import { type RefCallback, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import type { MentionPick, MentionRange } from "@/lib/mentions";
+import type { RichController } from "@/lib/rich-text/controller";
+import { EMPTY_VIEW, type FieldKey, type RichView, sameView } from "@/lib/rich-text/view";
+
+type RichTextModule = typeof import("@/lib/rich-text/controller");
+
+let loaded: RichTextModule | null = null;
+let loading: Promise<RichTextModule> | null = null;
+
+// The editor's module, loaded once on demand: Lexical is not part of the first bundle. A load that failed is tried again
+// the next time.
+export function loadRichText(): Promise<RichTextModule> {
+  loading ??= import("@/lib/rich-text/controller").then(
+    (module) => {
+      loaded = module;
+      return module;
+    },
+    (error: unknown) => {
+      loading = null;
+      throw error;
+    },
+  );
+  return loading;
+}
+
+interface RichFieldOptions {
+  // Whether the rich-text field is wanted; until its module is there, the text area shows.
+  wanted: boolean;
+  text: string;
+  ranges: readonly MentionRange[];
+  // Whom the field has named so far: a name that comes back in one piece (pasted, inserted) means them again.
+  known: readonly MentionPick[];
+  // What is on its way no longer changes.
+  locked: boolean;
+  // The text area shown before: whoever writes in it goes on writing in the editor.
+  inputRef: RefObject<HTMLTextAreaElement | null>;
+  change: (text: string, ranges: MentionRange[]) => void;
+  key: (event: FieldKey) => void;
+  // Pasting; true: taken (files for the message).
+  paste?: (clipboard: DataTransfer) => boolean;
+}
+
+export interface RichField {
+  // null: the text area shows.
+  controller: RichController | null;
+  view: RichView;
+  rootRef: RefCallback<HTMLDivElement>;
+  root: RefObject<HTMLDivElement | null>;
+  // The field that shows after a switch between the two takes focus, the caret at the end: the switch that had it is
+  // gone with the toolbar, or stands elsewhere.
+  focusAfterSwitch: () => void;
+}
+
+// The rich-text field of the composer or of the edit field (specification 3.7): a second view of the same text with
+// names. The editor reports every change as the field's text with the names in it; a text from outside (an emptied
+// field after sending) replaces what it holds.
+export function useRichField(options: RichFieldOptions): RichField {
+  const { wanted, text, ranges, known, locked, inputRef } = options;
+  const [module, setModule] = useState<RichTextModule | null>(loaded);
+  const [controller, setController] = useState<RichController | null>(null);
+  const [view, setView] = useState<RichView>(EMPTY_VIEW);
+  const latest = useRef(options);
+  const root = useRef<HTMLDivElement | null>(null);
+  const focusOnAttach = useRef(false);
+  const focusShown = useRef(false);
+
+  useLayoutEffect(() => {
+    latest.current = options;
+  });
+
+  useEffect(() => {
+    if (!wanted || module !== null) {
+      return;
+    }
+    let current = true;
+    // Without the module the text area stays.
+    loadRichText().then(
+      (next) => {
+        if (current) {
+          setModule(next);
+        }
+      },
+      () => {},
+    );
+    return () => {
+      current = false;
+    };
+  }, [wanted, module]);
+
+  // Before the browser paints: where the module is there already, the text area does not show for a moment.
+  useLayoutEffect(() => {
+    if (!wanted || module === null) {
+      return;
+    }
+    const created = module.createRichController({
+      // At once, as a text area's input: Enter right after the last character sends the text with it.
+      change: (field) => flushSync(() => latest.current.change(field.text, field.ranges)),
+      view: (next) => setView((current) => (sameView(current, next) ? current : next)),
+      key: (event) =>
+        latest.current.key({
+          key: event.key,
+          shiftKey: event.shiftKey,
+          nativeEvent: event,
+          preventDefault: () => event.preventDefault(),
+        }),
+      paste: (event) => event.clipboardData !== null && (latest.current.paste?.(event.clipboardData) ?? false),
+    });
+    focusOnAttach.current = inputRef.current !== null && document.activeElement === inputRef.current;
+    created.load(latest.current.text, latest.current.ranges);
+    setController(created);
+    return () => {
+      created.dispose();
+      setController(null);
+      setView(EMPTY_VIEW);
+    };
+  }, [wanted, module, inputRef]);
+
+  useLayoutEffect(() => {
+    controller?.load(text, ranges);
+  }, [controller, text, ranges]);
+
+  useLayoutEffect(() => {
+    controller?.setKnown(known);
+  }, [controller, known]);
+
+  useLayoutEffect(() => {
+    controller?.setEditable(!locked);
+  }, [controller, locked]);
+
+  useEffect(() => {
+    if (!focusShown.current) {
+      return;
+    }
+    if (wanted) {
+      if (controller !== null) {
+        focusShown.current = false;
+        controller.focus(true);
+      }
+      return;
+    }
+    const input = inputRef.current;
+    if (input !== null) {
+      focusShown.current = false;
+      input.focus();
+      input.setSelectionRange(input.value.length, input.value.length);
+    }
+  }, [wanted, controller, inputRef]);
+
+  const rootRef = useCallback<RefCallback<HTMLDivElement>>(
+    (element) => {
+      root.current = element;
+      if (controller === null || element === null) {
+        return;
+      }
+      controller.attach(element);
+      if (focusOnAttach.current) {
+        focusOnAttach.current = false;
+        controller.focus(true);
+      }
+      return () => {
+        controller.attach(null);
+        root.current = null;
+      };
+    },
+    [controller],
+  );
+
+  const focusAfterSwitch = useCallback(() => {
+    focusShown.current = true;
+  }, []);
+
+  return { controller, view, rootRef, root, focusAfterSwitch };
+}

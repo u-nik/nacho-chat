@@ -166,10 +166,23 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   in the text and are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is
   loaded only once a code block is visible (`import()` in `src/lib/highlight.ts`, one file per language); its colors are
   the `--code-*` tokens and arrive as a style on the element, never as `<style>` or HTML.
-- The composer is a text field with Markdown. `@`, `#`, `/` and `:` open suggestion lists (`cmdk`). Slash commands come
-  from the server and are executed through the API, never reimplemented in the client. While an input method (IME) is
-  composing a character, all keys belong to it: every `keydown` handler of a text field that interprets Enter, Escape or
-  arrow keys first asks `isComposing` from `src/lib/composer.ts`.
+- The composer is a rich-text field, or a text field with Markdown where the account chose it (client setting
+  `composer`, `useComposerMode`, anything but `"markdown"` is rich text; `docs/specification.md` 3.7). `@`, `#`, `/`
+  and `:` open suggestion lists (`cmdk`) in both. Slash commands come from the server and are executed through the
+  API, never reimplemented in the client. While an input method (IME) is composing a character, all keys belong to it:
+  every `keydown` handler of a text field that interprets Enter, Escape or arrow keys first asks `isComposing` from
+  `src/lib/composer.ts`.
+- The rich-text field is a second view of the field's text with names: `useRichField` hands the editor the text and
+  its ranges and gets back text and ranges, and everything after it (drafts, `encodeMentions`, commands, the counter)
+  stays as for the text field; every field that edits a message's text uses it. Lexical is loaded only through
+  `src/lib/rich-text/controller.ts` (`import()` in `use-rich-field.ts`): no other component or hook imports `lexical`,
+  `@lexical/*` or `src/lib/rich-text/` except the Lexical-free types in `view.ts` (Biome's `noRestrictedImports` holds
+  this; `use-rich-field.ts` itself, which it exempts, imports the controller only as a type and through `import()`).
+  Markdown is read and written only by the bridge in `src/lib/rich-text/` (`readField`, `writeField`), never by
+  Lexical's own converters: what is not changed is written back as it was spelled, and `tests/unit/rich-text.test.mjs`
+  holds the corpus that proves it; a new construct of the subset goes into that corpus. The editor's key handlers let
+  the shortcuts list decide: they prevent the default of no key the app's hotkeys handle (`ignoreDefaultPrevented`),
+  and formats come only from the toolbar, its shortcuts and typed Markdown.
 - Whether Enter sends (composer) or saves (editing a message) comes only from `useEnterSends`: with a mouse or a
   trackpad always; on a touch screen (`pointer: coarse`) Enter starts a new line and the button sends, until a key press
   with a modifier shows a hardware keyboard (`enterSends`, `revealsKeyboard` in `src/lib/composer.ts`). The window's

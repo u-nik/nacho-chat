@@ -1,6 +1,7 @@
-import { type KeyboardEvent, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { isSubmitKey } from "@/lib/composer";
 import { isSettled, type MentionPick, type MentionRange, type Trigger, triggerAt } from "@/lib/mentions";
+import type { CaretText, FieldKey } from "@/lib/rich-text/view";
 import { insertOf, type Suggestion, steppedKey, suggestionKey } from "@/lib/suggestions";
 import type { Conversation, Space } from "@/types";
 import { useSuggestions } from "./use-suggestions";
@@ -19,7 +20,8 @@ export interface OpenSuggestions {
   dismiss: () => void;
 }
 
-// Puts something in place of a part of the text; returns where the caret goes afterwards, or null if nothing changed.
+// Puts something in place of a part of the text; returns where the caret goes afterwards in the text area, or null if
+// nothing changed there (the rich-text field puts it in and places the caret itself).
 export type FieldInsert = (
   range: Pick<Trigger, "start" | "end">,
   inserted: string,
@@ -36,20 +38,26 @@ interface SuggestionFieldOptions {
   ranges: readonly MentionRange[];
   // Whether a `/` at the start opens the commands: not when editing, an edit is never a command.
   commands: boolean;
+  // In the rich-text field: the line up to the caret as the editor reports it, null where no list opens. A range of
+  // `insert` is then in its coordinates. Undefined: the text area, whose caret the field follows itself.
+  caretText?: CaretText | null | undefined;
   insert: FieldInsert;
+}
+
+export interface ListProps {
+  "aria-autocomplete": "list";
+  "aria-controls": string | undefined;
+  "aria-activedescendant": string | undefined;
+  onFocus: () => void;
+  onBlur: () => void;
 }
 
 interface SuggestionField {
   suggestions: OpenSuggestions | null;
   // What the field passes on to its text area.
-  fieldProps: {
-    "aria-autocomplete": "list";
-    "aria-controls": string | undefined;
-    "aria-activedescendant": string | undefined;
-    onSelect: (event: { currentTarget: HTMLTextAreaElement }) => void;
-    onFocus: () => void;
-    onBlur: () => void;
-  };
+  fieldProps: ListProps & { onSelect: (event: { currentTarget: HTMLTextAreaElement }) => void };
+  // The same for the rich-text field, which reports its caret itself.
+  listProps: ListProps;
   // The list reports the IDs of its elements: the field refers to them.
   onIds: (list: string | null, active: string | null) => void;
   // The text has changed; the caret is here now.
@@ -57,7 +65,7 @@ interface SuggestionField {
   // Puts something in place of a part of the text and moves the caret behind it.
   place: (range: Pick<Trigger, "start" | "end">, inserted: string, pick: MentionPick | null) => void;
   // Handles a key for the open list and reports whether it was the list's. The caller has asked `isComposing`.
-  listKey: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
+  listKey: (event: FieldKey) => boolean;
 }
 
 function caretOf(input: HTMLTextAreaElement): number | null {
@@ -67,7 +75,7 @@ function caretOf(input: HTMLTextAreaElement): number | null {
 // The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go): what is typed at the caret opens
 // them, arrow keys move through them, Enter and Tab insert, Escape closes them until the text changes.
 export function useSuggestionField(options: SuggestionFieldOptions): SuggestionField {
-  const { space, conversation, inputRef, text, ranges, commands, insert } = options;
+  const { space, conversation, inputRef, text, ranges, commands, caretText, insert } = options;
   // Where the caret is; null while something is selected or the field does not have focus.
   const [caret, setCaret] = useState<number | null>(null);
   const [focused, setFocused] = useState(false);
@@ -79,9 +87,16 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
   const pendingCaret = useRef<number | null>(null);
 
   const trigger = useMemo(() => {
-    const typed = focused && caret !== null && text !== dismissedText ? triggerAt(text, caret, commands) : null;
+    if (!focused || text === dismissedText) {
+      return null;
+    }
+    // In the rich-text field a name that was picked is one unit: the caret is never inside it.
+    if (caretText !== undefined) {
+      return caretText === null ? null : triggerAt(caretText.text, caretText.caret, commands && caretText.commands);
+    }
+    const typed = caret !== null ? triggerAt(text, caret, commands) : null;
     return typed !== null && isSettled(text, ranges, typed) ? null : typed;
-  }, [focused, caret, text, dismissedText, ranges, commands]);
+  }, [focused, caret, caretText, text, dismissedText, ranges, commands]);
   const items = useSuggestions(space, conversation, trigger);
   const keys = items.map(suggestionKey);
   const active = activeKey !== null && keys.includes(activeKey) ? activeKey : (keys[0] ?? null);
@@ -118,6 +133,14 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
     }
   };
 
+  const listProps: ListProps = {
+    "aria-autocomplete": "list",
+    "aria-controls": open ? (listIds.list ?? undefined) : undefined,
+    "aria-activedescendant": open ? (listIds.active ?? undefined) : undefined,
+    onFocus: () => setFocused(true),
+    onBlur: () => setFocused(false),
+  };
+
   return {
     suggestions:
       open && trigger !== null
@@ -132,14 +155,8 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
             dismiss: () => setDismissedText(text),
           }
         : null,
-    fieldProps: {
-      "aria-autocomplete": "list",
-      "aria-controls": open ? (listIds.list ?? undefined) : undefined,
-      "aria-activedescendant": open ? (listIds.active ?? undefined) : undefined,
-      onSelect: (event) => setCaret(caretOf(event.currentTarget)),
-      onFocus: () => setFocused(true),
-      onBlur: () => setFocused(false),
-    },
+    fieldProps: { ...listProps, onSelect: (event) => setCaret(caretOf(event.currentTarget)) },
+    listProps,
     onIds,
     changed: setCaret,
     place,

@@ -41,6 +41,7 @@ import {
   spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
+import { expectField, writeMarkdown } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
   afterDeferredWork,
@@ -1238,7 +1239,7 @@ test("a reply sent from the middle of a long thread stays in reach if neither th
   const outgoing = thread(bensPage).getByTestId("outgoing-message");
   await expect(outgoing).toHaveAttribute("data-status", "failed");
   await expect(outgoing.getByTestId("message-body")).toHaveText("Dazu noch etwas");
-  await expect(threadInput(bensPage)).toHaveValue("");
+  await expectField(threadInput(bensPage)).toHaveValue("");
   await expect(scroller).toHaveAttribute("data-last-seq", "55");
   await expect(scroller).toHaveAttribute("data-at-end", "false");
 
@@ -1370,7 +1371,7 @@ test("a long thread keeps a bounded part of its replies: more loads at either en
   await expect(scroller).toHaveAttribute("data-at-end", "false");
   await threadInput(page).fill("Antwort von weiter oben");
   await threadInput(page).press("Enter");
-  await expect(threadInput(page)).toHaveValue("");
+  await expectField(threadInput(page)).toHaveValue("");
   const own = replyAt(page, total + 2);
   await expect(own).toHaveAttribute("data-own", "true");
   await expect(own.getByTestId("message-body")).toHaveText("Antwort von weiter oben");
@@ -1400,7 +1401,7 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
-  await expect(input).toHaveValue(`@${ben.name} `);
+  await expectField(input).toHaveValue(`@${ben.name} `);
   await expect(page.getByTestId("message")).toHaveCount(0);
   await input.pressSequentially("schau mal");
   await input.press("Enter");
@@ -1427,7 +1428,7 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
   const editor = page.getByTestId("message-editor-input");
-  await expect(editor).toHaveValue(`@${ben.name} schau mal`);
+  await expectField(editor).toHaveValue(`@${ben.name} schau mal`);
   await editor.fill(`@${ben.name} schau mal bitte`);
   await page.getByTestId("message-editor-save").click();
   await expect(bodyAt(bensPage, 1)).toHaveText(`@${ben.name} schau mal bitte`);
@@ -1439,7 +1440,7 @@ test("a mention from the suggestion list goes out as an ID, is highlighted, and 
   await input.pressSequentially(`@${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
-  await expect(input).toHaveValue(`@${ben.name} `);
+  await expectField(input).toHaveValue(`@${ben.name} `);
   await input.press("Home");
   await input.pressSequentially("Frage an ");
   await input.press("End");
@@ -1486,7 +1487,7 @@ test("a mention added while editing comes from the suggestion list and reaches t
   await expectActiveSuggestion(editor, suggestion(page, `member:${bensId}`));
   await editor.press("Enter");
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
-  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name} `);
+  await expectField(editor).toHaveValue(`Kurze Frage an @${ben.name} `);
   // An edit is never a command: a / at the start opens nothing. Escape closes the list, not the edit.
   await editor.press("Home");
   await editor.press("/");
@@ -1515,7 +1516,7 @@ test("a mention added while editing comes from the suggestion list and reaches t
   // Opened again, the caret stands behind his name: a name already chosen opens no list, and Enter saves.
   await openMessageMenu(page, messageAt(page, 1));
   await page.getByTestId("message-edit").click();
-  await expect(editor).toHaveValue(`Kurze Frage an @${ben.name}`);
+  await expectField(editor).toHaveValue(`Kurze Frage an @${ben.name}`);
   await editor.press("Enter");
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
@@ -1581,7 +1582,7 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await expect(suggestion(page, `channel:${target.id}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(page.getByTestId("suggestions")).toHaveCount(0);
-  await expect(input).toHaveValue(`Steht in #${target.name} `);
+  await expectField(input).toHaveValue(`Steht in #${target.name} `);
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText(`Steht in #${target.name}`);
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([`Steht in <#${target.id}>`]);
@@ -1598,7 +1599,7 @@ test("a channel reference comes from the suggestion list, goes out as an ID, and
   await input.pressSequentially(`und in #${secret.name}`);
   await expect(suggestion(page, `channel:${secret.id}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Tab");
-  await expect(input).toHaveValue(`und in #${secret.name} `);
+  await expectField(input).toHaveValue(`und in #${secret.name} `);
   await input.press("Enter");
   await expect(bodyAt(page, 2).getByTestId("mention")).toHaveText(`#${secret.name}`);
   const hidden = bodyAt(bensPage, 2).getByTestId("mention");
@@ -1663,7 +1664,7 @@ test("`@channel` reaches everyone as long as the Space allows it for members", a
   // Ben may: the suggestion list offers it, and for Anna it is a mention.
   await input.pressSequentially("@chan");
   await suggestion(bensPage, "broadcast:channel").click();
-  await expect(input).toHaveValue("@channel ");
+  await expectField(input).toHaveValue("@channel ");
   await input.pressSequentially("Kuchen ist da");
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("@channel Kuchen ist da");
@@ -1712,12 +1713,12 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await expectActiveSuggestion(input, suggestion(page, "command:shrug"));
   // Tab inserts the selected one.
   await input.press("Tab");
-  await expect(input).toHaveValue("/shrug ");
+  await expectField(input).toHaveValue("/shrug ");
   await input.pressSequentially("passt schon");
   await input.press("Enter");
   await expect(bodyAt(bensPage, 1)).toContainText("passt schon");
   await expect(bodyAt(bensPage, 1)).toContainText("ツ");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 
   // `/me` is a message of its own kind.
   await input.fill("/me winkt");
@@ -1731,7 +1732,7 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await input.press("Enter");
   const reply = page.getByTestId("command-reply");
   await expect(reply).toContainText("/shrug");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   // A long reply scrolls with the keyboard too: its area takes focus.
   await reply.getByTestId("command-reply-body").focus();
   await expect(reply.getByTestId("command-reply-body")).toBeFocused();
@@ -1742,7 +1743,7 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await expect(suggestion(page, "command:help")).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
   await expect(reply).toContainText("/shrug");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await reply.getByTestId("command-reply-dismiss").click();
   await expect(reply).toHaveCount(0);
 
@@ -1751,7 +1752,7 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await input.fill("/gibtsnicht jetzt");
   await input.press("Enter");
   await expect(page.getByTestId("composer-command-error")).toBeVisible();
-  await expect(input).toHaveValue("/gibtsnicht jetzt");
+  await expectField(input).toHaveValue("/gibtsnicht jetzt");
 
   // `//` starts a text that begins with `/`.
   await input.fill("//gibtsnicht ist kein Command");
@@ -1765,15 +1766,15 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await input.fill("/topic Kuchenplanung");
   await input.press("Enter");
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText("Kuchenplanung");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   // The topic knows no mentions: a name from the suggestion list stays a name there, not an ID.
   await input.pressSequentially(`/topic Frag @${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
-  await expect(input).toHaveValue(`/topic Frag @${ben.name} `);
+  await expectField(input).toHaveValue(`/topic Frag @${ben.name} `);
   await input.press("Enter");
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText(`Frag @${ben.name}`);
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await input.fill("/away");
   await input.press("Enter");
   await expect(page.getByTestId("own-status")).toHaveAttribute("data-away", "true");
@@ -1791,18 +1792,18 @@ test("slash commands: the list inserts, the server runs, and some replies only t
   await input.pressSequentially(`/topic Danke @${ben.name}`);
   await expect(suggestion(page, `member:${bensId}`)).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
-  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
+  await expectField(input).toHaveValue(`\n/topic Danke @${ben.name} `);
   // Sent before the list has arrived: the command waits for it and counts as in flight until then. Otherwise whoever
   // types faster than it loads would set a topic with an ID in it.
   await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
   await expect(send).toBeEnabled();
   await input.press("Enter");
   await expect(send).toBeDisabled();
-  await expect(input).toHaveAttribute("readonly", "");
-  await expect(input).toHaveValue(`\n/topic Danke @${ben.name} `);
+  await expect(input).not.toBeEditable();
+  await expectField(input).toHaveValue(`\n/topic Danke @${ben.name} `);
   await lists.release();
   await expect(bensPage.getByTestId("conversation-topic")).toHaveText(`Danke @${ben.name}`);
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(input).toBeEditable();
 });
 
@@ -1838,7 +1839,7 @@ test("a command waits for the list of commands, even offline, but not for one th
   await page.route(isList, failing);
   await input.fill("/shrug egal");
   await input.press("Enter");
-  await expect(input).toHaveAttribute("readonly", "");
+  await expect(input).not.toBeEditable();
   await expect.poll(() => asked).toBe(1);
   await expect(page.getByTestId("message")).toHaveCount(0);
   // The emoji picker can no longer change what is queued either.
@@ -1846,7 +1847,7 @@ test("a command waits for the list of commands, even offline, but not for one th
   fail();
   await expect(bodyAt(page, 1)).toContainText("egal");
   await expect(bodyAt(page, 1)).toContainText("ツ");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(page.getByTestId("composer-emoji")).toBeEnabled();
   finish();
   await page.unroute(isList, failing);
@@ -1862,12 +1863,12 @@ test("a command waits for the list of commands, even offline, but not for one th
   await page.evaluate(() => window.dispatchEvent(new Event("offline")));
   await input.fill("/topic @here ist der Stand");
   await input.press("Enter");
-  await expect(input).toHaveAttribute("readonly", "");
+  await expect(input).not.toBeEditable();
   await expect(page.getByTestId("composer-emoji")).toBeDisabled();
   expect(listed).toBe(0);
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
   await expect(page.getByTestId("conversation-topic")).toHaveText("@here ist der Stand");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 });
 
 test("a command whose response is lost does not create a second message on the second attempt", async ({
@@ -1902,12 +1903,12 @@ test("a command whose response is lost does not create a second message on the s
   await input.fill("/me winkt");
   await input.press("Enter");
   await expect(error).toBeVisible();
-  await expect(input).toHaveValue("/me winkt");
+  await expectField(input).toHaveValue("/me winkt");
   expect(await storedMessages(page, main)).toHaveLength(1);
 
   // The same text again carries the same ID: the server responds with the message it already has.
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(messageAt(page, 1)).toHaveAttribute("data-kind", "action");
   await expect(page.getByTestId("message")).toHaveCount(1);
   expect(sent).toHaveLength(2);
@@ -1924,7 +1925,7 @@ test("a command whose response is lost does not create a second message on the s
   await input.fill("");
   await input.fill("/me winkt");
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(messageAt(page, 3)).toHaveAttribute("data-kind", "action");
   expect(sent).toHaveLength(4);
   expect(sent[2]).not.toBe(sent[0]);
@@ -2088,7 +2089,7 @@ test("a shortcut of two keys one after the other fires outside text fields, not 
   await expect(input).toBeFocused();
   await page.keyboard.press("g");
   await page.keyboard.press("t");
-  await expect(input).toHaveValue("gt");
+  await expectField(input).toHaveValue("gt");
   await expectConversation(page, main.name);
   await expect(page.getByTestId("threads")).toHaveCount(0);
 
@@ -2503,6 +2504,8 @@ test("a code block with a language is highlighted, one without stays plain", asy
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
+  // The fences are typed as text, in the text field with Markdown.
+  await writeMarkdown(page);
   await openConversation(page, main.name);
   const input = page.getByTestId("composer-input");
 
@@ -2537,12 +2540,12 @@ test("emoji reach the composer through a keyword after a colon and through the p
   await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "emoji");
   await expect(suggestion(page, "emoji:🚀")).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
-  await expect(input).toHaveValue("Start 🚀 ");
+  await expectField(input).toHaveValue("Start 🚀 ");
 
   // The picker inserts at the cursor and gives focus back to the field.
   await page.getByTestId("composer-emoji").click();
   await pickEmoji(page, "daumen", "👍");
-  await expect(input).toHaveValue("Start 🚀 👍 ");
+  await expectField(input).toHaveValue("Start 🚀 👍 ");
   await expect(input).toBeFocused();
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("Start 🚀 👍");
@@ -2574,17 +2577,17 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(emojiOption(page, "👍")).toHaveCount(0);
   await emojiOption(page, "👍🏽").click();
   await expect(picker).toBeHidden();
-  await expect(input).toHaveValue("👍🏽 ");
+  await expectField(input).toHaveValue("👍🏽 ");
   // An emoji without skin tones stays what it is.
   await page.getByTestId("composer-emoji").click();
   await pickEmoji(page, "rakete", "🚀");
-  await expect(input).toHaveValue("👍🏽 🚀 ");
+  await expectField(input).toHaveValue("👍🏽 🚀 ");
 
   // The keyword after a colon offers the same tone.
   await input.pressSequentially(":daumen");
   await expect(suggestion(page, "emoji:👍🏽")).toHaveAttribute("aria-selected", "true");
   await input.press("Enter");
-  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+  await expectField(input).toHaveValue("👍🏽 🚀 👍🏽 ");
 
   // A right click on one emoji offers its other tones, whichever is preferred; Escape closes only that layer.
   await page.getByTestId("composer-emoji").click();
@@ -2624,7 +2627,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await afterDeferredWork(page);
   await expect(picker).toBeVisible();
   await expect(variants).toHaveCount(0);
-  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 ");
+  await expectField(input).toHaveValue("👍🏽 🚀 👍🏽 ");
   await emojiOption(page, "👍🏽").click({ button: "right" });
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   // Whoever clicks elsewhere in the picker closes the tones and goes on there: focus does not jump back to the emoji.
@@ -2648,7 +2651,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await expect(variants.getByTestId("emoji-option")).toHaveCount(6);
   await variants.locator('[data-emoji="👍🏿"]').click();
   await expect(picker).toBeHidden();
-  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await expectField(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
   await expect(input).toBeFocused();
 
   // A finger that stays on an emoji asks for the tones too, and lifting it picks nothing.
@@ -2663,7 +2666,7 @@ test("the preferred skin tone changes what the picker and the keyword insert, an
   await thumb.dispatchEvent("click", { detail: 1 });
   await afterDeferredWork(page);
   await expect(variants).toBeVisible();
-  await expect(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
+  await expectField(input).toHaveValue("👍🏽 🚀 👍🏽 👍🏿 ");
   await page.keyboard.press("Escape");
   await expect(variants).toBeHidden();
   // An emoji without skin tones offers none and announces none: its description is its name, from the tooltip.
@@ -2763,11 +2766,11 @@ test("during a composition (IME), Enter picks no emoji and Escape discards no ed
   await expect(picker.locator('[data-testid="emoji-option"][data-emoji="👍"]')).toBeVisible();
   await search.dispatchEvent("keydown", { key: "Enter", ...composing });
   await expect(picker).toBeVisible();
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   // Without a composition, Enter takes the first match.
   await search.press("Enter");
   await expect(picker).toBeHidden();
-  await expect(input).not.toHaveValue("");
+  await expectField(input).not.toHaveValue("");
   await input.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
 
@@ -2778,7 +2781,7 @@ test("during a composition (IME), Enter picks no emoji and Escape discards no ed
   await editor.fill("Neue Fassung");
   await editor.dispatchEvent("keydown", { key: "Escape", ...composing });
   await editor.dispatchEvent("keydown", { key: "Enter", ...composing });
-  await expect(editor).toHaveValue("Neue Fassung");
+  await expectField(editor).toHaveValue("Neue Fassung");
   await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "false");
   await editor.press("Escape");
   await expect(editor).toHaveCount(0);

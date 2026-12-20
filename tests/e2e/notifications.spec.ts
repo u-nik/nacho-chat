@@ -14,6 +14,7 @@ import {
   setNotificationLevel,
   spaceWithTwo,
 } from "./support/chat.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { openThread, replyInThread } from "./support/interaction.ts";
 import { newPerson } from "./support/keycloak.ts";
@@ -324,7 +325,7 @@ test("/mute mutes the conversation, /unmute gives it back the level of its kind"
   await input.press("Enter");
   await expect(level).toHaveAttribute("data-level", "muted");
   await expect(link).toHaveAttribute("data-muted", "true");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 
   await input.fill("/unmute");
   await input.press("Enter");

@@ -406,14 +406,15 @@
   }
 }
 
-/* A box around a field that shows the focus ring as a whole: the composer. The field inside draws none of its own. */
+/* A box around a field that shows the focus ring as a whole: the composer. The field inside draws none of its own, also
+   the rich-text field (an editable element). */
 @utility focus-box {
-  &:has(:is(textarea, input):focus-visible) {
+  &:has(:is(textarea, input, [contenteditable="true"]):focus-visible) {
     outline: 2px solid var(--focus);
     outline-offset: 2px;
   }
 
-  & :is(textarea, input):focus-visible {
+  & :is(textarea, input, [contenteditable="true"]):focus-visible {
     outline: none;
   }
 }

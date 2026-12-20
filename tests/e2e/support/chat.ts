@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { addMember, createSpace, type SpaceSeed, signUp } from "./app.ts";
 import { newPerson, type Person } from "./keycloak.ts";
+import { expectField } from "./composer.ts";
 
 const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;
 
@@ -359,7 +360,7 @@ export async function sendMessage(page: Page, text: string): Promise<Locator> {
   const before = Number(await history(page).getAttribute("data-last-seq"));
   await page.getByTestId("composer-input").fill(text);
   await page.getByTestId("composer-input").press("Enter");
-  await expect(page.getByTestId("composer-input")).toHaveValue("");
+  await expectField(page.getByTestId("composer-input")).toHaveValue("");
   const message = messageAt(page, before + 1);
   await expect(message).toHaveAttribute("data-own", "true");
   await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
