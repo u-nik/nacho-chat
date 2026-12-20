@@ -288,6 +288,14 @@ test("a line that reads otherwise however it is written leaves every other part 
   assert.ok(items3.endsWith("\n- <https://x.example>**\\!**"), items3);
 });
 
+test("a name with a character the field stands for names with stays a name when read back", () => {
+  const eve = { kind: "member", id: "id-eve", name: "Eve\uFDD0" };
+  const blocks = [lineOf({ type: "mention", pick: eve, format: 0 }, run(" hi"))];
+  const { text, ranges } = writeField(blocks, null);
+  assert.equal(text, "@Eve\uFDD0 hi");
+  assert.equal(fingerprint(readField(text, ranges).blocks), fingerprint(blocks));
+});
+
 test("a list in a text too long for the parser is written at once: no text written reads back", () => {
   // Every line differs from what it reads back as, the list too. Comparing the blocks read back with the editor's once
   // took a table of the blocks squared: over a minute here.
@@ -299,6 +307,24 @@ test("a list in a text too long for the parser is written at once: no text writt
   const took = performance.now() - started;
   assert.equal(text, `${Array.from({ length: count }, () => "*x*").join("\n")}\n\n- y`);
   assert.ok(took < 10_000, `${Math.round(took)} ms`);
+});
+
+test("two lines that read otherwise however they are written, far apart, are compared at the cost of the text", () => {
+  // Between them the blocks agree: a comparison of every block with every other once took seconds here.
+  const design = { kind: "group", id: DESIGN_ID, name: "design" };
+  const line = () =>
+    lineOf(
+      { type: "mention", pick: ANNA, format: BOLD | STRIKETHROUGH },
+      run("www.x.org", STRIKETHROUGH),
+      { type: "mention", pick: design, format: STRIKETHROUGH },
+      run("a", BOLD | STRIKETHROUGH),
+    );
+  const empty = Array.from({ length: MARKDOWN_LENGTH_MAX - 1000 }, () => EMPTY_LINE);
+  const started = performance.now();
+  const { text } = writeField([line(), ...empty, line()], null);
+  const took = performance.now() - started;
+  assert.equal(text.split("\n").length, empty.length + 2);
+  assert.ok(took < 1_500, `${Math.round(took)} ms`);
 });
 
 test("a text that fits the parser's limit as it is loaded is read back, whatever the names were numbered when written", () => {

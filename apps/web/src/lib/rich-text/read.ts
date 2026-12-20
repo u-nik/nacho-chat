@@ -424,7 +424,8 @@ export function markNames(text: string, ranges: readonly MentionRange[]): { mark
   let end = 0;
   for (const range of [...ranges].sort((left, right) => left.at - right.at)) {
     const name = pickText(range);
-    if (range.at < end || !clean.startsWith(name, range.at)) {
+    // A name may hold such a character too (one unit, as its stand-in): it is the name all the same.
+    if (range.at < end || !clean.startsWith(withoutMarks(name), range.at)) {
       continue;
     }
     marked += clean.slice(end, range.at) + markOf(picks.length);
