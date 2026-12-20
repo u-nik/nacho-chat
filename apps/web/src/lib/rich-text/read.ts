@@ -109,6 +109,11 @@ export interface Spelling {
   picks: readonly MentionPick[];
 }
 
+// A part of the read text as it was spelled, and where it stood among the parts: which parts met in it.
+export interface SourcePart extends Spelling {
+  index: number;
+}
+
 // What a text was when the editor read it: unchanged, it is written back as it was, and so is every unchanged part.
 export interface Source {
   text: string;
@@ -116,7 +121,7 @@ export interface Source {
   // What the whole text is (fingerprint).
   whole: string;
   // How each part of it was spelled, by what it is; parts that are the same more than once in their order.
-  parts: Map<string, Spelling[]>;
+  parts: Map<string, SourcePart[]>;
 }
 
 export interface Reading {
@@ -144,7 +149,8 @@ export function needsBlankLine(before: Block, after: Block, markdown: string): b
 class Reader {
   private readonly source: string;
   private readonly picks: readonly MentionPick[];
-  readonly parts = new Map<string, Spelling[]>();
+  readonly parts = new Map<string, SourcePart[]>();
+  private remembered = 0;
 
   constructor(source: string, picks: readonly MentionPick[]) {
     this.source = source;
@@ -393,7 +399,9 @@ class Reader {
       return;
     }
     const key = fingerprint(blocks);
-    this.parts.set(key, [...(this.parts.get(key) ?? []), { markdown: this.spelling(node), picks: this.picks }]);
+    const part = { markdown: this.spelling(node), picks: this.picks, index: this.remembered };
+    this.remembered += 1;
+    this.parts.set(key, [...(this.parts.get(key) ?? []), part]);
   }
 }
 
@@ -430,7 +438,7 @@ export function markNames(text: string, ranges: readonly MentionRange[]): { mark
 export function readMarked(
   marked: string,
   picks: readonly MentionPick[],
-): { blocks: Block[]; parts: Map<string, Spelling[]> } {
+): { blocks: Block[]; parts: Map<string, SourcePart[]> } {
   const reader = new Reader(marked, picks);
   const root = syntaxTree(marked) as MarkdownNode | null;
   if (root === null) {

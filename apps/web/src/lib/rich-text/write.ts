@@ -13,7 +13,16 @@ import {
   STRIKETHROUGH,
   type TextRun,
 } from "./document.ts";
-import { markOf, marksIn, needsBlankLine, readMarked, type Source, type Spelling, unmark } from "./read.ts";
+import {
+  markOf,
+  marksIn,
+  needsBlankLine,
+  readMarked,
+  type Source,
+  type SourcePart,
+  type Spelling,
+  unmark,
+} from "./read.ts";
 
 // Writes the blocks of the rich-text composer (document.ts) as the Markdown of the composer's field: the text with the
 // names of members, groups and channels and where they stand (their ranges). A text that has not changed is written
@@ -27,20 +36,31 @@ export interface Field {
   ranges: MentionRange[];
 }
 
-// How much is escaped: only what Markdown would otherwise read, or every sign that could mean something. Addresses
-// (outside the text of a link) and the names of emoji stay as they are in both: an escape would change where a link
-// leads, and keep an emoji text.
+// How much is escaped: only what Markdown would otherwise read, or every sign that could mean something. The names of
+// emoji stay as they are in both, and addresses (outside the text of a link) keep where they lead: an escape would keep
+// an emoji text and change where a link leads. With every sign escaped, an address stands in angle brackets or with its
+// first dot escaped (`escapeText`), and links as before.
 type Escaping = "careful" | "full";
 
 const ESCALATION: Record<Escaping, readonly Escaping[]> = { careful: ["careful", "full"], full: ["full"] };
 
+// What a pass keeps as the read text spelled it: every part that has not changed; of those only the parts that meet the
+// same parts as in the read text; nothing.
+type Kept = "all" | "joints" | "none";
+
 // How the whole text is written, one pass after another until it reads back as it is: first without reading each part
 // written anew on its own (while a person types, the whole text is read once), then reading each one and escaping more
-// where it does not read back, at last with every sign escaped in every part written anew.
-const PASSES: readonly { from: Escaping; checking: boolean }[] = [
-  { from: "careful", checking: false },
-  { from: "careful", checking: true },
-  { from: "full", checking: true },
+// where it does not read back, then with every sign escaped in every part written anew. An unchanged part can read
+// otherwise next to a new neighbour (a code fence the text left open, code indented after a list): then the parts at
+// such a joint are written anew, and only if even that does not read back, every part.
+const PASSES: readonly { from: Escaping; checking: boolean; kept: Kept }[] = [
+  { from: "careful", checking: false, kept: "all" },
+  { from: "careful", checking: true, kept: "all" },
+  { from: "full", checking: true, kept: "all" },
+  { from: "careful", checking: true, kept: "joints" },
+  { from: "full", checking: true, kept: "joints" },
+  { from: "careful", checking: true, kept: "none" },
+  { from: "full", checking: true, kept: "none" },
 ];
 
 const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
@@ -347,19 +367,21 @@ function listSign(list: ListBlock, before: string | undefined, after: string | u
 interface Part {
   blocks: Block[];
   gap: number;
-  spelling: Spelling | null;
+  spelling: SourcePart | null;
 }
 
 class Writer {
   readonly picks: MentionPick[] = [];
-  private readonly spellings: Map<string, Spelling[]> | null;
+  private readonly spellings: Map<string, SourcePart[]> | null;
   private readonly used = new Map<string, number>();
-  // Whether each part written anew is read back on its own (`PASSES`).
+  // Whether each part written anew is read back on its own, and which unchanged parts keep their spelling (`PASSES`).
   private readonly checking: boolean;
+  private readonly kept: Kept;
 
-  constructor(spellings: Map<string, Spelling[]> | null, checking: boolean) {
-    this.spellings = spellings;
+  constructor(spellings: Map<string, SourcePart[]> | null, { checking, kept }: { checking: boolean; kept: Kept }) {
+    this.spellings = kept === "none" ? null : spellings;
     this.checking = checking;
+    this.kept = kept;
   }
 
   // Whether Markdown reads back as the blocks.
@@ -388,7 +410,7 @@ class Writer {
   }
 
   // How the read text spelled a part that is the same; null for a new part.
-  private spelling(blocks: Block[]): Spelling | null {
+  private spelling(blocks: Block[]): SourcePart | null {
     if (this.spellings === null) {
       return null;
     }
@@ -413,19 +435,25 @@ class Writer {
     return markdown + spelling.markdown.slice(end);
   }
 
-  // A part written anew, or taken as it was written lately (`WRITTEN`). `sign`: a list's (`listSign`).
+  // A part written anew, or taken as it was written lately. `sign`: a list's (`listSign`).
   private written(part: Block[], sign: string, from: Escaping): string {
-    const key = `${this.checking ? "checked" : "unchecked"} ${from} ${sign} ${fingerprint(part)}`;
+    return this.cached(`${sign} ${fingerprint(part)}`, from, () =>
+      part[0]?.type === "line"
+        ? this.paragraph(part, from)
+        : this.checked(part, from, (escaping) => this.fresh(part, sign, escaping)),
+    );
+  }
+
+  // What `write` writes, or what it wrote lately for the same `what` in a pass of the same kind (`WRITTEN`).
+  private cached(what: string, from: Escaping, write: () => string): string {
+    const key = `${this.checking ? "checked" : "unchecked"} ${from} ${what}`;
     const known = WRITTEN.get(key);
     if (known !== undefined) {
       WRITTEN.delete(key);
       WRITTEN.set(key, known);
       return this.renumbered(known);
     }
-    const markdown =
-      part[0]?.type === "line"
-        ? this.paragraph(part, from)
-        : this.checked(part, from, (escaping) => this.fresh(part, sign, escaping));
+    const markdown = write();
     WRITTEN.set(key, { markdown, picks: [...this.picks] });
     for (const old of WRITTEN.keys()) {
       if (WRITTEN.size <= WRITTEN_MAX) {
@@ -589,7 +617,14 @@ class Writer {
     if (!this.checking || from === "full" || this.readsAs(whole, lines)) {
       return whole;
     }
-    const lined = lines.map((line) => this.checked([line], from, (escaping) => write(line, escaping))).join("\n");
+    // A line keeps how it was written while the person types in another one.
+    const lined = lines
+      .map((line) =>
+        this.cached(`line ${fingerprint([line])}`, from, () =>
+          this.checked([line], from, (escaping) => write(line, escaping)),
+        ),
+      )
+      .join("\n");
     return this.readsAs(lined, lines) ? lined : lines.map((line) => write(line, "full")).join("\n");
   }
 
@@ -647,6 +682,23 @@ class Writer {
       }
     }
     flush();
+    if (this.kept === "joints") {
+      // Two parts that did not meet in the read text are both written anew.
+      const joints = parts.map((part, index) => {
+        const previous = parts[index - 1];
+        return (
+          previous !== undefined &&
+          (previous.spelling === null || part.spelling === null || previous.spelling.index + 1 !== part.spelling.index)
+        );
+      });
+      joints.forEach((joint, index) => {
+        const [previous, part] = [parts[index - 1], parts[index]];
+        if (joint && previous !== undefined && part !== undefined) {
+          previous.spelling = null;
+          part.spelling = null;
+        }
+      });
+    }
     const units: Unit[] = [];
     parts.forEach((part, index) => {
       const [block] = part.blocks;
@@ -752,8 +804,8 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   }
   // The parts that have not changed keep how they were written in every pass.
   let written = { marked: "", picks: [] as MentionPick[] };
-  for (const { from, checking } of PASSES) {
-    const writer = new Writer(source?.parts ?? null, checking);
+  for (const { from, checking, kept } of PASSES) {
+    const writer = new Writer(source?.parts ?? null, { checking, kept });
     written = { marked: writer.document(normal, from), picks: writer.picks };
     if (fingerprint(readMarked(written.marked, written.picks).blocks) === whole) {
       break;

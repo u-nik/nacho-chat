@@ -208,6 +208,40 @@ test("a list written anew stays apart from the lists around it, which keep their
   }
 });
 
+test("an unchanged part that reads otherwise next to a new neighbour is written anew with it, the rest as it was", () => {
+  const item = (text) => ({
+    type: "list",
+    ordered: false,
+    start: 1,
+    spread: false,
+    items: [{ children: [run(text)], list: null }],
+  });
+  const cases = [
+    // A code fence the text left open, and a line after it.
+    [
+      "see __this__:\n\n```\nnpm install",
+      (blocks) => [...blocks, lineOf(run("then run it"))],
+      "see __this__:\n\n```\nnpm install\n```\nthen run it",
+    ],
+    // Code indented after what became a list.
+    [
+      "__Note__\n\nsee:\n\nRun this:\n\n    npm install",
+      (blocks) =>
+        blocks.map((block) =>
+          block.type === "line" && block.children[0]?.text === "Run this:" ? item("Run this:") : block,
+        ),
+      "__Note__\n\nsee:\n\n- Run this:\n\n```\nnpm install\n```",
+    ],
+  ];
+  for (const [stored, change, expected] of cases) {
+    const { blocks, source } = readField(stored, []);
+    const changed = change(blocks);
+    const { text } = writeField(changed, source);
+    assert.equal(text, expected, stored);
+    assert.equal(fingerprint(readField(text, []).blocks), fingerprint(changed), stored);
+  }
+});
+
 test("an address in the text of a link is escaped like any other text: it links nothing there", () => {
   const link = { type: "link", url: "https://example.com/x", auto: false, children: [run("https://a.example/~x~_y_")] };
   const { text } = writeField([lineOf(link)], null);
