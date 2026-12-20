@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { callMinutes, gridColumns, offersCall, ringsFor, runningCall, sharerOf } from "../../src/lib/calls.ts";
+import {
+  callMinutes,
+  callsOnPage,
+  gridColumns,
+  offersCall,
+  ringsFor,
+  runningCall,
+  sharerOf,
+} from "../../src/lib/calls.ts";
 
 const MIA = { id: "m-mia", kind: "person", name: "Mia", avatarUrl: null, status: "active", guest: false };
 const ME = { ...MIA, id: "m-me", name: "Me" };
@@ -31,6 +39,14 @@ test("a call is offered to the members of a conversation, not in an archived or 
   // A pod of the previous release names no sharing.
   const { shared, ...old } = conversation();
   assert.equal(offersCall(old, true), true);
+});
+
+test("a page offers calls where the installation runs a media server, but not in the desktop app", () => {
+  assert.equal(callsOnPage(true, false), true);
+  // The desktop app has no access to microphone, camera and screen yet (3.29).
+  assert.equal(callsOnPage(true, true), false);
+  assert.equal(callsOnPage(false, false), false);
+  assert.equal(callsOnPage(false, true), false);
 });
 
 test("only a call that has not ended runs; a pod of the previous release names none", () => {

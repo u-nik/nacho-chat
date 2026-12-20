@@ -16,6 +16,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 - The media server is LiveKit (Apache-2.0): a component of the chart (`calls.enabled`, off by default) or an existing one (`calls.external`), with a hostname of its own, one UDP port and TURN over TLS on 443 as a fallback. The web client loads `livekit-client` (Apache-2.0) with the first call. The media server can read the media; nothing is stored, and end-to-end encryption is a later step (4.3, 5.15, 6, 7.1).
 - Tables `calls` and `call_participants` (migration `00049`, 5.6), the event `call.changed` (5.8), the jobs `call_check`, `call_leave` and `call_close` in the queue `calls` (5.9), the error codes `calls_off`, `call_ended` and `call_full` (5.7), the metric `nacho_media_requests_total` (4.4).
 - Chart: the deployment `livekit` with one pod, the services for its API, TURN and media (UDP 7882, TCP 7881), the routes for `hosts.calls` and `hosts.turn`, the Secret `calls` with the shared key pair, NetworkPolicies, the alert on the media server, a row of the dashboard and `task test:calls:load` (4.4, 7.1). Locally the calls are on, and `task up` forwards port 443 of the laptop to Traefik for TURN (7.2).
+- The desktop client (v0.67) offers no calls for now: its window has no access to microphone, camera and screen yet. Its page shows no phone button, no bar and no ringing, and the entry of a running call has no "Join" (`callsOnPage`, 3.16, 3.29, section 9).
 - Rollout: the web client uses the new routes in the release that brings them; a pod of the previous release offers no calls, as an installation without a media server does (section 9).
 
 **v0.68** (the start of a channel says who created it and when). The rules come from the issue; the details marked as proposed were decided during implementation, without checking back.
@@ -1210,7 +1211,7 @@ The desktop client (since v0.67; proposed where marked):
 - "Start at login" in the app menu, on Windows and Linux in "File", lets the system start the app when the person signs in; started that way, it opens with its window hidden.
 - Spell checking in the languages of the system: macOS and Windows check by themselves, on Linux the app turns it on for the languages the system names (proposed).
 - The app's own texts, those of the first-run screen, the menus and the tray, are German or English after the language of the system; the web client in the window keeps following the account.
-- Not included for now (9): signed installers, notarization on macOS, automatic updates and builds in CI (#148); the hosted service's preset and `https` links (#149); several installations side by side.
+- Not included for now (9): signed installers, notarization on macOS, automatic updates and builds in CI (#148); the hosted service's preset and `https` links (#149); several installations side by side; calls, which need the app's access to microphone, camera and screen (3.29).
 
 Appearance (since v0.37; proposed where marked):
 
@@ -1668,6 +1669,7 @@ Since v0.69 the people of a conversation talk with each other, see each other an
   - The first call loads the library of the media server; whoever never calls never loads it.
   - When the call ends without the person leaving (they were taken out, the call ended, the connection broke off), a toast says so.
   - A tab in a call does not reload itself for a new release (5.12) until the call is over: the reload would end the call for the person.
+- **Not in the desktop client** for now (proposed, 3.16): its window has no access to microphone, camera and screen yet. macOS gives an app that access only with the reasons it names, and WebView2 and WebKitGTK only through the app's own handling. So the page in the app offers no calls, as an installation without a media server: no phone button, no bar, no ringing, and the entry of a running call shows who is in it, without "Join". The person calls in the browser (section 9).
 - **Native clients** come later and use the same routes: the token and the address of the media server are all a client needs (5.15).
 
 ## 4. Non-functional requirements
@@ -2742,7 +2744,7 @@ Calls (3.29) go through a media server of the installation, an SFU (selective fo
 - **The design questions of the issue**, answered (proposed):
   - *One UDP port or a range:* one UDP port, 7882, on which the media server multiplexes all calls, and ICE over TCP on 7881. One port fits a cloud load balancer, which needs a listener per port, and one firewall rule; a range would mean thousands of listeners or a pod in the node's network. A load balancer for it must pass UDP and lead to the one pod; where it hides the browsers' addresses, the media server still works, with ICE finding the way.
   - *TURN credentials:* the TURN server built into the media server issues them in its answer to the join, for that session alone. The token of `api` is the only credential a browser needs, and no TURN secret leaves the media server.
-  - *Native clients:* the web client first; native clients later use the same route for the token and the same media server (3.29).
+  - *Native clients:* the web client in the browser first; native clients later use the same route for the token and the same media server (3.29). The desktop client shows the web client, but offers no calls until it has access to microphone, camera and screen (3.16, 3.29).
   - *Without UDP:* a browser that reaches no UDP falls back to ICE over TCP on 7881, and where only 443 is open, to TURN over TLS on 443: the ingress controller passes it by the TURN hostname (SNI) to the media server, which relays everything over TCP. That is slower and costs the server more, but works behind a firewall that allows only HTTPS. A self-hoster without any UDP runs calls this way alone.
 - **One pod.** Without Redis, LiveKit runs as one pod, which carries every call of the installation (proposed); sizing and the load test are in `docs/operations.md`. Several pods need Redis between them, a later step (section 9).
 - **Switched off.** Without `NACHO_CALLS_PUBLIC_URL` the installation has no calls: the configuration of the page names none, starting answers `409 calls_off`, and a call still running ends with its next comparison.
@@ -3155,6 +3157,7 @@ Open or deliberately not in M5:
 | The media server runs as one pod, which carries every call; more need Redis between them (5.15) | When one pod is not enough |
 | The export of a Space and the access request of an account do not list calls or who took part in them; the entry of a call is in them as a message without text (3.1, 3.15) | With the export of the groups |
 | The open window rings only for direct messages of the Space it shows; for another Space it shows the counters, and the browser's notification rings once the window has no focus (3.14) | When it bothers somebody |
+| Calls in the desktop client: the reasons for microphone and camera that macOS asks of an app, the media permissions of WebView2 and WebKitGTK, and screen sharing through the system's picker. Until then the app offers no calls, and the person calls in the browser (3.16, 3.29) | With a change of its own to the desktop client; decide with the maintainer when |
 
 **State of M4.** Implemented and tested: files on messages with upload directly to object storage, scan status and lock, thumbnails, quota and cleanup; search across messages and file names of a Space with filters, highlighting, search language per Space and its own view; notifications with the level per conversation, `/mute` and `/unmute`, in the browser, through Web Push and by email, with the switches in the profile; the application's emails in text and HTML; autoscaling of `worker` in the chart with the metric for the job backlog; account avatar and Space icon as images.
 

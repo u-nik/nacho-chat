@@ -10,6 +10,7 @@ import {
   removeFromChannel,
   spaceWithTwo,
 } from "./support/chat.ts";
+import { inDesktopApp } from "./support/desktop.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { unique } from "./support/unique.ts";
 
@@ -135,6 +136,34 @@ test("a call in a direct message rings for the other person, who joins from ther
   await bensPage.getByTestId("call-leave").click();
   await page.getByTestId("call-leave").click();
   await expect(page.getByTestId("call-entry")).toHaveAttribute("data-running", "false", MEDIA);
+});
+
+test("the desktop app offers no calls: a call shows there without a way in, and nothing rings", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const annasId = await ownMemberId(page, space);
+  const bensId = await ownMemberId(bensPage, space);
+  const direct = await openDirect(page, space, [bensId]);
+  // Ben's page runs in the desktop app (3.16), which has no access to microphone, camera and screen yet (3.29).
+  await inDesktopApp(bensPage);
+  await bensPage.goto(`/s/${space.slug}/c/${direct.id}`);
+  await expect(bensPage.getByTestId("conversation")).toBeVisible();
+  await expect(bensPage.getByTestId("call-start")).toHaveCount(0);
+
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  // Once Ben's page knows that Anna is in the call, a browser would show the bar, the entry's way in and the ringing.
+  const entry = bensPage.getByTestId("call-entry");
+  await expect(entry).toHaveAttribute("data-running", "true");
+  await expect(entry.locator(`[data-member-id="${annasId}"]`)).toBeVisible(MEDIA);
+  await expect(bensPage.getByTestId("call-entry-join")).toHaveCount(0);
+  await expect(bensPage.getByTestId("call-bar")).toHaveCount(0);
+  await expect(bensPage.getByTestId("call-start")).toHaveCount(0);
+  await expect(bensPage.getByTestId("toast-call-ringing")).toHaveCount(0);
+  await page.getByTestId("call-leave").click();
 });
 
 test("whoever loses the channel loses the call in it", async ({ page, newSession, guard }) => {

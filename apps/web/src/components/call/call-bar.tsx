@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { takeWantedCall, useCallStore } from "@/lib/call-session";
 import { offersCall, runningCall } from "@/lib/calls";
-import { publicConfig } from "@/lib/public-config";
+import { callsHere } from "@/lib/calls-here";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { CallPeople } from "./call-people";
@@ -29,7 +29,7 @@ export function CallBar({ space, conversation }: CallBarProps) {
       join(conversation, callId);
     }
   }, [wanted, callId, join, conversation]);
-  if (call === null || inCall === call.id || !offersCall(conversation, publicConfig.calls)) {
+  if (call === null || inCall === call.id || !offersCall(conversation, callsHere)) {
     return null;
   }
   return (

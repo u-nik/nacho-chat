@@ -13,6 +13,7 @@ import { SpaceNotFound } from "@/components/space/space-not-found";
 import { SpaceSidebar } from "@/components/space/space-sidebar";
 import { useActiveSpace } from "@/components/space/use-active-space";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
+import { callsHere } from "@/lib/calls-here";
 import { channelGroupQueries } from "@/lib/queries/channel-groups";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { readSidebarWidth, SIDEBAR_WIDTH } from "@/lib/sidebar-width";
@@ -73,7 +74,8 @@ function SpaceColumns({ space }: { space: Space }) {
   return (
     // The sidebar lies on the shell up to the window's edge.
     <div className={cn("flex min-h-0 min-w-0 flex-1", wide && NO_PANEL_FRAME)}>
-      <CallRinging space={space} />
+      {/* Only where the page offers calls: the desktop app does not ring with a way in it cannot take. */}
+      {callsHere && <CallRinging space={space} />}
       <ResizablePanelGroup id="space-columns" onLayoutChanged={onLayoutChanged}>
         {wide && <SidebarColumn space={space} sidebarRef={sidebarRef} />}
         {wide && <ResizableHandle aria-label={messages.sidebar.resize} data-testid="sidebar-resize" />}

@@ -3,8 +3,14 @@ import type { components } from "./api/schema";
 type Schemas = components["schemas"];
 type Call = Schemas["Call"];
 
+// Whether the page offers calls at all (3.29): the installation runs a media server, and the page is not in the desktop
+// app, which has no access to microphone, camera and screen yet.
+export function callsOnPage(installation: boolean, desktopApp: boolean): boolean {
+  return installation && !desktopApp;
+}
+
 // What decides whether a conversation offers a call (3.29): its members start one, not in an archived channel and not
-// in one shared with another Space; the installation must run a media server.
+// in one shared with another Space; the page must offer calls (callsOnPage).
 interface CallPlace {
   membership: unknown;
   archivedAt: string | null;

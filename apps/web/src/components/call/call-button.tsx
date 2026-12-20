@@ -2,7 +2,7 @@ import { Phone } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useCallStore } from "@/lib/call-session";
 import { offersCall, runningCall } from "@/lib/calls";
-import { publicConfig } from "@/lib/public-config";
+import { callsHere } from "@/lib/calls-here";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useCallActions } from "./use-call-actions";
@@ -18,7 +18,7 @@ export function CallButton({ space, conversation }: CallButtonProps) {
   const texts = useMessages().call;
   const actions = useCallActions(space);
   const inside = useCallStore((state) => state.place?.conversationId === conversation.id);
-  if (!offersCall(conversation, publicConfig.calls) || inside) {
+  if (!offersCall(conversation, callsHere) || inside) {
     return null;
   }
   const call = runningCall(conversation);
