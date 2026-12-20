@@ -242,6 +242,21 @@ test("an unchanged part that reads otherwise next to a new neighbour is written 
   }
 });
 
+test("a line that reads otherwise however it is written leaves every other part as it was spelled", () => {
+  // An address right before a name takes the name in when read back (the rendering's autolinks).
+  const stored = "__Note__: see #1!\n\n* item _two_\n\n1) first";
+  const { blocks, source } = readField(stored, []);
+  const design = { kind: "group", id: DESIGN_ID, name: "design" };
+  const line = lineOf(
+    { type: "mention", pick: ANNA, format: BOLD | STRIKETHROUGH },
+    run("www.x.org", STRIKETHROUGH),
+    { type: "mention", pick: design, format: STRIKETHROUGH },
+    run("a", BOLD | STRIKETHROUGH),
+  );
+  const { text } = writeField([...blocks, EMPTY_LINE, line], source);
+  assert.ok(text.startsWith(`${stored}\n\n`), text);
+});
+
 test("an address in the text of a link is escaped like any other text: it links nothing there", () => {
   const link = { type: "link", url: "https://example.com/x", auto: false, children: [run("https://a.example/~x~_y_")] };
   const { text } = writeField([lineOf(link)], null);

@@ -29,7 +29,8 @@ import {
 // back as it was, and so is every part of it that has not changed. What changed is written as a careful person would
 // type it, and read back with the parser of the rendering: only if that shows the same is it taken. Otherwise that part
 // alone (a line, a paragraph, a block) is written with every sign escaped that could mean something; the parts around it
-// keep how they were written. The whole text is read back first; the parts only where it does not read back as it is.
+// keep how they were written, except an unchanged part that reads otherwise next to a new neighbour (`PASSES`). The
+// whole text is read back first; the parts only where it does not read back as it is.
 
 export interface Field {
   text: string;
@@ -44,23 +45,23 @@ type Escaping = "careful" | "full";
 
 const ESCALATION: Record<Escaping, readonly Escaping[]> = { careful: ["careful", "full"], full: ["full"] };
 
-// What a pass keeps as the read text spelled it: every part that has not changed; of those only the parts that meet the
-// same parts as in the read text; nothing.
-type Kept = "all" | "joints" | "none";
+// What a pass keeps as the read text spelled it: every part that has not changed, or of those only the parts that meet
+// the same parts as in the read text.
+type Kept = "all" | "joints";
 
 // How the whole text is written, one pass after another until it reads back as it is: first without reading each part
 // written anew on its own (while a person types, the whole text is read once), then reading each one and escaping more
 // where it does not read back, then with every sign escaped in every part written anew. An unchanged part can read
 // otherwise next to a new neighbour (a code fence the text left open, code indented after a list): then the parts at
-// such a joint are written anew, and only if even that does not read back, every part.
-const PASSES: readonly { from: Escaping; checking: boolean; kept: Kept }[] = [
+// each joint the read text did not have are written anew. If no pass reads back, the one marked `stands` does: it keeps
+// every unchanged part and escapes each part written anew only as far as that part needs, so what reads otherwise is
+// in that part alone.
+const PASSES: readonly { from: Escaping; checking: boolean; kept: Kept; stands?: true }[] = [
   { from: "careful", checking: false, kept: "all" },
-  { from: "careful", checking: true, kept: "all" },
+  { from: "careful", checking: true, kept: "all", stands: true },
   { from: "full", checking: true, kept: "all" },
   { from: "careful", checking: true, kept: "joints" },
   { from: "full", checking: true, kept: "joints" },
-  { from: "careful", checking: true, kept: "none" },
-  { from: "full", checking: true, kept: "none" },
 ];
 
 const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
@@ -379,7 +380,7 @@ class Writer {
   private readonly kept: Kept;
 
   constructor(spellings: Map<string, SourcePart[]> | null, { checking, kept }: { checking: boolean; kept: Kept }) {
-    this.spellings = kept === "none" ? null : spellings;
+    this.spellings = spellings;
     this.checking = checking;
     this.kept = kept;
   }
@@ -446,7 +447,8 @@ class Writer {
 
   // What `write` writes, or what it wrote lately for the same `what` in a pass of the same kind (`WRITTEN`).
   private cached(what: string, from: Escaping, write: () => string): string {
-    const key = `${this.checking ? "checked" : "unchecked"} ${from} ${what}`;
+    // A quote written anew holds parts as the read text spelled them, as far as the pass keeps them.
+    const key = `${this.checking ? "checked" : "unchecked"} ${this.kept} ${from} ${what}`;
     const known = WRITTEN.get(key);
     if (known !== undefined) {
       WRITTEN.delete(key);
@@ -625,7 +627,11 @@ class Writer {
         ),
       )
       .join("\n");
-    return this.readsAs(lined, lines) ? lined : lines.map((line) => write(line, "full")).join("\n");
+    if (this.readsAs(lined, lines)) {
+      return lined;
+    }
+    const full = lines.map((line) => write(line, "full")).join("\n");
+    return this.readsAs(full, lines) ? full : lined;
   }
 
   // A list, a quote or a code block.
@@ -683,19 +689,23 @@ class Writer {
     }
     flush();
     if (this.kept === "joints") {
-      // Two parts that did not meet in the read text are both written anew.
+      // Two parts that did not meet in the read text are both written anew, and so is a first part that was not first.
       const joints = parts.map((part, index) => {
         const previous = parts[index - 1];
+        if (previous === undefined) {
+          return part.spelling !== null && part.spelling.index !== 0;
+        }
         return (
-          previous !== undefined &&
-          (previous.spelling === null || part.spelling === null || previous.spelling.index + 1 !== part.spelling.index)
+          previous.spelling === null || part.spelling === null || previous.spelling.index + 1 !== part.spelling.index
         );
       });
       joints.forEach((joint, index) => {
         const [previous, part] = [parts[index - 1], parts[index]];
-        if (joint && previous !== undefined && part !== undefined) {
-          previous.spelling = null;
+        if (joint && part !== undefined) {
           part.spelling = null;
+          if (previous !== undefined) {
+            previous.spelling = null;
+          }
         }
       });
     }
@@ -802,14 +812,17 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   if (plain !== null && plain.marked.length > MARKDOWN_LENGTH_MAX) {
     return unmark(plain.marked, plain.picks);
   }
-  // The parts that have not changed keep how they were written in every pass.
-  let written = { marked: "", picks: [] as MentionPick[] };
-  for (const { from, checking, kept } of PASSES) {
-    const writer = new Writer(source?.parts ?? null, { checking, kept });
-    written = { marked: writer.document(normal, from), picks: writer.picks };
+  // What stands if no pass reads back: the text of the pass marked so, which every run through all passes writes.
+  let stands = { marked: "", picks: [] as MentionPick[] };
+  for (const pass of PASSES) {
+    const writer = new Writer(source?.parts ?? null, pass);
+    const written = { marked: writer.document(normal, pass.from), picks: writer.picks };
     if (fingerprint(readMarked(written.marked, written.picks).blocks) === whole) {
-      break;
+      return unmark(written.marked, written.picks);
+    }
+    if (pass.stands === true) {
+      stands = written;
     }
   }
-  return unmark(written.marked, written.picks);
+  return unmark(stands.marked, stands.picks);
 }
