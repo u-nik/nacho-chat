@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { $insertDataTransferForRichText } from "@lexical/clipboard";
-import { $getRoot, $getSelection, INSERT_PARAGRAPH_COMMAND } from "lexical";
+import { $createRangeSelection, $getRoot, $getSelection, $setSelection, INSERT_PARAGRAPH_COMMAND } from "lexical";
 import { MARKDOWN_LENGTH_MAX } from "../../src/constants/chat.ts";
 import { COMPOSER_SETTING, composerModeOf } from "../../src/lib/composer.ts";
 import { decodeMentions, encodeMentions, NO_MENTIONS, replacedMentions } from "../../src/lib/mentions.ts";
@@ -14,6 +14,7 @@ import {
   $insertAtCaret,
   $insertWithNames,
   $readBlocks,
+  $setLink,
   $writeBlocks,
   createComposerEditor,
   fieldOf,
@@ -311,6 +312,37 @@ test("a name with a character the field stands for names with stays a name when 
     text: "~~~\n@Eve\uFDD0\n~~~\n\n**kept**!",
     ranges: [{ ...eve, at: 4 }],
   });
+  // Formatted as code it is text too, written as the field holds it, and nothing else is escaped.
+  const code = lineOf(run("Wow! "), { type: "mention", pick: eve, format: CODE }, run(" see #3 [x] & stuff"));
+  assert.equal(writeField([code], null).text, "Wow! `@Eve\uFFFD` see #3 [x] & stuff");
+  // So is an address given such a character in the link dialog.
+  const linked = newEditor();
+  const plain = loadField(linked, "Wow! see #3 & [x] stuff", []);
+  edit(linked, () => {
+    const node = $getRoot().getFirstChild().getFirstChild();
+    const selection = $createRangeSelection();
+    selection.anchor.set(node.getKey(), 9, "text");
+    selection.focus.set(node.getKey(), 11, "text");
+    $setSelection(selection);
+    $setLink("https://x.example/a\uFDD0");
+  });
+  assert.equal(fieldOf(linked, plain).text, "Wow! see [#3](https://x.example/a\uFFFD) & [x] stuff");
+  // And the language of a code block.
+  const fenced = newEditor();
+  const before = loadField(fenced, "```js\nx\n```\n\nsee #3", []);
+  edit(fenced, () => $getRoot().getFirstChild().setLanguage("js\uFDD0"));
+  assert.equal(fieldOf(fenced, before).text, "```js\uFFFD\nx\n```\n\nsee #3");
+});
+
+test("a name in the text of a link keeps its own format when the link is written anew", () => {
+  const editor = newEditor();
+  const source = loadField(editor, "[see **@Anna Smith** now](https://x.example) kept", [{ ...ANNA, at: 7 }]);
+  edit(editor, () => {
+    $getRoot().selectEnd();
+    $getSelection().insertText("!");
+  });
+  // In the text of a link a name is text: written anew, it goes out as text (section 9).
+  assert.deepEqual(fieldOf(editor, source), { text: "[see **@Anna Smith** now](https://x.example) kept!", ranges: [] });
 });
 
 test("a list in a text too long for the parser is written at once: no text written reads back", () => {
@@ -349,9 +381,17 @@ test("two lines that read otherwise however they are written, far apart, are com
   };
   const count = MARKDOWN_LENGTH_MAX - 1000;
   assert.equal(writeField(apart(count), null).text.split("\n").length, count + 2);
-  const all = fastest(apart(count));
-  const quarter = fastest(apart(count / 4));
-  assert.ok(all < 8 * quarter && all < 10_000, `${Math.round(all)} ms, a quarter of it ${Math.round(quarter)} ms`);
+  // A busy machine can slow one measurement down; the square slows down every one.
+  const measured = [];
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const all = fastest(apart(count));
+    const quarter = fastest(apart(count / 4));
+    measured.push(`${Math.round(all)} ms, a quarter of it ${Math.round(quarter)} ms`);
+    if (all < 8 * quarter && all < 10_000) {
+      return;
+    }
+  }
+  assert.fail(measured.join("; "));
 });
 
 test("a text that fits the parser's limit as it is loaded is read back, whatever the names were numbered when written", () => {

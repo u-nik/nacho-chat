@@ -94,8 +94,9 @@ import {
   type ListBlock,
   type ListItem,
   type TextRun,
+  withoutMarks,
 } from "./document.ts";
-import { readField, type Source, withoutMarks } from "./read.ts";
+import { readField, type Source } from "./read.ts";
 import { type BlockKind, type CaretText, type Format, type FormatState, NO_FORMATS } from "./view.ts";
 import { type Field, writeField } from "./write.ts";
 
@@ -649,7 +650,7 @@ function $inlines(nodes: readonly LexicalNode[]): Inline[] {
     } else if ($isLinkNode(node)) {
       const children: TextRun[] = [];
       $runs(node.getChildren(), children);
-      inlines.push({ type: "link", url: node.getURL(), auto: $isAutoLinkNode(node), children });
+      inlines.push({ type: "link", url: withoutMarks(node.getURL()), auto: $isAutoLinkNode(node), children });
     } else if ($isElementNode(node)) {
       inlines.push(...$inlines(node.getChildren()));
     }
@@ -693,7 +694,9 @@ function $block(node: LexicalNode): Block[] {
     return [{ type: "quote", children: node.getChildren().flatMap($block) }];
   }
   if ($isCodeNode(node)) {
-    return [{ type: "code", language: node.getLanguage() ?? "", text: withoutMarks(node.getTextContent()) }];
+    return [
+      { type: "code", language: withoutMarks(node.getLanguage() ?? ""), text: withoutMarks(node.getTextContent()) },
+    ];
   }
   if ($isElementNode(node)) {
     return [{ type: "line", children: $inlines(node.getChildren()) }];

@@ -1,5 +1,14 @@
 import { type MentionPick, pickText } from "../mentions.ts";
 
+// The characters the field stands for names with (U+FDD0 to U+FDEF, read.ts), which no text needs.
+const MARK_CHAR = /[\uFDD0-\uFDEF]/gu;
+
+// Text that comes into the editor from elsewhere, and a name the editor holds as text: characters a mark is made of
+// become replacement characters, as reading the stored text makes them.
+export function withoutMarks(text: string): string {
+  return text.replace(MARK_CHAR, "\uFFFD");
+}
+
 // The text of the rich-text composer (specification 3.7, 5.12) as blocks and runs of formatted text: neither Markdown
 // nor the editor's own nodes, but what both translate to and in which two texts are compared. Markdown becomes this in
 // read.ts, this becomes Markdown in write.ts, and editor.ts moves it into and out of the editor.
@@ -149,7 +158,7 @@ function normalInlines(inlines: readonly Inline[]): Inline[] {
     if (inline.type === "link") {
       flat.push(...(inline.auto ? inline.children : [{ ...inline, children: joinRuns(inline.children) }]));
     } else if (inline.type === "mention" && (inline.format & CODE) !== 0) {
-      flat.push({ type: "text", text: pickText(inline.pick), format: inline.format });
+      flat.push({ type: "text", text: withoutMarks(pickText(inline.pick)), format: inline.format });
     } else {
       flat.push(inline);
     }

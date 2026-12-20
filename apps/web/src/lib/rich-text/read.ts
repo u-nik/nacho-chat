@@ -14,6 +14,7 @@ import {
   type ListItem,
   STRIKETHROUGH,
   type TextRun,
+  withoutMarks,
 } from "./document.ts";
 
 // Reads the composer's Markdown into blocks (document.ts) with the parser that renders messages
@@ -29,7 +30,6 @@ const BASE = 32;
 const MARKED = /<([\uFDD0-\uFDEF]+)>/gu;
 // In code and addresses, what is left of a mark is a name too.
 const MARK_LEFT = /<?([\uFDD0-\uFDEF]+)>?/gu;
-const MARK_CHAR = /[\uFDD0-\uFDEF]/gu;
 
 export function markOf(index: number): string {
   let digits = "";
@@ -47,11 +47,6 @@ function indexOf(digits: string): number {
     index = index * BASE + ((digit.codePointAt(0) ?? DIGIT) - DIGIT);
   }
   return index;
-}
-
-// Text that comes into the editor from elsewhere: characters a mark is made of become replacement characters.
-export function withoutMarks(text: string): string {
-  return text.replace(MARK_CHAR, "\uFFFD");
 }
 
 // The marks in a text, in order, with the name each stands for.
@@ -230,11 +225,10 @@ class Reader {
               children.push(
                 inline.type === "text"
                   ? inline
-                  : {
-                      type: "text",
-                      text: inline.type === "mention" ? withoutMarks(pickText(inline.pick)) : "",
-                      format,
-                    },
+                  : inline.type === "mention"
+                    ? // A name keeps its own format, as a run of text would.
+                      { type: "text", text: withoutMarks(pickText(inline.pick)), format: inline.format }
+                    : { type: "text", text: "", format },
               );
             }
           }
