@@ -180,7 +180,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   this; `use-rich-field.ts` itself, which it exempts, imports the controller only as a type and through `import()`).
   Markdown is read and written only by the bridge in `src/lib/rich-text/` (`readField`, `writeField`), never by
   Lexical's own converters: what is not changed is written back as it was spelled, and `tests/unit/rich-text.test.mjs`
-  holds the corpus that proves it; a new construct of the subset goes into that corpus. The editor's key handlers let
+  holds the corpus that proves it; a new construct of the subset goes into that corpus. A part that does not read back
+  as written is escaped further on its own (`ESCALATION` in `write.ts`), never the whole text, and addresses (outside
+  the text of a link) and emoji names stay as typed in every escaping. The editor's key handlers let
   the shortcuts list decide: they prevent the default of no key the app's hotkeys handle (`ignoreDefaultPrevented`),
   and formats come only from the toolbar, its shortcuts and typed Markdown.
 - Whether Enter sends (composer) or saves (editing a message) comes only from `useEnterSends`: with a mouse or a

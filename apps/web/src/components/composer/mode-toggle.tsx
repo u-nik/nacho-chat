@@ -23,7 +23,15 @@ export function ModeToggle({ setting, field, size, testId }: ModeToggleProps) {
       size={size}
       aria-label={texts.rich}
       aria-pressed={mode === "rich"}
-      title={setting.unknown ? texts.modeUnknown : mode === "rich" ? texts.toMarkdown : texts.toRich}
+      title={
+        field.failed && mode === "rich"
+          ? texts.richUnavailable
+          : setting.unknown
+            ? texts.modeUnknown
+            : mode === "rich"
+              ? texts.toMarkdown
+              : texts.toRich
+      }
       disabled={mode === null || !setting.changeable}
       className="border border-transparent aria-pressed:border-control aria-pressed:bg-surface-raised"
       onClick={() => {
@@ -33,6 +41,7 @@ export function ModeToggle({ setting, field, size, testId }: ModeToggleProps) {
       }}
       data-testid={testId}
       data-mode={mode ?? "pending"}
+      data-unavailable={field.failed && mode === "rich" ? "" : undefined}
     >
       <Type aria-hidden="true" />
     </Button>

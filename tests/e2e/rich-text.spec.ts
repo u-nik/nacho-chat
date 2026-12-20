@@ -75,7 +75,7 @@ test("Markdown typed into the rich-text field becomes formatting, and the shortc
   await expect(input).toHaveAttribute("data-field", "rich");
 
   await input.pressSequentially("Das ist **fett** und *schräg* und `code` ");
-  await expect(input.locator("strong, .font-semibold")).toHaveText("fett");
+  await expect(input.locator("strong")).toHaveText("fett");
   await input.press("ControlOrMeta+b");
   await expect(formatButton(page, "format.bold")).toHaveAttribute("aria-pressed", "true");
   await input.pressSequentially("mehr");
@@ -182,12 +182,99 @@ test("a link comes from the toolbar or its shortcut, only to an address a messag
   await expect(input).toBeFocused();
   await expect(input.locator("a")).toHaveText("Doku");
   await expect(formatButton(page, "format.link")).toHaveAttribute("aria-pressed", "true");
+
+  // In a link, the dialog shows where it leads; another address changes it, an invalid one is pointed out as typed.
+  await input.press("End");
+  await input.press("ArrowLeft");
+  await input.press("ControlOrMeta+Shift+u");
+  await expect(address).toHaveValue("https://example.com/doku");
+  await address.fill("javascript:alert(1)");
+  await address.press("Enter");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await address.fill("ftp://example.org");
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  await address.fill("example.org/neu");
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+  await address.press("Enter");
+  await expect(dialog).toBeHidden();
+  await expect(input.locator("a")).toHaveAttribute("href", "https://example.org/neu");
   await input.press("End");
   await input.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual([
-    "Siehe [Doku](https://example.com/doku)",
+    "Siehe [Doku](https://example.org/neu)",
   ]);
+
+  // Editing, "Remove link" leaves the text.
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await expect(editor.locator("a")).toHaveText("Doku");
+  await editor.press("End");
+  await editor.press("ArrowLeft");
+  await editor.press("ControlOrMeta+Shift+u");
+  await expect(address).toHaveValue("https://example.org/neu");
+  await dialog.getByTestId("format-link-remove").click();
+  await expect(dialog).toBeHidden();
+  await expect(editor.locator("a")).toHaveCount(0);
+  await expect(editor).toHaveText("Siehe Doku");
+  await editor.press("Enter");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-edited", "true");
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual(["Siehe Doku"]);
+  await expect(bodyAt(page, 1).locator("a")).toHaveCount(0);
+});
+
+test("where the editor cannot be loaded, the text field stays, the switch says why, and sending works", async ({
+  page,
+  guard,
+}) => {
+  // The editor's file does not arrive; its failure is reported in the console.
+  guard.allowConsole(/Failed to fetch dynamically imported module|ERR_FAILED/);
+  await page.route(/\/assets\/controller-[^/]+\.js$/, (route) => route.abort());
+  const main = await ownChannel(page);
+  const input = page.getByTestId("composer-input");
+  const toggle = page.getByTestId("composer-mode");
+  await expect(toggle).toHaveAttribute("data-unavailable", "");
+  await expect(toggle).toHaveAttribute(
+    "title",
+    "Formatierter Text ließ sich nicht laden. Du schreibst im Textfeld mit Markdown.",
+  );
+  await expect(input).toHaveAttribute("data-field", "text");
+  await input.fill("Trotzdem **fett**");
+  await input.press("Enter");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
+  expect((await storedMessages(page, main)).map((message) => message.body)).toEqual(["Trotzdem **fett**"]);
+});
+
+test("an edit opened before the editor arrives takes the focus only where nobody moved it", async ({ page }) => {
+  await ownChannel(page);
+  const input = page.getByTestId("composer-input");
+  await input.pressSequentially("Erste Fassung");
+  await input.press("Enter");
+  await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
+
+  // The page starts anew, and the editor's file takes its time.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(/\/assets\/controller-[^/]+\.js$/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.reload();
+  await expect(input).toHaveAttribute("data-field", "text");
+  await openMessageMenu(page, messageAt(page, 1));
+  await page.getByTestId("message-edit").click();
+  const editor = page.getByTestId("message-editor-input");
+  await expect(editor).toBeFocused();
+
+  // Meanwhile the person moves on to the buttons; the editor that arrives then leaves the focus there.
+  const cancel = page.getByTestId("message-editor-cancel");
+  await cancel.focus();
+  release();
+  await expect(editor).toHaveAttribute("data-field", "rich");
+  await expect(cancel).toBeFocused();
 });
 
 test("an input method composes in the rich-text field: Enter during a composition sends nothing", async ({

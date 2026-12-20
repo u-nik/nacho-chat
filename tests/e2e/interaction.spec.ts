@@ -1671,6 +1671,13 @@ test("`@channel` reaches everyone as long as the Space allows it for members", a
   await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-mention", "channel");
   await expect(bodyAt(page, 1).getByTestId("mention")).toHaveAttribute("data-own", "true");
 
+  // Typed out to its end, it opens no list: Enter sends instead of choosing it anew.
+  await input.pressSequentially("Und @channel");
+  await expect(bensPage.getByTestId("suggestion")).toHaveCount(0);
+  await input.press("Enter");
+  await expect(bodyAt(page, 2)).toHaveText("Und @channel");
+  await expect(bodyAt(page, 2).getByTestId("mention")).toHaveAttribute("data-mention", "channel");
+
   // Anna takes the right away from members; for Ben this applies without a reload.
   await openView(page, "settings");
   await page.getByTestId("setting-membersMayMentionChannel").click();
@@ -1684,10 +1691,11 @@ test("`@channel` reaches everyone as long as the Space allows it for members", a
   await expect(bensPage.locator('[data-testid="suggestion"][data-kind="broadcast"]')).toHaveCount(0);
   await input.pressSequentially("channel nochmal");
   await input.press("Enter");
-  await expect(bodyAt(bensPage, 2)).toHaveText("@channel nochmal");
-  await expect(bodyAt(bensPage, 2).getByTestId("mention")).toHaveCount(0);
+  await expect(bodyAt(bensPage, 3)).toHaveText("@channel nochmal");
+  await expect(bodyAt(bensPage, 3).getByTestId("mention")).toHaveCount(0);
   expect((await storedMessages(bensPage, main)).map((message) => message.body)).toEqual([
     "<@channel> Kuchen ist da",
+    "Und <@channel>",
     "@channel nochmal",
   ]);
 });

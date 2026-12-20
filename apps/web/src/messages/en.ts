@@ -1010,6 +1010,7 @@ export const en: Messages = {
       toRich: "Switch to formatted text",
       modeFailed: "The choice of field was not saved.",
       modeUnknown: "Your choice of field could not be loaded. Formatted text applies.",
+      richUnavailable: "Formatted text could not be loaded. You are writing in the text field with Markdown.",
     },
     suggestions: {
       label: {

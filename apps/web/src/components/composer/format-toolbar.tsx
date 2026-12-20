@@ -99,7 +99,8 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
   const [announced, setAnnounced] = useState<{ id: number; text: string } | null>(null);
   const [linkOpen, setLinkOpen] = useState(false);
   const [address, setAddress] = useState("");
-  const [linkProblem, setLinkProblem] = useState(false);
+  // After the first attempt to apply it, the address's error follows what is typed.
+  const [linkChecked, setLinkChecked] = useState(false);
   const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 
   const announce = (name: string, on: boolean) =>
@@ -111,7 +112,7 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
     }
     controller.keepSelection();
     setAddress(view.formats.link ?? "");
-    setLinkProblem(false);
+    setLinkChecked(false);
     setLinkOpen(true);
   };
 
@@ -246,14 +247,17 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
               // React passes a submit on through the portal: the composer's form around the toolbar would send.
               event.stopPropagation();
               const url = linkAddress(address);
-              if (url === null) {
-                setLinkProblem(true);
-                return;
+              setLinkChecked(true);
+              if (url !== null) {
+                applyLink(url);
               }
-              applyLink(url);
             }}
           >
-            <FormField label={texts.linkLabel} error={linkProblem ? texts.linkInvalid : null} testId="format-link">
+            <FormField
+              label={texts.linkLabel}
+              error={linkChecked && linkAddress(address) === null ? texts.linkInvalid : null}
+              testId="format-link"
+            >
               {(control) => (
                 <Input
                   {...control}
@@ -261,10 +265,7 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
                   inputMode="url"
                   autoComplete="url"
                   placeholder={texts.linkPlaceholder}
-                  onChange={(event) => {
-                    setAddress(event.target.value);
-                    setLinkProblem(false);
-                  }}
+                  onChange={(event) => setAddress(event.target.value)}
                   data-testid="format-link-input"
                 />
               )}

@@ -7,10 +7,11 @@ import { COMPOSER_SETTING, composerModeOf } from "../../src/lib/composer.ts";
 import { decodeMentions, encodeMentions, NO_MENTIONS, replacedMentions } from "../../src/lib/mentions.ts";
 import { typedEdit } from "../../src/lib/message-edit.ts";
 import { createRichController } from "../../src/lib/rich-text/controller.ts";
-import { BOLD, CODE, fingerprint, ITALIC, STRIKETHROUGH } from "../../src/lib/rich-text/document.ts";
+import { BOLD, CODE, EMPTY_LINE, fingerprint, ITALIC, STRIKETHROUGH } from "../../src/lib/rich-text/document.ts";
 import {
   $createMentionNode,
   $formatState,
+  $insertAtCaret,
   $insertWithNames,
   $readBlocks,
   $writeBlocks,
@@ -141,6 +142,133 @@ test("a changed block is written anew, the others as they were spelled", () => {
     $getSelection().insertText("!");
   });
   assert.equal(fieldOf(editor, source).text, "* one\n* two\n\nthis is **bold**!");
+});
+
+// Runs of text and a line of them, as the editor holds them.
+const run = (text, format = 0) => ({ type: "text", text, format });
+const lineOf = (...children) => ({ type: "line", children });
+
+test("text glued to an address reads back as written, with the address intact", () => {
+  const cases = [
+    [lineOf(run("https://x.example"), run("!", BOLD)), "<https://x.example>**\\!**"],
+    [lineOf(run("https://example.com/"), run("neu", BOLD)), "<https://example.com/>**neu**"],
+    [lineOf(run("ok?", BOLD | ITALIC), run("a@b.de")), "***ok?***&#97;@b.de"],
+    [lineOf(run("~/dir", CODE), run("www.example.org")), "`~/dir`www.example.org"],
+    [lineOf(run("www.x.org"), run("!", BOLD)), "www\\.x.or&#103;**\\!**"],
+    // Everyday shapes stay as typed.
+    [lineOf(run("https://example.com", BOLD), run(".")), "**https://example.com**."],
+    [lineOf(run("Link:", BOLD), run(" https://example.com/a_b")), "**Link:** https://example.com/a_b"],
+  ];
+  for (const [line, expected] of cases) {
+    const { text } = writeField([line], null);
+    assert.equal(text, expected);
+    assert.equal(fingerprint(readField(text, []).blocks), fingerprint([line]), text);
+  }
+});
+
+test("a part that reads back only with every sign escaped leaves the others as they were written", () => {
+  const stored = "* one\n* two\n\nsee https://example.com/release_notes :party_parrot:\n\nthis is __bold__";
+  const { blocks, source } = readField(stored, []);
+  const changed = [...blocks, EMPTY_LINE, lineOf(run("https://x.example"), run("!", BOLD))];
+  const { text } = writeField(changed, source);
+  assert.equal(text, `${stored}\n\n<https://x.example>**\\!**`);
+  assert.equal(fingerprint(readField(text, []).blocks), fingerprint(changed));
+  // Within a paragraph, the other lines keep their address and the name of an emoji.
+  const paragraph = [lineOf(run("see https://example.com/release_notes :party_parrot:")), changed.at(-1)];
+  assert.equal(
+    writeField(paragraph, null).text,
+    "see https://example.com/release_notes :party_parrot:\n<https://x.example>**\\!**",
+  );
+});
+
+test("a list written anew stays apart from the lists around it, which keep their spelling where they can", () => {
+  const list = (ordered, ...texts) => ({
+    type: "list",
+    ordered,
+    start: 1,
+    spread: false,
+    items: texts.map((text) => ({ children: [run(text)], list: null })),
+  });
+  const cases = [
+    // A new list above one that stays.
+    ["- c", (blocks) => [list(false, "x"), ...blocks], "* x\n- c"],
+    ["1. c", (blocks) => [list(true, "x"), ...blocks], "1) x\n1. c"],
+    ["- c", (blocks) => [list(false, "Hallo #1!"), ...blocks], "* Hallo #1!\n- c"],
+    // What stood between two lists of the same sign is gone: the second one takes another sign.
+    ["- a\n\ntext\n\n- c", (blocks) => [blocks[0], blocks.at(-1)], "- a\n* c"],
+    // Between `1.` and `1)`, a new numbered list takes one of them, and the list after it the other.
+    ["1. a\n\ntext\n\n1) c", (blocks) => [blocks[0], list(true, "b"), blocks.at(-1)], "1. a\n1) b\n1. c"],
+  ];
+  for (const [stored, change, expected] of cases) {
+    const { blocks, source } = readField(stored, []);
+    const changed = change(blocks);
+    const { text } = writeField(changed, source);
+    assert.equal(text, expected, stored);
+    assert.equal(fingerprint(readField(text, []).blocks), fingerprint(changed), stored);
+  }
+});
+
+test("an address in the text of a link is escaped like any other text: it links nothing there", () => {
+  const link = { type: "link", url: "https://example.com/x", auto: false, children: [run("https://a.example/~x~_y_")] };
+  const { text } = writeField([lineOf(link)], null);
+  assert.equal(text, "[https://a.example/\\~x\\~\\_y\\_](https://example.com/x)");
+  assert.equal(fingerprint(readField(text, []).blocks), fingerprint([lineOf(link)]));
+});
+
+test("a link keeps where it leads and the lines of its text", () => {
+  const url = "https://example.com/?x=&copy;&a=1";
+  const link = { type: "link", url, auto: false, children: [run("doku")] };
+  const { text } = writeField([lineOf(link)], null);
+  assert.equal(text, "[doku](https://example.com/?x=\\&copy;&a=1)");
+  assert.equal(readField(text, []).blocks[0].children[0].url, url);
+  // A line break in a link's text: the link goes on in the next line.
+  const { blocks } = readField("[eins\n zwei](https://example.com)", []);
+  assert.deepEqual(
+    blocks.map((line) => line.children.map((inline) => [inline.url, inline.children[0].text])),
+    [[["https://example.com", "eins"]], [["https://example.com", "zwei"]]],
+  );
+});
+
+test("an address written as itself keeps its formats in the editor", () => {
+  const editor = newEditor();
+  const source = loadField(editor, "**<https://example.com>** und mehr", []);
+  const format = editor.read(() =>
+    $getRoot()
+      .getAllTextNodes()
+      .find((node) => node.getTextContent() === "https://example.com")
+      ?.getFormat(),
+  );
+  assert.equal(format, BOLD);
+  edit(editor, () => {
+    $getRoot().selectEnd();
+    $getSelection().insertText("!");
+  });
+  assert.equal(fieldOf(editor, source).text, "**https://example.com** und mehr!");
+});
+
+test("a name typed across formats is replaced as a whole by what is picked", () => {
+  const controller = createRichController({ change() {}, view() {}, key() {}, paste: () => false });
+  controller.load("**@An**na", []);
+  controller.focus(true);
+  assert.equal(controller.insert({ start: 0, end: 5 }, "@Anna Smith", ANNA), true);
+  assert.equal(controller.typedText(), "@Anna Smith ");
+  controller.dispose();
+  // Before a space, no second one.
+  const editor = createComposerEditor((error) => {
+    throw error;
+  });
+  const source = loadField(editor, "**@An**na und mehr", []);
+  editor.update(
+    () => {
+      $getRoot()
+        .getAllTextNodes()
+        .find((node) => node.getTextContent() === "na und mehr")
+        ?.select(2, 2);
+      assert.equal($insertAtCaret({ start: 0, end: 5 }, "@Anna Smith", ANNA), true);
+    },
+    { discrete: true },
+  );
+  assert.equal(fieldOf(editor, source).text, "**@Anna Smith** und mehr");
 });
 
 // A deterministic generator of documents of the subset, as the editor may hold them.
@@ -282,6 +410,16 @@ test("the rich-text field reports whom its names mean; they come first among the
     known: [ANNA, bo],
   });
   assert.equal(replacedMentions(NO_MENTIONS, []), NO_MENTIONS);
+  // Of two namesakes, the one whose name was removed comes first, not the one whose name stays.
+  const other = { kind: "member", id: BO_ID, name: "Anna Smith" };
+  const both = {
+    ranges: [
+      { ...ANNA, at: 0 },
+      { ...other, at: 12 },
+    ],
+    known: [other, ANNA],
+  };
+  assert.deepEqual(replacedMentions(both, [{ ...other, at: 1 }]).known, [ANNA, other]);
 
   const started = { messageId: "m", text: "Bo", mentions: before, emoji: [] };
   const typed = typedEdit(started, "m", "Hi @Anna Smith", null, [{ ...ANNA, at: 3 }]);

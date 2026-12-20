@@ -306,12 +306,18 @@ export function insertMention(
   };
 }
 
-// The field's names as the rich-text field reports them with its text: it knows whom each one means. Whom they name
-// comes first among the known, for the text field.
+// The field's names as the rich-text field reports them with its text: it knows whom each one means. As in the text
+// field, whom a change removed or added comes first among the known (the added before the removed): a name pasted
+// again means them.
 export function replacedMentions(mentions: FieldMentions, ranges: readonly MentionRange[]): FieldMentions {
-  return ranges.length === 0 && mentions.ranges.length === 0
-    ? mentions
-    : { ranges: [...ranges], known: touched(mentions.known, ranges) };
+  if (ranges.length === 0 && mentions.ranges.length === 0) {
+    return mentions;
+  }
+  const count = (list: readonly MentionRange[], pick: MentionPick): number =>
+    list.filter((range) => samePick(range, pick)).length;
+  const dropped = mentions.ranges.filter((range) => count(ranges, range) < count(mentions.ranges, range));
+  const added = ranges.filter((range) => count(ranges, range) > count(mentions.ranges, range));
+  return { ranges: [...ranges], known: touched(touched(mentions.known, dropped), added) };
 }
 
 // Whom the copied part of the field names comes first among the known: pasted, the names mean them again.

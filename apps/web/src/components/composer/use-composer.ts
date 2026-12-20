@@ -225,20 +225,22 @@ export function useComposer(
       return;
     }
     const richWanted = mode.mode === "rich";
+    const richFailed = rich.failed;
     return registerComposer(conversationId, () => {
       if (controller !== null) {
         controller.focus();
       } else {
         inputRef.current?.focus();
       }
-      // The text area that shows until the rich-text field is there does not fulfill the request: it waits for the field.
-      if (richWanted && controller === null) {
+      // The text area that shows until the rich-text field is there does not fulfill the request: it waits for the field,
+      // unless the field could not be loaded.
+      if (richWanted && controller === null && !richFailed) {
         return false;
       }
       const element = controller !== null ? rich.root.current : inputRef.current;
       return element?.contains(document.activeElement) ?? false;
     });
-  }, [conversationId, threadRootId, controller, rich.root, mode.mode]);
+  }, [conversationId, threadRootId, controller, rich.root, rich.failed, mode.mode]);
 
   // The text stays until the server has accepted the command. If the list did not arrive, the server decides what the
   // arguments mean.

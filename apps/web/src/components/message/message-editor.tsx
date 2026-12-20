@@ -132,9 +132,14 @@ export function MessageEditor({
   useEffect(() => {
     focusAtStart();
   }, []);
+  // Once the person has moved elsewhere while the editor loaded, it takes nothing over.
   useEffect(() => {
-    if (controller !== null && wantsFocus.current) {
-      wantsFocus.current = false;
+    if (controller === null || !wantsFocus.current) {
+      return;
+    }
+    wantsFocus.current = false;
+    const active = document.activeElement;
+    if (active === null || active === document.body || active === inputRef.current) {
       controller.focus(true);
     }
   }, [controller]);

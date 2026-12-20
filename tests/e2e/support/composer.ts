@@ -54,16 +54,34 @@ export async function expectFieldMode(field: Locator): Promise<void> {
   await expect(field).toHaveAttribute("data-field", modeOf(field) === "rich" ? "rich" : "text");
 }
 
-/** What the composer or the edit field holds now, in either field (the rich-text field as a reader sees it). */
+/**
+ * What the composer or the edit field holds now, in either field. Of the rich-text field, its paragraphs one per line
+ * as the text field holds them: spaces as typed, without what the editor adds only for showing (the line break in an
+ * empty paragraph, the zero-width space behind what an input method composes); other blocks (lists, quotes, code) as
+ * a reader sees them.
+ */
 export function fieldText(field: Locator): Promise<string> {
-  return field.evaluate((element) =>
-    element instanceof HTMLTextAreaElement ? element.value : (element as HTMLElement).innerText,
-  );
+  return field.evaluate((element) => {
+    if (element instanceof HTMLTextAreaElement) {
+      return element.value;
+    }
+    const line = (node: Node): string => {
+      if (node instanceof HTMLBRElement) {
+        return node.dataset.lexicalManagedLinebreak === "true" ? "" : "\n";
+      }
+      return node.nodeType === Node.TEXT_NODE
+        ? (node.textContent ?? "").replaceAll("\u200b", "")
+        : Array.from(node.childNodes, line).join("");
+    };
+    return Array.from(element.children, (block) =>
+      block instanceof HTMLParagraphElement ? line(block) : (block as HTMLElement).innerText,
+    ).join("\n");
+  });
 }
 
 /**
- * Assertions on what the composer or the edit field holds, in either field: the text field holds the text as typed,
- * the rich-text field shows it (spaces and line breaks as a reader sees them).
+ * Assertions on what the composer or the edit field holds, in either field, exactly: the text field holds the text as
+ * typed, the rich-text field the same in its paragraphs (`fieldText`).
  */
 export function expectField(field: Locator) {
   const check = async (text: string | RegExp, negated: boolean) => {
@@ -72,8 +90,12 @@ export function expectField(field: Locator) {
       return;
     }
     await expectFieldMode(field);
-    const options = { useInnerText: true };
-    await (negated ? expect(field).not.toHaveText(text, options) : expect(field).toHaveText(text, options));
+    const shown = expect.poll(() => fieldText(field));
+    if (typeof text === "string") {
+      await (negated ? shown.not.toBe(text) : shown.toBe(text));
+      return;
+    }
+    await (negated ? shown.not.toMatch(text) : shown.toMatch(text));
   };
   return {
     toHaveValue: (text: string | RegExp) => check(text, false),

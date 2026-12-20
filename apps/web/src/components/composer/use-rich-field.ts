@@ -18,6 +18,8 @@ export function loadRichText(): Promise<RichTextModule> {
       return module;
     },
     (error: unknown) => {
+      // Once per attempt, however many fields wait for it; the next field that wants the module tries again.
+      reportError(error);
       loading = null;
       throw error;
     },
@@ -45,6 +47,9 @@ interface RichFieldOptions {
 export interface RichField {
   // null: the text area shows.
   controller: RichController | null;
+  // The editor could not be loaded (offline before the first field needed it): the text area stays until the next
+  // attempt, which the next field makes.
+  failed: boolean;
   view: RichView;
   rootRef: RefCallback<HTMLDivElement>;
   root: RefObject<HTMLDivElement | null>;
@@ -60,6 +65,7 @@ export function useRichField(options: RichFieldOptions): RichField {
   const { wanted, text, ranges, known, locked, inputRef } = options;
   const [module, setModule] = useState<RichTextModule | null>(loaded);
   const [controller, setController] = useState<RichController | null>(null);
+  const [failed, setFailed] = useState(false);
   const [view, setView] = useState<RichView>(EMPTY_VIEW);
   const latest = useRef(options);
   const root = useRef<HTMLDivElement | null>(null);
@@ -75,14 +81,19 @@ export function useRichField(options: RichFieldOptions): RichField {
       return;
     }
     let current = true;
-    // Without the module the text area stays.
+    // Without the module the text area stays, and the switch says why.
     loadRichText().then(
       (next) => {
         if (current) {
+          setFailed(false);
           setModule(next);
         }
       },
-      () => {},
+      () => {
+        if (current) {
+          setFailed(true);
+        }
+      },
     );
     return () => {
       current = false;
@@ -171,5 +182,5 @@ export function useRichField(options: RichFieldOptions): RichField {
     focusShown.current = true;
   }, []);
 
-  return { controller, view, rootRef, root, focusAfterSwitch };
+  return { controller, failed, view, rootRef, root, focusAfterSwitch };
 }

@@ -90,9 +90,12 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
     if (!focused || text === dismissedText) {
       return null;
     }
-    // In the rich-text field a name that was picked is one unit: the caret is never inside it.
+    // In the rich-text field a name that was picked is one unit: the caret is never inside it. `@channel` and `@here`
+    // written out are text there too, and open nothing either.
     if (caretText !== undefined) {
-      return caretText === null ? null : triggerAt(caretText.text, caretText.caret, commands && caretText.commands);
+      const typed =
+        caretText === null ? null : triggerAt(caretText.text, caretText.caret, commands && caretText.commands);
+      return typed !== null && caretText !== null && isSettled(caretText.text, [], typed) ? null : typed;
     }
     const typed = caret !== null ? triggerAt(text, caret, commands) : null;
     return typed !== null && isSettled(text, ranges, typed) ? null : typed;

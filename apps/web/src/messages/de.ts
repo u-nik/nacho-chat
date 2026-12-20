@@ -1077,6 +1077,7 @@ export const de = {
       toRich: "Zum formatierten Text wechseln",
       modeFailed: "Die Wahl des Eingabefelds wurde nicht gespeichert.",
       modeUnknown: "Deine Wahl des Eingabefelds ließ sich nicht laden. Es gilt formatierter Text.",
+      richUnavailable: "Formatierter Text ließ sich nicht laden. Du schreibst im Textfeld mit Markdown.",
     },
     suggestions: {
       label: {

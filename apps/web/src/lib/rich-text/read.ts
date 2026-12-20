@@ -203,19 +203,32 @@ class Reader {
           const inner: Inline[] = [];
           this.inlines(node.children ?? [], format, inner);
           const start = node.position?.start.offset;
-          const children = inner.map(
-            (inline): TextRun =>
-              inline.type === "text"
-                ? inline
-                : { type: "text", text: inline.type === "mention" ? pickText(inline.pick) : "", format },
-          );
-          into.push({
-            type: "link",
-            url: this.plain(node.url ?? ""),
-            // `[…](…)` names its text; an address written as itself (`<…>` or bare) shows the address.
-            auto: start !== undefined && this.source[start] !== "[",
-            children: children.filter((run) => run.text !== ""),
-          });
+          const url = this.plain(node.url ?? "");
+          // `[…](…)` names its text; an address written as itself (`<…>` or bare) shows the address. The parser finds
+          // some bare addresses only after reading (next to code, an email address): those have no place in the text.
+          const auto = start === undefined || this.source[start] !== "[";
+          // A line break in the text of a link: a line of the editor is a paragraph, so the link goes on in the next one.
+          let children: TextRun[] = [];
+          const flush = (): void => {
+            const runs = children.filter((run) => run.text !== "");
+            if (runs.length > 0) {
+              into.push({ type: "link", url, auto, children: runs });
+            }
+            children = [];
+          };
+          for (const inline of inner) {
+            if (inline.type === "break") {
+              flush();
+              into.push(inline);
+            } else {
+              children.push(
+                inline.type === "text"
+                  ? inline
+                  : { type: "text", text: inline.type === "mention" ? pickText(inline.pick) : "", format },
+              );
+            }
+          }
+          flush();
           break;
         }
         default:

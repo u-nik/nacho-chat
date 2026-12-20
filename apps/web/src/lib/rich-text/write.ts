@@ -18,16 +18,30 @@ import { markOf, marksIn, needsBlankLine, readMarked, type Source, type Spelling
 // Writes the blocks of the rich-text composer (document.ts) as the Markdown of the composer's field: the text with the
 // names of members, groups and channels and where they stand (their ranges). A text that has not changed is written
 // back as it was, and so is every part of it that has not changed. What changed is written as a careful person would
-// type it, and read back with the parser of the rendering: only if that shows the same is it taken. Otherwise it is
-// written plainer, and as a last resort with every sign escaped.
+// type it, and read back with the parser of the rendering: only if that shows the same is it taken. Otherwise that part
+// alone (a line, a paragraph, a block) is written with every sign escaped that could mean something; the parts around it
+// keep how they were written. The whole text is read back first; the parts only where it does not read back as it is.
 
 export interface Field {
   text: string;
   ranges: MentionRange[];
 }
 
-// How much is escaped: only what Markdown would otherwise read, or every sign that could mean something.
+// How much is escaped: only what Markdown would otherwise read, or every sign that could mean something. Addresses
+// (outside the text of a link) and the names of emoji stay as they are in both: an escape would change where a link
+// leads, and keep an emoji text.
 type Escaping = "careful" | "full";
+
+const ESCALATION: Record<Escaping, readonly Escaping[]> = { careful: ["careful", "full"], full: ["full"] };
+
+// How the whole text is written, one pass after another until it reads back as it is: first without reading each part
+// written anew on its own (while a person types, the whole text is read once), then reading each one and escaping more
+// where it does not read back, at last with every sign escaped in every part written anew.
+const PASSES: readonly { from: Escaping; checking: boolean }[] = [
+  { from: "careful", checking: false },
+  { from: "careful", checking: true },
+  { from: "full", checking: true },
+];
 
 const MARKS = [STRIKETHROUGH, BOLD, ITALIC] as const;
 
@@ -42,6 +56,7 @@ const ASCII_PUNCTUATION = /[!-/:-@[-`{-~]/u;
 // a link, an address written as it is.
 const AUTOLINK = /^<(?:[A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*|[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9.-]+)>/u;
 const REFERENCE = /^&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/u;
+const REFERENCE_AMPERSAND = /&(?=(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});)/gu;
 const ADDRESS = /(?:https?:\/\/|www\.)[^\s<]*/giu;
 // The name of an emoji of the Space as the composer writes it (custom-emoji.ts): sending turns it into the emoji, so an
 // escape inside would keep it text. Kept as it is wherever it still reads as text.
@@ -89,14 +104,35 @@ function codeSpan(text: string): string {
   return fence + pad + text + pad + fence;
 }
 
+// Where a link leads. A character reference in it would be read as its character (`&copy;` as ©): its `&` is escaped.
 function destination(url: string): string {
-  return /^[^\s()<>\\]*$/u.test(url) ? url : `<${url.replace(/[<>\\]/gu, "\\$&")}>`;
+  if (/^[^\s()<>\\]*$/u.test(url)) {
+    return url.replace(REFERENCE_AMPERSAND, "\\&");
+  }
+  return `<${url.replace(/[<>\\]/gu, "\\$&").replace(REFERENCE_AMPERSAND, "\\&")}>`;
 }
 
 // Where in a text addresses stand: inside them nothing is escaped, they become links as they are. Likewise the names of
 // emoji (`SHORTCODE`).
 function ranges(text: string, pattern: RegExp): [number, number][] {
   return [...text.matchAll(pattern)].map((match) => [match.index, match.index + match[0].length]);
+}
+
+// The end of an address as the parser links it: without the punctuation after it, and without a closing parenthesis
+// that has no opening one (GFM, "autolinks").
+function addressEnd(text: string, start: number, end: number): number {
+  let last = end;
+  for (;;) {
+    const char = text[last - 1] ?? "";
+    const part = text.slice(start, last);
+    if ("?!.,:*_~".includes(char) && char !== "") {
+      last -= 1;
+    } else if (char === ")" && (part.match(/\)/gu)?.length ?? 0) > (part.match(/\(/gu)?.length ?? 0)) {
+      last -= 1;
+    } else {
+      return last;
+    }
+  }
 }
 
 // Escapes what in a run of text Markdown would read as something else. `before`, `after`: the characters around it in
@@ -112,17 +148,49 @@ function escapeText(
   }: { before: string; after: string; lineStart: boolean; link: boolean; escaping: Escaping },
 ): string {
   const chars = [...text];
-  const addresses = escaping === "careful" ? ranges(text, ADDRESS) : [];
-  const shortcodes = escaping === "careful" ? ranges(text, SHORTCODE) : [];
+  // In the text of a link an address links nothing (GFM): it is text like any other there.
+  const addresses = link ? [] : ranges(text, ADDRESS);
+  const shortcodes = ranges(text, SHORTCODE);
+  // With every sign escaped, an address next to a format's sign could take the sign in, or a reference that keeps the
+  // sign apart: one with a scheme stands in angle brackets, which end it; one with `www.` only gets its first dot
+  // escaped, so that the parser does not read on into what follows (the rendering links the address even so).
+  const wrapped = new Map<number, number>();
+  const broken = new Set<number>();
+  if (escaping === "full") {
+    for (const [start, end] of addresses) {
+      const last = addressEnd(text, start, end);
+      if (/^www\./iu.test(text.slice(start))) {
+        broken.add(start + 3);
+      } else if (!/[>\\]/u.test(text.slice(start, last))) {
+        wrapped.set(start, last);
+      }
+    }
+  }
+  // The addresses written as they are.
+  const kept = addresses.filter(([start]) => !wrapped.has(start) && !broken.has(start + 3));
   let out = "";
   let offset = 0;
+  let skip = 0;
   chars.forEach((char, index) => {
     const at = offset;
     offset += char.length;
+    if (at < skip) {
+      return;
+    }
+    const until = wrapped.get(at);
+    if (until !== undefined) {
+      out += `<${text.slice(at, until)}>`;
+      skip = until;
+      return;
+    }
+    if (broken.has(at)) {
+      out += "\\.";
+      return;
+    }
     const previous = index === 0 ? before : (chars[index - 1] ?? "");
     const next = index === chars.length - 1 ? after : (chars[index + 1] ?? "");
     const rest = text.slice(at);
-    const inAddress = addresses.some(([start, end]) => at >= start && at < end);
+    const inAddress = kept.some(([start, end]) => at >= start && at < end);
     const inShortcode = shortcodes.some(([start, end]) => at > start && at < end - 1);
     const spaced = kindOf(previous) === "space" && kindOf(next) === "space";
     let escaped: boolean;
@@ -136,30 +204,31 @@ function escapeText(
         break;
       case "*":
       case "~":
-        escaped = escaping === "full" || (!inAddress && !spaced);
+        escaped = !inAddress && (escaping === "full" || !spaced);
         break;
-      case "_":
-        escaped =
-          escaping === "full" ||
-          (!inAddress && !inShortcode && !spaced && !(kindOf(previous) === "other" && kindOf(next) === "other"));
+      case "_": {
+        // Within a word, `_` formats nothing.
+        const inWord = kindOf(previous) === "other" && kindOf(next) === "other";
+        escaped = !inAddress && (escaping === "full" ? !(inShortcode && inWord) : !inShortcode && !spaced && !inWord);
         break;
+      }
       case "[":
-        escaped = link || escaping === "full" || (!inAddress && /\]\(/u.test(rest));
+        escaped = link || (!inAddress && (escaping === "full" || /\]\(/u.test(rest)));
         break;
       case "]":
-        escaped = link || escaping === "full";
+        escaped = link || (!inAddress && escaping === "full");
         break;
       case "<":
         escaped = escaping === "full" || AUTOLINK.test(rest);
         break;
       case "&":
-        escaped = escaping === "full" || REFERENCE.test(rest);
+        escaped = REFERENCE.test(rest) || (escaping === "full" && !inAddress);
         break;
       case ">":
       case "!":
       case "#":
       case "|":
-        escaped = escaping === "full";
+        escaped = escaping === "full" && !inAddress;
         break;
       default:
         escaped = false;
@@ -258,15 +327,58 @@ interface Unit {
   gap: number;
 }
 
+// The parts written anew lately, by what they are and how carefully: while a person types, one part changes, and the
+// others are taken as they were written, without being written and read again.
+const WRITTEN = new Map<string, Spelling>();
+const WRITTEN_MAX = 256;
+
+// The sign the items of a written list begin with (`-`, `*`, `+`, or `.` and `)` after a number).
+function signOf(markdown: string): string | undefined {
+  return /^ {0,3}(?:\d{1,9}([.)])|([-*+]))/u.exec(markdown)?.slice(1).find(Boolean);
+}
+
+// The sign a list is written with: lists of the same kind in a row, with empty lines between them or not, are one list
+// where they have the same sign. Null where the lists before and after it take both signs of its kind.
+function listSign(list: ListBlock, before: string | undefined, after: string | undefined): string | null {
+  return (list.ordered ? [".", ")"] : ["-", "*", "+"]).find((sign) => sign !== before && sign !== after) ?? null;
+}
+
+// A part of a sequence with the empty lines before it, and how the read text spelled it if it is the same.
+interface Part {
+  blocks: Block[];
+  gap: number;
+  spelling: Spelling | null;
+}
+
 class Writer {
   readonly picks: MentionPick[] = [];
-  private readonly escaping: Escaping;
   private readonly spellings: Map<string, Spelling[]> | null;
   private readonly used = new Map<string, number>();
+  // Whether each part written anew is read back on its own (`PASSES`).
+  private readonly checking: boolean;
 
-  constructor(escaping: Escaping, spellings: Map<string, Spelling[]> | null) {
-    this.escaping = escaping;
+  constructor(spellings: Map<string, Spelling[]> | null, checking: boolean) {
     this.spellings = spellings;
+    this.checking = checking;
+  }
+
+  // Whether Markdown reads back as the blocks.
+  private readsAs(markdown: string, blocks: readonly Block[]): boolean {
+    return fingerprint(readMarked(markdown, this.picks).blocks) === fingerprint(blocks);
+  }
+
+  // Writes a part anew, as carefully as `from` allows, and escapes more where it does not read back as it is. The last
+  // attempt stands even so: only this part can be off.
+  private checked(blocks: readonly Block[], from: Escaping, write: (escaping: Escaping) => string): string {
+    const attempts = this.checking ? ESCALATION[from] : [from];
+    let markdown = "";
+    for (const escaping of attempts) {
+      markdown = write(escaping);
+      if (attempts.length === 1 || this.readsAs(markdown, blocks)) {
+        break;
+      }
+    }
+    return markdown;
   }
 
   private mention(pick: MentionPick): string {
@@ -275,8 +387,8 @@ class Writer {
     return mark;
   }
 
-  // How the read text spelled a part that is the same, with its marks numbered anew; null for a new part.
-  private spelled(blocks: Block[]): string | null {
+  // How the read text spelled a part that is the same; null for a new part.
+  private spelling(blocks: Block[]): Spelling | null {
     if (this.spellings === null) {
       return null;
     }
@@ -287,6 +399,11 @@ class Writer {
       return null;
     }
     this.used.set(key, used + 1);
+    return spelling;
+  }
+
+  // Markdown written elsewhere, with its marks numbered anew among this text's names.
+  private renumbered(spelling: Spelling): string {
     let markdown = "";
     let end = 0;
     for (const mark of marksIn(spelling.markdown, spelling.picks)) {
@@ -296,9 +413,32 @@ class Writer {
     return markdown + spelling.markdown.slice(end);
   }
 
+  // A part written anew, or taken as it was written lately (`WRITTEN`). `sign`: a list's (`listSign`).
+  private written(part: Block[], sign: string, from: Escaping): string {
+    const key = `${this.checking ? "checked" : "unchecked"} ${from} ${sign} ${fingerprint(part)}`;
+    const known = WRITTEN.get(key);
+    if (known !== undefined) {
+      WRITTEN.delete(key);
+      WRITTEN.set(key, known);
+      return this.renumbered(known);
+    }
+    const markdown =
+      part[0]?.type === "line"
+        ? this.paragraph(part, from)
+        : this.checked(part, from, (escaping) => this.fresh(part, sign, escaping));
+    WRITTEN.set(key, { markdown, picks: [...this.picks] });
+    for (const old of WRITTEN.keys()) {
+      if (WRITTEN.size <= WRITTEN_MAX) {
+        break;
+      }
+      WRITTEN.delete(old);
+    }
+    return markdown;
+  }
+
   // One line of text: formats as `**`, `*` and `~~` around the runs that have them, opened in the order in which they
   // end later and closed where the next run does not have them.
-  line(inlines: readonly Inline[], { link = false, lineStart = true } = {}): string {
+  line(inlines: readonly Inline[], escaping: Escaping, { link = false, lineStart = true } = {}): string {
     let out = "";
     const open: number[] = [];
     // Where signs stand in the line, and whether they open a format.
@@ -361,7 +501,7 @@ class Writer {
       const next = inlines[index + 1];
       // Where the formats change, a sign follows the inline.
       const after = (next === undefined ? 0 : outerFormat(next)) === format ? leadingChar(next) : "*";
-      step(format, index, (before, start) => this.inline(inline, { before, after, lineStart: start, link }));
+      step(format, index, (before, start) => this.inline(inline, { before, after, lineStart: start, link, escaping }));
     });
     step(0, inlines.length, () => "");
     return out;
@@ -369,19 +509,17 @@ class Writer {
 
   private inline(
     inline: Inline,
-    context: { before: string; after: string; lineStart: boolean; link: boolean },
+    context: { before: string; after: string; lineStart: boolean; link: boolean; escaping: Escaping },
   ): string {
     switch (inline.type) {
       case "text":
-        return (inline.format & CODE) !== 0
-          ? codeSpan(inline.text)
-          : escapeText(inline.text, { ...context, escaping: this.escaping });
+        return (inline.format & CODE) !== 0 ? codeSpan(inline.text) : escapeText(inline.text, context);
       case "mention":
         return this.mention(inline.pick);
       case "link": {
         const outer = outerFormat(inline);
         const children = inline.children.map((run): TextRun => ({ ...run, format: run.format & ~outer }));
-        return `[${this.line(children, { link: true, lineStart: false })}](${destination(inline.url)})`;
+        return `[${this.line(children, context.escaping, { link: true, lineStart: false })}](${destination(inline.url)})`;
       }
       case "break":
         return "";
@@ -389,7 +527,7 @@ class Writer {
   }
 
   // The lines of a list item's text, without empty lines at its edges and with one where it has several.
-  private itemLines(inlines: readonly Inline[]): string[] {
+  private itemLines(inlines: readonly Inline[], escaping: Escaping): string[] {
     const lines: Inline[][] = [[]];
     for (const inline of inlines) {
       if (inline.type === "break") {
@@ -398,7 +536,7 @@ class Writer {
         lines[lines.length - 1]?.push(inline);
       }
     }
-    const written = lines.map((line) => this.line(line));
+    const written = lines.map((line) => this.line(line, escaping));
     while (written[0] === "") {
       written.shift();
     }
@@ -410,7 +548,7 @@ class Writer {
 
   // A list: `-` for its items, or numbers counted from its start; `sign` keeps it apart from a list of the same kind
   // right before it.
-  private list(list: ListBlock, sign: string): string {
+  private list(list: ListBlock, sign: string, escaping: Escaping): string {
     const lines: string[] = [];
     list.items.forEach((item, index) => {
       if (index > 0 && list.spread) {
@@ -418,8 +556,9 @@ class Writer {
       }
       const marker = list.ordered ? `${list.start + index}${sign}` : sign;
       const indent = " ".repeat(marker.length + 1);
-      const [first, ...rest] = this.itemLines(item.children);
-      const nested = item.list === null ? [] : this.list(item.list, item.list.ordered ? "." : "-").split("\n");
+      const [first, ...rest] = this.itemLines(item.children, escaping);
+      const nested =
+        item.list === null ? [] : this.list(item.list, item.list.ordered ? "." : "-", escaping).split("\n");
       // In a spread list, a blank line also sets an item's text apart from the list in it.
       const apart = list.spread && first !== undefined && nested.length > 0 ? [""] : [];
       lines.push(first === undefined ? marker : `${marker} ${first}`);
@@ -441,22 +580,27 @@ class Writer {
     return `${fence}${block.language}\n${block.text === "" ? "" : `${block.text}\n`}${fence}`;
   }
 
-  private fresh(blocks: Block[], previous: Unit | undefined): string {
+  // A paragraph: whole where it reads back as it is; otherwise line by line, so that a line that needs every sign escaped
+  // leaves the others as they are; at last with every sign escaped.
+  private paragraph(lines: Block[], from: Escaping): string {
+    const write = (line: Block, escaping: Escaping): string =>
+      line.type === "line" ? this.line(line.children, escaping) : "";
+    const whole = lines.map((line) => write(line, from)).join("\n");
+    if (!this.checking || from === "full" || this.readsAs(whole, lines)) {
+      return whole;
+    }
+    const lined = lines.map((line) => this.checked([line], from, (escaping) => write(line, escaping))).join("\n");
+    return this.readsAs(lined, lines) ? lined : lines.map((line) => write(line, "full")).join("\n");
+  }
+
+  // A list, a quote or a code block.
+  private fresh(blocks: Block[], sign: string, escaping: Escaping): string {
     const [block] = blocks;
     switch (block?.type) {
-      case "list": {
-        // Two lists of the same kind in a row stay two with another sign.
-        const signOf = (markdown: string | undefined): string | undefined =>
-          /^ {0,3}(?:\d{1,9}([.)])|([-*+]))/u
-            .exec(markdown ?? "")
-            ?.slice(1)
-            .find(Boolean);
-        const before = previous?.blocks[0]?.type === "list" ? signOf(previous.markdown) : undefined;
-        const sign = block.ordered ? (before === "." ? ")" : ".") : before === "-" ? "*" : "-";
-        return this.list(block, sign);
-      }
+      case "list":
+        return this.list(block, sign, escaping);
       case "quote": {
-        const inner = this.sequence(block.children);
+        const inner = this.sequence(block.children, escaping);
         return inner === ""
           ? ">"
           : inner
@@ -467,19 +611,18 @@ class Writer {
       case "code":
         return this.code(block);
       default:
-        return blocks.map((line) => (line.type === "line" ? this.line(line.children) : "")).join("\n");
+        return this.paragraph(blocks, escaping);
     }
   }
 
   // The parts of a sequence of blocks: lines in a row form a paragraph, every other block is a part of its own.
-  private units(blocks: readonly Block[]): { units: Unit[]; empties: number } {
-    const units: Unit[] = [];
+  private units(blocks: readonly Block[], from: Escaping): { units: Unit[]; empties: number } {
+    const parts: Part[] = [];
     let gap = 0;
     let paragraph: Block[] = [];
     let paragraphGap = 0;
     const add = (part: Block[], before: number): void => {
-      const previous = units[units.length - 1];
-      units.push({ blocks: part, markdown: this.spelled(part) ?? this.fresh(part, previous), gap: before });
+      parts.push({ blocks: part, gap: before, spelling: this.spelling(part) });
     };
     const flush = (): void => {
       if (paragraph.length > 0) {
@@ -504,6 +647,31 @@ class Writer {
       }
     }
     flush();
+    const units: Unit[] = [];
+    parts.forEach((part, index) => {
+      const [block] = part.blocks;
+      const previous = units[units.length - 1];
+      const before = previous?.blocks[0]?.type === "list" ? signOf(previous.markdown) : undefined;
+      let markdown: string;
+      if (block?.type !== "list") {
+        markdown = part.spelling === null ? this.written(part.blocks, "", from) : this.renumbered(part.spelling);
+      } else if (part.spelling !== null && signOf(part.spelling.markdown) !== before) {
+        markdown = this.renumbered(part.spelling);
+      } else {
+        // A new list, or one now right after a list with its sign: a sign that keeps it apart from both neighbours.
+        const next = parts[index + 1];
+        const after =
+          next?.spelling != null && next.blocks[0]?.type === "list" ? signOf(next.spelling.markdown) : undefined;
+        let sign = listSign(block, before, after);
+        if (sign === null && next !== undefined) {
+          // Both signs of its kind are taken around it: the list after it is written anew, with the other one.
+          next.spelling = null;
+          sign = listSign(block, before, undefined);
+        }
+        markdown = this.written(part.blocks, sign ?? (block.ordered ? "." : "-"), from);
+      }
+      units.push({ blocks: part.blocks, markdown, gap: part.gap });
+    });
     return { units, empties: gap };
   }
 
@@ -523,13 +691,13 @@ class Writer {
   }
 
   // The blocks of a quote: empty lines at its edges show nothing.
-  private sequence(blocks: readonly Block[]): string {
-    return this.join(this.units(blocks).units);
+  private sequence(blocks: readonly Block[], from: Escaping): string {
+    return this.join(this.units(blocks, from).units);
   }
 
-  // The whole text: empty lines before and after it stay.
-  document(blocks: readonly Block[]): string {
-    const { units, empties } = this.units(blocks);
+  // The whole text: empty lines before and after it stay. `from`: how carefully the parts written anew start.
+  document(blocks: readonly Block[], from: Escaping): string {
+    const { units, empties } = this.units(blocks, from);
     const [first] = units;
     if (first === undefined) {
       // A text of empty lines; the editor always has one.
@@ -568,12 +736,6 @@ function plainText(blocks: readonly Block[]): { marked: string; picks: MentionPi
   return { marked: lines.join("\n"), picks };
 }
 
-const ATTEMPTS: readonly { spelled: boolean; escaping: Escaping }[] = [
-  { spelled: true, escaping: "careful" },
-  { spelled: false, escaping: "careful" },
-  { spelled: false, escaping: "full" },
-];
-
 // Writes the editor's blocks as the field's text and ranges. `source`: what the editor read; what has not changed since
 // is written back as it was.
 export function writeField(blocks: readonly Block[], source: Source | null): Field {
@@ -588,13 +750,11 @@ export function writeField(blocks: readonly Block[], source: Source | null): Fie
   if (plain !== null && plain.marked.length > MARKDOWN_LENGTH_MAX) {
     return unmark(plain.marked, plain.picks);
   }
+  // The parts that have not changed keep how they were written in every pass.
   let written = { marked: "", picks: [] as MentionPick[] };
-  for (const attempt of ATTEMPTS) {
-    if (attempt.spelled && (source === null || source.parts.size === 0)) {
-      continue;
-    }
-    const writer = new Writer(attempt.escaping, attempt.spelled ? (source?.parts ?? null) : null);
-    written = { marked: writer.document(normal), picks: writer.picks };
+  for (const { from, checking } of PASSES) {
+    const writer = new Writer(source?.parts ?? null, checking);
+    written = { marked: writer.document(normal, from), picks: writer.picks };
     if (fingerprint(readMarked(written.marked, written.picks).blocks) === whole) {
       break;
     }

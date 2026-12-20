@@ -53,6 +53,7 @@ import {
   $applyNodeReplacement,
   $createLineBreakNode,
   $createParagraphNode,
+  $createRangeSelection,
   $createTabNode,
   $createTextNode,
   $getEditor,
@@ -536,10 +537,6 @@ function $inlineNode(inline: Inline): LexicalNode {
     case "break":
       return $createLineBreakNode();
     case "link": {
-      // An address written as itself becomes a link again as the editor recognizes it.
-      if (inline.auto) {
-        return $createTextNode(inline.children.map((run) => run.text).join(""));
-      }
       const link = new LinkNode(inline.url);
       link.append(...inline.children.map($textNode));
       return link;
@@ -547,8 +544,11 @@ function $inlineNode(inline: Inline): LexicalNode {
   }
 }
 
+// An address written as itself is its text, with its formats: it becomes a link again as the editor recognizes it.
 function $inlineNodes(inlines: readonly Inline[]): LexicalNode[] {
-  return inlines.map($inlineNode);
+  return inlines.flatMap((inline) =>
+    inline.type === "link" && inline.auto ? inline.children.map($textNode) : [$inlineNode(inline)],
+  );
 }
 
 function $listNode(list: ListBlock): ListNode {
@@ -814,7 +814,8 @@ export function $insertAtCaret(
   const end = selection.anchor.offset;
   const start = end - (range.end - range.start);
   if (start < 0) {
-    return false;
+    // What was typed began in another run (`**@An**na`): it goes as a whole.
+    return $replaceAcross(anchor, end, range.start, inserted, pick);
   }
   const format = anchor.getFormat();
   const parts = anchor.splitText(start, end);
@@ -826,6 +827,73 @@ export function $insertAtCaret(
   }
   const put = pick === null ? $createTextNode(inserted).setFormat(format) : $createMentionNode(pick, format);
   node.replace(put);
+  const next = put.getNextSibling();
+  if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
+    next.select(1, 1);
+    return true;
+  }
+  const gap = $createTextNode(" ").setFormat(format & ~CODE);
+  put.insertAfter(gap);
+  gap.select(1, 1);
+  return true;
+}
+
+// The text node and offset at a place in a line, counted as $textBefore counts.
+function $pointAt(line: ElementNode, offset: number): { node: TextNode; offset: number } | null {
+  let rest = offset;
+  const visit = (node: LexicalNode): { node: TextNode; offset: number } | null => {
+    if ($isMentionNode(node) || $isLineBreakNode(node)) {
+      rest -= 1;
+      return null;
+    }
+    if ($isTextNode(node)) {
+      const size = node.getTextContentSize();
+      if (rest < size) {
+        return { node, offset: rest };
+      }
+      rest -= size;
+      return null;
+    }
+    if ($isElementNode(node)) {
+      for (const child of node.getChildren()) {
+        const found = visit(child);
+        if (found !== null) {
+          return found;
+        }
+      }
+    }
+    return null;
+  };
+  return visit(line);
+}
+
+// Puts what was picked in place of the text from `start` (in the line) to the caret, across runs of other formats; it
+// takes the format of where the text began.
+function $replaceAcross(
+  anchor: TextNode,
+  end: number,
+  start: number,
+  inserted: string,
+  pick: MentionPick | null,
+): boolean {
+  const line = $lineOf(anchor);
+  const from = line === null ? null : $pointAt(line, start);
+  if (from === null || $isMentionNode(from.node)) {
+    return false;
+  }
+  const format = from.node.getFormat();
+  const replaced = $createRangeSelection();
+  replaced.anchor.set(from.node.getKey(), from.offset, "text");
+  replaced.focus.set(anchor.getKey(), end, "text");
+  $setSelection(replaced);
+  replaced.removeText();
+  const put = pick === null ? $createTextNode(inserted).setFormat(format) : $createMentionNode(pick, format);
+  const after = $getSelection();
+  if (!$isRangeSelection(after)) {
+    return false;
+  }
+  after.insertNodes([put]);
+  // A space after it, unless one follows already (as in $insertAtCaret).
   const next = put.getNextSibling();
   if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
     next.select(1, 1);
