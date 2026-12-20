@@ -254,6 +254,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
   is not confirmed in time reports with `seen` too and has the browser fetch the current worker
   (`registration.update()`). The browser asks for permission only on a click by the person.
+- In the desktop app (`apps/desktop`, `docs/specification.md` 3.16, 5.12) there is no service worker and no push: the
+  page has the app show notifications and set the number on its icon. Only `src/lib/desktop.ts` talks to the app
+  (`window.nachoDesktop`); what passes between them, and what the page checks of it, is in
+  `src/lib/desktop-protocol.ts`. What the app shows (`src/lib/desktop-notifier.ts`) follows the rules of the worker's `decide`
+  (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
+  `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
+  the page checks for before it uses it.
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's

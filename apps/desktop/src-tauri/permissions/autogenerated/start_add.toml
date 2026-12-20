@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-add"
+description = "Enables the start_add command without any pre-configured scope."
+commands.allow = ["start_add"]
+
+[[permission]]
+identifier = "deny-start-add"
+description = "Denies the start_add command without any pre-configured scope."
+commands.deny = ["start_add"]

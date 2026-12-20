@@ -1,0 +1,276 @@
+/* The first-run screen of the desktop client with the tokens of apps/web/DESIGN.md: each value names its source in
+   apps/web/src/globals.css, and apps/web/tests/unit/desktop-start.test.mjs holds them to it. */
+:root {
+  color-scheme: light dark;
+  --background: oklch(0.985 0.006 85); /* --background */
+  --surface: oklch(1 0 0); /* --surface */
+  --surface-raised: oklch(0.965 0.008 85); /* --surface-raised */
+  --foreground: oklch(0.24 0.02 60); /* --foreground */
+  --muted: oklch(0.48 0.02 65); /* --muted */
+  --border: oklch(0.89 0.012 85); /* --border */
+  --control: oklch(0.62 0.015 85); /* --control */
+  --accent: oklch(0.8 0.155 78); /* --accent */
+  --accent-hover: oklch(0.75 0.16 75); /* --accent-hover */
+  --accent-foreground: oklch(0.25 0.05 65); /* --accent-foreground */
+  --danger: oklch(0.52 0.19 27); /* --danger */
+  --focus: oklch(0.5 0.17 255); /* --focus */
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif; /* --font-sans */
+  --radius-control: 0.5rem; /* --radius-control */
+  --radius-surface: 0.875rem; /* --radius-surface */
+  --shadow-raised: 0 1px 2px oklch(0 0 0 / 0.06), 0 8px 24px oklch(0 0 0 / 0.08); /* --shadow-raised */
+  --dur-1: 120ms; /* --dur-1 */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1); /* --ease-out */
+  --text-display: 1.75rem; /* --text-display */
+  --text-display--line-height: 2.25rem; /* --text-display--line-height */
+  --text-display--font-weight: 700; /* --text-display--font-weight */
+  --text-display--letter-spacing: -0.015em; /* --text-display--letter-spacing */
+  --text-title: 1.25rem; /* --text-title */
+  --text-title--line-height: 1.75rem; /* --text-title--line-height */
+  --text-title--font-weight: 650; /* --text-title--font-weight */
+  --text-title--letter-spacing: -0.01em; /* --text-title--letter-spacing */
+  --text-heading: 1rem; /* --text-heading */
+  --text-heading--line-height: 1.5rem; /* --text-heading--line-height */
+  --text-heading--font-weight: 650; /* --text-heading--font-weight */
+  --text-body: 0.9375rem; /* --text-body */
+  --text-body--line-height: 1.5rem; /* --text-body--line-height */
+  --text-body--font-weight: 400; /* --text-body--font-weight */
+  --text-label: 0.875rem; /* --text-label */
+  --text-label--line-height: 1.25rem; /* --text-label--line-height */
+  --text-label--font-weight: 550; /* --text-label--font-weight */
+  --text-caption: 0.8125rem; /* --text-caption */
+  --text-caption--line-height: 1.125rem; /* --text-caption--line-height */
+  --text-caption--font-weight: 400; /* --text-caption--font-weight */
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: oklch(0.185 0.008 75); /* --background */
+    --surface: oklch(0.225 0.009 75); /* --surface */
+    --surface-raised: oklch(0.27 0.01 75); /* --surface-raised */
+    --foreground: oklch(0.95 0.008 85); /* --foreground */
+    --muted: oklch(0.72 0.012 80); /* --muted */
+    --border: oklch(0.34 0.012 75); /* --border */
+    --control: oklch(0.56 0.012 75); /* --control */
+    --accent: oklch(0.82 0.15 80); /* --accent */
+    --accent-hover: oklch(0.87 0.14 82); /* --accent-hover */
+    --accent-foreground: oklch(0.22 0.04 65); /* --accent-foreground */
+    --danger: oklch(0.72 0.16 25); /* --danger */
+    --focus: oklch(0.75 0.13 250); /* --focus */
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.card {
+  width: 100%;
+  max-width: 28rem;
+  display: grid;
+  gap: 24px;
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-surface);
+  box-shadow: var(--shadow-raised);
+}
+
+/* Only what is not hidden gets a display of its own: otherwise it would override the attribute. */
+section:not([hidden]),
+form,
+#known:not([hidden]) {
+  display: grid;
+  gap: 12px;
+}
+
+#choose:not([hidden]) {
+  gap: 24px;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.display {
+  font-size: var(--text-display);
+  line-height: var(--text-display--line-height);
+  font-weight: var(--text-display--font-weight);
+  letter-spacing: var(--text-display--letter-spacing);
+}
+
+.title {
+  font-size: var(--text-title);
+  line-height: var(--text-title--line-height);
+  font-weight: var(--text-title--font-weight);
+  letter-spacing: var(--text-title--letter-spacing);
+}
+
+.heading {
+  font-size: var(--text-heading);
+  line-height: var(--text-heading--line-height);
+  font-weight: var(--text-heading--font-weight);
+}
+
+.body {
+  font-size: var(--text-body);
+  line-height: var(--text-body--line-height);
+  font-weight: var(--text-body--font-weight);
+}
+
+.label {
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: var(--text-label--font-weight);
+}
+
+.caption {
+  font-size: var(--text-caption);
+  line-height: var(--text-caption--line-height);
+  font-weight: var(--text-caption--font-weight);
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.danger {
+  color: var(--danger);
+}
+
+input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--control);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.button {
+  height: 40px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: var(--text-label);
+  line-height: var(--text-label--line-height);
+  font-weight: var(--text-label--font-weight);
+  cursor: pointer;
+  transition: background-color var(--dur-1) var(--ease-out);
+}
+
+.button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.primary {
+  background: var(--accent);
+  color: var(--accent-foreground);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.outline {
+  background: transparent;
+  border-color: var(--control);
+  color: var(--foreground);
+}
+
+.outline:hover:not(:disabled) {
+  background: var(--surface-raised);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.entry .open {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+  background: var(--surface-raised);
+  color: var(--foreground);
+}
+
+.entry .open:hover:not(:disabled) {
+  background: var(--border);
+}
+
+.entry .forget {
+  width: 40px;
+  padding: 0;
+  background: transparent;
+  border-color: var(--control);
+  color: var(--muted);
+}
+
+.entry .forget:hover:not(:disabled) {
+  background: var(--surface-raised);
+  color: var(--danger);
+}
+
+/* On a touch screen, whatever can be tapped is at least 44 × 44 px (apps/web/DESIGN.md). */
+@media (pointer: coarse) {
+  input,
+  .button {
+    height: 44px;
+  }
+
+  .entry .forget {
+    width: 44px;
+  }
+}

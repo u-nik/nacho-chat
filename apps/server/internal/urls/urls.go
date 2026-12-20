@@ -38,6 +38,12 @@ func (p *Public) OriginAllowed(origin string) bool {
 	return false
 }
 
+// Host is the host of the application with its port, if it has one: the host of a link into the desktop app
+// (nacho://<host>/…, docs/specification.md 3.16).
+func (p *Public) Host() string {
+	return p.base.Host
+}
+
 // WebSocketOrigin is the origin of the WebSocket endpoint, for the connect-src of the content security
 // policy.
 func (p *Public) WebSocketOrigin() string {
@@ -201,7 +207,8 @@ func InvitationToken(target string) (string, bool) {
 	return token, true
 }
 
-// notPages are the paths under the public host that do not lead to a page of the web client.
+// notPages are the paths under the public host that do not lead to a page of the web client. The desktop app keeps the
+// same list for its links (apps/desktop/src-tauri/src/links.rs, NOT_PAGES).
 var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix}
 
 // LocalPath returns target if it is a page of the application and fallback otherwise. A return address

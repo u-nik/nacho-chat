@@ -97,6 +97,21 @@ export const en: Messages = {
   notifications: {
     region: "Notifications",
   },
+  appSignIn: {
+    title: "Sign in to the app",
+    question: (email) => `The Nacho app wants to sign in as ${email}.`,
+    hint: "Confirm only if you started the sign-in in the app yourself just now.",
+    changed:
+      "Another account has signed in in this browser meanwhile. Check as whom the app signs in, then confirm again.",
+    confirm: "Sign in to the app",
+    cancel: "Cancel",
+    signedOut: "You are not signed in in this browser.",
+    signIn: "Sign in",
+    done: "Your browser will ask whether it may open the app. Then you continue there.",
+    open: "Open the app",
+    stay: "Continue in the browser",
+    invalid: "This link is not valid. Start the sign-in in the app again.",
+  },
   signedOut: {
     title: "You are signed out",
     text: "Your session has ended in all tabs of this browser.",
@@ -3353,7 +3368,7 @@ export const en: Messages = {
         "When something stays unread for 15 minutes and you are not on Nacho. The email says where something is waiting, not what was written.",
       sound: "Play a sound",
       soundHint:
-        "With a notification in the browser, in a tab you have used. Notifications by web push sound as set in your system.",
+        "With a notification in the browser, in a tab you have used, and in the desktop app. Notifications by web push sound as set in your system.",
     },
     device: {
       title: "This browser",
@@ -3381,6 +3396,14 @@ export const en: Messages = {
         text: (app) =>
           `Notifications arrive here only in the app on the Home Screen. In Safari, tap “Share” and then “Add to Home Screen”, open ${app} from there and allow notifications in the app.`,
       },
+    },
+    desktop: {
+      title: "This app",
+      text: "The app shows notifications while it runs, even when its window is closed.",
+      access:
+        "Whether the app may show notifications is set in your system's settings. Whether Nacho plays a sound with them, you choose above with “Play a sound”.",
+      unknownTitle: "Nacho",
+      unknownBody: "There is something new for you.",
     },
     prompt: {
       label: "Allow notifications",

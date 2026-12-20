@@ -272,14 +272,17 @@ func (s *Site) policy(nonce string) string {
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
-		// An image of a message is a route of the API that redirects to the object store.
+		// An image of a message is a route of the API that redirects to the object store. The desktop app reads the
+		// file host from here (apps/desktop/src-tauri/src/policy.rs, file_origin_from_csp).
 		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
 		"manifest-src 'self'",
 		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
 		"object-src 'none'",
 		"base-uri 'none'",
-		"form-action 'self'",
+		// The confirmation of the desktop app's sign-in is a form whose answer leads into the app (nacho://): browsers
+		// check where a form's redirects go against this directive as well.
+		"form-action 'self' nacho:",
 		"frame-ancestors 'none'",
 	}, "; ")
 }

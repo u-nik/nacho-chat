@@ -16,3 +16,10 @@ export const accountQueries = {
       return data;
     }),
 };
+
+// The account as the server has it at this moment, past the cache and without changing it: for a decision that must
+// not go by what this page loaded earlier (src/lib/desktop-notifier.ts).
+export async function readAccountNow() {
+  const { data } = await api.GET("/api/v1/account");
+  return data;
+}

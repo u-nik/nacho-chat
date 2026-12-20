@@ -9,6 +9,10 @@ apps/server/bin/
 *.test
 coverage.out
 
+# Desktop client: Cargo's build and the schemas Tauri generates
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
+
 # Web
 node_modules/
 apps/web/dist/

@@ -50,6 +50,14 @@ type ApiToken struct {
 	LastUsedAt *time.Time
 }
 
+type AppSignInCode struct {
+	CodeHash  []byte
+	SessionID uuid.UUID
+	Challenge []byte
+	ExpiresAt time.Time
+	CreatedAt time.Time
+}
+
 type AuditEvent struct {
 	SpaceID    uuid.UUID
 	ID         uuid.UUID

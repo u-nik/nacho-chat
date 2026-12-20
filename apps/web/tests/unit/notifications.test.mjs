@@ -4,6 +4,8 @@ import {
   asksToShow,
   BADGE_KINDS,
   badgeCount,
+  desktopNoticeText,
+  desktopSwitches,
   isWorkerGo,
   isWorkerTaken,
   keyBytes,
@@ -56,6 +58,34 @@ test("the page plays the sound for what the worker showed at its request, if the
   assert.equal(playsSound(shown, false), false);
   assert.equal(playsSound({ shown: true, sound: false }, true), false);
   assert.equal(playsSound(QUIET_VERDICT, true), false);
+});
+
+test("the desktop app goes by the switches as the server names them when it shows something", () => {
+  const known = { browser: true, sound: true };
+  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: false, sound: true } } }, known), {
+    browser: false,
+    sound: true,
+  });
+  // A pod of an earlier release does not name the sound.
+  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: true } } }, known), {
+    browser: true,
+    sound: false,
+  });
+  // Without an answer, what the page knows; without that, nothing.
+  assert.deepEqual(desktopSwitches({ failed: "other" }, known), known);
+  assert.deepEqual(desktopSwitches({ failed: "other" }, { browser: true }), { browser: true, sound: false });
+  assert.deepEqual(desktopSwitches({ failed: "other" }, undefined), { browser: false, sound: false });
+  // The person has signed out somewhere else, and the page has not noticed yet.
+  assert.deepEqual(desktopSwitches({ failed: "unauthenticated" }, known), { browser: false, sound: false });
+});
+
+test("the desktop app shows nothing of a message that is gone, and that there is something without its text", () => {
+  const text = { title: "Ada", body: "Hello" };
+  assert.deepEqual(desktopNoticeText({ data: text }), { show: true, text });
+  assert.deepEqual(desktopNoticeText({ failed: "not_found" }), { show: false });
+  assert.deepEqual(desktopNoticeText({ failed: "other" }), { show: true, text: null });
+  // The session has ended since the switches were read: nothing, as in the service worker.
+  assert.deepEqual(desktopNoticeText({ failed: "unauthenticated" }), { show: false });
 });
 
 test("Web Push needs the browser's permission and the switch in the profile", () => {
