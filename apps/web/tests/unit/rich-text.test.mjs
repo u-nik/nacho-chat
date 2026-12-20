@@ -295,7 +295,7 @@ test("a line that reads otherwise however it is written leaves every other part 
   assert.ok(items3.endsWith("\n- <https://x.example>**\\!**"), items3);
 });
 
-test("a name with a character the field stands for names with stays a name when read back", () => {
+test("a character the field stands for names with is held as reading gives it, in a name, an address and a language", () => {
   const eve = { kind: "member", id: "id-eve", name: "Eve\uFDD0" };
   const blocks = [lineOf({ type: "mention", pick: eve, format: 0 }, run(" hi"))];
   const { text, ranges } = writeField(blocks, null);
