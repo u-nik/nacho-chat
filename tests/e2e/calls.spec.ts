@@ -44,6 +44,8 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
   page,
   newSession,
 }) => {
+  // The media server reports the end of the room 20 seconds after the last departure (3.29).
+  test.slow();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const annasId = await ownMemberId(page, space);
   const bensId = await ownMemberId(bensPage, space);
@@ -109,6 +111,8 @@ test("two people talk in a channel, one shares the screen, and the call ends wit
 });
 
 test("a call in a direct message rings for the other person, who joins from there", async ({ page, newSession }) => {
+  // The media server reports the end of the room 20 seconds after the last departure (3.29).
+  test.slow();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const direct = await openDirect(page, space, [bensId]);
@@ -150,6 +154,9 @@ test("whoever loses the channel loses the call in it", async ({ page, newSession
   guard.allowStatus(404, CONVERSATION_PATH);
   guard.allowStatus(404, READ_STATE_PATH);
   guard.allowStatus(404, MESSAGES_PATH);
+  // Ben leaves the room abruptly: a track of his that was still on its way reaches Anna after his departure, and
+  // livekit-client drops it with an error in the console.
+  guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
   await removeFromChannel(page, channel, bensId);
   await expect(bensPage.getByTestId("toast-call-end-removed")).toBeVisible(MEDIA);
   await expect(bensPage.getByTestId("call-stage")).toHaveCount(0);

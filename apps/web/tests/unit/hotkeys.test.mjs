@@ -131,6 +131,13 @@ test("a shortcut that also fires in the composer leaves the rule for text fields
   assert.deepEqual(declaredFor({}), HOTKEYS);
 });
 
+test("the microphone in a call comes before the element with the focus, also with a person's own binding", () => {
+  // A menu button with the focus would otherwise take Space for itself (3.29: anywhere while in a call).
+  assert.deepEqual(HOTKEYS["call.microphone"].options, { ignoreInputs: false, capture: true });
+  const declarations = declaredFor({ "call.microphone": ["G", "M"] });
+  assert.deepEqual(declarations["call.microphone"].options, { ignoreInputs: "auto", capture: true });
+});
+
 test("a sequence conflicts with every binding equal to its first step", () => {
   const store = createAppHotkeysStore(HOTKEYS, { customHotkeys: { "threads.open": ["G", "T"] } });
   const ids = (conflicts) => conflicts.map((conflict) => conflict.id);
