@@ -262,3 +262,15 @@ input[aria-invalid="true"] {
   background: var(--surface-raised);
   color: var(--danger);
 }
+
+/* On a touch screen, whatever can be tapped is at least 44 × 44 px (apps/web/DESIGN.md). */
+@media (pointer: coarse) {
+  input,
+  .button {
+    height: 44px;
+  }
+
+  .entry .forget {
+    width: 44px;
+  }
+}

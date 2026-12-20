@@ -12,8 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -59,7 +62,7 @@ func expectConfirmation(t *testing.T, response *http.Response) {
 	}
 }
 
-// issue is the person's click on the confirmation page (POST /api/v1/session/app-codes).
+// issue is what the person's confirmation does (AppConfirmPath), without the page.
 func (f *fixture) issue(t *testing.T, browser auth.Identity) string {
 	t.Helper()
 	code, expires, err := f.manager.IssueAppCode(context.Background(), browser.SessionID, appChallenge(appVerifier))
@@ -293,6 +296,159 @@ func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
 	f.expectEnded(t, app.SessionID)
 }
 
+// Signing out in the browser ends the app's session at once, and the other way round: both are one sign-in at Keycloak,
+// whose report through the back channel would otherwise end the other only later. Another sign-in stays.
+func TestSigningOutEndsTheAppsSessionAtOnce(t *testing.T) {
+	for _, signsOut := range []string{"browser", "app"} {
+		t.Run(signsOut, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh-1")
+			tokens.SessionID = "kc-session-1"
+			browserToken, browser := f.start(t, tokens)
+			other := authtest.Tokens("kc-1", "ada@example.com", "refresh-2")
+			other.SessionID = "kc-session-2"
+			otherToken, _ := f.start(t, other)
+			code, _, err := f.manager.IssueAppCode(ctx, browser.SessionID, appChallenge(appVerifier))
+			if err != nil {
+				t.Fatal(err)
+			}
+			appToken, err := f.manager.StartFromAppCode(ctx, code, appVerifier)
+			if err != nil {
+				t.Fatal(err)
+			}
+			app, err := f.manager.Lookup(ctx, requestWith(appToken))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ending := map[string]uuid.UUID{"browser": browser.SessionID, "app": app.SessionID}[signsOut]
+
+			if err := f.manager.End(ctx, ending); err != nil {
+				t.Fatal(err)
+			}
+			for name, token := range map[string]string{"browser": browserToken, "app": appToken} {
+				if _, err := f.manager.Authenticate(ctx, requestWith(token)); !errors.Is(err, auth.ErrNoSession) {
+					t.Errorf("the %s's session survived: %v", name, err)
+				}
+			}
+			if _, err := f.manager.Authenticate(ctx, requestWith(otherToken)); err != nil {
+				t.Errorf("another sign-in ended as well: %v", err)
+			}
+			if n := f.queuedLogouts(t); n != 1 {
+				t.Errorf("%d sign-outs at Keycloak queued, want 1", n)
+			}
+		})
+	}
+}
+
+// A copy for the app that is under way while the person signs out ends with the sign-out, whether it is the browser's
+// session that ends or an earlier copy on the same sign-in: the sign-out waits for the copy instead of deleting past
+// it.
+func TestAppSessionUnderWayEndsWithTheSignOut(t *testing.T) {
+	for _, signsOut := range []string{"browser", "app"} {
+		t.Run(signsOut, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh-1")
+			tokens.SessionID = "kc-session-1"
+			_, browser := f.start(t, tokens)
+			ending := browser.SessionID
+			if signsOut == "app" {
+				code, _, err := f.manager.IssueAppCode(ctx, browser.SessionID, appChallenge(appVerifier))
+				if err != nil {
+					t.Fatal(err)
+				}
+				appToken, err := f.manager.StartFromAppCode(ctx, code, appVerifier)
+				if err != nil {
+					t.Fatal(err)
+				}
+				app, err := f.manager.Lookup(ctx, requestWith(appToken))
+				if err != nil {
+					t.Fatal(err)
+				}
+				ending = app.SessionID
+			}
+			tx, err := f.db.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			copyID := uuid.Must(uuid.NewV7())
+			copyToken, tokenHash := secret.NewToken()
+			if _, err := dbgen.New(tx).CreateSessionFrom(ctx, dbgen.CreateSessionFromParams{
+				ID: copyID, TokenHash: tokenHash, FromID: browser.SessionID,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			ended := make(chan error, 1)
+			go func() { ended <- f.manager.End(ctx, ending) }()
+			select {
+			case err := <-ended:
+				t.Fatalf("the sign-out did not wait for the copy under way: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-ended; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.manager.Authenticate(ctx, requestWith(copyToken)); !errors.Is(err, auth.ErrNoSession) {
+				t.Errorf("the copy survived the sign-out: %v", err)
+			}
+			f.expectEnded(t, copyID)
+		})
+	}
+}
+
+// A copy for the app that is under way while Keycloak ends the sign-in ends with it: the end waits for the
+// copy instead of deleting past it.
+func TestAppSessionUnderWayEndsWithTheSignInAtTheProvider(t *testing.T) {
+	for name, token := range map[string]auth.LogoutToken{
+		"session": {Subject: "kc-1", SessionID: "kc-session-1"},
+		"subject": {Subject: "kc-1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh-1")
+			tokens.SessionID = "kc-session-1"
+			_, browser := f.start(t, tokens)
+			tx, err := f.db.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			copyID := uuid.Must(uuid.NewV7())
+			appToken, tokenHash := secret.NewToken()
+			if _, err := dbgen.New(tx).CreateSessionFrom(ctx, dbgen.CreateSessionFromParams{
+				ID: copyID, TokenHash: tokenHash, FromID: browser.SessionID,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			ended := make(chan error, 1)
+			go func() { ended <- f.manager.EndByProvider(ctx, token) }()
+			select {
+			case err := <-ended:
+				t.Fatalf("the end did not wait for the copy under way: %v", err)
+			case <-time.After(300 * time.Millisecond):
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-ended; err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.manager.Authenticate(ctx, requestWith(appToken)); !errors.Is(err, auth.ErrNoSession) {
+				t.Errorf("the copy survived the end at the provider: %v", err)
+			}
+			f.expectEnded(t, copyID)
+		})
+	}
+}
+
 // The app's session renews itself like any other, and the browser's goes on.
 func TestAppSessionRenewsItself(t *testing.T) {
 	f := newFixture(t)
@@ -342,5 +498,72 @@ func TestCallbackOfAnAppSignInLeadsToTheConfirmation(t *testing.T) {
 	}
 	if n := f.codes(t); n != 0 {
 		t.Errorf("%d codes, want none before the person confirms", n)
+	}
+}
+
+// confirmedLink reads the link into the app from the answer to the confirmation.
+func confirmedLink(t *testing.T, response *http.Response) *url.URL {
+	t.Helper()
+	link := location(t, response)
+	if response.Header.Get("Cache-Control") != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", response.Header.Get("Cache-Control"))
+	}
+	if link.Scheme != "nacho" || link.Host != "app.nacho.example" || link.Path != auth.AppSessionPath ||
+		link.Query().Get("state") != appState || link.Query().Get("code") == "" {
+		t.Fatalf("Location = %q, want the link into the app with a code", link)
+	}
+	return link
+}
+
+func confirmation(account string) url.Values {
+	return url.Values{"challenge": {appChallenge(appVerifier)}, "state": {appState}, "account": {account}}
+}
+
+// The person's confirmation leads the browser into the app with the code; no script of the page sees it on the way.
+func TestAppConfirmationLeadsIntoTheAppWithACode(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	handler := f.handlers(t)
+	token, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
+
+	link := confirmedLink(t, confirmApp(handler, "https://app.nacho.example", confirmation(browser.AccountID.String()), sessionCookie(token)))
+	cookie := appCookie(t, post(handler, auth.AppSessionPath, url.Values{"code": {link.Query().Get("code")}, "verifier": {appVerifier}}))
+	app, err := f.manager.Authenticate(ctx, requestWith(cookie.Value))
+	if err != nil || app.AccountID != browser.AccountID || app.SessionID == browser.SessionID {
+		t.Errorf("app's session = %+v (%v), browser's = %+v", app, err, browser)
+	}
+}
+
+// If another account signed in since the page showed whom the app would sign in as, the page asks again.
+func TestAppConfirmationForAnotherAccountAsksAgain(t *testing.T) {
+	f := newFixture(t)
+	handler := f.handlers(t)
+	token, _ := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
+	_, other := f.start(t, authtest.Tokens("kc-2", "grace@example.com", "refresh-2"))
+
+	target := location(t, confirmApp(handler, "https://app.nacho.example", confirmation(other.AccountID.String()), sessionCookie(token)))
+	want := "/app-sign-in?" + url.Values{"challenge": {appChallenge(appVerifier)}, "changed": {"true"}, "state": {appState}}.Encode()
+	if target.String() != want {
+		t.Errorf("Location = %q, want %q", target, want)
+	}
+	if n := f.codes(t); n != 0 {
+		t.Errorf("%d codes, want none", n)
+	}
+}
+
+// A browser signed out since the page loaded goes back to the page, which offers the sign-in. Not straight to the
+// identity provider: the browser would stop that redirect of the form at the CSP's form-action.
+func TestAppConfirmationWithoutSessionSignsInFirst(t *testing.T) {
+	f := newFixture(t)
+	handler := f.handlers(t)
+	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
+
+	target := location(t, confirmApp(handler, "https://app.nacho.example", confirmation(browser.AccountID.String())))
+	want := "/app-sign-in?" + url.Values{"challenge": {appChallenge(appVerifier)}, "state": {appState}}.Encode()
+	if target.String() != want {
+		t.Errorf("Location = %q, want %q", target, want)
+	}
+	if n := f.codes(t); n != 0 {
+		t.Errorf("%d codes, want none", n)
 	}
 }

@@ -12,16 +12,37 @@
   // connection. The lock is never released; macOS has a setting for the same (src/shell.rs, open_main).
   void navigator.locks?.request("nacho-desktop-keep-alive", () => new Promise(() => {}));
   const listeners = new Set();
+  // Requests that came while the page had no listener yet, because it was still loading: they wait for the listeners
+  // the page registers when it starts, at most a minute and the last ten. A request that a listener heard does not
+  // wait: a listener registered anew does not get it again.
+  const WAIT_MS = 60_000;
+  const MAX_WAITING = 10;
+  let waiting = [];
+  const deliver = (request) => {
+    for (const listener of listeners) {
+      try {
+        listener(request);
+      } catch {
+        // One listener that fails does not keep the request from the others.
+      }
+    }
+  };
+  const flush = () => {
+    const now = Date.now();
+    const due = waiting.filter((entry) => now - entry.at < WAIT_MS);
+    waiting = [];
+    for (const entry of due) {
+      deliver(entry.request);
+    }
+  };
   // The app hands its requests over here (src/shell.rs, deliver).
   Object.defineProperty(window, "__nachoDesktopDeliver", {
     value: (request) => {
-      for (const listener of listeners) {
-        try {
-          listener(request);
-        } catch {
-          // One listener that fails does not keep the request from the others.
-        }
+      if (listeners.size === 0) {
+        waiting = [...waiting, { request, at: Date.now() }].slice(-MAX_WAITING);
+        return;
       }
+      deliver(request);
     },
   });
   Object.defineProperty(window, "nachoDesktop", {
@@ -33,6 +54,10 @@
       notify: async (notice) => (await invoke("desktop_notify", { notice })) === true,
       listen: (listener) => {
         listeners.add(listener);
+        // Once the page has registered what it registers along with this listener.
+        if (waiting.length > 0) {
+          setTimeout(flush, 0);
+        }
         return () => {
           listeners.delete(listener);
         };

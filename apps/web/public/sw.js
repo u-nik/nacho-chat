@@ -509,8 +509,9 @@ async function decide(request) {
       `/api/v1/spaces/${encodeURIComponent(request.spaceId)}/notifications/${encodeURIComponent(request.messageId)}`,
     );
   } catch (error) {
-    if (error instanceof Refused && error.status === 404) {
-      // The message has been deleted in the meantime, or the person no longer belongs to the conversation.
+    if (error instanceof Refused && (error.status === 404 || error.status === 401)) {
+      // The message has been deleted in the meantime, or the person no longer belongs to the conversation; or the
+      // session has ended since the switches were read.
       return QUIET;
     }
   }

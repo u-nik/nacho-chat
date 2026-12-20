@@ -92,6 +92,40 @@ func TestAppSignInRejectsWhatNoAppSends(t *testing.T) {
 	}
 }
 
+// confirmApp posts the page's form of the confirmation (AppConfirmPath) from the given origin.
+func confirmApp(handler http.Handler, origin string, form url.Values, cookies ...*http.Cookie) *http.Response {
+	request := httptest.NewRequest(http.MethodPost, "/auth/app/confirm", strings.NewReader(form.Encode()))
+	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if origin != "" {
+		request.Header.Set("Origin", origin)
+	}
+	for _, cookie := range cookies {
+		request.AddCookie(cookie)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+	return recorder.Result()
+}
+
+// The confirmation comes only from a page of the installation, and only with what an app sends; neither reaches the
+// session.
+func TestAppConfirmationRefusesWhatNoPageSends(t *testing.T) {
+	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+	handler := newHandlers(t, idp)
+	form := url.Values{"challenge": {appChallenge(appVerifier)}, "state": {appState}, "account": {"0193b7d2-1111-7000-8000-000000000001"}}
+	for name, origin := range map[string]string{"no origin": "", "another site": "https://elsewhere.example", "the scheme http": "http://app.nacho.example"} {
+		t.Run(name, func(t *testing.T) {
+			if response := confirmApp(handler, origin, form); response.StatusCode != http.StatusForbidden {
+				t.Errorf("status = %d, want 403", response.StatusCode)
+			}
+		})
+	}
+	malformed := url.Values{"challenge": {appChallenge(appVerifier) + "="}, "state": {appState}}
+	if got := location(t, confirmApp(handler, "https://app.nacho.example", malformed)).String(); got != "/login-failed?reason=expired" {
+		t.Errorf("Location = %q, want the error page", got)
+	}
+}
+
 // Without a session the browser signs in at Keycloak first; the encrypted cookie remembers what the app asked for, so
 // that the callback leads to the confirmation.
 func TestAppSignInWithoutSessionSignsInFirstAndRemembersTheApp(t *testing.T) {

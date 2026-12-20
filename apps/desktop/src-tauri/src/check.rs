@@ -143,7 +143,110 @@ fn is_version(body: &[u8]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::io::{BufRead, BufReader, Write};
+    use std::net::TcpListener;
+
     use super::*;
+
+    /// A stand-in for an installation on a port of this machine, over plain HTTP: it answers each path with what the
+    /// test gives it, anything else with 404.
+    fn installation(routes: Vec<(&'static str, String)>) -> Url {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut request = String::new();
+                if reader.read_line(&mut request).is_err() {
+                    continue;
+                }
+                let path = request.split_whitespace().nth(1).unwrap_or_default().to_owned();
+                let mut header = String::new();
+                while reader.read_line(&mut header).is_ok_and(|read| read > 0) && header != "\r\n" {
+                    header.clear();
+                }
+                let path = path.split('?').next().unwrap_or_default();
+                let answer = routes
+                    .iter()
+                    .find(|(route, _)| *route == path)
+                    .map_or_else(|| answer("404 Not Found", "", ""), |(_, answer)| answer.clone());
+                let _ = stream.write_all(answer.as_bytes());
+            }
+        });
+        Url::parse(&format!("http://{address}")).unwrap()
+    }
+
+    fn answer(status: &str, headers: &str, body: &str) -> String {
+        format!("HTTP/1.1 {status}\r\n{headers}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len())
+    }
+
+    fn version() -> (&'static str, String) {
+        ("/api/version", answer("200 OK", "Content-Type: application/json\r\n", r#"{"build":"v0.67.0"}"#))
+    }
+
+    fn app_sign_in() -> (&'static str, String) {
+        ("/auth/app", answer("303 See Other", "Location: /login-failed?reason=expired\r\n", ""))
+    }
+
+    fn checked(routes: Vec<(&'static str, String)>) -> Result<Option<Url>, CheckError> {
+        let origin = installation(routes);
+        tauri::async_runtime::block_on(check(&origin))
+    }
+
+    #[test]
+    fn an_installation_passes_with_its_file_host() {
+        let page = (
+            "/",
+            answer(
+                "200 OK",
+                "Content-Security-Policy: default-src 'self'; img-src 'self' data: blob: https://files.example.com\r\n",
+                "<!doctype html>",
+            ),
+        );
+        assert_eq!(
+            checked(vec![version(), app_sign_in(), page]),
+            Ok(Some(Url::parse("https://files.example.com").unwrap()))
+        );
+        assert_eq!(checked(vec![version(), app_sign_in()]), Ok(None));
+    }
+
+    #[test]
+    fn a_redirect_is_not_followed() {
+        let elsewhere = installation(vec![version(), app_sign_in()]);
+        let moved =
+            ("/api/version", answer("308 Permanent Redirect", &format!("Location: {elsewhere}api/version\r\n"), ""));
+        assert_eq!(checked(vec![moved, app_sign_in()]), Err(CheckError::NotNacho));
+    }
+
+    #[test]
+    fn a_server_error_counts_as_no_answer() {
+        let restarting = ("/api/version", answer("503 Service Unavailable", "", ""));
+        assert_eq!(checked(vec![restarting, app_sign_in()]), Err(CheckError::Unreachable));
+        let restarting = ("/auth/app", answer("502 Bad Gateway", "", ""));
+        assert_eq!(checked(vec![version(), restarting]), Err(CheckError::Unreachable));
+    }
+
+    #[test]
+    fn a_large_answer_is_no_installation() {
+        let large = format!(r#"{{"build":"v0.67.0","padding":"{}"}}"#, "x".repeat(MAX_VERSION_BYTES));
+        let version = ("/api/version", answer("200 OK", "Content-Type: application/json\r\n", &large));
+        assert_eq!(checked(vec![version, app_sign_in()]), Err(CheckError::NotNacho));
+    }
+
+    #[test]
+    fn a_release_without_the_app_sign_in_is_outdated() {
+        assert_eq!(checked(vec![version()]), Err(CheckError::Outdated));
+        let page = ("/auth/app", answer("200 OK", "", "<!doctype html>"));
+        assert_eq!(checked(vec![version(), page]), Err(CheckError::Outdated));
+    }
+
+    #[test]
+    fn anything_else_is_not_nacho() {
+        assert_eq!(checked(vec![app_sign_in()]), Err(CheckError::NotNacho));
+        let other = ("/api/version", answer("200 OK", "", "<html></html>"));
+        assert_eq!(checked(vec![other, app_sign_in()]), Err(CheckError::NotNacho));
+    }
 
     #[test]
     fn the_answer_of_an_installation() {

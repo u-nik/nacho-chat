@@ -30,6 +30,32 @@ delete from sessions
 where id = @id
 returning refresh_token;
 
+-- name: LockSessionWithCopies :many
+-- Before DeleteSessionWithCopies, in its transaction, as LockSessionsOfProviderSession: waits for a copy of one of
+-- these sessions that is under way (CreateSessionFrom), so that the deletion, a statement of its own after it, sees
+-- the copy and ends it.
+select s.id
+from sessions s
+where s.id = @id
+   or s.keycloak_session_id = (select signed_out.keycloak_session_id
+                               from sessions signed_out
+                               where signed_out.id = @id
+                                 and signed_out.keycloak_session_id <> '')
+order by s.id
+for update of s;
+
+-- name: DeleteSessionWithCopies :many
+-- A sign-out: the session, and with it those on the same sign-in at Keycloak, the desktop app's copy among them
+-- (specification 5.3). Keycloak's report through the back channel would end them a moment later; here they end at
+-- once. `own` marks the row of the session itself, whose refresh token ends the sign-in at Keycloak.
+delete from sessions s
+where s.id = @id
+   or s.keycloak_session_id = (select signed_out.keycloak_session_id
+                               from sessions signed_out
+                               where signed_out.id = @id
+                                 and signed_out.keycloak_session_id <> '')
+returning s.id, s.refresh_token, (s.id = @id)::boolean as own;
+
 -- name: SessionIsActive :one
 select exists (select 1 from sessions where id = @id and expires_at > now());
 
@@ -37,12 +63,31 @@ select exists (select 1 from sessions where id = @id and expires_at > now());
 delete from sessions
 where expires_at <= now();
 
+-- name: LockSessionsOfProviderSession :many
+-- Before DeleteSessionsOfProviderSession, in its transaction: waits for a copy of one of these sessions that is
+-- under way (CreateSessionFrom), so that the deletion, a statement of its own after it, sees the copy and ends it.
+select id
+from sessions
+where keycloak_session_id = @keycloak_session_id
+  and keycloak_session_id <> ''
+order by id
+for update;
+
 -- name: DeleteSessionsOfProviderSession :many
 -- Keycloak has ended its session; all sessions that depend on it end with it.
 delete from sessions
 where keycloak_session_id = @keycloak_session_id
   and keycloak_session_id <> ''
 returning id;
+
+-- name: LockSessionsOfAccountByProviderID :many
+-- Before DeleteSessionsOfAccountByProviderID, in its transaction, as LockSessionsOfProviderSession.
+select s.id
+from sessions s
+join accounts a on a.id = s.account_id
+where a.keycloak_id = @keycloak_id
+order by s.id
+for update of s;
 
 -- name: DeleteSessionsOfAccountByProviderID :many
 -- Keycloak has ended all sessions of a person.
@@ -87,8 +132,11 @@ join accounts account on account.id = origin.account_id
 where origin.id = @from_id
   and origin.expires_at > now()
   and account.deleted_at is null
--- Waits for a deletion of the account that is under way, which then ends this session with the others.
-for share of account
+-- Waits for a deletion of the account that is under way, which then ends this session with the others, and for
+-- an end of the session at Keycloak (EndByProvider), after which there is nothing left to copy. One that begins
+-- later waits for this copy and ends it too. The account first, then the session: the order in which the
+-- deletion of an account locks them.
+for share of account, origin
 returning created.id;
 
 -- name: DeleteExpiredAppSignInCodes :execrows

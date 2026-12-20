@@ -118,6 +118,16 @@ impl Settings {
         }
     }
 
+    /// Another installation on the same host, under another port. The web views keep cookies by host, not by port: the
+    /// two would overwrite each other's sign-in (src/signin.rs, session_cookie).
+    pub fn other_on_host(&self, origin: &Url) -> Option<&Installation> {
+        let text = text(origin);
+        self.installations.iter().find(|installation| {
+            installation.origin != text
+                && installation.origin().is_some_and(|known| known.host_str() == origin.host_str())
+        })
+    }
+
     pub fn forget(&mut self, origin: &Url) {
         let origin = text(origin);
         self.installations.retain(|installation| installation.origin != origin);
@@ -151,6 +161,18 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nacho-desktop-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         dir.join("settings.json")
+    }
+
+    #[test]
+    fn one_installation_per_host() {
+        let mut settings = Settings::default();
+        settings.remember(Installation::new(&origin("chat.example.com"), None));
+        assert_eq!(settings.other_on_host(&origin("chat.example.com")), None);
+        assert_eq!(settings.other_on_host(&origin("other.example.com")), None);
+        assert_eq!(
+            settings.other_on_host(&origin("chat.example.com:8443")).map(Installation::host),
+            Some("chat.example.com")
+        );
     }
 
     #[test]

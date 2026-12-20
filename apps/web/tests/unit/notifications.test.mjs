@@ -84,7 +84,8 @@ test("the desktop app shows nothing of a message that is gone, and that there is
   assert.deepEqual(desktopNoticeText({ data: text }), { show: true, text });
   assert.deepEqual(desktopNoticeText({ failed: "not_found" }), { show: false });
   assert.deepEqual(desktopNoticeText({ failed: "other" }), { show: true, text: null });
-  assert.deepEqual(desktopNoticeText({ failed: "unauthenticated" }), { show: true, text: null });
+  // The session has ended since the switches were read: nothing, as in the service worker.
+  assert.deepEqual(desktopNoticeText({ failed: "unauthenticated" }), { show: false });
 });
 
 test("Web Push needs the browser's permission and the switch in the profile", () => {

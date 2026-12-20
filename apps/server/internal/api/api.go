@@ -364,27 +364,6 @@ func (s *Server) UpdateAccount(ctx context.Context, request openapi.UpdateAccoun
 	return openapi.UpdateAccount200JSONResponse{Body: account, Headers: openapi.UpdateAccount200ResponseHeaders{ETag: account.Etag}}, nil
 }
 
-// CreateAppCode hands the desktop app a sign-in from this session, after the person confirmed it on the page of the web
-// client (docs/specification.md 5.3). Origin and CSRF header (middleware) keep another site, or a program that opens
-// the browser, from getting a code without that click.
-func (s *Server) CreateAppCode(ctx context.Context, request openapi.CreateAppCodeRequestObject) (openapi.CreateAppCodeResponseObject, error) {
-	identity, ok := auth.IdentityFrom(ctx)
-	if !ok || identity.Token != nil {
-		return nil, apierror.Unauthenticated()
-	}
-	if request.Body == nil {
-		return nil, missingBody()
-	}
-	code, expires, err := s.sessions.IssueAppCode(ctx, identity.SessionID, request.Body.Challenge)
-	if errors.Is(err, auth.ErrInvalidAppCode) {
-		return nil, apierror.InvalidFields([]apierror.FieldError{{Field: "challenge", Code: apierror.FieldInvalid}})
-	}
-	if err != nil {
-		return nil, err
-	}
-	return openapi.CreateAppCode200JSONResponse{Code: code, ExpiresAt: expires}, nil
-}
-
 func (s *Server) DeleteSession(ctx context.Context, _ openapi.DeleteSessionRequestObject) (openapi.DeleteSessionResponseObject, error) {
 	identity, ok := auth.IdentityFrom(ctx)
 	if !ok || identity.Token != nil {

@@ -129,12 +129,13 @@ export function desktopSwitches(
 }
 
 // What the desktop app shows of a message (public/sw.js, decide): nothing for a message that is gone, or whose
-// conversation the person has left; without its text (null) that there is something.
+// conversation the person has left, and nothing once the session has ended; without its text (null) that there is
+// something.
 export function desktopNoticeText<T>(asked: Asked<T>): { show: false } | { show: true; text: T | null } {
   if ("data" in asked) {
     return { show: true, text: asked.data };
   }
-  return asked.failed === "not_found" ? { show: false } : { show: true, text: null };
+  return asked.failed === "other" ? { show: true, text: null } : { show: false };
 }
 
 // What the number on the app's icon counts: the unread direct messages and mentions across all Spaces. The page and the

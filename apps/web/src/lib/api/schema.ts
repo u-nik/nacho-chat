@@ -326,30 +326,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/session/app-codes": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Hand the desktop app a sign-in
-         * @description The page on which the person confirms that the desktop app may sign in calls this after their click
-         *     (docs/specification.md 5.3). The code gives the app a session of its own on the same sign-in at Keycloak as
-         *     this one: the app exchanges it, together with the verifier whose SHA-256 is `challenge`, at
-         *     `POST /auth/app/session`, which is not part of this API. It holds once and until `expiresAt`, two minutes. A
-         *     session has one code at a time; a new one replaces the one before.
-         */
-        post: operations["createAppCode"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/session/push-subscription": {
         parameters: {
             query?: never;
@@ -3561,15 +3537,6 @@ export interface components {
              *     push service; `null` if the environment offers no Web Push.
              */
             applicationServerKey: string | null;
-        };
-        AppCodeCreate: {
-            /** @description The SHA-256 of the app's verifier, as unpadded base64url (43 characters). */
-            challenge: string;
-        };
-        AppCode: {
-            code: string;
-            /** Format: date-time */
-            expiresAt: string;
         };
         PushSubscriptionUpdate: {
             endpoint: string;
@@ -8136,31 +8103,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    createAppCode: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppCodeCreate"];
-            };
-        };
-        responses: {
-            /** @description The code; it is never shown again */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppCode"];
-                };
             };
             default: components["responses"]["Error"];
         };

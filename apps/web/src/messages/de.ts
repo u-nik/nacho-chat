@@ -137,6 +137,8 @@ export const de = {
     title: "In der App anmelden",
     question: (email: string) => `Die Nacho-App möchte sich als ${email} anmelden.`,
     hint: "Bestätige nur, wenn du die Anmeldung eben selbst in der App gestartet hast.",
+    changed:
+      "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer sich die App anmeldet, und bestätige noch einmal.",
     confirm: "In der App anmelden",
     cancel: "Abbrechen",
     signedOut: "Du bist in diesem Browser nicht angemeldet.",
@@ -3495,7 +3497,7 @@ export const de = {
         "Wenn etwas 15 Minuten ungelesen bleibt und du nicht bei Nacho bist. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde.",
       sound: "Ton abspielen",
       soundHint:
-        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
+        "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast, und in der Desktop-App. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
     },
     device: {
       title: "Dieser Browser",
@@ -3531,7 +3533,7 @@ export const de = {
       title: "Diese App",
       text: "Die App zeigt Benachrichtigungen, solange sie läuft, auch wenn ihr Fenster geschlossen ist.",
       access:
-        "Ob die App Benachrichtigungen zeigen darf und wie sie klingen, stellst du in den Einstellungen deines Systems ein.",
+        "Ob die App Benachrichtigungen zeigen darf, stellst du in den Einstellungen deines Systems ein. Ob Nacho dazu einen Ton spielt, wählst du oben mit „Ton abspielen“.",
       // Wenn der Text einer Benachrichtigung gerade nicht zu bekommen ist.
       unknownTitle: "Nacho",
       unknownBody: "Es gibt Neues für dich.",

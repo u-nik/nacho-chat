@@ -883,6 +883,13 @@ test("if the text is missing, the worker says that there is something new; a del
   assert.equal(worker.made.shown.length, 1);
   assert.deepEqual(gone.port.answers, [QUIET]);
 
+  // A session that has ended between the switches and the text: nothing, not "something new" for whoever is next.
+  const ended = world({ routes: { [ACCOUNT]: account(), [detail(1)]: 401 } });
+  const late = ended.hand(1);
+  await late.done;
+  assert.deepEqual(ended.made.shown, []);
+  assert.deepEqual(late.port.answers, [QUIET]);
+
   // The worker's own text is in the language of the account it has just fetched.
   const english = world({ routes: { [ACCOUNT]: { ...account(), locale: "en" }, [detail(1)]: 503 } });
   await english.hand(1).done;

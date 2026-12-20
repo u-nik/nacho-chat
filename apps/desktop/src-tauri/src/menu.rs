@@ -122,8 +122,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
 pub fn handle(app: &AppHandle, event: &MenuEvent) {
     match event.id().as_ref() {
-        OPEN => shell::show_main(app),
-        SWITCH => shell::open_start(app),
+        OPEN => shell::soon(app, shell::show_main),
+        SWITCH => shell::soon(app, shell::open_start),
         QUIT => app.exit(0),
         AUTOSTART => toggle_autostart(app),
         RELOAD => {
@@ -135,8 +135,11 @@ pub fn handle(app: &AppHandle, event: &MenuEvent) {
         ZOOM_OUT => shell::zoom(app, -1),
         ZOOM_RESET => shell::zoom(app, 0),
         command @ (SWITCHER | SHORTCUTS) => {
-            shell::show_main(app);
-            shell::deliver(app, &serde_json::json!({ "type": "command", "command": command }));
+            let request = serde_json::json!({ "type": "command", "command": command });
+            shell::soon(app, move |app| {
+                shell::show_main(app);
+                shell::deliver(app, &request);
+            });
         }
         _ => {}
     }
@@ -181,7 +184,7 @@ pub fn tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_tray_icon_event(|tray, event| {
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                shell::show_main(tray.app_handle());
+                shell::soon(tray.app_handle(), shell::show_main);
             }
         });
     if let Some(icon) = app.default_window_icon() {

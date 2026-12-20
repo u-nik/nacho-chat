@@ -280,7 +280,9 @@ func (s *Site) policy(nonce string) string {
 		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
 		"object-src 'none'",
 		"base-uri 'none'",
-		"form-action 'self'",
+		// The confirmation of the desktop app's sign-in is a form whose answer leads into the app (nacho://): browsers
+		// check where a form's redirects go against this directive as well.
+		"form-action 'self' nacho:",
 		"frame-ancestors 'none'",
 	}, "; ")
 }

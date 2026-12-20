@@ -23,7 +23,7 @@ fn main() {
         // A link among the arguments goes to the deep-link plugin, which follows it; anything else brings the app up.
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             if !args.iter().any(|arg| arg.starts_with(&format!("{}:", links::SCHEME))) {
-                shell::show_main(app);
+                shell::soon(app, shell::show_main);
             }
         }))
         .plugin(tauri_plugin_deep_link::init())
@@ -77,9 +77,12 @@ fn main() {
             // Links only once the app is set up (src/shell.rs, ready).
             let links = handle.clone();
             app.deep_link().on_open_url(move |event| {
-                for url in event.urls() {
-                    shell::follow(&links, url.as_str());
-                }
+                let urls: Vec<String> = event.urls().iter().map(ToString::to_string).collect();
+                shell::soon(&links, move |app| {
+                    for url in urls {
+                        shell::follow(app, &url);
+                    }
+                });
             });
             #[cfg(target_os = "linux")]
             spelling::enable(&handle);
@@ -101,7 +104,7 @@ fn main() {
         tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
         // macOS: a click on the icon in the Dock brings the window back.
         #[cfg(target_os = "macos")]
-        tauri::RunEvent::Reopen { has_visible_windows: false, .. } => shell::show_main(app),
+        tauri::RunEvent::Reopen { has_visible_windows: false, .. } => shell::soon(app, shell::show_main),
         _ => {}
     });
 }

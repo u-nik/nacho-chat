@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 use tauri::webview::Cookie;
 use url::Url;
 
+use crate::links;
+
 /// How long the app waits for the browser: as long as the server keeps a sign-in open (an hour, enough for a
 /// registration with its e-mail in between).
 pub const PENDING_LIFETIME: Duration = Duration::from_secs(60 * 60);
@@ -48,8 +50,7 @@ impl PendingSignIn {
     }
 
     fn with(origin: Url, register: bool, return_to: &str, state: String, verifier: String, started: Instant) -> Self {
-        let local = return_to.starts_with('/') && !return_to.starts_with("//") && !return_to.contains('\\');
-        let return_to = if local && return_to.len() <= MAX_RETURN_TO { return_to.to_owned() } else { "/".to_owned() };
+        let return_to = if is_return_address(&origin, return_to) { return_to.to_owned() } else { "/".to_owned() };
         Self { origin, register, return_to, failed: false, state, verifier, started }
     }
 
@@ -88,7 +89,12 @@ impl PendingSignIn {
         Some(Exchange {
             url: self.origin.join(APP_SESSION_PATH).expect("a path joins any origin"),
             form,
-            page: self.origin.join(&self.return_to).unwrap_or_else(|_| self.origin.clone()),
+            page: self
+                .origin
+                .join(&self.return_to)
+                .ok()
+                .filter(|page| page.origin() == self.origin.origin())
+                .unwrap_or_else(|| self.origin.clone()),
             state: self.state.clone(),
         })
     }
@@ -97,6 +103,30 @@ impl PendingSignIn {
     pub fn is(&self, exchange: &Exchange) -> bool {
         constant_time_eq(&self.state, &exchange.state)
     }
+
+    /// A sign-in started at `started`, and the redemption of its link, for the tests of src/shell.rs.
+    #[cfg(test)]
+    pub fn started_at(origin: Url, register: bool, return_to: &str, started: Instant) -> (Self, Exchange) {
+        let sign_in =
+            Self::with(origin, register, return_to, random_text(24).unwrap(), random_text(32).unwrap(), started);
+        let exchange = sign_in.accept(&sign_in.origin, "code", &sign_in.state, started).unwrap();
+        (sign_in, exchange)
+    }
+}
+
+/// Whether the page's return address leads to a page of this installation: a path, nothing that the URL parser turns
+/// into another host (`//`, `\\`, or a tab or line break, which it drops: `/\t/evil.example` is `//evil.example`) and no
+/// route of the server.
+fn is_return_address(origin: &Url, return_to: &str) -> bool {
+    if return_to.len() > MAX_RETURN_TO
+        || !return_to.starts_with('/')
+        || return_to.starts_with("//")
+        || return_to.contains('\\')
+        || return_to.chars().any(char::is_control)
+    {
+        return false;
+    }
+    origin.join(return_to).is_ok_and(|page| page.origin() == origin.origin() && links::is_page(&page))
 }
 
 /// What the app sends to redeem a code, and where the window goes with the session.
@@ -258,6 +288,14 @@ mod tests {
         assert_eq!(made("https://evil.example/"), "/");
         assert_eq!(made("//evil.example/"), "/");
         assert_eq!(made("/\\evil.example/"), "/");
+        // The URL parser drops tabs and line breaks: these would be //evil.example.
+        assert_eq!(made("/\t/evil.example/"), "/");
+        assert_eq!(made("/\n/evil.example/"), "/");
+        assert_eq!(made("/\r/evil.example/"), "/");
+        assert_eq!(made("/s/acme\u{7f}"), "/");
+        // A route of the server is no page for the window.
+        assert_eq!(made("/api/v1/account"), "/");
+        assert_eq!(made("/%61uth/logout"), "/");
         assert_eq!(made(""), "/");
         assert_eq!(made(&format!("/{}", "a".repeat(MAX_RETURN_TO))), "/");
     }

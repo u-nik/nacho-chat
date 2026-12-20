@@ -56,7 +56,7 @@ join accounts account on account.id = origin.account_id
 where origin.id = $3
   and origin.expires_at > now()
   and account.deleted_at is null
-for share of account
+for share of account, origin
 returning created.id
 `
 
@@ -68,7 +68,10 @@ type CreateSessionFromParams struct {
 
 // The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
 // there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
-// Waits for a deletion of the account that is under way, which then ends this session with the others.
+// Waits for a deletion of the account that is under way, which then ends this session with the others, and for
+// an end of the session at Keycloak (EndByProvider), after which there is nothing left to copy. One that begins
+// later waits for this copy and ends it too. The account first, then the session: the order in which the
+// deletion of an account locks them.
 func (q *Queries) CreateSessionFrom(ctx context.Context, arg CreateSessionFromParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createSessionFrom, arg.ID, arg.TokenHash, arg.FromID)
 	var id uuid.UUID
@@ -113,6 +116,45 @@ func (q *Queries) DeleteSession(ctx context.Context, id uuid.UUID) ([]byte, erro
 	var refresh_token []byte
 	err := row.Scan(&refresh_token)
 	return refresh_token, err
+}
+
+const deleteSessionWithCopies = `-- name: DeleteSessionWithCopies :many
+delete from sessions s
+where s.id = $1
+   or s.keycloak_session_id = (select signed_out.keycloak_session_id
+                               from sessions signed_out
+                               where signed_out.id = $1
+                                 and signed_out.keycloak_session_id <> '')
+returning s.id, s.refresh_token, (s.id = $1)::boolean as own
+`
+
+type DeleteSessionWithCopiesRow struct {
+	ID           uuid.UUID
+	RefreshToken []byte
+	Own          bool
+}
+
+// A sign-out: the session, and with it those on the same sign-in at Keycloak, the desktop app's copy among them
+// (specification 5.3). Keycloak's report through the back channel would end them a moment later; here they end at
+// once. `own` marks the row of the session itself, whose refresh token ends the sign-in at Keycloak.
+func (q *Queries) DeleteSessionWithCopies(ctx context.Context, id uuid.UUID) ([]DeleteSessionWithCopiesRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionWithCopies, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteSessionWithCopiesRow
+	for rows.Next() {
+		var i DeleteSessionWithCopiesRow
+		if err := rows.Scan(&i.ID, &i.RefreshToken, &i.Own); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteSessionsOfAccount = `-- name: DeleteSessionsOfAccount :many
@@ -228,6 +270,102 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.Email,
 	)
 	return i, err
+}
+
+const lockSessionWithCopies = `-- name: LockSessionWithCopies :many
+select s.id
+from sessions s
+where s.id = $1
+   or s.keycloak_session_id = (select signed_out.keycloak_session_id
+                               from sessions signed_out
+                               where signed_out.id = $1
+                                 and signed_out.keycloak_session_id <> '')
+order by s.id
+for update of s
+`
+
+// Before DeleteSessionWithCopies, in its transaction, as LockSessionsOfProviderSession: waits for a copy of one of
+// these sessions that is under way (CreateSessionFrom), so that the deletion, a statement of its own after it, sees
+// the copy and ends it.
+func (q *Queries) LockSessionWithCopies(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionWithCopies, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSessionsOfAccountByProviderID = `-- name: LockSessionsOfAccountByProviderID :many
+select s.id
+from sessions s
+join accounts a on a.id = s.account_id
+where a.keycloak_id = $1
+order by s.id
+for update of s
+`
+
+// Before DeleteSessionsOfAccountByProviderID, in its transaction, as LockSessionsOfProviderSession.
+func (q *Queries) LockSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfAccountByProviderID, keycloakID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSessionsOfProviderSession = `-- name: LockSessionsOfProviderSession :many
+select id
+from sessions
+where keycloak_session_id = $1
+  and keycloak_session_id <> ''
+order by id
+for update
+`
+
+// Before DeleteSessionsOfProviderSession, in its transaction: waits for a copy of one of these sessions that is
+// under way (CreateSessionFrom), so that the deletion, a statement of its own after it, sees the copy and ends it.
+func (q *Queries) LockSessionsOfProviderSession(ctx context.Context, keycloakSessionID string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfProviderSession, keycloakSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const postponeSessionRefresh = `-- name: PostponeSessionRefresh :exec

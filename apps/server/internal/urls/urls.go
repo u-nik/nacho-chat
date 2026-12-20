@@ -38,6 +38,12 @@ func (p *Public) OriginAllowed(origin string) bool {
 	return false
 }
 
+// Host is the host of the application with its port, if it has one: the host of a link into the desktop app
+// (nacho://<host>/…, docs/specification.md 3.16).
+func (p *Public) Host() string {
+	return p.base.Host
+}
+
 // WebSocketOrigin is the origin of the WebSocket endpoint, for the connect-src of the content security
 // policy.
 func (p *Public) WebSocketOrigin() string {

@@ -32,6 +32,9 @@ const CallbackPath = "/auth/callback"
 const (
 	AppPath        = "/auth/app"
 	AppSessionPath = "/auth/app/session"
+	// AppConfirmPath is where the page of the web client sends the person's confirmation (appConfirm). Only that page
+	// uses it, in the same release.
+	AppConfirmPath = "/auth/app/confirm"
 )
 
 // BackchannelLogoutPath is where Keycloak reports sessions it has ended. The route is served on the
@@ -53,7 +56,7 @@ const (
 	failedPath = "/login-failed"
 	// appConfirmPath is a route of the web client: there the person confirms that the desktop app may sign in.
 	appConfirmPath = "/app-sign-in"
-	// maxAppSessionBytes bounds the form with which the app exchanges its code.
+	// maxAppSessionBytes bounds the form with which the app exchanges its code, and the form of the confirmation.
 	maxAppSessionBytes = 4 << 10
 )
 
@@ -110,6 +113,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/register", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, h.registration.Offered()) })
 	mux.HandleFunc("GET "+CallbackPath, h.callback)
 	mux.HandleFunc("GET "+AppPath, h.appBegin)
+	mux.HandleFunc("POST "+AppConfirmPath, h.appConfirm)
 	mux.HandleFunc("POST "+AppSessionPath, h.appSession)
 }
 
@@ -359,10 +363,66 @@ func (h *Handlers) appBegin(w http.ResponseWriter, r *http.Request) {
 }
 
 // confirmApp leads the browser to the page of the web client where the person confirms that the desktop app may sign
-// in with this browser's session. Only a click there gives the app a code (POST /api/v1/session/app-codes, which
-// needs the origin and the CSRF header): a program that merely opens AppPath in the browser gets nothing.
+// in with this browser's session. Only the confirmation there gives the app a code (appConfirm): a program that merely
+// opens AppPath in the browser gets nothing.
 func (h *Handlers) confirmApp(w http.ResponseWriter, r *http.Request, app appRequest) {
 	h.redirect(w, r, appConfirmPath+"?"+url.Values{"challenge": {app.Challenge}, "state": {app.State}}.Encode())
+}
+
+// appConfirm gives the desktop app a sign-in from this browser's session, once the person has confirmed it on the page
+// of the web client (docs/specification.md 5.3). The page posts a form here as a navigation of the whole page, and the
+// answer leads the browser into the app with the code, as a link nacho://<host>/auth/app/session. The code never
+// reaches a script of the page: fetch sees only an opaque redirect, and a request that follows it fails at the scheme.
+// No script on the origin can so take a session elsewhere, which the cookie's HttpOnly keeps from it (4.2). The origin
+// keeps other sites out, and the account the page showed must still be the session's: otherwise the page asks again.
+func (h *Handlers) appConfirm(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	if !h.public.OriginAllowed(r.Header.Get("Origin")) {
+		apierror.Write(w, r, apierror.OriginRejected())
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxAppSessionBytes)
+	if err := r.ParseForm(); err != nil {
+		h.fail(w, r, reasonExpired)
+		return
+	}
+	app, ok := parseAppRequest(r.PostForm.Get("challenge"), r.PostForm.Get("state"))
+	if !ok {
+		h.fail(w, r, reasonExpired)
+		return
+	}
+	again := url.Values{"challenge": {app.Challenge}, "state": {app.State}}
+	browser, err := h.sessions.Authenticate(ctx, r)
+	if errors.Is(err, ErrNoSession) {
+		// Signed out since the page loaded: back to the page, which offers the sign-in and then asks once more. Not
+		// to AppPath, which would go on to the identity provider: the browser checks every redirect of a form
+		// against the CSP's form-action (web.go), which allows only this origin and nacho:, and would stop there.
+		h.redirect(w, r, appConfirmPath+"?"+again.Encode())
+		return
+	}
+	if err != nil {
+		slog.ErrorContext(ctx, "check session for the desktop app's sign-in", "requestId", httpx.RequestID(ctx), "error", err)
+		h.fail(w, r, reasonUnavailable)
+		return
+	}
+	if r.PostForm.Get("account") != browser.AccountID.String() {
+		again.Set("changed", "true")
+		h.redirect(w, r, appConfirmPath+"?"+again.Encode())
+		return
+	}
+	code, _, err := h.sessions.IssueAppCode(ctx, browser.SessionID, app.Challenge)
+	if err != nil {
+		slog.ErrorContext(ctx, "issue code of the desktop sign-in", "requestId", httpx.RequestID(ctx), "error", err)
+		h.fail(w, r, reasonUnavailable)
+		return
+	}
+	link := url.URL{
+		Scheme:   "nacho",
+		Host:     h.public.Host(),
+		Path:     AppSessionPath,
+		RawQuery: url.Values{"code": {code}, "state": {app.State}}.Encode(),
+	}
+	h.redirect(w, r, link.String())
 }
 
 // appSession is where the desktop app exchanges a code and its verifier for a session of its own. The app calls it

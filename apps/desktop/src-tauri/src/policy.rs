@@ -74,6 +74,16 @@ impl Policy {
         }
     }
 
+    /// Whether a window of the installation may save what it loads as a download: a file of the installation or of its
+    /// file host, or one the page made itself (lib/download.ts). Nothing from elsewhere lands in the downloads.
+    pub fn may_download(&self, url: &Url) -> bool {
+        match url.scheme() {
+            "https" => same_origin(&self.origin, url) || self.is_file(url),
+            "blob" => same_origin(&self.origin, url),
+            _ => false,
+        }
+    }
+
     fn is_file(&self, url: &Url) -> bool {
         self.file_origin.as_ref().is_some_and(|origin| same_origin(origin, url))
     }
@@ -123,6 +133,30 @@ mod tests {
         ] {
             assert_eq!(policy.decide(&url(address)), Decision::Load, "{address}");
         }
+    }
+
+    #[test]
+    fn only_files_of_the_installation_are_downloaded() {
+        let policy = policy();
+        for address in [
+            "https://chat.example.com/api/v1/spaces/1/export",
+            "https://files.example.com/nacho-files/abc?X-Amz-Signature=1",
+            "blob:https://chat.example.com/0b7c2f3e-3a3e-4d3c-9d76-6b1f1d3b9c11",
+        ] {
+            assert!(policy.may_download(&url(address)), "{address}");
+        }
+        for address in [
+            "https://evil.example/file.exe",
+            "https://chat.example.com:8443/file",
+            "http://chat.example.com/file",
+            "blob:https://evil.example/0b7c2f3e-3a3e-4d3c-9d76-6b1f1d3b9c11",
+            "data:application/octet-stream;base64,AAAA",
+            "file:///etc/passwd",
+        ] {
+            assert!(!policy.may_download(&url(address)), "{address}");
+        }
+        let without_files = Policy::new(url("https://chat.example.com"), None);
+        assert!(!without_files.may_download(&url("https://files.example.com/nacho-files/abc")));
     }
 
     #[test]

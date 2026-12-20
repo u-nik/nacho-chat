@@ -80,6 +80,29 @@ impl Shell {
         self.pending.as_mut()
     }
 
+    /// The installation of the sign-in a redemption belongs to, while the app still waits for that sign-in.
+    fn waiting_for(&mut self, exchange: &Exchange) -> Option<Url> {
+        self.pending().filter(|pending| pending.is(exchange)).map(|pending| pending.origin.clone())
+    }
+
+    /// Ends the wait with the redemption; false if the wait for its sign-in has ended otherwise meanwhile: cancelled,
+    /// the installation removed, another sign-in started.
+    fn finish(&mut self, exchange: &Exchange) -> bool {
+        if self.waiting_for(exchange).is_none() {
+            return false;
+        }
+        self.pending = None;
+        self.deferred = None;
+        true
+    }
+
+    /// The installation goes: a sign-in there ends with it.
+    fn end_sign_in_at(&mut self, origin: &Url) {
+        if self.pending.as_ref().is_some_and(|pending| &pending.origin == origin) {
+            self.pending = None;
+        }
+    }
+
     fn save(&self) {
         if let Err(error) = self.settings.save(&self.settings_path) {
             eprintln!("nacho: settings not saved: {error}");
@@ -118,6 +141,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         None => open_start(app),
     }
     Ok(())
+}
+
+/// Runs `work` outside the event handler that asks for it. Whatever may open a window goes through here from the
+/// handlers of the menu, the tray, links and a second start: WebView2 deadlocks when a window is created in a
+/// synchronous handler of the event loop.
+pub fn soon(app: &AppHandle, work: impl FnOnce(&AppHandle) + Send + 'static) {
+    let app = app.clone();
+    tauri::async_runtime::spawn(async move { work(&app) });
 }
 
 /// The main window, if there is one.
@@ -215,7 +246,6 @@ pub fn open_main(app: &AppHandle, origin: &Url, page: Option<Url>, show: bool) {
         // other web views, the bridge holds a lock (src/bridge.js).
         .background_throttling(BackgroundThrottlingPolicy::Disabled)
         .initialization_script(BRIDGE.replace("__NACHO_ORIGIN__", &origin_json))
-        .on_download(|_, _| true)
         .build();
     match window {
         Ok(window) => {
@@ -255,6 +285,7 @@ fn refresh_file_origin(app: &AppHandle, origin: Url) {
 fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let navigating = app.clone();
     let opening = app.clone();
+    let downloading = app.clone();
     WebviewWindowBuilder::new(app, label, WebviewUrl::External(url))
         .title("Nacho")
         .on_navigation(move |url| navigation(&navigating, url))
@@ -262,6 +293,7 @@ fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWi
             new_window(&opening, url);
             NewWindowResponse::Deny
         })
+        .on_download(move |_, event| may_download(&downloading, &event))
         .on_document_title_changed(|window, title| {
             let _ = window.set_title(if title.trim().is_empty() { "Nacho" } else { &title });
         })
@@ -269,6 +301,14 @@ fn window_builder<'a>(app: &'a AppHandle, label: &'a str, url: Url) -> WebviewWi
 
 fn policy(app: &AppHandle) -> Option<Policy> {
     lock(app).main.as_ref().map(|main| main.policy.clone())
+}
+
+/// Whether the web view saves a download; the answer counts only for its request (src/policy.rs, may_download).
+fn may_download(app: &AppHandle, event: &DownloadEvent<'_>) -> bool {
+    match event {
+        DownloadEvent::Requested { url, .. } => policy(app).is_some_and(|policy| policy.may_download(url)),
+        _ => true,
+    }
 }
 
 fn navigation(app: &AppHandle, url: &Url) -> bool {
@@ -336,6 +376,7 @@ fn open_viewer(app: &AppHandle, url: Url) {
     let shown = Arc::new(AtomicBool::new(false));
     let loaded = Arc::clone(&shown);
     let zoom = lock(app).settings.zoom;
+    let downloading = app.clone();
     let window = window_builder(app, &label, url)
         .inner_size(960.0, 720.0)
         .on_page_load(move |_, payload| {
@@ -343,11 +384,15 @@ fn open_viewer(app: &AppHandle, url: Url) {
                 loaded.store(true, Ordering::Relaxed);
             }
         })
+        // In place of the builder's: the same check, and a window that stood only for the download goes with it, done
+        // or refused.
         .on_download(move |webview, event| {
-            if matches!(event, DownloadEvent::Finished { .. }) && !shown.load(Ordering::Relaxed) {
+            let allowed = may_download(&downloading, &event);
+            let over = !allowed || matches!(event, DownloadEvent::Finished { .. });
+            if over && !shown.load(Ordering::Relaxed) {
                 let _ = webview.window().close();
             }
-            true
+            allowed
         })
         .build();
     match window {
@@ -545,18 +590,16 @@ pub fn follow(app: &AppHandle, link: &str) {
 async fn redeem(app: &AppHandle, exchange: Exchange) {
     let cookie = check::redeem(&exchange).await.and_then(|cookie| signin::session_cookie(&cookie, &exchange.url));
     // The person may have cancelled, or started another sign-in, in the meantime.
-    let Some(origin) =
-        lock(app).pending().filter(|pending| pending.is(&exchange)).map(|pending| pending.origin.clone())
-    else {
+    let Some(origin) = lock(app).waiting_for(&exchange) else {
         return;
     };
     let shows_origin = lock(app).main.as_ref().is_some_and(|main| main.origin == origin);
     let window = main_window(app).filter(|_| shows_origin);
     let taken = match (&window, cookie) {
         (Some(window), Some(cookie)) => take_session(window, &origin, cookie),
-        _ => false,
+        _ => None,
     };
-    let Some(window) = window.filter(|_| taken) else {
+    let (Some(window), Some((name, value))) = (window, taken) else {
         if let Some(pending) = lock(app).pending().filter(|pending| pending.is(&exchange)) {
             pending.failed = true;
         }
@@ -565,14 +608,11 @@ async fn redeem(app: &AppHandle, exchange: Exchange) {
         }
         return;
     };
-    {
-        // Taking the session waits for the main thread: the person may have cancelled meanwhile.
-        let mut shell = lock(app);
-        if !shell.pending().is_some_and(|pending| pending.is(&exchange)) {
-            return;
-        }
-        shell.pending = None;
-        shell.deferred = None;
+    // Taking the session waits for the main thread: the person may have cancelled meanwhile, removed the installation
+    // or started another sign-in. The session then leaves the web view again.
+    if !lock(app).finish(&exchange) {
+        drop_session(app, &origin, &name, &value);
+        return;
     }
     let _ = window.navigate(exchange.page);
     show_window(&window);
@@ -581,21 +621,45 @@ async fn redeem(app: &AppHandle, exchange: Exchange) {
     }
 }
 
-/// Puts the session cookie into the web view's store. Tauri only hands it over and reports nothing if the web view
-/// refuses it, so the app reads back what the web view would send to the installation: the question runs after the
-/// change on the same thread.
-fn take_session(window: &WebviewWindow, origin: &Url, cookie: Cookie<'static>) -> bool {
+/// Puts the session cookie into the web view's store; its name and value if the web view kept it. Tauri only hands it
+/// over and reports nothing if the web view refuses it, so the app reads back what the web view would send to the
+/// installation: the question runs after the change on the same thread.
+fn take_session(window: &WebviewWindow, origin: &Url, cookie: Cookie<'static>) -> Option<(String, String)> {
     let (name, value) = (cookie.name().to_owned(), cookie.value().to_owned());
     if let Err(error) = window.set_cookie(cookie) {
         eprintln!("nacho: session not taken over: {error}");
-        return false;
+        return None;
     }
     let taken = installation_cookies(window, origin)
         .is_ok_and(|cookies| cookies.iter().any(|cookie| cookie.name() == name && cookie.value() == value));
     if !taken {
         eprintln!("nacho: the web view did not keep the session");
+        return None;
     }
-    taken
+    Some((name, value))
+}
+
+/// Takes a session out of the web view again whose sign-in ended while the web view took it over. By its value: the
+/// session of a later sign-in stays.
+fn drop_session(app: &AppHandle, origin: &Url, name: &str, value: &str) {
+    let Some(window) = cookie_window(app) else {
+        eprintln!("nacho: the session of an ended sign-in at {origin} stays in the web view");
+        return;
+    };
+    match installation_cookies(&window, origin) {
+        Ok(cookies) => {
+            for cookie in cookies.into_iter().filter(|cookie| cookie.name() == name && cookie.value() == value) {
+                let _ = window.delete_cookie(cookie);
+            }
+        }
+        Err(error) => eprintln!("nacho: the session of an ended sign-in at {origin} stays in the web view: {error}"),
+    }
+}
+
+/// A window to reach the web views' common cookie store through: the first-run screen, or the main window. Not one
+/// being destroyed: it answers no question about cookies.
+fn cookie_window(app: &AppHandle) -> Option<WebviewWindow> {
+    app.get_webview_window(START).or_else(|| main_window(app))
 }
 
 /// The cookies the web view sends to an installation. wry on macOS compares the domain name of the address and finds
@@ -792,15 +856,25 @@ pub fn start_state(app: &AppHandle) -> StartState {
     }
 }
 
-/// Remembers a checked installation and opens it.
-pub fn add(app: &AppHandle, origin: &Url, file_origin: Option<&Url>) {
+/// Whether the app knows another installation on the host of `origin`, under another port: the web views keep cookies
+/// by host, and the two would overwrite each other's sign-in (docs/specification.md 3.16).
+pub fn shares_host(app: &AppHandle, origin: &Url) -> bool {
+    lock(app).settings.other_on_host(origin).is_some()
+}
+
+/// Remembers a checked installation and opens it; false for one on the host of another (shares_host).
+pub fn add(app: &AppHandle, origin: &Url, file_origin: Option<&Url>) -> bool {
     {
         let mut shell = lock(app);
+        if shell.settings.other_on_host(origin).is_some() {
+            return false;
+        }
         shell.settings.remember(Installation::new(origin, file_origin));
         shell.offered = None;
         shell.save();
     }
     open_main(app, origin, None, true);
+    true
 }
 
 /// Opens a known installation from the first-run screen.
@@ -811,35 +885,56 @@ pub fn open(app: &AppHandle, origin: &Url) {
 }
 
 /// Forgets an installation and the app's sign-in there: its window closes, and its cookies leave the web view's store,
-/// so that whoever adds it again signs in anew. Not on the main thread (src/commands.rs): the cookie store of WebView2
-/// would block it.
-pub fn forget(app: &AppHandle, origin: &Url) {
+/// so that whoever adds it again signs in anew. If the cookies stay, so does the installation, and the first-run screen
+/// says so (src/start.js). Not on the main thread (src/commands.rs): the cookie store of WebView2 would block it.
+pub fn forget(app: &AppHandle, origin: &Url) -> bool {
     let shown = {
         let mut shell = lock(app);
-        shell.settings.forget(origin);
-        shell.save();
-        if shell.pending.as_ref().is_some_and(|pending| &pending.origin == origin) {
-            shell.pending = None;
-        }
+        // A sign-in that would put a session back ends first.
+        shell.end_sign_in_at(origin);
         shell.main.as_ref().is_some_and(|main| &main.origin == origin)
     };
-    // Before the window closes, and through one that stays: a window being destroyed answers no question about cookies.
-    if let Some(window) = app.get_webview_window(START).or_else(|| app.webview_windows().into_values().next()) {
-        match installation_cookies(&window, origin) {
-            Ok(cookies) => {
-                for cookie in cookies {
-                    let _ = window.delete_cookie(cookie);
-                }
-                // Tauri only hands the deletions over, as in `take_session`; the question runs after them.
-                if installation_cookies(&window, origin).is_ok_and(|left| !left.is_empty()) {
-                    eprintln!("nacho: cookies of {origin} stay in the web view");
-                }
-            }
-            Err(error) => eprintln!("nacho: the sign-in at {origin} stays: {error}"),
-        }
-    }
+    // The window goes first, so that its page renews no session meanwhile.
     if shown {
         close_main(app);
+    }
+    if !clear_cookies(app, origin) {
+        return false;
+    }
+    let mut shell = lock(app);
+    shell.settings.forget(origin);
+    shell.save();
+    true
+}
+
+/// Deletes the cookies of an installation through the first-run screen, which stays; true if none are left.
+fn clear_cookies(app: &AppHandle, origin: &Url) -> bool {
+    let Some(window) = app.get_webview_window(START) else {
+        return false;
+    };
+    let cookies = match installation_cookies(&window, origin) {
+        Ok(cookies) => cookies,
+        Err(error) => {
+            eprintln!("nacho: the sign-in at {origin} stays: {error}");
+            return false;
+        }
+    };
+    for cookie in cookies {
+        if let Err(error) = window.delete_cookie(cookie) {
+            eprintln!("nacho: a cookie of {origin} stays: {error}");
+        }
+    }
+    // Tauri only hands the deletions over, as in `take_session`; the question runs after them.
+    match installation_cookies(&window, origin) {
+        Ok(left) if left.is_empty() => true,
+        Ok(_) => {
+            eprintln!("nacho: cookies of {origin} stay in the web view");
+            false
+        }
+        Err(error) => {
+            eprintln!("nacho: the sign-in at {origin} stays: {error}");
+            false
+        }
     }
 }
 
@@ -870,5 +965,67 @@ mod tests {
     #[test]
     fn the_bridge_names_the_installation() {
         assert!(BRIDGE.contains("const origin = __NACHO_ORIGIN__;"));
+    }
+
+    fn shell() -> Shell {
+        Shell {
+            settings: Settings::default(),
+            settings_path: PathBuf::new(),
+            main: None,
+            pending: None,
+            deferred: None,
+            offered: None,
+            windows: 0,
+        }
+    }
+
+    fn origin() -> Url {
+        Url::parse("https://chat.example.com").unwrap()
+    }
+
+    #[test]
+    fn a_sign_in_whose_hour_ran_out_waits_for_the_next_opening() {
+        let mut shell = shell();
+        // A clock that started less than an hour ago has no such past.
+        let Some(past) = Instant::now().checked_sub(signin::PENDING_LIFETIME) else {
+            return;
+        };
+        shell.pending = Some(PendingSignIn::started_at(origin(), true, "/s/acme", past).0);
+        assert!(shell.pending().is_none());
+        assert_eq!(shell.deferred, Some((true, "/s/acme".to_owned())));
+
+        shell.deferred = None;
+        shell.pending = Some(PendingSignIn::started_at(origin(), false, "/", Instant::now()).0);
+        assert!(shell.pending().is_some());
+        assert_eq!(shell.deferred, None);
+    }
+
+    #[test]
+    fn a_redemption_counts_only_while_its_sign_in_waits() {
+        let (sign_in, exchange) = PendingSignIn::started_at(origin(), false, "/", Instant::now());
+        let mut shell = shell();
+        shell.pending = Some(sign_in.clone());
+        shell.deferred = Some((false, "/".to_owned()));
+        assert_eq!(shell.waiting_for(&exchange), Some(origin()));
+        assert!(shell.finish(&exchange));
+        assert!(shell.pending.is_none());
+        assert_eq!(shell.deferred, None);
+        // Once only.
+        assert!(!shell.finish(&exchange));
+
+        // Cancelled.
+        shell.pending = None;
+        assert!(!shell.finish(&exchange));
+        // The installation removed: a sign-in at another stays.
+        shell.pending = Some(sign_in.clone());
+        shell.end_sign_in_at(&Url::parse("https://other.example.com").unwrap());
+        assert!(shell.pending.is_some());
+        shell.end_sign_in_at(&origin());
+        assert!(!shell.finish(&exchange));
+        // Another sign-in started meanwhile.
+        shell.pending = Some(PendingSignIn::started_at(origin(), false, "/", Instant::now()).0);
+        assert_eq!(shell.waiting_for(&exchange), None);
+        assert!(!shell.finish(&exchange));
+        assert!(shell.pending.is_some());
     }
 }

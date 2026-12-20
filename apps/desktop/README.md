@@ -63,3 +63,10 @@ macOS, Windows and Linux:
    login" starts the app hidden at the next login, "Switch installation" shows the list.
 7. A misspelled word in the composer is marked, in the language of the system.
 8. Signing out in the app ends the session in the browser it came from, and the other way round.
+9. Remove the installation on the first-run screen and add it again: the app asks for the sign-in anew. A second
+   installation on the same host under another port is refused.
+10. On Windows: the session cookie `__Host-nacho-session`, which the app gives an explicit `Domain` (the installation's
+    host, `src-tauri/src/signin.rs`), stays with that host and does not reach its subdomains. Chromium refuses a
+    `__Host-` cookie with a `Domain` from a server; whether WebView2 keeps it from the app as a host-only cookie is not
+    documented. The read-back after the sign-in catches a refusal, not a cookie widened to subdomains: check it in the
+    web view's developer tools (Application, Cookies) with an installation that has a subdomain.

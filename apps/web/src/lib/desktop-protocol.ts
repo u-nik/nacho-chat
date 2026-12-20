@@ -74,27 +74,13 @@ export function parseDesktopRequest(data: unknown): DesktopRequest | null {
   return null;
 }
 
-// The scheme under which the desktop app opens links (`nacho://<host>/<path>` stands for `https://<host>/<path>`).
-export const APP_SCHEME = "nacho";
-
 // What the app sends along with its sign-in (docs/specification.md 5.3): the challenge of PKCE (S256, RFC 7636: the
 // hash of its verifier as 43 characters of base64url) and its state (at least 128 random bits as URL-safe text). The same
 // rules as in apps/server/internal/auth/apps.go.
 const CHALLENGE = /^[A-Za-z0-9_-]{43}$/;
 const STATE = /^[A-Za-z0-9_-]{22,128}$/;
-// The server's code: URL-safe text. Its length is the server's business, which checks the code when the app redeems it.
-const CODE = /^[A-Za-z0-9_-]{16,256}$/;
 
 // Whether the confirmation page holds a sign-in that the app can have started.
 export function isAppSignIn(challenge: string, state: string): boolean {
   return CHALLENGE.test(challenge) && STATE.test(state);
-}
-
-// The link that hands the app the code that the person confirmed in the browser: the address of the exchange without
-// the verifier, which only the app knows. null for what the server cannot have issued.
-export function appSignInLink(host: string, code: string, state: string): string | null {
-  if (host === "" || !CODE.test(code) || !STATE.test(state)) {
-    return null;
-  }
-  return `${APP_SCHEME}://${host}/auth/app/session?${new URLSearchParams({ code, state })}`;
 }

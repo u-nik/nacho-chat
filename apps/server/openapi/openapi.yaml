@@ -846,38 +846,6 @@ paths:
                 type: string
         default:
           $ref: "#/components/responses/Error"
-  /api/v1/session/app-codes:
-    post:
-      operationId: createAppCode
-      x-token: forbidden
-      security:
-        - session: []
-      x-stability: internal
-      tags: [session]
-      summary: Hand the desktop app a sign-in
-      description: |
-        The page on which the person confirms that the desktop app may sign in calls this after their click
-        (docs/specification.md 5.3). The code gives the app a session of its own on the same sign-in at Keycloak as
-        this one: the app exchanges it, together with the verifier whose SHA-256 is `challenge`, at
-        `POST /auth/app/session`, which is not part of this API. It holds once and until `expiresAt`, two minutes. A
-        session has one code at a time; a new one replaces the one before.
-      x-guest: allowed
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, forbidden, internal]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/AppCodeCreate"
-      responses:
-        "200":
-          description: The code; it is never shown again
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/AppCode"
-        default:
-          $ref: "#/components/responses/Error"
   /api/v1/session/push-subscription:
     put:
       operationId: putPushSubscription
@@ -6388,24 +6356,6 @@ components:
           description: |
             The public key (VAPID, P-256, uncompressed, base64url) with which a browser registers with the
             push service; `null` if the environment offers no Web Push.
-    AppCodeCreate:
-      type: object
-      required: [challenge]
-      properties:
-        challenge:
-          type: string
-          description: The SHA-256 of the app's verifier, as unpadded base64url (43 characters).
-          minLength: 43
-          maxLength: 43
-    AppCode:
-      type: object
-      required: [code, expiresAt]
-      properties:
-        code:
-          type: string
-        expiresAt:
-          type: string
-          format: date-time
     PushSubscriptionUpdate:
       type: object
       required: [endpoint]

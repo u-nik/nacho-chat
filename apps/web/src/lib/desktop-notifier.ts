@@ -25,6 +25,11 @@ export async function announceInDesktopApp(queryClient: QueryClient, event: Noti
   if (!notice.show) {
     return;
   }
+  // The session has ended while the page asked: the account left the cache with it (lib/queries/session.ts,
+  // forgetSession), and nothing of the account is shown any more.
+  if (queryClient.getQueryData(accountQueries.current().queryKey) === undefined) {
+    return;
+  }
   const locale = "data" in account ? account.data.locale : known?.locale;
   const texts = messagesFor(locale).notify.desktop;
   const shown = await showDesktopNotification({

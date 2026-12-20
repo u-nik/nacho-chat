@@ -19,10 +19,19 @@ pub async fn start_add(app: AppHandle, address: String) -> Result<(), String> {
         AddressError::Invalid => "invalid".to_owned(),
         AddressError::NotHttps => "not-https".to_owned(),
     })?;
+    // Before the check, and once more with the answer: the person may have added another one meanwhile.
+    if shell::shares_host(&app, &origin) {
+        return Err(SAME_HOST.to_owned());
+    }
     let file_origin = check::check(&origin).await.map_err(|error| error.code().to_owned())?;
-    shell::add(&app, &origin, file_origin.as_ref());
+    if !shell::add(&app, &origin, file_origin.as_ref()) {
+        return Err(SAME_HOST.to_owned());
+    }
     Ok(())
 }
+
+/// The app knows an installation on the same host under another port (src/shell.rs, shares_host).
+const SAME_HOST: &str = "same-host";
 
 #[tauri::command]
 pub async fn start_open(app: AppHandle, origin: String) {
@@ -31,10 +40,12 @@ pub async fn start_open(app: AppHandle, origin: String) {
     }
 }
 
+/// Removes an installation; the error "forget-failed" if its sign-in stays in the web view, and with it the installation.
 #[tauri::command]
-pub async fn start_forget(app: AppHandle, origin: String) {
-    if let Ok(origin) = address::origin_of(&origin) {
-        shell::forget(&app, &origin);
+pub async fn start_forget(app: AppHandle, origin: String) -> Result<(), String> {
+    match address::origin_of(&origin) {
+        Ok(origin) if !shell::forget(&app, &origin) => Err("forget-failed".to_owned()),
+        _ => Ok(()),
     }
 }
 
@@ -44,7 +55,7 @@ pub async fn start_cancel(app: AppHandle) {
 }
 
 #[tauri::command]
-pub fn start_browser(app: AppHandle) {
+pub async fn start_browser(app: AppHandle) {
     shell::retry_sign_in(&app);
 }
 
