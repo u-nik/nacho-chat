@@ -2160,6 +2160,10 @@ Added with v0.51 (buttons, 3.7): choosing a button locks only its message, as a 
 | `account_credentials` | Per account with a password: its Argon2id hash with the parameters, failed attempts in a row, the end of a lockout, when it changed (5.3, since v0.72) |
 | `account_identities` | Which account an identity provider signs in: provider and subject, one per provider and account (5.3, since v0.72) |
 | `email_links` | The links in emails: the hash of the secret, which `worker` sets when it sends the email, purpose, account (none when registering), the address it goes to and the language of the email, 30 minutes of validity; one per purpose and account, or per address when registering (5.3, since v0.72) |
+| `captcha_solutions` | Solved challenges of the captcha until they expire, so that a solution counts once per installation (5.3, since v0.73) |
+| `email_sends` | Per address, as a hash, how many emails of the sign-in went out in the current hour (5.3, since v0.73) |
+| `account_totp` | Per account with one-time codes: the secret, sealed with the application's keys, the last step taken and since when (5.3, since v0.73) |
+| `account_recovery_codes` | The hashes of an account's recovery codes, over the account and the code (5.3, since v0.73) |
 | `app_sign_in_codes` | The code with which a session hands a copy of itself to the desktop client: its hash, the session, the app's challenge, two minutes of validity; at most one per session (5.3, since v0.67) |
 | `spaces` | Slug, name, icon as an emoji and the image's identifier, settings (since v0.31 the switch for link previews, since v0.64 who may add emoji), search language, plan, file quota, field for the SSO organization, version, time and grace period of a deletion |
 | `space_icons` | At most one image per Space as its icon, like `account_avatars` (proposed, M4) |
@@ -2535,7 +2539,14 @@ Jobs since v0.47 (proposed; each reads one Space and writes the other, one trans
 | `shared_return` | an account that has a stand-in in a Space comes back to it under its former member ID, or joins it with stand-ins from several Spaces | Put the member into the channels the Space shared with the stand-in's Space, in the stand-in's place, and have the other Space's copy let go of them (`shared_leave`); the stand-in stays the author of what it wrote |
 | `shared_leave` | an account that had a stand-in in a Space joins it itself, `shared_return` puts a member in a stand-in's place, or `shared_members` finds a person of both Spaces | Take the person out of the side of a shared conversation they no longer take part through: the other Space's copy where this Space shared the channel, this Space's copy otherwise; a copy left empty goes like every empty private channel |
 
-**Backlog** (proposed, M4). Every `worker` pod reports as `nacho_jobs_waiting` how many jobs are ready and waiting for a worker, per queue (`default`, `images`, `digests`, `push`, since M5 `scans`, since v0.31 `previews`, since v0.43 `workflows`, since v0.45 `webhooks`, since v0.51 `buttons`, since v0.52 `triggers`, since v0.57 `workflow_requests`). What is running and what is waiting for its scheduled time or its next attempt does not count. The role scales by this (7.1).
+Jobs of the built-in sign-in (since v0.73, 5.3), in a queue of their own (`sign_in`), which pods of the previous release do not work:
+
+| Job | When | Task |
+|---|---|---|
+| `sign_in_link` | a registration, a request for a new password | Make the link's 32 random bytes, store their hash with the request and send the email with the link. The job carries only the request's ID; a request that was replaced, used or ran out meanwhile sends nothing |
+| `sign_in_notice` | a registration for an address that has an account, a new password | Send the notice to the account's address, in its language |
+
+**Backlog** (proposed, M4). Every `worker` pod reports as `nacho_jobs_waiting` how many jobs are ready and waiting for a worker, per queue (`default`, `images`, `digests`, `push`, since M5 `scans`, since v0.31 `previews`, since v0.43 `workflows`, since v0.45 `webhooks`, since v0.51 `buttons`, since v0.52 `triggers`, since v0.57 `workflow_requests`, since v0.73 `sign_in`). What is running and what is waiting for its scheduled time or its next attempt does not count. The role scales by this (7.1).
 
 - The pod counts when its metrics are scraped, with a timeout of two seconds and up to at most 10,000 per queue: from there on the number means "at least", and counting stays cheap no matter how far behind a queue is.
 - Every pod counts the whole queue, so all of them report the same. Whoever reads the metric takes the highest value of the pods per queue, never their sum.
