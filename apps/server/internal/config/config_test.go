@@ -513,11 +513,18 @@ func TestPlatformAdmins(t *testing.T) {
 	if !cfg.Installation.PlatformAdmins.Includes("ADA@example.com") {
 		t.Error("an address in another case is not included")
 	}
+	// An entry that repeats another in another case counts once, as the chart's schema lets it through.
+	setAPIEnv(t, map[string]string{"NACHO_PLATFORM_ADMINS": "ada@example.com,ADA@example.com"})
+	if cfg, err := LoadAPI(); err != nil || !slices.Equal(cfg.Installation.PlatformAdmins, installation.PlatformAdmins{"ada@example.com"}) {
+		t.Errorf("a repeat in another case: %v, %v", cfg.Installation.PlatformAdmins, err)
+	}
 	for value, entry := range map[string]string{
 		"ada@example.com,":                     "entry 2",
 		"Ada <ada@example.com>":                "entry 1",
-		"ada@example.com,ADA@example.com":      "entry 2",
 		"example.com":                          "entry 1",
+		"ada@example":                          "entry 1",
+		"ada@example..com":                     "entry 1",
+		"ada@example.com.":                     "entry 1",
 		"ada@example.com,bob@example.com,nope": "entry 3",
 	} {
 		setAPIEnv(t, map[string]string{"NACHO_PLATFORM_ADMINS": value})

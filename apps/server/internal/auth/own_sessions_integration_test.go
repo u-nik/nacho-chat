@@ -4,7 +4,10 @@ package auth_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,20 +198,72 @@ func TestAnAddressBelongsToOneAccount(t *testing.T) {
 	}
 }
 
-// The copy of the address follows Keycloak, but not onto an address another account carries: the renewal goes on, and
-// the copy stays until whoever runs the installation settles it.
-func TestTheCopyOfTheAddressDoesNotTakeAnotherAccountsAddress(t *testing.T) {
+// The copy of the address follows Keycloak. An account whose copy still carries an address that Keycloak now confirms
+// for somebody else gives it up and carries none until Keycloak tells it its own: at a sign-in, at a renewal.
+func TestAnAddressGoesToTheAccountKeycloakConfirmsItFor(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.start(t, authtest.Tokens("kc-a", "taken@example.com", "refresh-a"))
-	token, identity := f.start(t, expired("kc-b", "mine@example.com", "refresh-b"))
+	_, stale := f.start(t, authtest.Tokens("kc-stale", "moved@example.com", "refresh-stale"))
+
+	// Somebody else has the address at Keycloak now and signs in for the first time.
+	_, newcomer := f.start(t, authtest.Tokens("kc-new", "Moved@example.com", "refresh-new"))
+	if email := f.email(t, newcomer.AccountID); email != "Moved@example.com" {
+		t.Errorf("the newcomer's address %q", email)
+	}
+	if email := f.email(t, stale.AccountID); email != "" {
+		t.Errorf("the stale copy still carries %q", email)
+	}
+
+	// The same at a renewal: the newcomer's copy moves on, a third account takes the old address.
+	_, third := f.start(t, authtest.Tokens("kc-third", "third@example.com", "refresh-third"))
+	token, renewed := f.start(t, expired("kc-renew", "renew@example.com", "refresh-renew"))
 	f.idp.SetOnRefresh(func(string) (auth.Tokens, error) {
-		return authtest.Tokens("kc-b", "Taken@example.com", "refresh-b2"), nil
+		return authtest.Tokens("kc-renew", "THIRD@example.com", "refresh-renew-2"), nil
 	})
 	if _, err := f.manager.Authenticate(ctx, requestWith(token)); err != nil {
-		t.Fatalf("renewal with another account's address: %v", err)
+		t.Fatalf("renewal onto another account's address: %v", err)
 	}
-	if email := f.email(t, identity.AccountID); email != "mine@example.com" {
-		t.Errorf("address %q, want the old copy", email)
+	if email := f.email(t, renewed.AccountID); email != "THIRD@example.com" {
+		t.Errorf("renewed copy %q", email)
+	}
+	if email := f.email(t, third.AccountID); email != "" {
+		t.Errorf("the third account still carries %q", email)
+	}
+}
+
+// The desktop app's copy of a session of Nacho's own keeps the start of the sign-in: copying again and again does not
+// carry it past 90 days (docs/specification.md 5.3).
+func TestACopyForTheDesktopAppKeepsTheStartOfTheSignIn(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	start := time.Now().Add(-89 * 24 * time.Hour).Truncate(time.Second)
+	_, sessionID := f.ownSession(t, f.account(t, "app@example.com"), start, time.Now().Add(time.Hour))
+	verifier := strings.Repeat("v", 43)
+	sum := sha256.Sum256([]byte(verifier))
+	code, _, err := f.manager.IssueAppCode(ctx, sessionID, base64.RawURLEncoding.EncodeToString(sum[:]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	copied, err := f.manager.StartFromAppCode(ctx, code, verifier)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, _ := secret.HashToken(copied)
+	var created time.Time
+	if err := f.db.Pool.QueryRow(ctx, "select created_at from sessions where token_hash = $1", hash).Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	if !created.Equal(start) {
+		t.Errorf("the copy began %v, want the sign-in's start %v", created, start)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(copied)); err != nil {
+		t.Fatal(err)
+	}
+	var end time.Time
+	if err := f.db.Pool.QueryRow(ctx, "select expires_at from sessions where token_hash = $1", hash).Scan(&end); err != nil {
+		t.Fatal(err)
+	}
+	if !near(end, start.Add(90*24*time.Hour)) {
+		t.Errorf("the copy ends %v, want 90 days after the sign-in", end)
 	}
 }

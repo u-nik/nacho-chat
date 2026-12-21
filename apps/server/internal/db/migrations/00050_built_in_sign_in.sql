@@ -16,7 +16,8 @@ alter table accounts add column email_confirmed_at timestamptz not null default 
 -- One account per address (decision 4), without regard to case, among the accounts that are not deleted. Until now
 -- the address was a copy of Keycloak's that could lag behind, so that two accounts could carry one address. Whoever
 -- runs the installation settles such a pair by hand (docs/operations.md, "Two accounts with one address"); the
--- message names the accounts by their ID, not by the address.
+-- message names the accounts by their ID, not by the address. An account whose copy gave the address up to another one
+-- (auth.Manager while Keycloak runs) carries none until Keycloak tells it its own: an empty address counts for nobody.
 -- +goose StatementBegin
 do $$
 declare
@@ -27,7 +28,8 @@ begin
     from (select a.id, count(*) over (partition by lower(a.email)) as carriers,
                  dense_rank() over (order by lower(a.email)) as address
           from accounts a
-          where a.deleted_at is null) carried
+          where a.deleted_at is null
+            and a.email <> '') carried
     where carriers > 1
     group by address
     order by address
@@ -37,7 +39,7 @@ begin
     end if;
 end $$;
 -- +goose StatementEnd
-create unique index accounts_email_key on accounts (lower(email)) where deleted_at is null;
+create unique index accounts_email_key on accounts (lower(email)) where deleted_at is null and email <> '';
 
 -- The password of an account and its guard against guessing: failed attempts in a row and the end of the lockout
 -- (specification 5.3). password_hash is a PHC string, $argon2id$v=19$m=…,t=…,p=…$salt$hash, with the parameters it

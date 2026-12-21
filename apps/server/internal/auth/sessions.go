@@ -295,8 +295,13 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("store renewed session: %w", err)
 	}
-	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified.
+	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified. Another account
+	// whose copy still carries it gives it up first: an address belongs to one account.
 	if tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
+		err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
+		if err != nil {
+			return false, fmt.Errorf("release e-mail address: %w", err)
+		}
 		err = queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: row.AccountID, Email: tokens.Email})
 		if err != nil {
 			return false, fmt.Errorf("store e-mail address: %w", err)
@@ -332,6 +337,11 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
+	// Keycloak has confirmed the address for this person: an account whose copy still carries it gives it up.
+	err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
+	if err != nil {
+		return "", fmt.Errorf("release e-mail address: %w", err)
+	}
 	// UpsertAccount returns the id of the account that existed already, if one did, and none for an
 	// account that is being deleted.
 	accountID, err = queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{

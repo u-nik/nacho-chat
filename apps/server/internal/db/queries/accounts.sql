@@ -47,19 +47,27 @@ returning id, email, name, locale, version, created_at, notify_browser, notify_p
           emoji_skin_tone, notify_sound, color_scheme;
 
 -- name: UpdateAccountEmail :exec
--- The copy of the address follows Keycloak, unless another account carries the address already: an address belongs to
--- one account (accounts_email_key), and the copy then stays as it was until that is settled.
-update accounts a
+-- The copy of the address follows Keycloak. Before, ReleaseEmailOfOthers takes it from another account whose copy
+-- still carries it: an address belongs to one account (accounts_email_key).
+update accounts
 set email      = @email,
-    version    = a.version + 1,
+    version    = version + 1,
     updated_at = now()
-where a.id = @id
-  and a.email is distinct from @email
-  and not exists (select 1
-                  from accounts other
-                  where lower(other.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
-                    and other.deleted_at is null
-                    and other.id <> a.id);
+where id = @id
+  and email is distinct from @email;
+
+-- name: ReleaseEmailOfOthers :exec
+-- Keycloak has confirmed the address for the person behind keycloak_id: another account whose copy still carries it,
+-- one whose person changed the address at Keycloak or was deleted there, gives it up and carries none until Keycloak
+-- tells it its own (specification 5.3). Only while Keycloak runs.
+update accounts
+set email      = '',
+    version    = version + 1,
+    updated_at = now()
+where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+  and email <> ''
+  and deleted_at is null
+  and keycloak_id <> @keycloak_id;
 
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);

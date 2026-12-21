@@ -48,9 +48,9 @@ func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) er
 
 const createSessionFrom = `-- name: CreateSessionFrom :one
 insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                                 identity_provider, keycloak_session_id, platform_admin)
+                                 identity_provider, keycloak_session_id, platform_admin, created_at)
 select $1, $2, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
-       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin
+       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin, origin.created_at
 from sessions origin
 join accounts account on account.id = origin.account_id
 where origin.id = $3
@@ -68,6 +68,8 @@ type CreateSessionFromParams struct {
 
 // The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
 // there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+// It keeps the start of the session it copies: a session of Nacho's own ends 90 days after the sign-in, however
+// often it is copied (specification 5.3).
 // Waits for a deletion of the account that is under way, which then ends this session with the others, and for
 // an end of the session at Keycloak (EndByProvider), after which there is nothing left to copy. One that begins
 // later waits for this copy and ends it too. The account first, then the session: the order in which the

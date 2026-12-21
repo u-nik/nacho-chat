@@ -1277,7 +1277,7 @@
       "items": {
         "type": "string",
         "maxLength": 255,
-        "pattern": "^[^\\s@,<>\"]+@[^\\s@,<>\"]+\\.[^\\s@,<>\"]+$"
+        "pattern": "^[^\\s@,<>\"]+@[^\\s@,<>\".]+(\\.[^\\s@,<>\".]+)+$"
       },
       "uniqueItems": true,
       "maxItems": 100
