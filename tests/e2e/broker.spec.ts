@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expectShell, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { builtInSignIn } from "./support/sign-in.ts";
 import {
   confirmAddress,
   expectAccountExists,
@@ -25,6 +26,9 @@ import {
 test.describe.configure({ mode: "serial" });
 // Whoever starts Playwright without the task has no access; `task test:e2e` passes it through and aborts without it.
 test.skip(!adminAccess, "no access to the Keycloak Admin API");
+// Where the installation signs people in itself there is no realm to broker into; phase 4 of #155 brings providers
+// over OpenID Connect, and with them this test against a Keycloak as a provider (docs/specification.md 5.3).
+test.skip(builtInSignIn, "no Keycloak signs people in");
 
 // The names are fixed before anything is created: this way `afterAll` also cleans up what a failed setup leaves
 // behind.

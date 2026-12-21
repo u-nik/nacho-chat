@@ -46,7 +46,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
 // The public channels of a space, the person's own conversations there, and a single conversation.

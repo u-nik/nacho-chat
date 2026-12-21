@@ -12,7 +12,7 @@ import {
 } from "./support/app.ts";
 import { createChannel, messageAt, openMessageMenu, postMessages, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 /** A day in the calendar of the browser, as a date field takes it; the browser runs in the time zone of the tests. */
 function day(offset: number): string {

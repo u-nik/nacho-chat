@@ -316,6 +316,21 @@ func (e ButtonStyle) Valid() bool {
 	}
 }
 
+// Defines values for CaptchaChallengeParametersAlgorithm.
+const (
+	CaptchaPBKDF2SHA256 CaptchaChallengeParametersAlgorithm = "PBKDF2/SHA-256"
+)
+
+// Valid indicates whether the value is a known member of the CaptchaChallengeParametersAlgorithm enum.
+func (e CaptchaChallengeParametersAlgorithm) Valid() bool {
+	switch e {
+	case CaptchaPBKDF2SHA256:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChannelGroupsChangedEventType.
 const (
 	ChannelGroupsChanged ChannelGroupsChangedEventType = "channel-groups.changed"
@@ -1360,6 +1375,24 @@ func (e SidebarSectionName) Valid() bool {
 	case Channels:
 		return true
 	case Directs:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SignInOutcomeNext.
+const (
+	SignInCode SignInOutcomeNext = "code"
+	SignInDone SignInOutcomeNext = "done"
+)
+
+// Valid indicates whether the value is a known member of the SignInOutcomeNext enum.
+func (e SignInOutcomeNext) Valid() bool {
+	switch e {
+	case SignInCode:
+		return true
+	case SignInDone:
 		return true
 	default:
 		return false
@@ -2455,6 +2488,30 @@ type BotUpdate struct {
 
 // ButtonStyle How a button looks; `plain` unless set.
 type ButtonStyle string
+
+// CaptchaChallenge A challenge of ALTCHA as its widget reads it (specification 5.3).
+type CaptchaChallenge struct {
+	Parameters struct {
+		Algorithm CaptchaChallengeParametersAlgorithm `json:"algorithm"`
+
+		// Cost Rounds of PBKDF2 per attempt.
+		Cost int `json:"cost"`
+
+		// ExpiresAt Seconds since 1970.
+		ExpiresAt int64 `json:"expiresAt"`
+		KeyLength int   `json:"keyLength"`
+
+		// KeyPrefix The start of the key, in hex, that the browser looks for.
+		KeyPrefix    string `json:"keyPrefix"`
+		KeySignature string `json:"keySignature"`
+		Nonce        string `json:"nonce"`
+		Salt         string `json:"salt"`
+	} `json:"parameters"`
+	Signature string `json:"signature"`
+}
+
+// CaptchaChallengeParametersAlgorithm defines model for CaptchaChallenge.Parameters.Algorithm.
+type CaptchaChallengeParametersAlgorithm string
 
 // ChannelCreate defines model for ChannelCreate.
 type ChannelCreate struct {
@@ -4756,6 +4813,29 @@ type OwnedSpace struct {
 	Slug string             `json:"slug"`
 }
 
+// PasswordRequest defines model for PasswordRequest.
+type PasswordRequest struct {
+	Password string `json:"password"`
+
+	// Token The secret from the fragment of the link.
+	Token string `json:"token"`
+}
+
+// PasswordResetRequest defines model for PasswordResetRequest.
+type PasswordResetRequest struct {
+	Email string `json:"email"`
+}
+
+// PasswordSet defines model for PasswordSet.
+type PasswordSet struct {
+	// ReturnTo Where to go once signed in, from the registration in this browser; missing without one.
+	ReturnTo *string `json:"returnTo,omitempty"`
+
+	// SignedIn The link signed in and set the session cookie (registering, a password for an account somebody else
+	// created). After a reset it is false: every session ended, and the person signs in anew.
+	SignedIn bool `json:"signedIn"`
+}
+
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
 // has now.
@@ -4909,6 +4989,18 @@ type ReadStateEventType string
 type ReadStateUpdate struct {
 	// LastReadSeq At most `lastSeq` of the conversation.
 	LastReadSeq int64 `json:"lastReadSeq"`
+}
+
+// RegistrationRequest defines model for RegistrationRequest.
+type RegistrationRequest struct {
+	// Captcha What the widget of the captcha put into the form; empty where the installation has no captcha.
+	Captcha string `json:"captcha"`
+	Email   string `json:"email"`
+
+	// ReturnTo The page of the application that wanted the registration, a path such as an invitation's. The answer keeps
+	// it in the cookie `__Host-nacho-return` for an hour, and `createPassword` leads there once the link has
+	// signed in, in the same browser.
+	ReturnTo *string `json:"returnTo,omitempty"`
 }
 
 // ResyncEvent The connection may have missed events: the whole `realtime` pod, for example after an interruption of
@@ -5181,6 +5273,27 @@ type SidebarSectionName string
 // SidebarSectionUpdate defines model for SidebarSectionUpdate.
 type SidebarSectionUpdate struct {
 	Collapsed *bool `json:"collapsed"`
+}
+
+// SignInCodeRequest defines model for SignInCodeRequest.
+type SignInCodeRequest struct {
+	// Code Six digits from the authenticator app, or a recovery code, with or without spaces and hyphens.
+	Code string `json:"code"`
+}
+
+// SignInOutcome defines model for SignInOutcome.
+type SignInOutcome struct {
+	// Next `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+	Next SignInOutcomeNext `json:"next"`
+}
+
+// SignInOutcomeNext `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+type SignInOutcomeNext string
+
+// SignInRequest defines model for SignInRequest.
+type SignInRequest struct {
+	Email    string `json:"email"`
+	Password string `json:"password"`
 }
 
 // Space defines model for Space.
@@ -7101,6 +7214,16 @@ type ListWorkflowRunsParams struct {
 	State *string `form:"state,omitempty" json:"state,omitempty"`
 }
 
+// CreatePasswordParams defines parameters for CreatePassword.
+type CreatePasswordParams struct {
+	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
+}
+
+// CreateSignInCodeParams defines parameters for CreateSignInCode.
+type CreateSignInCodeParams struct {
+	UnderscoreUnderscoreHostNachoSignIn *string `form:"__Host-nacho-sign-in,omitempty" json:"__Host-nacho-sign-in,omitempty"`
+}
+
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
 type UpdateAccountJSONRequestBody = AccountUpdate
 
@@ -7229,6 +7352,21 @@ type CreateWorkflowJSONRequestBody = WorkflowCreate
 
 // UpdateWorkflowJSONRequestBody defines body for UpdateWorkflow for application/json ContentType.
 type UpdateWorkflowJSONRequestBody = WorkflowUpdate
+
+// CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
+type CreatePasswordResetJSONRequestBody = PasswordResetRequest
+
+// CreatePasswordJSONRequestBody defines body for CreatePassword for application/json ContentType.
+type CreatePasswordJSONRequestBody = PasswordRequest
+
+// CreateRegistrationJSONRequestBody defines body for CreateRegistration for application/json ContentType.
+type CreateRegistrationJSONRequestBody = RegistrationRequest
+
+// CreateSignInCodeJSONRequestBody defines body for CreateSignInCode for application/json ContentType.
+type CreateSignInCodeJSONRequestBody = SignInCodeRequest
+
+// CreateSignInJSONRequestBody defines body for CreateSignIn for application/json ContentType.
+type CreateSignInJSONRequestBody = SignInRequest
 
 // AsWorkflowStepSendMessage returns the union data inside the WorkflowStep as a WorkflowStepSendMessage
 func (t WorkflowStep) AsWorkflowStepSendMessage() (WorkflowStepSendMessage, error) {
@@ -8373,6 +8511,24 @@ type ServerInterface interface {
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(w http.ResponseWriter, r *http.Request)
+	// GetCaptchaChallenge A challenge of the captcha
+	// (GET /auth/captcha)
+	GetCaptchaChallenge(w http.ResponseWriter, r *http.Request)
+	// CreatePasswordReset Ask for a link to a new password
+	// (POST /auth/password-resets)
+	CreatePasswordReset(w http.ResponseWriter, r *http.Request)
+	// CreatePassword Set a password through a link
+	// (POST /auth/passwords)
+	CreatePassword(w http.ResponseWriter, r *http.Request, params CreatePasswordParams)
+	// CreateRegistration Ask for the link to register
+	// (POST /auth/registrations)
+	CreateRegistration(w http.ResponseWriter, r *http.Request)
+	// CreateSignInCode The second step of a sign-in
+	// (POST /auth/sign-in-codes)
+	CreateSignInCode(w http.ResponseWriter, r *http.Request, params CreateSignInCodeParams)
+	// CreateSignIn Sign in with address and password
+	// (POST /auth/sign-ins)
+	CreateSignIn(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -15768,6 +15924,132 @@ func (siw *ServerInterfaceWrapper) GetVersion(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// GetCaptchaChallenge operation middleware
+func (siw *ServerInterfaceWrapper) GetCaptchaChallenge(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetCaptchaChallenge(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePasswordReset operation middleware
+func (siw *ServerInterfaceWrapper) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePasswordReset(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePassword operation middleware
+func (siw *ServerInterfaceWrapper) CreatePassword(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreatePasswordParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-return"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-return", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-return", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoReturn = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePassword(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRegistration operation middleware
+func (siw *ServerInterfaceWrapper) CreateRegistration(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRegistration(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSignInCode operation middleware
+func (siw *ServerInterfaceWrapper) CreateSignInCode(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSignInCodeParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-sign-in"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-sign-in", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-sign-in", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoSignIn = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSignInCode(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSignIn operation middleware
+func (siw *ServerInterfaceWrapper) CreateSignIn(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSignIn(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -15889,6 +16171,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	}
 
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/version", wrapper.GetVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/auth/captcha", wrapper.GetCaptchaChallenge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/registrations", wrapper.CreateRegistration)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-ins", wrapper.CreateSignIn)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-in-codes", wrapper.CreateSignInCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/password-resets", wrapper.CreatePasswordReset)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/passwords", wrapper.CreatePassword)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
@@ -24269,6 +24557,229 @@ func (response GetVersiondefaultJSONResponse) VisitGetVersionResponse(w http.Res
 	return err
 }
 
+type GetCaptchaChallengeRequestObject struct {
+}
+
+type GetCaptchaChallengeResponseObject interface {
+	VisitGetCaptchaChallengeResponse(w http.ResponseWriter) error
+}
+
+type GetCaptchaChallenge200JSONResponse CaptchaChallenge
+
+func (response GetCaptchaChallenge200JSONResponse) VisitGetCaptchaChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetCaptchaChallengedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetCaptchaChallengedefaultJSONResponse) VisitGetCaptchaChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasswordResetRequestObject struct {
+	Body *CreatePasswordResetJSONRequestBody
+}
+
+type CreatePasswordResetResponseObject interface {
+	VisitCreatePasswordResetResponse(w http.ResponseWriter) error
+}
+
+type CreatePasswordReset202Response struct {
+}
+
+func (response CreatePasswordReset202Response) VisitCreatePasswordResetResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type CreatePasswordResetdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePasswordResetdefaultJSONResponse) VisitCreatePasswordResetResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasswordRequestObject struct {
+	Params CreatePasswordParams
+	Body   *CreatePasswordJSONRequestBody
+}
+
+type CreatePasswordResponseObject interface {
+	VisitCreatePasswordResponse(w http.ResponseWriter) error
+}
+
+type CreatePassword200JSONResponse PasswordSet
+
+func (response CreatePassword200JSONResponse) VisitCreatePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePassworddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePassworddefaultJSONResponse) VisitCreatePasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRegistrationRequestObject struct {
+	Body *CreateRegistrationJSONRequestBody
+}
+
+type CreateRegistrationResponseObject interface {
+	VisitCreateRegistrationResponse(w http.ResponseWriter) error
+}
+
+type CreateRegistration202Response struct {
+}
+
+func (response CreateRegistration202Response) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type CreateRegistrationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRegistrationdefaultJSONResponse) VisitCreateRegistrationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSignInCodeRequestObject struct {
+	Params CreateSignInCodeParams
+	Body   *CreateSignInCodeJSONRequestBody
+}
+
+type CreateSignInCodeResponseObject interface {
+	VisitCreateSignInCodeResponse(w http.ResponseWriter) error
+}
+
+type CreateSignInCode200JSONResponse SignInOutcome
+
+func (response CreateSignInCode200JSONResponse) VisitCreateSignInCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSignInCodedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSignInCodedefaultJSONResponse) VisitCreateSignInCodeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSignInRequestObject struct {
+	Body *CreateSignInJSONRequestBody
+}
+
+type CreateSignInResponseObject interface {
+	VisitCreateSignInResponse(w http.ResponseWriter) error
+}
+
+type CreateSignIn200JSONResponse SignInOutcome
+
+func (response CreateSignIn200JSONResponse) VisitCreateSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSignIndefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSignIndefaultJSONResponse) VisitCreateSignInResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 // StrictServerInterface represents all server handlers.
 type StrictServerInterface interface {
 	// GetAccount The signed-in account
@@ -24814,6 +25325,24 @@ type StrictServerInterface interface {
 	// GetVersion Build of the responding server
 	// (GET /api/version)
 	GetVersion(ctx context.Context, request GetVersionRequestObject) (GetVersionResponseObject, error)
+	// GetCaptchaChallenge A challenge of the captcha
+	// (GET /auth/captcha)
+	GetCaptchaChallenge(ctx context.Context, request GetCaptchaChallengeRequestObject) (GetCaptchaChallengeResponseObject, error)
+	// CreatePasswordReset Ask for a link to a new password
+	// (POST /auth/password-resets)
+	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
+	// CreatePassword Set a password through a link
+	// (POST /auth/passwords)
+	CreatePassword(ctx context.Context, request CreatePasswordRequestObject) (CreatePasswordResponseObject, error)
+	// CreateRegistration Ask for the link to register
+	// (POST /auth/registrations)
+	CreateRegistration(ctx context.Context, request CreateRegistrationRequestObject) (CreateRegistrationResponseObject, error)
+	// CreateSignInCode The second step of a sign-in
+	// (POST /auth/sign-in-codes)
+	CreateSignInCode(ctx context.Context, request CreateSignInCodeRequestObject) (CreateSignInCodeResponseObject, error)
+	// CreateSignIn Sign in with address and password
+	// (POST /auth/sign-ins)
+	CreateSignIn(ctx context.Context, request CreateSignInRequestObject) (CreateSignInResponseObject, error)
 }
 
 // StrictHandlerFunc and StrictMiddlewareFunc are type aliases rather than
@@ -30051,6 +30580,189 @@ func (sh *strictHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetVersionResponseObject); ok {
 		if err := validResponse.VisitGetVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetCaptchaChallenge operation middleware
+func (sh *strictHandler) GetCaptchaChallenge(w http.ResponseWriter, r *http.Request) {
+	var request GetCaptchaChallengeRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetCaptchaChallenge(ctx, request.(GetCaptchaChallengeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetCaptchaChallenge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetCaptchaChallengeResponseObject); ok {
+		if err := validResponse.VisitGetCaptchaChallengeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePasswordReset operation middleware
+func (sh *strictHandler) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
+	var request CreatePasswordResetRequestObject
+
+	var body CreatePasswordResetJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePasswordReset(ctx, request.(CreatePasswordResetRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePasswordReset")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePasswordResetResponseObject); ok {
+		if err := validResponse.VisitCreatePasswordResetResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePassword operation middleware
+func (sh *strictHandler) CreatePassword(w http.ResponseWriter, r *http.Request, params CreatePasswordParams) {
+	var request CreatePasswordRequestObject
+
+	request.Params = params
+
+	var body CreatePasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePassword(ctx, request.(CreatePasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePasswordResponseObject); ok {
+		if err := validResponse.VisitCreatePasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRegistration operation middleware
+func (sh *strictHandler) CreateRegistration(w http.ResponseWriter, r *http.Request) {
+	var request CreateRegistrationRequestObject
+
+	var body CreateRegistrationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRegistration(ctx, request.(CreateRegistrationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRegistration")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRegistrationResponseObject); ok {
+		if err := validResponse.VisitCreateRegistrationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSignInCode operation middleware
+func (sh *strictHandler) CreateSignInCode(w http.ResponseWriter, r *http.Request, params CreateSignInCodeParams) {
+	var request CreateSignInCodeRequestObject
+
+	request.Params = params
+
+	var body CreateSignInCodeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSignInCode(ctx, request.(CreateSignInCodeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSignInCode")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSignInCodeResponseObject); ok {
+		if err := validResponse.VisitCreateSignInCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSignIn operation middleware
+func (sh *strictHandler) CreateSignIn(w http.ResponseWriter, r *http.Request) {
+	var request CreateSignInRequestObject
+
+	var body CreateSignInJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSignIn(ctx, request.(CreateSignInRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSignIn")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSignInResponseObject); ok {
+		if err := validResponse.VisitCreateSignInResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

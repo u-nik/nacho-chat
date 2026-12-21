@@ -4,6 +4,7 @@ keycloak-config-cli creates the realm, afterwards it changes it in place (client
 remain) and skips an unchanged file. It deletes only what it created itself. With an existing Keycloak it works
 the same way, with the admin account from secrets.keycloakAdmin, and touches no realm but Nacho's.
 */}}
+{{- if include "nacho.keycloak" . }}
 {{- $fullname := include "nacho.fullname" . }}
 {{- $secrets := include "nacho.secrets" . | fromYaml }}
 apiVersion: batch/v1
@@ -104,3 +105,4 @@ spec:
             name: {{ $fullname }}-keycloak-realm
         - name: tmp
           emptyDir: {}
+{{- end }}

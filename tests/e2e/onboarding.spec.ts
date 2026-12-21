@@ -1,6 +1,6 @@
 import { answerName, expectShell } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson, register } from "./support/keycloak.ts";
+import { newPerson, register } from "./support/sign-in.ts";
 
 test("at the first sign-in Nacho asks for the name, and it is in the profile afterwards", async ({ page }) => {
   const person = newPerson();

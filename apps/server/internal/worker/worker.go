@@ -63,9 +63,12 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
 		return fmt.Errorf("delete expired codes of the desktop sign-in: %w", err)
 	}
-	// The links in emails that nobody used in time.
+	// The links in emails that nobody used in time, and what the captcha and the limit on emails no longer need.
 	if _, err := w.queries.DeleteExpiredEmailLinks(ctx); err != nil {
 		return fmt.Errorf("delete expired links in emails: %w", err)
+	}
+	if err := w.queries.DeleteExpiredSignInBrakes(ctx); err != nil {
+		return fmt.Errorf("delete expired brakes of the sign-in: %w", err)
 	}
 	return nil
 }
@@ -81,9 +84,10 @@ func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 
 // Dependencies is what the jobs of the worker role work with.
 type Dependencies struct {
+	// IdentityProvider ends sessions at Keycloak; nil where the installation signs people in itself.
 	IdentityProvider auth.IdentityProvider
 	// Directory is the admin API of Keycloak: accounts are deleted there, and e-mails go to the address it
-	// holds.
+	// holds. Nil where the installation signs people in itself.
 	Directory auth.Directory
 	Box       *secret.Box
 	Public    *urls.Public
@@ -152,6 +156,8 @@ const (
 	// can come one after another where two meet, and a system which never answers then holds all slots of one pod for
 	// about 30 seconds. A slow system so holds up other calls, never a run without a call.
 	requestWorkers = 20
+	// signInWorkers is how many emails of the sign-in a pod sends at once (auth.QueueSignIn).
+	signInWorkers = 4
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
@@ -168,6 +174,7 @@ func queues() map[string]river.QueueConfig {
 		chat.QueueButtons:       {MaxWorkers: buttonWorkers},
 		workflows.QueueRequests: {MaxWorkers: requestWorkers},
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
+		auth.QueueSignIn:        {MaxWorkers: signInWorkers},
 	}
 }
 
@@ -221,6 +228,13 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box)); err != nil {
+		return nil, err
+	}
+	// The emails of the built-in sign-in (docs/specification.md 5.3).
+	if err := river.AddWorkerSafely(workers, auth.NewSignInMailWorker(pool, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, auth.NewSignInNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {

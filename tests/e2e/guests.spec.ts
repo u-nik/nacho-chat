@@ -34,7 +34,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { createGroup, groupRow } from "./support/groups.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Guests: invited into single channels, they see only those and whoever belongs to them.
 

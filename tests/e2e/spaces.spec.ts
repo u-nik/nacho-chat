@@ -14,7 +14,7 @@ import {
 } from "./support/app.ts";
 import { mainChannel } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 interface SpaceList {
   items: { id: string; slug: string }[];

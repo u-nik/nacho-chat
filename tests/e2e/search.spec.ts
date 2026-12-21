@@ -16,7 +16,7 @@ import { attach, pending, textFile } from "./support/files.ts";
 import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { inHistory, openThread, replyAt, replyInThread, shortcut, suggestion } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // The search of a Space.
 const SEARCH_PATH = /^\/api\/v1\/spaces\/[^/]+\/messages$/;

@@ -48,6 +48,9 @@ vars:
   INSTALLATION: bundled
   # Where the browser tests reach Keycloak (test:e2e); an existing one has a path prefix.
   AUTH_ORIGIN: https://auth.nacho.localhost:8443
+  # Who signs people in, for the browser tests (test:e2e): built-in (dev/values.local.yaml, docs/specification.md 5.3)
+  # or keycloak (task test:install:keycloak).
+  SIGN_IN: built-in
 
 
 tasks:
@@ -450,6 +453,7 @@ tasks:
     env:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
       NACHO_E2E_AUTH_ORIGIN: "{{.AUTH_ORIGIN}}"
+      NACHO_E2E_SIGN_IN: "{{.SIGN_IN}}"
       # Node does not know the local certificate authority by itself; the browser takes it from the system.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
       # The test of sign-in through an external provider (tests/e2e/broker.spec.ts) sets that provider up itself
@@ -459,9 +463,10 @@ tasks:
       NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
-      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green.
+      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green. Only
+      # where Keycloak signs people in: the built-in sign-in has no admin API.
       - cmd: |
-          if [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; then
+          if [ "$NACHO_E2E_SIGN_IN" = keycloak ] && { [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; }; then
             echo "The Secret {{.KEYCLOAK_ADMIN_SECRET}} in the namespace {{.NAMESPACE}} provides no credentials for Keycloak's admin API." >&2
             exit 1
           fi
@@ -523,6 +528,7 @@ tasks:
       - dev/scripts/existing-keycloak.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} sso {{.NAMESPACE}} {{.IMAGE}}
       - >-
         {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=existing-keycloak AUTH_ORIGIN=https://auth.nacho.localhost:8443/auth
+        SIGN_IN=keycloak
         VALUES="--values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml"
         deploy test:network test:chart test:e2e -- --grep @keycloak
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"

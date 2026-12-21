@@ -24,6 +24,151 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/captcha": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * A challenge of the captcha
+         * @description A new challenge of ALTCHA for the registration (specification 5.3), as the widget `altcha` reads it: a key
+         *     derivation and the start of the key that one counter gives, signed, valid for a quarter of an hour. Only
+         *     where the installation signs people in itself and has the captcha switched on; otherwise `not_found`.
+         */
+        get: operations["getCaptchaChallenge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/registrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for the link to register
+         * @description Sends the link to set the password to the address, which confirms it (specification 5.3). The answer is
+         *     `202` whether the address has an account or not: one without gets the link, one with an account a notice
+         *     that says so. At most five emails of the sign-in go to an address in an hour; more are not sent, and the
+         *     answer does not say so. `forbidden` where nobody registers (`registration.mode: off`), `invalid_request` with
+         *     `not_allowed` on `email` for an address outside `registration.domains`, `captcha_failed` for a solution that
+         *     is missing, wrong, expired or used. The language of the email is that of `Accept-Language`. Only where the
+         *     installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign in with address and password
+         * @description Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
+         *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
+         *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
+         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where the
+         *     installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createSignIn"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sign-in-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The second step of a sign-in
+         * @description Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
+         *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
+         *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
+         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where the
+         *     installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a link to a new password
+         * @description Sends the link to set a new password to the address, if it belongs to an account (specification 5.3). The
+         *     answer is `202` either way, and at most five emails of the sign-in go to an address in an hour. The language
+         *     of the email is the account's, or that of `Accept-Language`. Only where the installation signs people in
+         *     itself; otherwise `not_found`.
+         */
+        post: operations["createPasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passwords": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set a password through a link
+         * @description Sets the password with the secret of a link from an email (specification 5.3): the first one when
+         *     registering, which creates the account with the confirmed address, or that of an account somebody else
+         *     created, both of which sign in and set the session cookie; or a new one after a reset, which ends every
+         *     session of the account, sends a notice to the address and signs nobody in. The password is checked before the
+         *     link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
+         *     address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
+         *     for something else. Only where the installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account": {
         parameters: {
             query?: never;
@@ -3423,6 +3568,70 @@ export interface components {
         Version: {
             /** @description Identifier of the build, the same for the server and the web client of an image. */
             build: string;
+        };
+        /** @description A challenge of ALTCHA as its widget reads it (specification 5.3). */
+        CaptchaChallenge: {
+            parameters: {
+                /** @enum {string} */
+                algorithm: "PBKDF2/SHA-256";
+                /** @description Rounds of PBKDF2 per attempt. */
+                cost: number;
+                /**
+                 * Format: int64
+                 * @description Seconds since 1970.
+                 */
+                expiresAt: number;
+                keyLength: number;
+                /** @description The start of the key, in hex, that the browser looks for. */
+                keyPrefix: string;
+                keySignature: string;
+                nonce: string;
+                salt: string;
+            };
+            signature: string;
+        };
+        RegistrationRequest: {
+            email: string;
+            /** @description What the widget of the captcha put into the form; empty where the installation has no captcha. */
+            captcha: string;
+            /**
+             * @description The page of the application that wanted the registration, a path such as an invitation's. The answer keeps
+             *     it in the cookie `__Host-nacho-return` for an hour, and `createPassword` leads there once the link has
+             *     signed in, in the same browser.
+             */
+            returnTo?: string;
+        };
+        SignInRequest: {
+            email: string;
+            password: string;
+        };
+        SignInCodeRequest: {
+            /** @description Six digits from the authenticator app, or a recovery code, with or without spaces and hyphens. */
+            code: string;
+        };
+        SignInOutcome: {
+            /**
+             * @description `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+             * @enum {string}
+             */
+            next: "done" | "code";
+        };
+        PasswordResetRequest: {
+            email: string;
+        };
+        PasswordRequest: {
+            /** @description The secret from the fragment of the link. */
+            token: string;
+            password: string;
+        };
+        PasswordSet: {
+            /**
+             * @description The link signed in and set the session cookie (registering, a password for an account somebody else
+             *     created). After a reset it is false: every session ended, and the person signs in anew.
+             */
+            signedIn: boolean;
+            /** @description Where to go once signed in, from the registration in this browser; missing without one. */
+            returnTo?: string;
         };
         Account: {
             /** Format: uuid */
@@ -7679,6 +7888,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Version"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getCaptchaChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CaptchaChallenge"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistrationRequest"];
+            };
+        };
+        responses: {
+            /** @description The email is on its way, if one goes. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInRequest"];
+            };
+        };
+        responses: {
+            /** @description How the sign-in goes on */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInOutcome"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSignInCode: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-nacho-sign-in"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInCodeRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInOutcome"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPasswordReset: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordResetRequest"];
+            };
+        };
+        responses: {
+            /** @description The email is on its way, if one goes. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-nacho-return"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordRequest"];
+            };
+        };
+        responses: {
+            /** @description The password is set. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordSet"];
                 };
             };
             default: components["responses"]["Error"];

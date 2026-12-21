@@ -1191,21 +1191,45 @@
       },
       "then": {
         "properties": {
-          "external": {
-            "required": [
-              "url"
-            ],
-            "properties": {
-              "url": {
-                "minLength": 1
-              }
-            }
-          },
           "exposeAdmin": {
             "const": false
           }
         }
       }
+    },
+    "signIn": {
+      "type": "object",
+      "description": "The built-in sign-in, where no Keycloak is named (docs/specification.md 5.3)",
+      "properties": {
+        "captcha": {
+          "type": "object",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "complexity": {
+              "type": "integer",
+              "minimum": 3,
+              "maximum": 1000000
+            },
+            "expireSeconds": {
+              "type": "integer",
+              "minimum": 60,
+              "maximum": 3600
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "complexity",
+            "expireSeconds"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "captcha"
+      ]
     },
     "registration": {
       "type": "object",

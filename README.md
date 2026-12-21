@@ -39,13 +39,12 @@ Then:
 | https://app.nacho.localhost:8443 | Nacho |
 | https://mail.nacho.localhost:8443 | Mailbox for all email from the cluster (Mailpit) |
 | https://files.nacho.localhost:8443 | Object storage; browsers upload and download files there, only with a signed address |
-| https://auth.nacho.localhost:8443/admin/ | Keycloak admin console; login in `dev/manifests/secrets.yaml` under `nacho-keycloak-admin` |
 
-To register: enter an address, open the link from the email in the mailbox, set a password. Invitations also land in
-the mailbox.
+The local cluster signs people in without Keycloak, on Nacho's own pages (specification 5.3). To register: enter an
+address, open the link from the email in the mailbox, set a password. Invitations also land in the mailbox.
 
-Sign-in with Google and Microsoft is turned off locally; it needs a registered application with both providers
-(`keycloak.identityProviders` in `.infra/values.yaml`).
+Sign-in with Google and Microsoft is not part of the local cluster; it comes with identity providers over OpenID Connect
+(specification 5.3, phase 4 of #155).
 
 Every browser resolves `*.localhost` to the local machine; no entry in `/etc/hosts` is needed. The port is 8443
 because 443 is often taken on development machines.
@@ -74,7 +73,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
-| `task test:chart` | The chart's own test (`helm test`) against the cluster from `task up`: `api` is ready and Keycloak answers for the realm under the issuer |
+| `task test:chart` | The chart's own test (`helm test`) against the cluster from `task up`: `api` is ready, and where Keycloak runs it answers for the realm under the issuer |
 | `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
 | `task test:rollout` | Rolls out a second build with other client files in the cluster from `task up` while requests for the files of both builds run (specification 5.12); `api` runs with two pods meanwhile, and afterwards the first build runs again; needs Docker |
 | `task test:install:minimal` | The chart's minimal defaults in a kind cluster of their own, without the production profile and with the Secrets from the chart's job: every pod ready and `helm test` (specification 7.6); needs Docker and the cluster from `task up` stopped |

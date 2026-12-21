@@ -14,7 +14,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Motion (docs/specification.md 3.16, apps/web/DESIGN.md "Focus and motion"): what moves and when, and that nothing
 // moves with reduced motion.

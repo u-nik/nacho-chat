@@ -310,6 +310,27 @@ backs it up there; the chart's backup covers only what it runs itself.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
 
+## Without Keycloak: the built-in sign-in
+
+Where neither the bundled Keycloak nor an existing one is named, Nacho signs people in itself (specification 5.3):
+registration, sign-in, one-time codes and new passwords on the pages of its web client, with the accounts in its own
+database. Until the release that removes Keycloak, this is the case only with
+
+```yaml
+keycloak:
+  enabled: false     # and keycloak.external.url left empty
+signIn:
+  captcha:
+    enabled: true      # the captcha of the registration; its key is in the Secret secrets.captcha (generated)
+    complexity: 3000   # the most attempts a challenge needs; more costs bots more and old devices waiting time
+    expireSeconds: 900
+```
+
+Then the chart renders no realm, no job of keycloak-config-cli and no database `keycloak`, and the NetworkPolicies let
+nobody reach the internal port of `api`. The emails of the sign-in (the link to register, the link to a new password,
+the notices) go through the SMTP server in `smtp` like every other email, from `worker`; without it nobody can
+register. `signInRateLimit` limits the routes of the sign-in per IP address, as it limited Keycloak's pages.
+
 ## An existing Keycloak
 
 Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2

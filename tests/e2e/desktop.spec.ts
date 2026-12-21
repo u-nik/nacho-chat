@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { Page } from "@playwright/test";
 import { expectShell, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { builtInSignIn, newPerson, signIn } from "./support/sign-in.ts";
 
 // The browser's half of the desktop app's sign-in (docs/specification.md 5.3). The app sends the system browser to
 // /auth/app with the SHA-256 of a secret; the person confirms there, and the browser hands the app a code. The app
@@ -149,7 +149,8 @@ test("a confirmation after the session has ended offers the sign-in, then asks a
   const { challenge } = secretAndChallenge();
   const state = newState();
   await confirmation(page, challenge, state);
-  // The session ends while the page asks; Keycloak's own session stays, as when api's session ran out.
+  // The session ends while the page asks; Keycloak's own session stays, as when api's session ran out. Without
+  // Keycloak nothing stays, and the person signs in again on Nacho's page.
   await page.context().clearCookies({ name: "__Host-nacho-session" });
 
   const { status, link } = await confirm(page, "app-sign-in-confirm");
@@ -160,6 +161,9 @@ test("a confirmation after the session has ended offers the sign-in, then asks a
   await expect(page.getByTestId("app-sign-in-signed-out")).toBeVisible();
 
   await page.locator(`a[href="/auth/app?${new URLSearchParams({ challenge, state })}"]`).click();
+  if (builtInSignIn) {
+    await signIn(page, person);
+  }
   await expect(page).toHaveURL(/\/app-sign-in\?/);
   await expect(page.getByTestId("app-sign-in-account")).toContainText(person.email);
   await expect(page.getByTestId("app-sign-in-confirm")).toBeVisible();
@@ -202,8 +206,8 @@ test("signing out in the app signs the browser out as well", { tag: "@keycloak" 
   await expectShell(app, person);
 
   await signOut(app);
-  // Both sessions belong to one sign-in at Keycloak: Nacho ends it there, and Keycloak's report through the back
-  // channel ends the browser's session as well.
+  // Both sessions belong to one sign-in: signing out ends its copies as well (docs/specification.md 5.3), and where
+  // Keycloak runs, its report through the back channel would too.
   await expect(page.getByTestId("signed-out")).toBeVisible();
 });
 
@@ -212,8 +216,8 @@ test("a browser without a session signs in first", async ({ page, guard }) => {
   const { challenge } = secretAndChallenge();
   const state = newState();
   await page.goto(`/app-sign-in?${new URLSearchParams({ challenge, state })}`);
-  const signIn = page.getByTestId("app-sign-in-signed-out");
-  await expect(signIn).toBeVisible();
+  const offer = page.getByTestId("app-sign-in-signed-out");
+  await expect(offer).toBeVisible();
   await expect(page.getByTestId("app-sign-in-confirm")).toHaveCount(0);
 });
 

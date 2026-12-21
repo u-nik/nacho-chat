@@ -1,4 +1,5 @@
 import { mayRedirectToLogin } from "./login-redirect.ts";
+import { localReturnTo } from "./sign-in.ts";
 import { clearSession, readSessionNumber, writeSessionNumber } from "./storage.ts";
 
 // Routes of the api role, not routes of the client: they redirect to Keycloak and set the cookie.
@@ -26,6 +27,12 @@ export function redirectToLogin(returnTo: string): boolean {
   writeSessionNumber("login-redirect-at", now);
   window.location.assign(loginHref(returnTo));
   return true;
+}
+
+// Leads into the application once the built-in sign-in has set the session cookie (docs/specification.md 5.3): a page
+// load of its own, so that the start of the application finds the session. Only to a page of this application.
+export function enterApplication(returnTo: string | undefined): void {
+  window.location.assign(localReturnTo(returnTo) ?? "/");
 }
 
 export function loginSucceeded(): void {

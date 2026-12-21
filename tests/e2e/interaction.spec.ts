@@ -61,7 +61,7 @@ import {
   thread,
   threadInput,
 } from "./support/interaction.ts";
-import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
+import { expectSignInPage, newPerson, signIn } from "./support/sign-in.ts";
 import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 import { unique } from "./support/unique.ts";
 

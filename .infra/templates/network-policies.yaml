@@ -71,12 +71,13 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "root" $ "component" "test") | nindent 14 }}
-        # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3).
-        {{- if $.Values.keycloak.enabled }}
+        # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3); without Keycloak
+        # nobody does.
+        {{- if eq (include "nacho.keycloak" $) "bundled" }}
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
-        {{- else }}
+        {{- else if include "nacho.keycloak" $ }}
         {{- $peer := dict }}
         {{- with $.Values.keycloak.external.namespaceSelector }}
         {{- $_ := set $peer "namespaceSelector" . }}

@@ -2,9 +2,11 @@ package config
 
 import (
 	"encoding/base64"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
@@ -759,6 +761,48 @@ func TestOutboundIntegrations(t *testing.T) {
 		setAPIEnv(t, map[string]string{name: value})
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s=%q: err = %v", name, value, err)
+		}
+	}
+}
+
+// Without an issuer the installation signs people in itself (docs/specification.md 5.3): the client at Keycloak and
+// its admin API are not read, and naming them without an issuer is a mistake. The captcha is read only then.
+func TestTheBuiltInSignInHasNoKeycloak(t *testing.T) {
+	builtIn := map[string]string{
+		"NACHO_OIDC_ISSUER_URL": "", "NACHO_OIDC_CLIENT_ID": "", "NACHO_OIDC_CLIENT_SECRET": "",
+		"NACHO_KEYCLOAK_ADMIN_URL": "", "NACHO_KEYCLOAK_ADMIN_CLIENT_ID": "", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET": "",
+		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
+	}
+	setAPIEnv(t, builtIn)
+	cfg, err := LoadAPI()
+	if err != nil || !cfg.OIDC.BuiltIn() || cfg.Captcha.Key != nil {
+		t.Fatalf("API without an issuer: %+v, %v", cfg.OIDC, err)
+	}
+	worker, err := LoadWorker()
+	if err != nil || !worker.OIDC.BuiltIn() || worker.Directory.URL != nil {
+		t.Fatalf("worker without an issuer: %+v, %+v, %v", worker.OIDC, worker.Directory, err)
+	}
+
+	withCaptcha := maps.Clone(builtIn)
+	withCaptcha["NACHO_CAPTCHA_KEY"] = "a key of at least sixteen characters"
+	setAPIEnv(t, withCaptcha)
+	if cfg, err := LoadAPI(); err != nil || string(cfg.Captcha.Key) != "a key of at least sixteen characters" || cfg.Captcha.Complexity != 3000 || cfg.Captcha.Lifetime != 15*time.Minute {
+		t.Errorf("captcha: %+v, %v", cfg.Captcha, err)
+	}
+	for name, value := range map[string]string{
+		"NACHO_OIDC_CLIENT_ID":         "nacho-web",
+		"NACHO_KEYCLOAK_ADMIN_URL":     "http://keycloak:8080",
+		"NACHO_CAPTCHA_COMPLEXITY":     "2",
+		"NACHO_CAPTCHA_EXPIRE_SECONDS": "10",
+		"NACHO_CAPTCHA_KEY":            "short",
+	} {
+		env := maps.Clone(withCaptcha)
+		env[name] = value
+		setAPIEnv(t, env)
+		_, apiErr := LoadAPI()
+		_, workerErr := LoadWorker()
+		if (apiErr == nil || !strings.Contains(apiErr.Error(), name)) && (workerErr == nil || !strings.Contains(workerErr.Error(), name)) {
+			t.Errorf("%s=%q: api %v, worker %v", name, value, apiErr, workerErr)
 		}
 	}
 }

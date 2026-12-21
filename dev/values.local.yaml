@@ -38,9 +38,10 @@ postgres:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
 
+# The local cluster and CI sign people in without Keycloak (docs/specification.md 5.3, #155): no bundled Keycloak and
+# no existing one. tests/chart/install/existing-keycloak.yaml names one for task test:install:keycloak.
 keycloak:
-  replicas: 1
-  exposeAdmin: true
+  enabled: false
 
 # The local mailbox (dev/manifests/mailpit.yaml) accepts everything without TLS and without authentication.
 smtp:

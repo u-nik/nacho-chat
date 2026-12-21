@@ -1,7 +1,7 @@
 import type { Locator } from "@playwright/test";
 import { createSpace, openView, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Workflows on a schedule (docs/specification.md 3.25): set up every Monday at nine in the editor, the next run shows
 // in the reader's own time, and another time zone moves it.

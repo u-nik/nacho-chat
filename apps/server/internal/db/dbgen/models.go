@@ -53,6 +53,20 @@ type AccountIdentity struct {
 	CreatedAt time.Time
 }
 
+type AccountRecoveryCode struct {
+	AccountID uuid.UUID
+	CodeHash  []byte
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+type AccountTotp struct {
+	AccountID uuid.UUID
+	Secret    []byte
+	LastStep  int64
+	CreatedAt time.Time
+}
+
 type ApiToken struct {
 	SpaceID    uuid.UUID
 	ID         uuid.UUID
@@ -91,6 +105,11 @@ type Bot struct {
 	Description string
 	Version     int32
 	CreatedAt   time.Time
+}
+
+type CaptchaSolution struct {
+	Signature []byte
+	ExpiresAt time.Time
 }
 
 type ChannelGroup struct {
@@ -215,6 +234,12 @@ type EmailLink struct {
 	Locale    string
 	ExpiresAt time.Time
 	CreatedAt time.Time
+}
+
+type EmailSend struct {
+	AddressHash     []byte
+	WindowStartedAt time.Time
+	Sent            int32
 }
 
 type EventDelivery struct {

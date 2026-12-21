@@ -11,7 +11,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson, signIn } from "./support/keycloak.ts";
+import { newPerson, signIn } from "./support/sign-in.ts";
 
 // Under these names the stand-ins below keep what the page did on the window.
 const PROMPTS = "nachoE2eInstallPrompts";

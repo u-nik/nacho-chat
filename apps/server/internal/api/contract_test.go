@@ -332,8 +332,12 @@ func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
 		described[op.HandlerName()] = true
 		switch {
 		case op.Public:
-			if op.Scope != "" || op.Token != "" {
-				t.Errorf("%s is open to everybody and needs no rule for tokens", op.ID)
+			// Open to everybody needs no rule for tokens, except for the sign-in, which is closed to them.
+			if op.Scope != "" || (op.Token != "" && op.Token != tokenForbidden) {
+				t.Errorf("%s is open to everybody and needs no rule for tokens but x-token: forbidden", op.ID)
+			}
+			if (op.Token == tokenForbidden) != signInOperations[op.HandlerName()] {
+				t.Errorf("%s: x-token %q in the description, but closed to tokens in the code: %t", op.ID, op.Token, signInOperations[op.HandlerName()])
 			}
 			continue
 		case op.Scope != "" && op.Token != "":

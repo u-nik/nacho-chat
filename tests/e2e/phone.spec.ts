@@ -18,7 +18,7 @@ import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readS
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
-import { newPerson, type Person, register } from "./support/keycloak.ts";
+import { newPerson, type Person, register } from "./support/sign-in.ts";
 
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
 // keyboard in place of a hardware one (docs/specification.md 3.16).

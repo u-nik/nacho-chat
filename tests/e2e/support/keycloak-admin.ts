@@ -29,7 +29,8 @@ const username = process.env.NACHO_E2E_KEYCLOAK_ADMIN_USERNAME ?? "";
 const password = process.env.NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD ?? "";
 
 /** Whether the run has access to the admin API of Keycloak. Without it no provider can be set up. */
-export const adminAccess = username !== "" && password !== "";
+// Only where Keycloak signs people in (NACHO_E2E_SIGN_IN, support/sign-in.ts): without it there is no admin API.
+export const adminAccess = process.env.NACHO_E2E_SIGN_IN === "keycloak" && username !== "" && password !== "";
 
 export interface Provider {
   /** The realm that holds the accounts of the provider. */

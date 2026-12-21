@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, createSpace, openView, signUp } from "./support/app.ts";
 import { type Conversation, call, history, mainChannel, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // The step that takes one of several ways (docs/specification.md 3.25): built in the editor as "buttons, then one branch
 // per button", a run goes each way by the button chosen and the history says which; a step moves into a branch and back

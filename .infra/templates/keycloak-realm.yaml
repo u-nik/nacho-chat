@@ -4,6 +4,7 @@ The one realm for all accounts (docs/specification.md 5.3), as a file for keyclo
 `$(env:…)` from its environment when importing, so that no secret is in this ConfigMap; `${…}` are Keycloak's own
 placeholders for texts.
 */}}
+{{- if include "nacho.keycloak" . }}
 {{- $fullname := include "nacho.fullname" . }}
 {{- $app := include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
 {{- $registration := .Values.registration }}
@@ -471,3 +472,4 @@ data:
         serviceAccountClientId: {{ .Values.keycloak.adminClientId }}
         clientRoles:
           realm-management: [view-users, manage-users]
+{{- end }}

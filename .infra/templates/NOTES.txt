@@ -9,7 +9,7 @@
 Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
 
   Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
-  Sign-in      {{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}
+  Sign-in      {{ if include "nacho.keycloak" . }}{{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}{{ else }}built into Nacho, on its own pages{{ end }}
 
 Once every pod is ready, check the installation from inside the cluster:
 

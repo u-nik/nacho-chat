@@ -193,6 +193,30 @@ helm install pass the cluster's APIs.
 {{- end }}
 
 {{/*
+Who signs people in (docs/specification.md 5.3): "bundled" for the chart's Keycloak, "existing" for one under
+keycloak.external.url, empty where the installation signs people in itself (keycloak.enabled=false without a URL).
+*/}}
+{{- /*
+Whether the registration has a captcha, and so the Secret secrets.captcha: in Keycloak (keycloak.captcha) or in api
+(signIn.captcha).
+*/}}
+{{- define "nacho.captcha" -}}
+{{- if include "nacho.keycloak" . -}}
+{{- if .Values.keycloak.captcha.enabled }}true{{ end -}}
+{{- else if .Values.signIn.captcha.enabled -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- define "nacho.keycloak" -}}
+{{- if .Values.keycloak.enabled -}}
+bundled
+{{- else if .Values.keycloak.external.url -}}
+existing
+{{- end -}}
+{{- end }}
+
+{{/*
 Public origin of a host name as a browser sends it, that is, without the default port:
 (dict "root" . "host" .Values.hosts.app)
 */}}

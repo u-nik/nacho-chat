@@ -1,6 +1,6 @@
 import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
 import { chooseComposer, projectComposer } from "./composer.ts";
-import { type Person, register } from "./keycloak.ts";
+import { type Person, register } from "./sign-in.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
 

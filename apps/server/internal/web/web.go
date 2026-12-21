@@ -59,8 +59,12 @@ const (
 // PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
 type PublicConfig struct {
 	Build string `json:"build"`
-	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors.
-	AccountConsoleURL string `json:"accountConsoleUrl"`
+	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors. Empty, and
+	// left out, where the installation signs people in itself.
+	AccountConsoleURL string `json:"accountConsoleUrl,omitempty"`
+	// BuiltInSignIn says that the installation signs people in itself, on the pages of the client
+	// (docs/specification.md 5.3).
+	BuiltInSignIn bool `json:"builtInSignIn"`
 	// Registration says whether anybody may register on this installation; without, the client offers no
 	// registration.
 	Registration bool `json:"registration"`
@@ -72,12 +76,16 @@ type PublicConfig struct {
 	// OutboundIntegrations says whether the installation calls the systems of a Space; without, it runs no custom
 	// command, and the client says so where they are managed.
 	OutboundIntegrations bool `json:"outboundIntegrations"`
+	// Captcha says whether the built-in registration asks for the captcha (docs/specification.md 5.3).
+	Captcha bool `json:"captcha"`
 }
 
 // Features are what an installation can switch off and the client needs to know about.
 type Features struct {
 	LinkPreviews         bool
 	OutboundIntegrations bool
+	// Captcha: the built-in registration has a captcha.
+	Captcha bool
 }
 
 type Site struct {
@@ -129,10 +137,12 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	config, err := json.Marshal(PublicConfig{
 		Build:                buildinfo.Build,
 		AccountConsoleURL:    accountConsoleURL,
+		BuiltInSignIn:        accountConsoleURL == "",
 		Registration:         registration.Offered(),
 		AppName:              name,
 		LinkPreviews:         features.LinkPreviews,
 		OutboundIntegrations: features.OutboundIntegrations,
+		Captcha:              features.Captcha,
 	})
 	if err != nil {
 		return nil, err
@@ -267,17 +277,25 @@ func newNonce() string {
 	return base64.StdEncoding.EncodeToString(raw[:])
 }
 
-func (s *Site) policy(nonce string) string {
+// linkPages are the routes of the client that take a link from an email (docs/specification.md 5.3): they load
+// nothing from elsewhere, not even from the object store, and send no referrer.
+var linkPages = []string{"create-password", "reset-password"}
+
+func (s *Site) policy(nonce string, linkPage bool) string {
+	files := " " + s.fileOrigin
+	if linkPage {
+		files = ""
+	}
 	return strings.Join([]string{
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
 		// An image of a message is a route of the API that redirects to the object store. The desktop app reads the
 		// file host from here (apps/desktop/src-tauri/src/policy.rs, file_origin_from_csp).
-		"img-src 'self' data: blob: " + s.fileOrigin,
+		"img-src 'self' data: blob:" + files,
 		"font-src 'self'",
 		"manifest-src 'self'",
-		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
+		"connect-src 'self' " + s.public.WebSocketOrigin() + files,
 		"object-src 'none'",
 		"base-uri 'none'",
 		// The confirmation of the desktop app's sign-in is a form whose answer leads into the app (nacho://): browsers
@@ -338,8 +356,13 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header := w.Header()
 	header.Set("Content-Type", "text/html; charset=utf-8")
 	header.Set("Cache-Control", "no-store")
-	header.Set("Content-Security-Policy", s.policy(nonce))
-	header.Set("Referrer-Policy", "same-origin")
+	linkPage := slices.Contains(linkPages, name)
+	header.Set("Content-Security-Policy", s.policy(nonce, linkPage))
+	if linkPage {
+		header.Set("Referrer-Policy", "no-referrer")
+	} else {
+		header.Set("Referrer-Policy", "same-origin")
+	}
 	header.Set("Cross-Origin-Opener-Policy", "same-origin")
 	if r.Method == http.MethodHead {
 		return

@@ -28,7 +28,7 @@ import {
   submitInvitationLink,
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { completeRegistration, newPerson } from "./support/keycloak.ts";
+import { completeRegistration, newPerson } from "./support/sign-in.ts";
 
 // The invitations of a Space, resending them, the preview behind a link, and accepting them.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;

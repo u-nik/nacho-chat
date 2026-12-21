@@ -39,6 +39,10 @@ func (w *ProviderLogoutWorker) Work(ctx context.Context, job *river.Job[Provider
 	if ownSession(job.Args.RefreshToken) {
 		return nil
 	}
+	if w.idp == nil {
+		// No provider is configured any more: there is nobody to end the sign-in at.
+		return river.JobCancel(errors.New("no identity provider to end the session at"))
+	}
 	refreshToken, err := w.box.Open(purposeRefreshToken, job.Args.RefreshToken)
 	if err != nil {
 		// No key here opens it: a key exchange skipped a step or dropped the old key too early (secret.Box).

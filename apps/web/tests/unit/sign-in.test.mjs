@@ -1,0 +1,48 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { linkSecret, localReturnTo, passwordProblem } from "../../src/lib/sign-in.ts";
+
+test("a new password follows the rules of the server", () => {
+  assert.equal(passwordProblem("", "ada@example.com"), "required");
+  assert.equal(passwordProblem("123456789", "ada@example.com"), "too_short");
+  assert.equal(passwordProblem("0123456789", "ada@example.com"), null);
+  // Characters, not UTF-16 units: ten emoji are ten characters.
+  assert.equal(passwordProblem("🔑".repeat(10), "ada@example.com"), null);
+  assert.equal(passwordProblem("🔑".repeat(9), "ada@example.com"), "too_short");
+  // At most 1024 bytes in UTF-8.
+  assert.equal(passwordProblem("a".repeat(1024), "ada@example.com"), null);
+  assert.equal(passwordProblem("ä".repeat(513), "ada@example.com"), "too_long");
+  assert.equal(passwordProblem(" Ada@Example.com ", "ada@example.com"), "not_allowed");
+  assert.equal(passwordProblem("ada@example.com", ""), null);
+});
+
+test("the secret of a link comes from the fragment and nowhere else", () => {
+  const secret = "A".repeat(42) + "_";
+  assert.equal(linkSecret(`#${secret}`), secret);
+  assert.equal(linkSecret(secret), secret);
+  assert.equal(linkSecret(""), null);
+  assert.equal(linkSecret("#short"), null);
+  assert.equal(linkSecret(`#${secret}x`), null);
+  assert.equal(linkSecret(`#${"A".repeat(42)}=`), null);
+});
+
+test("a return address leads only to a page of this application", () => {
+  assert.equal(localReturnTo("/s/acme"), "/s/acme");
+  assert.equal(localReturnTo("/invitations/abc?x=1"), "/invitations/abc?x=1");
+  assert.equal(localReturnTo("/app-sign-in?challenge=a&state=b"), "/app-sign-in?challenge=a&state=b");
+  for (const value of [
+    undefined,
+    "",
+    "s/acme",
+    "//evil.example/",
+    "/\\evil.example",
+    "https://evil.example/",
+    "/auth/login",
+    "/api/v1/account",
+    "/ws",
+    "/hooks/x",
+    "/s/../auth/login",
+  ]) {
+    assert.equal(localReturnTo(value), undefined, String(value));
+  }
+});

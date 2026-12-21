@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
@@ -76,6 +77,24 @@ func limitBody(next http.Handler) http.Handler {
 // is listed here; a test compares the list with `security: []` in the API description.
 var publicOperations = map[string]bool{
 	"GetVersion": true,
+	// The built-in sign-in (sign_in.go): before there is a session.
+	"GetCaptchaChallenge": true,
+	"CreateRegistration":  true,
+	"CreateSignIn":        true,
+	"CreateSignInCode":    true,
+	"CreatePasswordReset": true,
+	"CreatePassword":      true,
+}
+
+// signInOperations need no session but are closed to tokens (x-token: forbidden): a bot does not sign in, and an
+// answer to a request with a token never sets a cookie (docs/specification.md 5.3).
+var signInOperations = map[string]bool{
+	"GetCaptchaChallenge": true,
+	"CreateRegistration":  true,
+	"CreateSignIn":        true,
+	"CreateSignInCode":    true,
+	"CreatePasswordReset": true,
+	"CreatePassword":      true,
 }
 
 // Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account,
@@ -154,7 +173,10 @@ func followingPage(r *http.Request) bool {
 }
 
 type Server struct {
-	sessions  *auth.Manager
+	sessions *auth.Manager
+	// builtIn is the built-in sign-in, nil where Keycloak or another provider signs people in.
+	builtIn   *auth.BuiltIn
+	box       *secret.Box
 	accounts  *accounts.Service
 	spaces    *spaces.Service
 	chat      *chat.Service
@@ -168,9 +190,9 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
-func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) {
+func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) {
 	server := &Server{
-		sessions: sessions, accounts: accountService, spaces: spaceService, chat: chatService,
+		sessions: sessions, builtIn: builtIn, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits}
@@ -193,6 +215,10 @@ func Register(mux *http.ServeMux, sessions *auth.Manager, tokens Tokens, public 
 		apierror.Write(w, r, apierror.NotFound())
 	})
 	mux.Handle("/api/", noPage(routes))
+	// The operations of the built-in sign-in lie under /auth/, next to the routes that lead the browser there.
+	for _, pattern := range SignInPaths {
+		mux.Handle(pattern, noPage(routes))
+	}
 	registerHooks(mux, spaceService, workflowService, limits)
 }
 
@@ -242,7 +268,7 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		if publicOperations[operationID] {
-			return next(ctx, w, r, request)
+			return g.beforeSession(ctx, w, r, request, next)
 		}
 		identity, err := g.sessions.Authenticate(ctx, r)
 		if errors.Is(err, auth.ErrNoSession) {
@@ -264,11 +290,33 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 	}
 }
 
+// beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the session the
+// browser holds for a sign-in to replace, and a jar for the cookies it sets, which go out with its answer.
+func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc) (any, error) {
+	jar := &cookieJar{}
+	ctx = context.WithValue(ctx, cookieJarKey{}, jar)
+	ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+	ctx = context.WithValue(ctx, previousSessionKey{}, func() { g.sessions.EndReplaced(ctx, r) })
+	response, err := next(ctx, w, r, request)
+	if err != nil {
+		return response, err
+	}
+	for _, cookie := range jar.cookies {
+		http.SetCookie(w, cookie)
+	}
+	return response, nil
+}
+
+type previousSessionKey struct{}
+
 // asBot authenticates a request with a bot's token. It needs neither the CSRF header nor an allowed origin:
 // a token is no ambient credential that a page of another origin could make a browser send. What it may do
 // is the operation's scope (operationScopes); whatever only a person may do is forbidden to it, whatever
 // the token. Its frequent actions count in buckets of the token, at half the burst of a person.
 func (g *guard) asBot(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc, operationID, value string) (any, error) {
+	if signInOperations[operationID] {
+		return nil, apierror.Forbidden()
+	}
 	if publicOperations[operationID] {
 		return next(ctx, w, r, request)
 	}

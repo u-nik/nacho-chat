@@ -92,17 +92,19 @@ type InvitationLookup func(ctx context.Context, token string) (email string, reg
 
 type Handlers struct {
 	sessions *Manager
-	idp      IdentityProvider
-	box      *secret.Box
-	public   *urls.Public
-	invited  InvitationLookup
+	// idp is Keycloak; nil where the installation signs people in itself, and the routes lead to its pages.
+	idp     IdentityProvider
+	box     *secret.Box
+	public  *urls.Public
+	invited InvitationLookup
 	// registration is who may register. Keycloak enforces it; the sign-in only does not open a form that
 	// would refuse.
 	registration installation.Registration
 	now          func() time.Time
 }
 
-// NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset.
+// NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset. idp nil: the installation
+// signs people in itself (docs/specification.md 5.3).
 func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public, invited InvitationLookup, registration installation.Registration) *Handlers {
 	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, invited: invited, registration: registration, now: time.Now}
 }
@@ -156,7 +158,34 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 		h.fail(w, r, reasonUnavailable)
 		return
 	}
+	if h.idp == nil {
+		h.toPage(w, r, returnTo, returnTo, register)
+		return
+	}
 	h.signIn(w, r, returnTo, register, nil)
+}
+
+// toPage leads the browser to the page of the built-in sign-in: the registration where it is asked for and offered,
+// otherwise the sign-in. next is where the page goes once the person is signed in. An invitation by email behind
+// preset fills in its address and decides between the two, as it presets Keycloak's form (presetInvited).
+func (h *Handlers) toPage(w http.ResponseWriter, r *http.Request, next, preset string, register bool) {
+	query := url.Values{}
+	if next != "/" {
+		query.Set("returnTo", next)
+	}
+	register = register && h.registration.Offered()
+	if email, registered, found := h.invitedAddress(r.Context(), preset); found {
+		query.Set("email", email)
+		register = !registered && h.registration.Allows(email)
+	}
+	page := urls.SignInPath
+	if register {
+		page = urls.RegisterPath
+	}
+	if encoded := query.Encode(); encoded != "" {
+		page += "?" + encoded
+	}
+	h.redirect(w, r, page)
 }
 
 // signIn sends the browser to Keycloak; the encrypted cookie remembers what the callback needs. app is set when the
@@ -196,22 +225,26 @@ func (h *Handlers) signIn(w http.ResponseWriter, r *http.Request, returnTo strin
 // (docs/specification.md 3.4, 3.17). Whoever holds the link has got it from the e-mail to that address. A
 // failed lookup only costs the convenience.
 func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *AuthRequest) {
+	if email, registered, found := h.invitedAddress(ctx, returnTo); found {
+		request.LoginHint = email
+		request.Register = !registered && h.registration.Allows(email)
+	}
+}
+
+// invitedAddress returns the address of the invitation by email that returnTo leads to, and whether an account has it.
+func (h *Handlers) invitedAddress(ctx context.Context, returnTo string) (email string, registered, found bool) {
 	token, ok := urls.InvitationToken(returnTo)
 	if !ok || h.invited == nil {
-		return
+		return "", false, false
 	}
 	ctx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	email, registered, found, err := h.invited(ctx, token)
 	if err != nil {
 		slog.WarnContext(ctx, "look up invitation before sign-in", "requestId", httpx.RequestID(ctx), "error", err)
-		return
+		return "", false, false
 	}
-	if !found {
-		return
-	}
-	request.LoginHint = email
-	request.Register = !registered && h.registration.Allows(email)
+	return email, registered, found
 }
 
 // BackchannelLogout returns the handler for BackchannelLogoutPath. Keycloak calls it without a browser in
@@ -273,6 +306,11 @@ func (h *Handlers) readLoginState(r *http.Request) (loginState, bool) {
 // started: the state in the query must match the one in the encrypted cookie.
 func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	if h.idp == nil {
+		// No provider sends anybody back here.
+		h.fail(w, r, reasonExpired)
+		return
+	}
 	requestID := httpx.RequestID(ctx)
 	query := r.URL.Query()
 
@@ -351,7 +389,15 @@ func (h *Handlers) appBegin(w http.ResponseWriter, r *http.Request) {
 		if len(returnTo) > maxReturnToBytes {
 			returnTo = ""
 		}
-		h.signIn(w, r, urls.LocalPath(returnTo, "/"), query.Get("register") == "1" && h.registration.Offered(), &app)
+		returnTo = urls.LocalPath(returnTo, "/")
+		register := query.Get("register") == "1" && h.registration.Offered()
+		if h.idp == nil {
+			// The pages of the built-in sign-in lead to the confirmation once the person is signed in; the app's own
+			// return address only presets the form.
+			h.toPage(w, r, appConfirmPath+"?"+url.Values{"challenge": {app.Challenge}, "state": {app.State}}.Encode(), returnTo, register)
+			return
+		}
+		h.signIn(w, r, returnTo, register, &app)
 		return
 	}
 	if err != nil {

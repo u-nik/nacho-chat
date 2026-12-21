@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","builtInSignIn":false,"registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -320,5 +320,46 @@ func TestNewSiteRefusesDocumentWithoutMarkers(t *testing.T) {
 		if _, err := newSite(t, index); err == nil {
 			t.Errorf("%s: NewSite accepted the document", name)
 		}
+	}
+}
+
+// The pages that take a link from an email load nothing from the object store and send no referrer
+// (docs/specification.md 5.3); every other page keeps its policy.
+func TestThePagesOfLinksLoadNothingFromElsewhere(t *testing.T) {
+	site, err := newSite(t, document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"/create-password", "/reset-password"} {
+		header := serve(site, http.MethodGet, target).Header()
+		if header.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: Referrer-Policy %q", target, header.Get("Referrer-Policy"))
+		}
+		if policy := header.Get("Content-Security-Policy"); strings.Contains(policy, "files.nacho.example") || !strings.Contains(policy, "img-src 'self' data: blob:;") {
+			t.Errorf("%s: policy %q", target, policy)
+		}
+	}
+	header := serve(site, http.MethodGet, "/sign-in").Header()
+	if header.Get("Referrer-Policy") != "same-origin" || !strings.Contains(header.Get("Content-Security-Policy"), "img-src 'self' data: blob: https://files.nacho.example") {
+		t.Errorf("/sign-in: %q, %q", header.Get("Referrer-Policy"), header.Get("Content-Security-Policy"))
+	}
+}
+
+// Without Keycloak the document names no account console and says that the installation signs people in itself.
+func TestTheBuiltInSignInIsInThePublicConfig(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{"index.html": document, manifestFile: manifest} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	origin, _ := url.Parse("https://app.nacho.example")
+	site, err := NewSite(dir, urls.New(origin), "", "https://files.nacho.example", installation.Registration{}, "", Features{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := serve(site, http.MethodGet, "/").Body.String()
+	if strings.Contains(body, "accountConsoleUrl") || !strings.Contains(body, `"builtInSignIn":true`) {
+		t.Errorf("public configuration: %s", body)
 	}
 }

@@ -4,7 +4,8 @@ import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Only Keycloak holds the email address, password and second factors; from here a link leads to its account pages.
+// Where Keycloak signs people in, it holds the email address, password and second factors, and a link leads to its
+// account pages from here.
 export function AccountSecurity() {
   const messages = useMessages();
   const account = useSignedInAccount();
@@ -17,19 +18,21 @@ export function AccountSecurity() {
           {account.email}
         </dd>
       </dl>
-      <div>
-        <a
-          href={publicConfig.accountConsoleUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={buttonVariants({ variant: "secondary" })}
-          data-testid="account-console-link"
-        >
-          <ExternalLink aria-hidden="true" />
-          {texts.link}
-          <span className="sr-only">{texts.newTab}</span>
-        </a>
-      </div>
+      {publicConfig.accountConsoleUrl !== undefined && (
+        <div>
+          <a
+            href={publicConfig.accountConsoleUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={buttonVariants({ variant: "secondary" })}
+            data-testid="account-console-link"
+          >
+            <ExternalLink aria-hidden="true" />
+            {texts.link}
+            <span className="sr-only">{texts.newTab}</span>
+          </a>
+        </div>
+      )}
     </div>
   );
 }

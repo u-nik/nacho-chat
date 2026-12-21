@@ -198,9 +198,12 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	if err := markDeletion(ctx, w.marks, accountID, *account.DeletedAt); err != nil {
 		return fmt.Errorf("mark deletion: %w", err)
 	}
-	// Keycloak first: while the login exists, the person could still sign in there, if not here.
-	if err := w.directory.DeleteUser(ctx, account.KeycloakID); err != nil {
-		return fmt.Errorf("delete user at keycloak: %w", err)
+	// Keycloak first: while the login exists, the person could still sign in there, if not here. Without Keycloak the
+	// login is the account's own and goes with its row.
+	if w.directory != nil {
+		if err := w.directory.DeleteUser(ctx, account.KeycloakID); err != nil {
+			return fmt.Errorf("delete user at keycloak: %w", err)
+		}
 	}
 	var memberships []dbgen.ListAllOwnMembershipsRow
 	err = w.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
