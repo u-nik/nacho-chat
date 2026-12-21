@@ -256,17 +256,21 @@ func (q *Queries) LockSecondFactor(ctx context.Context, accountID uuid.UUID) (Lo
 
 const noteOneTimeCodeStep = `-- name: NoteOneTimeCodeStep :exec
 update account_totp
-set last_step = $1
-where account_id = $2
+set last_step = $1,
+    secret    = $2
+where account_id = $3
 `
 
 type NoteOneTimeCodeStepParams struct {
 	LastStep  int64
+	Secret    []byte
 	AccountID uuid.UUID
 }
 
+// The step a code was taken at, and the secret sealed anew with the newest key: a rotation of the keys then leaves no
+// secret behind that somebody signs in with (specification 5.3).
 func (q *Queries) NoteOneTimeCodeStep(ctx context.Context, arg NoteOneTimeCodeStepParams) error {
-	_, err := q.db.Exec(ctx, noteOneTimeCodeStep, arg.LastStep, arg.AccountID)
+	_, err := q.db.Exec(ctx, noteOneTimeCodeStep, arg.LastStep, arg.Secret, arg.AccountID)
 	return err
 }
 

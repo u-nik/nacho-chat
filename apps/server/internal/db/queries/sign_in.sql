@@ -82,8 +82,11 @@ where account_id = @account_id
 for update;
 
 -- name: NoteOneTimeCodeStep :exec
+-- The step a code was taken at, and the secret sealed anew with the newest key: a rotation of the keys then leaves no
+-- secret behind that somebody signs in with (specification 5.3).
 update account_totp
-set last_step = @last_step
+set last_step = @last_step,
+    secret    = @secret
 where account_id = @account_id;
 
 -- name: UseRecoveryCode :execrows

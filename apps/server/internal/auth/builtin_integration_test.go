@@ -590,3 +590,63 @@ func TestTheSecondStepStopsAtTheLockoutAndEndsWithAReset(t *testing.T) {
 		t.Errorf("the second step after a reset: %v", err)
 	}
 }
+
+// Every sign-in with a code seals the secret anew with the newest key: once a rotation removes the old key, the codes
+// of an account that signed in meanwhile still work. One that did not gets its code refused, and a recovery code still
+// signs it in.
+func TestASignInWithACodeSealsTheSecretWithTheNewestKey(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	oldKey, newKey := bytes.Repeat([]byte{3}, 32), bytes.Repeat([]byte{4}, 32)
+	signInWith := func(keys ...[]byte) *auth.BuiltIn {
+		box, err := secret.NewBox(keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		passwords, err := auth.NewPasswords(testParams)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return auth.NewBuiltIn(f.db.Pool, f.manager, passwords, nil, box, f.jobs, installation.Registration{})
+	}
+	key := []byte("12345678901234567890")
+	accounts := map[string]uuid.UUID{}
+	for _, address := range []string{"active@example.com", "away@example.com"} {
+		accountID, _ := f.register(t, address, "correct horse battery")
+		accounts[address] = accountID
+		if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, key)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.db.Pool.Exec(ctx, "insert into account_recovery_codes (account_id, code_hash) values ($1, $2)", accounts["away@example.com"], auth.HashRecoveryCode(accounts["away@example.com"], "ab3def4gh2")); err != nil {
+		t.Fatal(err)
+	}
+	codeStep := func(signIn *auth.BuiltIn, address, code string) error {
+		t.Helper()
+		result, err := signIn.SignIn(ctx, address, "correct horse battery")
+		if err != nil || result.SecondStep == "" {
+			t.Fatalf("SignIn %s: %+v, %v", address, result, err)
+		}
+		_, err = signIn.SecondStep(ctx, result.SecondStep, code)
+		return err
+	}
+
+	// While both keys are there, the active account signs in with a code.
+	if err := codeStep(signInWith(newKey, oldKey), "active@example.com", auth.TOTPNow(key)); err != nil {
+		t.Fatalf("a code while both keys are there: %v", err)
+	}
+	// The old key is gone.
+	onlyNew := signInWith(newKey)
+	if _, err := f.db.Pool.Exec(ctx, "update account_totp set last_step = 0 where account_id = $1", accounts["active@example.com"]); err != nil {
+		t.Fatal(err)
+	}
+	if err := codeStep(onlyNew, "active@example.com", auth.TOTPNow(key)); err != nil {
+		t.Errorf("a code after the rotation, for an account that signed in meanwhile: %v", err)
+	}
+	if err := codeStep(onlyNew, "away@example.com", auth.TOTPNow(key)); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("a code after the rotation, for an account that did not sign in: %v", err)
+	}
+	if err := codeStep(onlyNew, "away@example.com", "ab3def4gh2"); err != nil {
+		t.Errorf("a recovery code after the rotation: %v", err)
+	}
+}
