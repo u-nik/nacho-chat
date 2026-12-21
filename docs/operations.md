@@ -952,7 +952,10 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
   subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
   of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
-  whoever manages the workflow gives it a new secret in the editor and hands that to its systems.
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Where Nacho signs
+  people in itself, every sign-in with a one-time code seals the account's secret anew with the first key; an account
+  that signed in with no code during the 30 days gets its codes refused afterwards and signs in with a recovery code,
+  then sets the one-time codes up again (or you remove them for it).
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
   Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,

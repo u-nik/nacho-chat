@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 	"unicode"
@@ -368,16 +369,23 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (string, 
 				return nil
 			}
 		} else {
-			secretKey, err := b.box.Open(PurposeTOTPSecret, factor.Secret)
-			if err != nil {
-				return errors.New("secret of one-time codes cannot be opened")
+			var matched int64
+			ok := false
+			secretKey, openErr := b.box.Open(PurposeTOTPSecret, factor.Secret)
+			if openErr == nil {
+				matched, ok = MatchTOTP(secretKey, code, b.now(), factor.LastStep)
+			} else {
+				// Sealed with a key that a rotation has removed since: only a recovery code still signs in.
+				slog.WarnContext(ctx, "secret of one-time codes cannot be opened", "accountId", step.AccountID)
 			}
-			matched, ok := MatchTOTP(secretKey, code, b.now(), factor.LastStep)
 			if !ok {
 				refused = ErrInvalidCredentials
 				return nil
 			}
-			if err := queries.NoteOneTimeCodeStep(ctx, dbgen.NoteOneTimeCodeStepParams{AccountID: step.AccountID, LastStep: matched}); err != nil {
+			err = queries.NoteOneTimeCodeStep(ctx, dbgen.NoteOneTimeCodeStepParams{
+				AccountID: step.AccountID, LastStep: matched, Secret: b.box.Seal(PurposeTOTPSecret, secretKey),
+			})
+			if err != nil {
 				return fmt.Errorf("note one-time code: %w", err)
 			}
 		}
