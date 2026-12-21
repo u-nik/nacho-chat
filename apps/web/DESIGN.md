@@ -35,6 +35,7 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `tint-amber`             | The glow of the shell; a background only, never text or status     |
 | `avatar-1` … `avatar-6`  | Tones of initials avatars and Space icons; backgrounds only        |
 | `surface-glass`          | `surface` at 60 % over the shell: hover on the shell, switcher     |
+| `qr-dark`, `qr-light`    | A QR code's modules and its background; fixed, in every scheme     |
 
 - Two gradients are tokens, and no component writes a gradient or a mixed color of its own (`check-design.mjs`):
   - `gradient-shell`: `radial-gradient(80% 55% at 0% 0%, var(--tint-amber), transparent)` over `nav`, which in Nacho's

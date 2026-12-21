@@ -236,6 +236,14 @@ type EmailLink struct {
 	CreatedAt time.Time
 }
 
+type EmailNotice struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+	Email     string
+	Kind      string
+	CreatedAt time.Time
+}
+
 type EmailSend struct {
 	AddressHash     []byte
 	WindowStartedAt time.Time

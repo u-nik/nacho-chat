@@ -60,6 +60,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   precondition_required: { tone: "error", retryable: false },
   // The rate limit releases again after seconds: a fetch may try again after its pause.
   rate_limited: { tone: "warning", retryable: true },
+  // A change to the sign-in that needs a recent sign-in, where the account has no password to confirm it with.
+  reauthentication_required: { tone: "info", retryable: false },
   // The step between password and one-time code is over: the sign-in starts again.
   sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },

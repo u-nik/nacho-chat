@@ -162,18 +162,21 @@ where expires_at <= now();
 
 -- name: LockSessionsOfAccount :many
 -- Before DeleteSessionsOfAccountForEnd, in its transaction, as LockSessionsOfProviderSession: waits for a copy for the
--- desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy.
+-- desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy. keep is the
+-- session that stays, or the nil UUID.
 select id
 from sessions
 where account_id = @account_id
+  and id <> @keep
 order by id
 for update;
 
 -- name: DeleteSessionsOfAccountForEnd :many
--- Every session of an account ends: a password reset (specification 5.3). The refresh token of each ends its sign-in
--- at a provider, where it has one.
+-- The sessions of an account end: every one at a password reset, every one but keep, the one that asks, at a new
+-- password (specification 5.3). The refresh token of each ends its sign-in at a provider, where it has one.
 delete from sessions
 where account_id = @account_id
+  and id <> @keep
 returning id, refresh_token;
 
 -- name: CreateOwnSession :one

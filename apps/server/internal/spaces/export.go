@@ -56,6 +56,7 @@ func (e *Export) WriteTo(ctx context.Context, w *jsonstream.Writer) error {
 func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Export, error) {
 	var (
 		account  openapi.ExportedAccount
+		signIn   openapi.ExportedSignIn
 		sessions []openapi.ExportedSession
 		pushes   []openapi.ExportedPushSubscription
 		settings []openapi.ExportedClientSetting
@@ -85,6 +86,24 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			account.Avatar = &openapi.ExportedPicture{MediaType: openapi.ExportedPictureMediaType(avatar.MediaType), Data: avatar.Data}
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("load avatar: %w", err)
+		}
+		security, err := work.Queries.GetAccountSecurity(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("load sign-in: %w", err)
+		}
+		identities, err := work.Queries.ListAccountIdentities(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list identities: %w", err)
+		}
+		signIn = openapi.ExportedSignIn{
+			EmailConfirmedAt:  security.EmailConfirmedAt,
+			PasswordChangedAt: security.PasswordChangedAt,
+			OneTimeCodesSince: security.OneTimeCodesSince,
+			RecoveryCodesLeft: int(security.RecoveryCodesLeft),
+			Providers:         make([]openapi.ExportedSignInProvider, 0, len(identities)),
+		}
+		for _, identity := range identities {
+			signIn.Providers = append(signIn.Providers, openapi.ExportedSignInProvider{Provider: identity.Provider, Since: identity.CreatedAt})
 		}
 		sessionRows, err := work.Queries.ListSessionsForExport(ctx, accountID)
 		if err != nil {
@@ -127,6 +146,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			w.Value("version", openapi.AccountExportVersionN1)
 			w.Value("exportedAt", now)
 			w.Value("account", account)
+			w.Value("signIn", signIn)
 			w.Value("sessions", sessions)
 			w.Value("pushSubscriptions", pushes)
 			w.Value("clientSettings", settings)

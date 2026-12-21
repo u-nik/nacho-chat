@@ -16,10 +16,6 @@ const DEV_HOST = "app.nacho.localhost";
 const CLUSTER_ORIGIN = process.env.NACHO_DEV_CLUSTER_ORIGIN ?? `https://${DEV_HOST}:8443`;
 const CERT_DIR = fileURLToPath(new URL("../../dev/.local/certs/", import.meta.url));
 
-// Only `task web`: Keycloak's account pages in the local cluster and its registration, which is open there; otherwise
-// api provides the values.
-const DEV_ACCOUNT_CONSOLE_URL = "https://auth.nacho.localhost:8443/realms/nacho/account";
-
 function devPublicConfig(): Plugin {
   return {
     name: "nacho-dev-public-config",
@@ -27,9 +23,12 @@ function devPublicConfig(): Plugin {
     transformIndexHtml: (html) =>
       html.replace(
         CONFIG_PLACEHOLDER,
+        // As api answers for the local cluster, which signs people in itself with the captcha and open registration
+        // (dev/values.local.yaml); otherwise api provides the values.
         JSON.stringify({
           build: "dev",
-          accountConsoleUrl: DEV_ACCOUNT_CONSOLE_URL,
+          builtInSignIn: true,
+          captcha: true,
           registration: true,
           appName: PRODUCT_NAME,
         }),

@@ -7,6 +7,7 @@
 //	nacho version   print the build
 //	nacho probe     ask addresses of the installation for an answer (helm test), then exit
 //	nacho secrets   create the Secrets of NACHO_SECRETS that are missing (the chart's job), then exit
+//	nacho account   create an account, remove its second factor or end its sessions, then exit (in a pod of api)
 package main
 
 import (
@@ -25,7 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
-const usage = "usage: nacho <api|realtime|worker|migrate|version|secrets> | nacho probe <address>..."
+const usage = "usage: nacho <api|realtime|worker|migrate|version|secrets> | nacho probe <address>... | nacho account <command> <address>"
 
 func setupLogging(level slog.Level, role string) {
 	handler := tracing.LogHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
@@ -52,6 +53,10 @@ func main() {
 			os.Exit(1)
 		}
 		return
+	}
+	// What whoever runs the installation does with an account, in a pod of api with its configuration.
+	if len(os.Args) > 1 && os.Args[1] == "account" {
+		exitAccount(os.Args[2:])
 	}
 	if len(os.Args) != 2 {
 		fmt.Fprintln(os.Stderr, usage)

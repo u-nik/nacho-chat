@@ -10,6 +10,8 @@ export const accountQueries = {
   current: () => queryOptions($api.queryOptions("get", "/api/v1/account")),
   // Who is the last Owner may have changed by the time the dialog opens: every opening asks again.
   deletion: () => queryOptions({ ...$api.queryOptions("get", "/api/v1/account/deletion"), staleTime: 0, gcTime: 0 }),
+  // The sign-in of the account where Nacho signs people in itself (docs/specification.md 5.3).
+  security: () => queryOptions($api.queryOptions("get", "/api/v1/account/security")),
   invitations: () =>
     cursorQueryOptions($api.queryOptions("get", "/api/v1/account/invitations").queryKey, async (cursor, signal) => {
       const { data } = await api.GET("/api/v1/account/invitations", { params: { query: cursorQuery(cursor) }, signal });

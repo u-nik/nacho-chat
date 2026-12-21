@@ -1,0 +1,169 @@
+import { useQuery } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+import { FormDialog } from "@/components/form/form-dialog";
+import { ErrorPanel } from "@/components/layout/error-panel";
+import { Button } from "@/components/ui/button";
+import { formatDate } from "@/lib/format";
+import { accountQueries } from "@/lib/queries/account";
+import { useLocale, useMessages } from "@/messages";
+import { EmailChangeForm } from "./email-change-form";
+import { OneTimeCodesForm } from "./one-time-codes-form";
+import { PasswordChangeForm } from "./password-change-form";
+import { SecondFactorChangeForm } from "./second-factor-change-form";
+import { SecurityRow } from "./security-row";
+import { useOneTimeCodeProposal } from "./use-one-time-code-proposal";
+import { useSignedInAccount } from "./use-signed-in-account";
+
+type SecurityDialog = "email" | "password" | "setup" | "renew" | "off";
+
+// Where Nacho signs people in itself (docs/specification.md 5.3): the address, the password and the one-time codes,
+// each with what changes it.
+export function SignInSecurity() {
+  const messages = useMessages();
+  const locale = useLocale();
+  const texts = messages.profile.security;
+  const account = useSignedInAccount();
+  const security = useQuery(accountQueries.security());
+  const [dialog, setDialog] = useState<SecurityDialog | null>(null);
+  const proposal = useOneTimeCodeProposal(() => setDialog("setup"));
+  // Turning one-time codes on or off swaps the buttons of the row: focus goes to the row's buttons after the dialog.
+  const codesRow = useRef<HTMLLIElement>(null);
+
+  // A failed reload in the background keeps what is shown, and the dialogs open on it.
+  if (security.data === undefined) {
+    if (security.isError) {
+      return <ErrorPanel error={security.error} onRetry={() => void security.refetch()} />;
+    }
+    return (
+      <p role="status" className="text-muted" data-testid="security-pending">
+        {texts.loading}
+      </p>
+    );
+  }
+  const { password, oneTimeCodes } = security.data;
+  const hasPassword = password !== null;
+  const opened = (name: SecurityDialog) => (open: boolean) => setDialog(open ? name : null);
+  const close = () => setDialog(null);
+  return (
+    <>
+      <ul
+        className="flex flex-col divide-y divide-border rounded-surface border border-border"
+        data-testid="sign-in-security"
+      >
+        <SecurityRow
+          title={texts.email}
+          testId="security-email"
+          actions={
+            <Button variant="secondary" onClick={() => setDialog("email")} data-testid="email-change">
+              {texts.changeEmail.button}
+            </Button>
+          }
+        >
+          <p className="break-all" data-testid="profile-email">
+            {account.email}
+          </p>
+        </SecurityRow>
+        <SecurityRow
+          title={texts.password}
+          testId="security-password"
+          actions={
+            <Button variant="secondary" onClick={() => setDialog("password")} data-testid="password-change">
+              {texts.changePassword.button}
+            </Button>
+          }
+        >
+          <p>{password === null ? texts.noPassword : texts.passwordChanged(formatDate(locale, password.changedAt))}</p>
+        </SecurityRow>
+        <SecurityRow
+          ref={codesRow}
+          title={texts.oneTimeCodes}
+          testId="security-one-time-codes"
+          actions={
+            oneTimeCodes === null ? (
+              <Button
+                variant="secondary"
+                onClick={proposal.propose}
+                disabled={proposal.busy}
+                aria-busy={proposal.busy}
+                data-testid="one-time-codes-setup"
+              >
+                {texts.setup.button}
+              </Button>
+            ) : (
+              <>
+                <Button variant="secondary" onClick={() => setDialog("renew")} data-testid="recovery-codes-renew">
+                  {texts.recovery.renew}
+                </Button>
+                <Button variant="secondary" onClick={() => setDialog("off")} data-testid="one-time-codes-off">
+                  {texts.off.button}
+                </Button>
+              </>
+            )
+          }
+        >
+          <p data-testid="one-time-codes-state" data-state={oneTimeCodes === null ? "off" : "on"}>
+            {oneTimeCodes === null
+              ? texts.codesOff
+              : texts.codesOn(formatDate(locale, oneTimeCodes.since), oneTimeCodes.recoveryCodesLeft)}
+          </p>
+        </SecurityRow>
+      </ul>
+      <FormDialog
+        open={dialog === "email"}
+        onOpenChange={opened("email")}
+        title={texts.changeEmail.title}
+        description={texts.changeEmail.text}
+        testId="email-change-dialog"
+      >
+        <EmailChangeForm hasPassword={hasPassword} />
+      </FormDialog>
+      <FormDialog
+        open={dialog === "password"}
+        onOpenChange={opened("password")}
+        title={texts.changePassword.title}
+        description={texts.changePassword.text}
+        testId="password-change-dialog"
+      >
+        <PasswordChangeForm hasPassword={hasPassword} />
+      </FormDialog>
+      <FormDialog
+        open={dialog === "setup"}
+        onOpenChange={opened("setup")}
+        title={texts.setup.title}
+        description={texts.setup.text}
+        testId="one-time-codes-dialog"
+        fallbackFocus={() => codesRow.current}
+      >
+        {proposal.setup !== null && (
+          <OneTimeCodesForm
+            key={proposal.setup.setupToken}
+            setup={proposal.setup}
+            hasPassword={hasPassword}
+            onRestart={proposal.propose}
+            restarting={proposal.busy}
+            onDone={close}
+          />
+        )}
+      </FormDialog>
+      <FormDialog
+        open={dialog === "renew"}
+        onOpenChange={opened("renew")}
+        title={texts.recovery.renewTitle}
+        description={texts.recovery.renewText}
+        testId="recovery-codes-dialog"
+      >
+        <SecondFactorChangeForm change="renew" hasPassword={hasPassword} onDone={close} />
+      </FormDialog>
+      <FormDialog
+        open={dialog === "off"}
+        onOpenChange={opened("off")}
+        title={texts.off.title}
+        description={texts.off.text}
+        testId="one-time-codes-off-dialog"
+        fallbackFocus={() => codesRow.current}
+      >
+        <SecondFactorChangeForm change="off" hasPassword={hasPassword} onDone={close} />
+      </FormDialog>
+    </>
+  );
+}

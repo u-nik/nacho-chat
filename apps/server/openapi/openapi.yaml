@@ -544,6 +544,33 @@ paths:
                 $ref: "#/components/schemas/PasswordSet"
         default:
           $ref: "#/components/responses/Error"
+  /auth/email-confirmations:
+    post:
+      operationId: createEmailConfirmation
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Confirm a new address through a link
+      description: |
+        Makes the address a link from `createEmailChange` went to the account's address, with the secret of the link
+        (specification 5.3). The old address gets a notice, and the other links of the account hold no more.
+        `link_invalid` for a link that is unknown, used, expired or meant for something else, and when another account
+        took the address meanwhile. Needs no session, so that the link works in any browser. Only where the
+        installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, link_invalid, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailConfirmation"
+      responses:
+        "204":
+          description: The address is the account's now.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account:
     get:
       operationId: getAccount
@@ -595,6 +622,196 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Account"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/security:
+    get:
+      operationId: getAccountSecurity
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: The sign-in of the account
+      description: |
+        What the settings show of the sign-in of the account (specification 5.3): when the address was confirmed,
+        whether it has a password and since when, one-time codes and how many recovery codes are left, and the linked
+        identity providers. No secret. Only where the installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, forbidden, not_found, internal]
+      responses:
+        "200":
+          description: The sign-in of the account
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccountSecurity"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/password:
+    put:
+      operationId: putAccountPassword
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Change the password
+      description: |
+        Sets a new password after checking the current one, which counts toward the lockout like a sign-in
+        (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
+        address. An account without a password (one that only a provider signs in) sets one without
+        `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
+        `invalid_request` on `newPassword` as for `createPassword`. Only where the installation signs people in
+        itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, invalid_credentials, reauthentication_required, rate_limited, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordChange"
+      responses:
+        "204":
+          description: The password is set; the other sessions have ended.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/email-changes:
+    post:
+      operationId: createEmailChange
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Ask for a new address
+      description: |
+        Sends a link to the new address after checking the password; the address changes once the link is used
+        (`createEmailConfirmation`), and the old one gets a notice. The answer is `202` whether another account carries
+        the address or not: then no link goes. `invalid_request` on `email` with `invalid` for an address the sign-in
+        cannot confirm, `not_allowed` for one outside `registration.domains`, `reserved` for the current one. Only where
+        the installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, invalid_credentials, reauthentication_required, rate_limited, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailChangeRequest"
+      responses:
+        "202":
+          description: The link is on its way, if one goes.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/one-time-code-setups:
+    post:
+      operationId: createOneTimeCodeSetup
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Propose a secret for one-time codes
+      description: |
+        A new secret for an authenticator app, as text and as an `otpauth:` address for the QR code, and the sealed
+        proposal that `putOneTimeCodes` takes back within ten minutes with a code of the app. Nothing is stored. Only
+        where the installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, rate_limited, forbidden, not_found, internal]
+      responses:
+        "200":
+          description: The proposal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OneTimeCodeSetup"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/one-time-codes:
+    put:
+      operationId: putOneTimeCodes
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Set up one-time codes
+      description: |
+        Stores the proposed secret once a code of the app proves it holds it and the password confirms the change;
+        one-time codes set up before give way. The answer carries ten new recovery codes, shown this once. A notice
+        goes to the address. `invalid_request` on `setupToken` for a proposal that ran out or is another account's, on
+        `code` for a code that does not fit it. Only where the installation signs people in itself; otherwise
+        `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, invalid_credentials, reauthentication_required, rate_limited, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OneTimeCodesEnable"
+      responses:
+        "200":
+          description: Set up; the recovery codes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteOneTimeCodes
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Remove one-time codes
+      description: |
+        Removes the one-time codes and the recovery codes after checking the password; a notice goes to the address.
+        Only where the installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, invalid_credentials, reauthentication_required, rate_limited, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordConfirmation"
+      responses:
+        "204":
+          description: Removed
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/recovery-codes:
+    post:
+      operationId: createRecoveryCodes
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: New recovery codes
+      description: |
+        Replaces the recovery codes of an account with one-time codes after checking the password; the old ones hold
+        no more. `not_found` without one-time codes, and where the installation does not sign people in itself.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, invalid_credentials, reauthentication_required, rate_limited, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordConfirmation"
+      responses:
+        "200":
+          description: The new recovery codes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RecoveryCodes"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/account/deletion:
@@ -6503,6 +6720,120 @@ components:
         returnTo:
           type: string
           description: Where to go once signed in, from the registration in this browser; missing without one.
+    AccountSecurity:
+      type: object
+      required: [emailConfirmedAt, password, oneTimeCodes, providers]
+      properties:
+        emailConfirmedAt:
+          type: string
+          format: date-time
+        password:
+          description: Missing for an account without a password, one that only a provider signs in.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/PasswordState"
+        oneTimeCodes:
+          description: Missing without one-time codes.
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/OneTimeCodesState"
+        providers:
+          type: array
+          description: The identity providers linked to the account (phase 4 of the built-in sign-in).
+          items:
+            $ref: "#/components/schemas/LinkedProvider"
+    PasswordState:
+      type: object
+      required: [changedAt]
+      properties:
+        changedAt:
+          type: string
+          format: date-time
+    OneTimeCodesState:
+      type: object
+      required: [since, recoveryCodesLeft]
+      properties:
+        since:
+          type: string
+          format: date-time
+        recoveryCodesLeft:
+          type: integer
+    LinkedProvider:
+      type: object
+      required: [provider, since]
+      properties:
+        provider:
+          type: string
+        since:
+          type: string
+          format: date-time
+    PasswordChange:
+      type: object
+      required: [newPassword]
+      properties:
+        currentPassword:
+          type: string
+          maxLength: 4096
+        newPassword:
+          type: string
+          maxLength: 4096
+    EmailChangeRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          maxLength: 255
+        password:
+          type: string
+          maxLength: 4096
+    EmailConfirmation:
+      type: object
+      required: [token]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+    OneTimeCodeSetup:
+      type: object
+      required: [secret, uri, setupToken]
+      properties:
+        secret:
+          type: string
+          description: The secret in base32, for typing into the app.
+        uri:
+          type: string
+          description: The `otpauth:` address of the secret, for the QR code.
+        setupToken:
+          type: string
+          description: The sealed proposal, for `putOneTimeCodes`.
+    OneTimeCodesEnable:
+      type: object
+      required: [setupToken, code]
+      properties:
+        setupToken:
+          type: string
+          maxLength: 1024
+        code:
+          type: string
+          maxLength: 64
+        password:
+          type: string
+          maxLength: 4096
+    PasswordConfirmation:
+      type: object
+      properties:
+        password:
+          type: string
+          maxLength: 4096
+    RecoveryCodes:
+      type: object
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          items:
+            type: string
     Account:
       type: object
       required: [id, etag, email, name, avatarUrl, locale, notifications, createdAt]
@@ -6946,6 +7277,8 @@ components:
           format: date-time
         account:
           $ref: "#/components/schemas/ExportedAccount"
+        signIn:
+          $ref: "#/components/schemas/ExportedSignIn"
         sessions:
           type: array
           items:
@@ -7020,6 +7353,44 @@ components:
           type: string
           format: date-time
           description: From then on the session is no longer valid, even if the browser keeps using it.
+    ExportedSignIn:
+      type: object
+      description: |
+        What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
+        was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
+        are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
+        second factor: the file then names neither.
+      required: [emailConfirmedAt, passwordChangedAt, oneTimeCodesSince, recoveryCodesLeft, providers]
+      properties:
+        emailConfirmedAt:
+          type: string
+          format: date-time
+        passwordChangedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Missing without a password of Nacho's own.
+        oneTimeCodesSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: Missing without one-time codes.
+        recoveryCodesLeft:
+          type: integer
+        providers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedSignInProvider"
+    ExportedSignInProvider:
+      type: object
+      description: An identity provider linked to the account, and since when.
+      required: [provider, since]
+      properties:
+        provider:
+          type: string
+        since:
+          type: string
+          format: date-time
     ExportedPushSubscription:
       type: object
       description: |

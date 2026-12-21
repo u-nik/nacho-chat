@@ -11,6 +11,7 @@ import { DesktopNotifications } from "@/components/notifications/desktop-notific
 import { DeviceNotifications } from "@/components/notifications/device-notifications";
 import { HomeScreenHint } from "@/components/notifications/home-screen-hint";
 import { inDesktopApp } from "@/lib/desktop";
+import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 
 export const Route = createFileRoute("/_app/account")({
@@ -42,7 +43,13 @@ function Profile() {
           <DeviceNotifications />
         </Section>
       )}
-      <Section title={messages.profile.security.title} description={messages.profile.security.text}>
+      <Section
+        title={messages.profile.security.title}
+        description={
+          publicConfig.builtInSignIn ? messages.profile.security.builtInText : messages.profile.security.text
+        }
+        testId="account-security"
+      >
         <AccountSecurity />
       </Section>
       <Section title={messages.profile.export.title} description={messages.profile.export.text} testId="account-export">

@@ -12,6 +12,52 @@ import (
 	"github.com/google/uuid"
 )
 
+const addRecoveryCode = `-- name: AddRecoveryCode :exec
+insert into account_recovery_codes (account_id, code_hash)
+values ($1, $2)
+`
+
+type AddRecoveryCodeParams struct {
+	AccountID uuid.UUID
+	CodeHash  []byte
+}
+
+func (q *Queries) AddRecoveryCode(ctx context.Context, arg AddRecoveryCodeParams) error {
+	_, err := q.db.Exec(ctx, addRecoveryCode, arg.AccountID, arg.CodeHash)
+	return err
+}
+
+const changeAccountEmail = `-- name: ChangeAccountEmail :one
+update accounts a
+set email              = $1,
+    email_confirmed_at = now(),
+    version            = a.version + 1,
+    updated_at         = now()
+from (select email as previous from accounts where id = $2) old
+where a.id = $2
+  and a.deleted_at is null
+  and not exists (select 1
+                  from accounts other
+                  where lower(other.email) = lower($1::text collate "pg_c_utf8")
+                    and other.deleted_at is null
+                    and other.id <> a.id)
+returning old.previous
+`
+
+type ChangeAccountEmailParams struct {
+	Email string
+	ID    uuid.UUID
+}
+
+// The address a link confirmed becomes the account's, unless another account carries it meanwhile; the old one comes
+// back for the notice.
+func (q *Queries) ChangeAccountEmail(ctx context.Context, arg ChangeAccountEmailParams) (string, error) {
+	row := q.db.QueryRow(ctx, changeAccountEmail, arg.Email, arg.ID)
+	var previous string
+	err := row.Scan(&previous)
+	return previous, err
+}
+
 const claimSignInAttempt = `-- name: ClaimSignInAttempt :one
 update account_credentials
 set failed_attempts = failed_attempts + 1,
@@ -85,6 +131,27 @@ func (q *Queries) CreateBuiltInAccount(ctx context.Context, arg CreateBuiltInAcc
 	return id, err
 }
 
+const deleteAccountLinks = `-- name: DeleteAccountLinks :exec
+delete from email_links
+where account_id = $1
+`
+
+// The links an account still has, sent to an address that may no longer be its own.
+func (q *Queries) DeleteAccountLinks(ctx context.Context, accountID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAccountLinks, accountID)
+	return err
+}
+
+const deleteEmailNotice = `-- name: DeleteEmailNotice :exec
+delete from email_notices
+where id = $1
+`
+
+func (q *Queries) DeleteEmailNotice(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteEmailNotice, id)
+	return err
+}
+
 const deleteExpiredSignInBrakes = `-- name: DeleteExpiredSignInBrakes :exec
 with solutions as (delete from captcha_solutions where expires_at <= now())
 delete from email_sends
@@ -95,6 +162,75 @@ where window_started_at <= now() - interval '1 hour'
 func (q *Queries) DeleteExpiredSignInBrakes(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredSignInBrakes)
 	return err
+}
+
+const deleteOneTimeCodes = `-- name: DeleteOneTimeCodes :execrows
+delete from account_totp
+where account_id = $1
+`
+
+func (q *Queries) DeleteOneTimeCodes(ctx context.Context, accountID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOneTimeCodes, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteRecoveryCodes = `-- name: DeleteRecoveryCodes :exec
+delete from account_recovery_codes
+where account_id = $1
+`
+
+func (q *Queries) DeleteRecoveryCodes(ctx context.Context, accountID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteRecoveryCodes, accountID)
+	return err
+}
+
+const deleteStaleEmailNotices = `-- name: DeleteStaleEmailNotices :exec
+delete from email_notices
+where created_at < now() - interval '30 days'
+`
+
+// Notices whose job is gone without removing them, at the latest once River has stopped trying (specification 5.3).
+func (q *Queries) DeleteStaleEmailNotices(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteStaleEmailNotices)
+	return err
+}
+
+const enableOneTimeCodes = `-- name: EnableOneTimeCodes :exec
+insert into account_totp (account_id, secret, last_step)
+values ($1, $2, $3)
+on conflict (account_id) do update
+    set secret     = excluded.secret,
+        last_step  = excluded.last_step,
+        created_at = now()
+`
+
+type EnableOneTimeCodesParams struct {
+	AccountID uuid.UUID
+	Secret    []byte
+	LastStep  int64
+}
+
+// One-time codes set up anew replace the ones before, and the step a code was taken at goes with them.
+func (q *Queries) EnableOneTimeCodes(ctx context.Context, arg EnableOneTimeCodesParams) error {
+	_, err := q.db.Exec(ctx, enableOneTimeCodes, arg.AccountID, arg.Secret, arg.LastStep)
+	return err
+}
+
+const getAccountEmail = `-- name: GetAccountEmail :one
+select email
+from accounts
+where id = $1
+  and deleted_at is null
+`
+
+func (q *Queries) GetAccountEmail(ctx context.Context, id uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getAccountEmail, id)
+	var email string
+	err := row.Scan(&email)
+	return email, err
 }
 
 const getAccountIDByEmail = `-- name: GetAccountIDByEmail :one
@@ -110,6 +246,38 @@ func (q *Queries) GetAccountIDByEmail(ctx context.Context, email string) (uuid.U
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getAccountSecurity = `-- name: GetAccountSecurity :one
+select a.email_confirmed_at,
+       c.changed_at                                                                       as password_changed_at,
+       t.created_at                                                                       as one_time_codes_since,
+       (select count(*) from account_recovery_codes r where r.account_id = a.id and r.used_at is null)::integer as recovery_codes_left
+from accounts a
+left join account_credentials c on c.account_id = a.id
+left join account_totp t on t.account_id = a.id
+where a.id = $1
+  and a.deleted_at is null
+`
+
+type GetAccountSecurityRow struct {
+	EmailConfirmedAt  time.Time
+	PasswordChangedAt *time.Time
+	OneTimeCodesSince *time.Time
+	RecoveryCodesLeft int32
+}
+
+// What the settings show of the sign-in of an account: no secret, only whether and since when.
+func (q *Queries) GetAccountSecurity(ctx context.Context, id uuid.UUID) (GetAccountSecurityRow, error) {
+	row := q.db.QueryRow(ctx, getAccountSecurity, id)
+	var i GetAccountSecurityRow
+	err := row.Scan(
+		&i.EmailConfirmedAt,
+		&i.PasswordChangedAt,
+		&i.OneTimeCodesSince,
+		&i.RecoveryCodesLeft,
+	)
+	return i, err
 }
 
 const getEmailLinkToSend = `-- name: GetEmailLinkToSend :one
@@ -144,6 +312,25 @@ func (q *Queries) GetEmailLinkToSend(ctx context.Context, id uuid.UUID) (GetEmai
 		&i.ExpiresAt,
 		&i.AccountLocale,
 	)
+	return i, err
+}
+
+const getEmailNotice = `-- name: GetEmailNotice :one
+select account_id, email, kind
+from email_notices
+where id = $1
+`
+
+type GetEmailNoticeRow struct {
+	AccountID uuid.UUID
+	Email     string
+	Kind      string
+}
+
+func (q *Queries) GetEmailNotice(ctx context.Context, id uuid.UUID) (GetEmailNoticeRow, error) {
+	row := q.db.QueryRow(ctx, getEmailNotice, id)
+	var i GetEmailNoticeRow
+	err := row.Scan(&i.AccountID, &i.Email, &i.Kind)
 	return i, err
 }
 
@@ -188,6 +375,21 @@ func (q *Queries) GetMailAccountByEmail(ctx context.Context, email string) (GetM
 	return i, err
 }
 
+const getSessionStart = `-- name: GetSessionStart :one
+select created_at
+from sessions
+where id = $1
+  and expires_at > now()
+`
+
+// When the sign-in of a session began; its copy for the desktop app keeps the start of the session it copies.
+func (q *Queries) GetSessionStart(ctx context.Context, id uuid.UUID) (time.Time, error) {
+	row := q.db.QueryRow(ctx, getSessionStart, id)
+	var created_at time.Time
+	err := row.Scan(&created_at)
+	return created_at, err
+}
+
 const getSignInAccount = `-- name: GetSignInAccount :one
 
 select a.id,
@@ -211,6 +413,53 @@ func (q *Queries) GetSignInAccount(ctx context.Context, email string) (GetSignIn
 	var i GetSignInAccountRow
 	err := row.Scan(&i.ID, &i.HasTotp)
 	return i, err
+}
+
+const listAccountIdentities = `-- name: ListAccountIdentities :many
+select provider, subject, created_at
+from account_identities
+where account_id = $1
+order by provider
+`
+
+type ListAccountIdentitiesRow struct {
+	Provider  string
+	Subject   string
+	CreatedAt time.Time
+}
+
+func (q *Queries) ListAccountIdentities(ctx context.Context, accountID uuid.UUID) ([]ListAccountIdentitiesRow, error) {
+	rows, err := q.db.Query(ctx, listAccountIdentities, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountIdentitiesRow
+	for rows.Next() {
+		var i ListAccountIdentitiesRow
+		if err := rows.Scan(&i.Provider, &i.Subject, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockAccountLinks = `-- name: LockAccountLinks :exec
+select id
+from accounts
+where id = $1
+for no key update
+`
+
+// Before what takes, removes or replaces the links of an account in its transaction: they wait for each other here
+// instead of each holding a link the other removes (a reset and the confirmation of a new address at once).
+func (q *Queries) LockAccountLinks(ctx context.Context, accountID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockAccountLinks, accountID)
+	return err
 }
 
 const lockCredentials = `-- name: LockCredentials :one
@@ -311,6 +560,28 @@ func (q *Queries) PeekEmailLink(ctx context.Context, tokenHash []byte) (PeekEmai
 		&i.ExpiresAt,
 	)
 	return i, err
+}
+
+const queueEmailNotice = `-- name: QueueEmailNotice :exec
+insert into email_notices (id, account_id, email, kind)
+values ($1, $2, $3, $4)
+`
+
+type QueueEmailNoticeParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+	Email     string
+	Kind      string
+}
+
+func (q *Queries) QueueEmailNotice(ctx context.Context, arg QueueEmailNoticeParams) error {
+	_, err := q.db.Exec(ctx, queueEmailNotice,
+		arg.ID,
+		arg.AccountID,
+		arg.Email,
+		arg.Kind,
+	)
+	return err
 }
 
 const rehashPassword = `-- name: RehashPassword :exec

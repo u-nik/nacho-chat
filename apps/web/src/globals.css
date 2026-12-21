@@ -39,6 +39,9 @@
   --avatar-4: light-dark(oklch(0.9 0.04 200), oklch(0.42 0.05 200));
   --avatar-5: light-dark(oklch(0.9 0.04 255), oklch(0.42 0.06 260));
   --avatar-6: light-dark(oklch(0.9 0.04 320), oklch(0.42 0.06 320));
+  /* A QR code: dark modules on light in both schemes and in every theme of one's own, as scanners expect them. */
+  --qr-dark: oklch(0 0 0);
+  --qr-light: oklch(1 0 0);
 
   /* The only levels at which one color shows through another (DESIGN.md, Colors); the status tints are /10. */
   --opacity-flash: 24%;
@@ -270,6 +273,8 @@
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-focus: var(--focus);
+  --color-qr-dark: var(--qr-dark);
+  --color-qr-light: var(--qr-light);
   /* The surface with the shell shining through: resolved where it is used, so that the navigation's surface applies. */
   --color-surface-glass: color-mix(in oklch, var(--surface) var(--opacity-glass), transparent);
 

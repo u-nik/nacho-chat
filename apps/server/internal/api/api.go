@@ -78,23 +78,25 @@ func limitBody(next http.Handler) http.Handler {
 var publicOperations = map[string]bool{
 	"GetVersion": true,
 	// The built-in sign-in (sign_in.go): before there is a session.
-	"GetCaptchaChallenge": true,
-	"CreateRegistration":  true,
-	"CreateSignIn":        true,
-	"CreateSignInCode":    true,
-	"CreatePasswordReset": true,
-	"CreatePassword":      true,
+	"GetCaptchaChallenge":     true,
+	"CreateRegistration":      true,
+	"CreateSignIn":            true,
+	"CreateSignInCode":        true,
+	"CreatePasswordReset":     true,
+	"CreatePassword":          true,
+	"CreateEmailConfirmation": true,
 }
 
 // signInOperations need no session but are closed to tokens (x-token: forbidden): a bot does not sign in, and an
 // answer to a request with a token never sets a cookie (docs/specification.md 5.3).
 var signInOperations = map[string]bool{
-	"GetCaptchaChallenge": true,
-	"CreateRegistration":  true,
-	"CreateSignIn":        true,
-	"CreateSignInCode":    true,
-	"CreatePasswordReset": true,
-	"CreatePassword":      true,
+	"GetCaptchaChallenge":     true,
+	"CreateRegistration":      true,
+	"CreateSignIn":            true,
+	"CreateSignInCode":        true,
+	"CreatePasswordReset":     true,
+	"CreatePassword":          true,
+	"CreateEmailConfirmation": true,
 }
 
 // Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account,
@@ -156,6 +158,12 @@ var limitedOperations = map[string]ratelimit.Class{
 	"GetAccountExport":               ratelimit.Exports,
 	"GetSpaceExport":                 ratelimit.Exports,
 	"CreateWorkflowRun":              ratelimit.Workflows,
+	"PutAccountPassword":             ratelimit.Credentials,
+	"CreateEmailChange":              ratelimit.Credentials,
+	"CreateOneTimeCodeSetup":         ratelimit.Credentials,
+	"PutOneTimeCodes":                ratelimit.Credentials,
+	"DeleteOneTimeCodes":             ratelimit.Credentials,
+	"CreateRecoveryCodes":            ratelimit.Credentials,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member

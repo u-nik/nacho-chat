@@ -267,18 +267,24 @@ func (q *Queries) DeleteSessionsOfAccountByProviderID(ctx context.Context, keycl
 const deleteSessionsOfAccountForEnd = `-- name: DeleteSessionsOfAccountForEnd :many
 delete from sessions
 where account_id = $1
+  and id <> $2
 returning id, refresh_token
 `
+
+type DeleteSessionsOfAccountForEndParams struct {
+	AccountID uuid.UUID
+	Keep      uuid.UUID
+}
 
 type DeleteSessionsOfAccountForEndRow struct {
 	ID           uuid.UUID
 	RefreshToken []byte
 }
 
-// Every session of an account ends: a password reset (specification 5.3). The refresh token of each ends its sign-in
-// at a provider, where it has one.
-func (q *Queries) DeleteSessionsOfAccountForEnd(ctx context.Context, accountID uuid.UUID) ([]DeleteSessionsOfAccountForEndRow, error) {
-	rows, err := q.db.Query(ctx, deleteSessionsOfAccountForEnd, accountID)
+// The sessions of an account end: every one at a password reset, every one but keep, the one that asks, at a new
+// password (specification 5.3). The refresh token of each ends its sign-in at a provider, where it has one.
+func (q *Queries) DeleteSessionsOfAccountForEnd(ctx context.Context, arg DeleteSessionsOfAccountForEndParams) ([]DeleteSessionsOfAccountForEndRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccountForEnd, arg.AccountID, arg.Keep)
 	if err != nil {
 		return nil, err
 	}
@@ -420,14 +426,21 @@ const lockSessionsOfAccount = `-- name: LockSessionsOfAccount :many
 select id
 from sessions
 where account_id = $1
+  and id <> $2
 order by id
 for update
 `
 
+type LockSessionsOfAccountParams struct {
+	AccountID uuid.UUID
+	Keep      uuid.UUID
+}
+
 // Before DeleteSessionsOfAccountForEnd, in its transaction, as LockSessionsOfProviderSession: waits for a copy for the
-// desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy.
-func (q *Queries) LockSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockSessionsOfAccount, accountID)
+// desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy. keep is the
+// session that stays, or the nil UUID.
+func (q *Queries) LockSessionsOfAccount(ctx context.Context, arg LockSessionsOfAccountParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfAccount, arg.AccountID, arg.Keep)
 	if err != nil {
 		return nil, err
 	}

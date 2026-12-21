@@ -70,6 +70,9 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	if err := w.queries.DeleteExpiredSignInBrakes(ctx); err != nil {
 		return fmt.Errorf("delete expired brakes of the sign-in: %w", err)
 	}
+	if err := w.queries.DeleteStaleEmailNotices(ctx); err != nil {
+		return fmt.Errorf("delete stale notices to old addresses: %w", err)
+	}
 	return nil
 }
 
@@ -235,6 +238,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, auth.NewSignInNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, auth.NewEmailNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {

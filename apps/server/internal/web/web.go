@@ -279,7 +279,7 @@ func newNonce() string {
 
 // linkPages are the routes of the client that take a link from an email (docs/specification.md 5.3): they load
 // nothing from elsewhere, not even from the object store, and send no referrer.
-var linkPages = []string{"create-password", "reset-password"}
+var linkPages = []string{"create-password", "reset-password", "confirm-email"}
 
 func (s *Site) policy(nonce string, linkPage bool) string {
 	files := " " + s.fileOrigin

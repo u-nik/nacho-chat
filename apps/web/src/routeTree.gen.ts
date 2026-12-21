@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
 import { Route as AppSignInRouteImport } from './routes/app-sign-in'
+import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
 import { Route as CreatePasswordRouteImport } from './routes/create-password'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
@@ -56,6 +57,11 @@ const AccountDeletedRoute = AccountDeletedRouteImport.update({
 const AppSignInRoute = AppSignInRouteImport.update({
   id: '/app-sign-in',
   path: '/app-sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
+  id: '/confirm-email',
+  path: '/confirm-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatePasswordRoute = CreatePasswordRouteImport.update({
@@ -223,6 +229,7 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -257,6 +264,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -292,6 +300,7 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/confirm-email': typeof ConfirmEmailRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -330,6 +339,7 @@ export interface FileRouteTypes {
     | '/'
     | '/account-deleted'
     | '/app-sign-in'
+    | '/confirm-email'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -364,6 +374,7 @@ export interface FileRouteTypes {
   to:
     | '/account-deleted'
     | '/app-sign-in'
+    | '/confirm-email'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -398,6 +409,7 @@ export interface FileRouteTypes {
     | '/_app'
     | '/account-deleted'
     | '/app-sign-in'
+    | '/confirm-email'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -435,6 +447,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccountDeletedRoute: typeof AccountDeletedRoute
   AppSignInRoute: typeof AppSignInRoute
+  ConfirmEmailRoute: typeof ConfirmEmailRoute
   CreatePasswordRoute: typeof CreatePasswordRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginFailedRoute: typeof LoginFailedRoute
@@ -466,6 +479,13 @@ declare module '@tanstack/react-router' {
       path: '/app-sign-in'
       fullPath: '/app-sign-in'
       preLoaderRoute: typeof AppSignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-email': {
+      id: '/confirm-email'
+      path: '/confirm-email'
+      fullPath: '/confirm-email'
+      preLoaderRoute: typeof ConfirmEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/create-password': {
@@ -770,6 +790,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AccountDeletedRoute: AccountDeletedRoute,
   AppSignInRoute: AppSignInRoute,
+  ConfirmEmailRoute: ConfirmEmailRoute,
   CreatePasswordRoute: CreatePasswordRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginFailedRoute: LoginFailedRoute,
