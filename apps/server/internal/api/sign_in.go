@@ -2,15 +2,15 @@ package api
 
 import (
 	"context"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -27,13 +27,13 @@ var SignInPaths = []string{
 	"POST /auth/password-resets",
 	"POST /auth/passwords",
 	"POST /auth/email-confirmations",
+	"POST /auth/identity-confirmations",
 }
 
 const (
 	secondStepCookie = "__Host-nacho-sign-in"
-	returnCookie     = "__Host-nacho-return"
-	purposeReturn    = "registration-return"
-	returnLifetime   = time.Hour
+	returnCookie     = auth.ReturnCookie
+	returnLifetime   = auth.ReturnLifetime
 	// The desktop app holds a return address to the same limit (auth.maxReturnToBytes).
 	maxReturnToBytes = 2000
 )
@@ -42,6 +42,13 @@ type cookieJarKey struct{}
 
 // cookieJar collects the cookies an operation sets; the guard writes them to the answer.
 type cookieJar struct{ cookies []*http.Cookie }
+
+// write sets the collected cookies on the answer.
+func (j *cookieJar) write(w http.ResponseWriter) {
+	for _, cookie := range j.cookies {
+		http.SetCookie(w, cookie)
+	}
+}
 
 func setCookie(ctx context.Context, cookie *http.Cookie) {
 	if jar, ok := ctx.Value(cookieJarKey{}).(*cookieJar); ok {
@@ -73,35 +80,12 @@ func signInError(err error) error {
 	return err
 }
 
-// returnState is what the cookie __Host-nacho-return carries, sealed: the page that wanted a registration.
-type returnState struct {
-	ReturnTo string `json:"r"`
-	Expires  int64  `json:"e"`
-}
-
 func (s *Server) sealReturn(returnTo string) string {
-	payload, err := json.Marshal(returnState{ReturnTo: returnTo, Expires: time.Now().Add(returnLifetime).Unix()})
-	if err != nil {
-		return ""
-	}
-	return base64.RawURLEncoding.EncodeToString(s.box.Seal(purposeReturn, payload))
+	return auth.SealReturn(s.box, returnTo, time.Now())
 }
 
 func (s *Server) openReturn(value string) (string, bool) {
-	sealed, err := base64.RawURLEncoding.DecodeString(value)
-	if err != nil {
-		return "", false
-	}
-	payload, err := s.box.Open(purposeReturn, sealed)
-	if err != nil {
-		return "", false
-	}
-	var state returnState
-	if err := json.Unmarshal(payload, &state); err != nil || time.Now().Unix() >= state.Expires {
-		return "", false
-	}
-	returnTo := urls.LocalPath(state.ReturnTo, "")
-	return returnTo, returnTo != ""
+	return auth.OpenReturn(s.box, value, time.Now())
 }
 
 func (s *Server) builtInSignIn() (*auth.BuiltIn, error) {
@@ -111,8 +95,34 @@ func (s *Server) builtInSignIn() (*auth.BuiltIn, error) {
 	return s.builtIn, nil
 }
 
-func (s *Server) GetCaptchaChallenge(_ context.Context, _ openapi.GetCaptchaChallengeRequestObject) (openapi.GetCaptchaChallengeResponseObject, error) {
+// passwordSignIn is the built-in sign-in where people sign in with a password of Nacho's own; where only providers
+// sign in, what needs the password does not exist: not_found.
+func (s *Server) passwordSignIn() (*auth.BuiltIn, error) {
 	builtIn, err := s.builtInSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if !builtIn.PasswordSignIn() {
+		return nil, apierror.NotFound()
+	}
+	return builtIn, nil
+}
+
+// linkPending links the identity of a provider that waited, in the cookie __Host-nacho-pending, for the password
+// sign-in that started the session of token (docs/specification.md 5.3), and removes the cookie. A failure costs only
+// the link.
+func (s *Server) linkPending(ctx context.Context, builtIn *auth.BuiltIn, pending *string, token string) {
+	if pending == nil {
+		return
+	}
+	setCookie(ctx, hostCookie(auth.PendingIdentityCookie, "", -1))
+	if _, err := builtIn.LinkPending(ctx, *pending, token); err != nil {
+		slog.WarnContext(ctx, "link pending identity", "requestId", httpx.RequestID(ctx), "error", err)
+	}
+}
+
+func (s *Server) GetCaptchaChallenge(_ context.Context, _ openapi.GetCaptchaChallengeRequestObject) (openapi.GetCaptchaChallengeResponseObject, error) {
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +147,7 @@ func (s *Server) GetCaptchaChallenge(_ context.Context, _ openapi.GetCaptchaChal
 }
 
 func (s *Server) CreateRegistration(ctx context.Context, request openapi.CreateRegistrationRequestObject) (openapi.CreateRegistrationResponseObject, error) {
-	builtIn, err := s.builtInSignIn()
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -157,7 +167,7 @@ func (s *Server) CreateRegistration(ctx context.Context, request openapi.CreateR
 }
 
 func (s *Server) CreateSignIn(ctx context.Context, request openapi.CreateSignInRequestObject) (openapi.CreateSignInResponseObject, error) {
-	builtIn, err := s.builtInSignIn()
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -173,11 +183,12 @@ func (s *Server) CreateSignIn(ctx context.Context, request openapi.CreateSignInR
 		return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInCode}, nil
 	}
 	s.replaceSession(ctx, result.SessionToken)
+	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, result.SessionToken)
 	return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInDone}, nil
 }
 
 func (s *Server) CreateSignInCode(ctx context.Context, request openapi.CreateSignInCodeRequestObject) (openapi.CreateSignInCodeResponseObject, error) {
-	builtIn, err := s.builtInSignIn()
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -194,11 +205,12 @@ func (s *Server) CreateSignInCode(ctx context.Context, request openapi.CreateSig
 	}
 	setCookie(ctx, hostCookie(secondStepCookie, "", -1))
 	s.replaceSession(ctx, token)
+	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, token)
 	return openapi.CreateSignInCode200JSONResponse{Next: openapi.SignInDone}, nil
 }
 
 func (s *Server) CreatePasswordReset(ctx context.Context, request openapi.CreatePasswordResetRequestObject) (openapi.CreatePasswordResetResponseObject, error) {
-	builtIn, err := s.builtInSignIn()
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +225,7 @@ func (s *Server) CreatePasswordReset(ctx context.Context, request openapi.Create
 }
 
 func (s *Server) CreatePassword(ctx context.Context, request openapi.CreatePasswordRequestObject) (openapi.CreatePasswordResponseObject, error) {
-	builtIn, err := s.builtInSignIn()
+	builtIn, err := s.passwordSignIn()
 	if err != nil {
 		return nil, err
 	}
@@ -250,6 +262,31 @@ func (s *Server) CreateEmailConfirmation(ctx context.Context, request openapi.Cr
 		return nil, signInError(err)
 	}
 	return openapi.CreateEmailConfirmation204Response{}, nil
+}
+
+func (s *Server) CreateIdentityConfirmation(ctx context.Context, request openapi.CreateIdentityConfirmationRequestObject) (openapi.CreateIdentityConfirmationResponseObject, error) {
+	builtIn, err := s.builtInSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	confirmed, err := builtIn.ConfirmIdentity(ctx, request.Body.Token)
+	if err != nil {
+		return nil, signInError(err)
+	}
+	answer := openapi.CreateIdentityConfirmation200JSONResponse{Provider: confirmed.Provider, SignedIn: confirmed.SessionToken != ""}
+	if confirmed.SessionToken != "" {
+		s.replaceSession(ctx, confirmed.SessionToken)
+		if request.Params.UnderscoreUnderscoreHostNachoReturn != nil {
+			if returnTo, ok := s.openReturn(*request.Params.UnderscoreUnderscoreHostNachoReturn); ok {
+				answer.ReturnTo = &returnTo
+			}
+			setCookie(ctx, hostCookie(returnCookie, "", -1))
+		}
+	}
+	return answer, nil
 }
 
 // replaceSession sets the cookie of a new session and ends the one the browser held, so that signing in always makes

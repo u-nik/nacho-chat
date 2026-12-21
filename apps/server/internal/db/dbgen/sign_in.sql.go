@@ -12,6 +12,17 @@ import (
 	"github.com/google/uuid"
 )
 
+const accountHasOneTimeCodes = `-- name: AccountHasOneTimeCodes :one
+select exists (select 1 from account_totp where account_id = $1)::boolean
+`
+
+func (q *Queries) AccountHasOneTimeCodes(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, accountHasOneTimeCodes, accountID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const addRecoveryCode = `-- name: AddRecoveryCode :exec
 insert into account_recovery_codes (account_id, code_hash)
 values ($1, $2)
@@ -131,6 +142,28 @@ func (q *Queries) CreateBuiltInAccount(ctx context.Context, arg CreateBuiltInAcc
 	return id, err
 }
 
+const createProviderAccount = `-- name: CreateProviderAccount :one
+insert into accounts (id, email, name, email_confirmed_at)
+values ($1, $2, $3, now())
+on conflict (lower(email)) where deleted_at is null and email <> '' do nothing
+returning id
+`
+
+type CreateProviderAccountParams struct {
+	ID    uuid.UUID
+	Email string
+	Name  string
+}
+
+// An account for an identity of a provider whose address counts as confirmed, with the name the provider gave. No row
+// if another account carries the address meanwhile.
+func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createProviderAccount, arg.ID, arg.Email, arg.Name)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const deleteAccountLinks = `-- name: DeleteAccountLinks :exec
 delete from email_links
 where account_id = $1
@@ -195,6 +228,28 @@ where created_at < now() - interval '30 days'
 // Notices whose job is gone without removing them, at the latest once River has stopped trying (specification 5.3).
 func (q *Queries) DeleteStaleEmailNotices(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteStaleEmailNotices)
+	return err
+}
+
+const detachSessionFromProvider = `-- name: DetachSessionFromProvider :exec
+update sessions
+set refresh_token       = ''::bytea,
+    token_expires_at    = expires_at,
+    keycloak_session_id = 'nacho:' || gen_random_uuid()
+where id = $1
+  and identity_provider = $2
+  and octet_length(refresh_token) > 0
+`
+
+type DetachSessionFromProviderParams struct {
+	ID       uuid.UUID
+	Provider string
+}
+
+// The session that unlinked the provider it was signed in through stays, as a session of Nacho's own: it keeps no
+// refresh token and no name of the provider's sign-in, so that nothing of the provider reaches it any more.
+func (q *Queries) DetachSessionFromProvider(ctx context.Context, arg DetachSessionFromProviderParams) error {
+	_, err := q.db.Exec(ctx, detachSessionFromProvider, arg.ID, arg.Provider)
 	return err
 }
 
@@ -281,7 +336,8 @@ func (q *Queries) GetAccountSecurity(ctx context.Context, id uuid.UUID) (GetAcco
 }
 
 const getEmailLinkToSend = `-- name: GetEmailLinkToSend :one
-select l.id, l.purpose, l.account_id, l.email, l.locale, l.expires_at, coalesce(a.locale, '')::text as account_locale
+select l.id, l.purpose, l.account_id, l.email, l.locale, l.expires_at, coalesce(a.locale, '')::text as account_locale,
+       coalesce(l.provider, '')::text as provider
 from email_links l
 left join accounts a on a.id = l.account_id
 where l.id = $1
@@ -297,6 +353,7 @@ type GetEmailLinkToSendRow struct {
 	Locale        string
 	ExpiresAt     time.Time
 	AccountLocale string
+	Provider      string
 }
 
 // The link a job sends, locked while worker gives it its secret. A retry after a failed delivery gives it a new one.
@@ -311,6 +368,7 @@ func (q *Queries) GetEmailLinkToSend(ctx context.Context, id uuid.UUID) (GetEmai
 		&i.Locale,
 		&i.ExpiresAt,
 		&i.AccountLocale,
+		&i.Provider,
 	)
 	return i, err
 }
@@ -331,6 +389,32 @@ func (q *Queries) GetEmailNotice(ctx context.Context, id uuid.UUID) (GetEmailNot
 	row := q.db.QueryRow(ctx, getEmailNotice, id)
 	var i GetEmailNoticeRow
 	err := row.Scan(&i.AccountID, &i.Email, &i.Kind)
+	return i, err
+}
+
+const getIdentityAccount = `-- name: GetIdentityAccount :one
+select a.id, (a.deleted_at is not null)::boolean as deleting
+from account_identities i
+join accounts a on a.id = i.account_id
+where i.provider = $1
+  and i.subject = $2
+`
+
+type GetIdentityAccountParams struct {
+	Provider string
+	Subject  string
+}
+
+type GetIdentityAccountRow struct {
+	ID       uuid.UUID
+	Deleting bool
+}
+
+// The account an identity of a provider signs in, and whether its deletion has begun.
+func (q *Queries) GetIdentityAccount(ctx context.Context, arg GetIdentityAccountParams) (GetIdentityAccountRow, error) {
+	row := q.db.QueryRow(ctx, getIdentityAccount, arg.Provider, arg.Subject)
+	var i GetIdentityAccountRow
+	err := row.Scan(&i.ID, &i.Deleting)
 	return i, err
 }
 
@@ -413,6 +497,46 @@ func (q *Queries) GetSignInAccount(ctx context.Context, email string) (GetSignIn
 	var i GetSignInAccountRow
 	err := row.Scan(&i.ID, &i.HasTotp)
 	return i, err
+}
+
+const getWaysIn = `-- name: GetWaysIn :one
+select exists (select 1 from account_credentials c where c.account_id = $1) as has_password,
+       (select count(*) from account_identities i where i.account_id = $1)::int as identities
+`
+
+type GetWaysInRow struct {
+	HasPassword bool
+	Identities  int32
+}
+
+// How an account signs in: with a password, and with how many identities of providers.
+func (q *Queries) GetWaysIn(ctx context.Context, accountID uuid.UUID) (GetWaysInRow, error) {
+	row := q.db.QueryRow(ctx, getWaysIn, accountID)
+	var i GetWaysInRow
+	err := row.Scan(&i.HasPassword, &i.Identities)
+	return i, err
+}
+
+const linkIdentity = `-- name: LinkIdentity :execrows
+insert into account_identities (account_id, provider, subject)
+values ($1, $2, $3)
+on conflict do nothing
+`
+
+type LinkIdentityParams struct {
+	AccountID uuid.UUID
+	Provider  string
+	Subject   string
+}
+
+// Links an identity of a provider to an account; nothing if the identity signs another account in already, or the
+// account has another identity of the provider.
+func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, linkIdentity, arg.AccountID, arg.Provider, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const listAccountIdentities = `-- name: ListAccountIdentities :many
@@ -538,7 +662,7 @@ func (q *Queries) NoteSignedIn(ctx context.Context, accountID uuid.UUID) error {
 }
 
 const peekEmailLink = `-- name: PeekEmailLink :one
-select id, purpose, account_id, email, expires_at
+select id, purpose, account_id, email, expires_at, provider, subject, name
 from email_links
 where token_hash = $1
   and expires_at > now()
@@ -550,6 +674,9 @@ type PeekEmailLinkRow struct {
 	AccountID *uuid.UUID
 	Email     string
 	ExpiresAt time.Time
+	Provider  *string
+	Subject   *string
+	Name      *string
 }
 
 // The link a secret names, without using it up: the form is checked against its address first.
@@ -562,6 +689,9 @@ func (q *Queries) PeekEmailLink(ctx context.Context, tokenHash []byte) (PeekEmai
 		&i.AccountID,
 		&i.Email,
 		&i.ExpiresAt,
+		&i.Provider,
+		&i.Subject,
+		&i.Name,
 	)
 	return i, err
 }
@@ -662,6 +792,85 @@ func (q *Queries) RequestAccountLink(ctx context.Context, arg RequestAccountLink
 	return err
 }
 
+const requestIdentityLink = `-- name: RequestIdentityLink :exec
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject)
+values ($1, 'link_identity', $2, $3, $4, $5, $6, $7)
+on conflict (account_id, purpose) where account_id is not null do update
+    set id         = excluded.id,
+        token_hash = null,
+        email      = excluded.email,
+        locale     = excluded.locale,
+        expires_at = excluded.expires_at,
+        provider   = excluded.provider,
+        subject    = excluded.subject,
+        created_at = now()
+`
+
+type RequestIdentityLinkParams struct {
+	ID        uuid.UUID
+	AccountID *uuid.UUID
+	Email     string
+	Locale    string
+	ExpiresAt time.Time
+	Provider  *string
+	Subject   *string
+}
+
+// A link that links an identity of a provider to the account of its address; it replaces the account's link of the
+// same purpose (specification 5.3).
+func (q *Queries) RequestIdentityLink(ctx context.Context, arg RequestIdentityLinkParams) error {
+	_, err := q.db.Exec(ctx, requestIdentityLink,
+		arg.ID,
+		arg.AccountID,
+		arg.Email,
+		arg.Locale,
+		arg.ExpiresAt,
+		arg.Provider,
+		arg.Subject,
+	)
+	return err
+}
+
+const requestNewIdentityLink = `-- name: RequestNewIdentityLink :exec
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name)
+values ($1, 'link_identity', null, $2, $3, $4, $5, $6, $7)
+on conflict (lower(email)) where purpose = 'link_identity' and account_id is null do update
+    set id         = excluded.id,
+        token_hash = null,
+        email      = excluded.email,
+        locale     = excluded.locale,
+        expires_at = excluded.expires_at,
+        provider   = excluded.provider,
+        subject    = excluded.subject,
+        name       = excluded.name,
+        created_at = now()
+`
+
+type RequestNewIdentityLinkParams struct {
+	ID        uuid.UUID
+	Email     string
+	Locale    string
+	ExpiresAt time.Time
+	Provider  *string
+	Subject   *string
+	Name      *string
+}
+
+// A link that confirms the address an identity of a provider reported, where no account carries it: opening it creates
+// the account, linked to the identity, with the name the provider gave. It replaces the one before for the address.
+func (q *Queries) RequestNewIdentityLink(ctx context.Context, arg RequestNewIdentityLinkParams) error {
+	_, err := q.db.Exec(ctx, requestNewIdentityLink,
+		arg.ID,
+		arg.Email,
+		arg.Locale,
+		arg.ExpiresAt,
+		arg.Provider,
+		arg.Subject,
+		arg.Name,
+	)
+	return err
+}
+
 const requestRegistrationLink = `-- name: RequestRegistrationLink :exec
 insert into email_links (id, purpose, account_id, email, locale, expires_at)
 values ($1, 'register', null, $2, $3, $4)
@@ -733,7 +942,7 @@ const takeEmailLink = `-- name: TakeEmailLink :one
 delete from email_links
 where token_hash = $1
   and expires_at > now()
-returning id, purpose, account_id, email
+returning id, purpose, account_id, email, provider, subject, name
 `
 
 type TakeEmailLinkRow struct {
@@ -741,6 +950,9 @@ type TakeEmailLinkRow struct {
 	Purpose   string
 	AccountID *uuid.UUID
 	Email     string
+	Provider  *string
+	Subject   *string
+	Name      *string
 }
 
 // A link holds once: whoever takes it uses it up.
@@ -752,8 +964,30 @@ func (q *Queries) TakeEmailLink(ctx context.Context, tokenHash []byte) (TakeEmai
 		&i.Purpose,
 		&i.AccountID,
 		&i.Email,
+		&i.Provider,
+		&i.Subject,
+		&i.Name,
 	)
 	return i, err
+}
+
+const unlinkIdentity = `-- name: UnlinkIdentity :execrows
+delete from account_identities
+where account_id = $1
+  and provider = $2
+`
+
+type UnlinkIdentityParams struct {
+	AccountID uuid.UUID
+	Provider  string
+}
+
+func (q *Queries) UnlinkIdentity(ctx context.Context, arg UnlinkIdentityParams) (int64, error) {
+	result, err := q.db.Exec(ctx, unlinkIdentity, arg.AccountID, arg.Provider)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const useRecoveryCode = `-- name: UseRecoveryCode :execrows

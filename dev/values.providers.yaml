@@ -1,0 +1,20 @@
+# The identity provider of the built-in sign-in for the browser tests, only in the local cluster (task deploy adds this
+# file there, with dev/scripts/provider-keycloak.sh): a Keycloak in the namespace sso with the realm e2e, named twice:
+# trusted and following the session, like a company's Keycloak, and not trusted, like Microsoft. Both share its client;
+# the secret is in nacho-identity-providers (dev/manifests/secrets.yaml).
+signIn:
+  providers:
+    - id: keycloak
+      name: Keycloak
+      issuer: https://auth.nacho.localhost:8443/auth/realms/e2e
+      clientId: nacho
+      emailTrusted: true
+      followSession: true
+    - id: keycloak-untrusted
+      name: Keycloak (untrusted)
+      issuer: https://auth.nacho.localhost:8443/auth/realms/e2e
+      clientId: nacho
+      emailTrusted: false
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: sso }

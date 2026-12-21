@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -133,6 +134,7 @@ type Manager struct {
 	admins     installation.PlatformAdmins
 	pool       *pgxpool.Pool
 	idp        IdentityProvider
+	providers  *Providers
 	box        *secret.Box
 	publisher  Publisher
 	jobs       Jobs
@@ -249,8 +251,15 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 		return row.PlatformAdmin, nil
 	}
 
-	if m.idp == nil {
-		// A session that a provider renews, where no provider is configured any more: it ends.
+	idp := m.idp
+	var provider *Provider
+	if idp == nil {
+		if found, ok := m.providers.Get(row.IdentityProvider); ok && found.FollowSession {
+			provider, idp = found, found.IDP
+		}
+	}
+	if idp == nil {
+		// A session that a provider renews, where that provider is not configured, or no longer follows it: it ends.
 		if err := m.remove(loadCtx, row.ID); err != nil {
 			return false, err
 		}
@@ -266,7 +275,7 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	}
 
 	idpCtx, cancel := context.WithTimeout(ctx, m.idpTimeout)
-	tokens, err := m.idp.Refresh(idpCtx, string(refreshToken))
+	tokens, err := idp.Refresh(idpCtx, string(refreshToken))
 	cancel()
 
 	ctx, cancel = context.WithTimeout(ctx, storeTimeout)
@@ -304,9 +313,11 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("store renewed session: %w", err)
 	}
-	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified. Another account
-	// whose copy still carries it gives it up first: an address belongs to one account.
-	if tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
+	followAddress := provider != nil && provider.EmailTrusted && tokens.EmailVerified && tokens.Email != "" &&
+		!strings.EqualFold(tokens.Email, row.Email) && ConfirmableAddress(tokens.Email)
+	if provider == nil && tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
+		// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified. Another account
+		// whose copy still carries it gives it up first: an address belongs to one account.
 		err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
 		if err != nil {
 			return false, fmt.Errorf("release e-mail address: %w", err)
@@ -319,11 +330,60 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	if err := tx.Commit(ctx); err != nil {
 		return false, fmt.Errorf("store renewed session: %w", err)
 	}
+	if followAddress {
+		// A provider of the built-in sign-in that the session follows: its address, trusted and confirmed, becomes the
+		// account's if no other account carries it, as a change of address does. A failure costs only the address.
+		if err := m.followProviderAddress(ctx, row.AccountID, tokens.Email); err != nil {
+			slog.WarnContext(ctx, "follow the address of a provider", "sessionId", row.ID, "error", err)
+		}
+	}
 	if tokens.PlatformAdmin != nil {
 		return *tokens.PlatformAdmin, nil
 	}
 	return row.PlatformAdmin, nil
 }
+
+// followProviderAddress makes email the account's address as ConfirmEmailChange does: under the lock of the account's
+// links, which go, with a notice to the old address. Nothing if another account carries it.
+func (m *Manager) followProviderAddress(ctx context.Context, accountID uuid.UUID, email string) error {
+	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
+		queries := m.queries.WithTx(tx)
+		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
+			return fmt.Errorf("lock links: %w", err)
+		}
+		// Another renewal of the sign-in, such as that of the desktop app's copy, followed it meanwhile.
+		current, err := queries.GetAccountEmail(ctx, accountID)
+		if err != nil || strings.EqualFold(current, email) {
+			return err
+		}
+		previous, err := queries.ChangeAccountEmail(ctx, dbgen.ChangeAccountEmailParams{ID: accountID, Email: email})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errAddressTaken
+		}
+		if err != nil {
+			return err
+		}
+		if err := queries.DeleteAccountLinks(ctx, &accountID); err != nil {
+			return fmt.Errorf("remove links: %w", err)
+		}
+		id, err := uuid.NewV7()
+		if err != nil {
+			return err
+		}
+		if err := queries.QueueEmailNotice(ctx, dbgen.QueueEmailNoticeParams{ID: id, AccountID: accountID, Email: previous, Kind: NoticeEmailChanged}); err != nil {
+			return fmt.Errorf("queue notice: %w", err)
+		}
+		_, err = m.jobs.InsertTx(ctx, tx, EmailNoticeArgs{NoticeID: id}, nil)
+		return err
+	})
+	if errors.Is(err, errAddressTaken) || takenMeanwhile(err) {
+		return nil
+	}
+	return err
+}
+
+// errAddressTaken means another account carries the address a provider reported.
+var errAddressTaken = errors.New("auth: another account carries the address")
 
 // ErrAccountDeleted means the account of a sign-in is being deleted (docs/specification.md 3.1).
 var ErrAccountDeleted = errors.New("auth: the account is being deleted")
@@ -393,6 +453,11 @@ func (m *Manager) StartOwn(ctx context.Context, accountID uuid.UUID) (string, er
 }
 
 func (m *Manager) startOwn(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (string, error) {
+	return m.startOwnThrough(ctx, queries, accountID, "")
+}
+
+// startOwnThrough starts a session of Nacho's own after a sign-in through provider, or "" for the password.
+func (m *Manager) startOwnThrough(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID, provider string) (string, error) {
 	sessionID, err := uuid.NewV7()
 	if err != nil {
 		return "", err
@@ -403,6 +468,7 @@ func (m *Manager) startOwn(ctx context.Context, queries *dbgen.Queries, accountI
 		ID: sessionID, TokenHash: hash, AccountID: accountID, ExpiresAt: end,
 		// The sign-in's own name, by which its copies end with it (LockSessionWithCopies).
 		KeycloakSessionID: ownSignInPrefix + uuid.NewString(),
+		IdentityProvider:  provider,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrAccountDeleted
@@ -437,7 +503,7 @@ func (m *Manager) endOthersTx(ctx context.Context, tx pgx.Tx, accountID, keep uu
 		if ownSession(row.RefreshToken) {
 			continue
 		}
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken}, nil); err != nil {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: m.logoutProvider(row.IdentityProvider)}, nil); err != nil {
 			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
@@ -545,7 +611,7 @@ func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	}
 	// A session of Nacho's own has no sign-in at a provider to end.
 	if !ownSession(ended[own].RefreshToken) {
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken}, nil); err != nil {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken, Provider: m.logoutProvider(ended[own].IdentityProvider)}, nil); err != nil {
 			return fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
@@ -578,4 +644,12 @@ func NewSessionCookie(token string) *http.Cookie {
 // ExpiredSessionCookie makes the browser drop the session cookie.
 func ExpiredSessionCookie() *http.Cookie {
 	return sessionCookie("", -1)
+}
+
+// logoutProvider names the provider of the built-in sign-in whose sign-in a sign-out ends, or "" for Keycloak.
+func (m *Manager) logoutProvider(identityProvider string) string {
+	if m.idp != nil {
+		return ""
+	}
+	return identityProvider
 }

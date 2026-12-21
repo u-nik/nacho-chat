@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","builtInSignIn":false,"registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","builtInSignIn":false,"registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[]}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")

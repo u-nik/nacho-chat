@@ -9,6 +9,8 @@ export const CREATE_PASSWORD_LINK = `${APP_ORIGIN}/create-password#`;
 export const RESET_PASSWORD_LINK = `${APP_ORIGIN}/reset-password#`;
 // The link that confirms a new address of an account.
 export const CONFIRM_EMAIL_LINK = `${APP_ORIGIN}/confirm-email#`;
+// The link that a sign-in through a provider sends to link it, or to confirm a new address.
+export const CONFIRM_IDENTITY_LINK = `${APP_ORIGIN}/confirm-identity#`;
 
 /** Registers the person on Nacho's pages: the address, the link from the email, the password. */
 export async function register(page: Page, person: Person): Promise<void> {

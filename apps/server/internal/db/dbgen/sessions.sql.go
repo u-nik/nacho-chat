@@ -13,10 +13,11 @@ import (
 )
 
 const createOwnSession = `-- name: CreateOwnSession :one
-insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id)
-select $1, $2, a.id, ''::bytea, $3, $3, $4
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id,
+                      identity_provider)
+select $1, $2, a.id, ''::bytea, $3, $3, $4, $5
 from accounts a
-where a.id = $5
+where a.id = $6
   and a.deleted_at is null
 for share of a
 returning id
@@ -27,6 +28,7 @@ type CreateOwnSessionParams struct {
 	TokenHash         []byte
 	ExpiresAt         time.Time
 	KeycloakSessionID string
+	IdentityProvider  string
 	AccountID         uuid.UUID
 }
 
@@ -39,6 +41,48 @@ func (q *Queries) CreateOwnSession(ctx context.Context, arg CreateOwnSessionPara
 		arg.ID,
 		arg.TokenHash,
 		arg.ExpiresAt,
+		arg.KeycloakSessionID,
+		arg.IdentityProvider,
+		arg.AccountID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
+const createProviderSession = `-- name: CreateProviderSession :one
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, identity_provider,
+                      keycloak_session_id)
+select $1, $2, a.id, $3, $4, $5, $6, $7
+from accounts a
+where a.id = $8
+  and a.deleted_at is null
+for share of a
+returning id
+`
+
+type CreateProviderSessionParams struct {
+	ID                uuid.UUID
+	TokenHash         []byte
+	RefreshToken      []byte
+	TokenExpiresAt    time.Time
+	ExpiresAt         time.Time
+	IdentityProvider  string
+	KeycloakSessionID string
+	AccountID         uuid.UUID
+}
+
+// A session that a provider of the built-in sign-in follows (specification 5.3): its sealed refresh token, renewed when
+// token_expires_at passes. keycloak_session_id names the sign-in as <provider>:<sid>, so that the provider's report of
+// its end and the copy for the desktop app end with it. Nothing if the account's deletion has begun.
+func (q *Queries) CreateProviderSession(ctx context.Context, arg CreateProviderSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createProviderSession,
+		arg.ID,
+		arg.TokenHash,
+		arg.RefreshToken,
+		arg.TokenExpiresAt,
+		arg.ExpiresAt,
+		arg.IdentityProvider,
 		arg.KeycloakSessionID,
 		arg.AccountID,
 	)
@@ -176,13 +220,14 @@ where s.id = $1
                                from sessions signed_out
                                where signed_out.id = $1
                                  and signed_out.keycloak_session_id <> '')
-returning s.id, s.refresh_token, (s.id = $1)::boolean as own
+returning s.id, s.refresh_token, s.identity_provider, (s.id = $1)::boolean as own
 `
 
 type DeleteSessionWithCopiesRow struct {
-	ID           uuid.UUID
-	RefreshToken []byte
-	Own          bool
+	ID               uuid.UUID
+	RefreshToken     []byte
+	IdentityProvider string
+	Own              bool
 }
 
 // A sign-out: the session, and with it those on the same sign-in at Keycloak, the desktop app's copy among them
@@ -197,7 +242,12 @@ func (q *Queries) DeleteSessionWithCopies(ctx context.Context, id uuid.UUID) ([]
 	var items []DeleteSessionWithCopiesRow
 	for rows.Next() {
 		var i DeleteSessionWithCopiesRow
-		if err := rows.Scan(&i.ID, &i.RefreshToken, &i.Own); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.RefreshToken,
+			&i.IdentityProvider,
+			&i.Own,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -268,7 +318,7 @@ const deleteSessionsOfAccountForEnd = `-- name: DeleteSessionsOfAccountForEnd :m
 delete from sessions
 where account_id = $1
   and id <> $2
-returning id, refresh_token
+returning id, refresh_token, identity_provider
 `
 
 type DeleteSessionsOfAccountForEndParams struct {
@@ -277,8 +327,9 @@ type DeleteSessionsOfAccountForEndParams struct {
 }
 
 type DeleteSessionsOfAccountForEndRow struct {
-	ID           uuid.UUID
-	RefreshToken []byte
+	ID               uuid.UUID
+	RefreshToken     []byte
+	IdentityProvider string
 }
 
 // The sessions of an account end: every one at a password reset, every one but keep, the one that asks, at a new
@@ -292,10 +343,88 @@ func (q *Queries) DeleteSessionsOfAccountForEnd(ctx context.Context, arg DeleteS
 	var items []DeleteSessionsOfAccountForEndRow
 	for rows.Next() {
 		var i DeleteSessionsOfAccountForEndRow
-		if err := rows.Scan(&i.ID, &i.RefreshToken); err != nil {
+		if err := rows.Scan(&i.ID, &i.RefreshToken, &i.IdentityProvider); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSessionsOfAccountThrough = `-- name: DeleteSessionsOfAccountThrough :many
+delete from sessions
+where account_id = $1
+  and identity_provider = $2
+  and id <> $3
+returning id, refresh_token, identity_provider
+`
+
+type DeleteSessionsOfAccountThroughParams struct {
+	AccountID uuid.UUID
+	Provider  string
+	Keep      uuid.UUID
+}
+
+type DeleteSessionsOfAccountThroughRow struct {
+	ID               uuid.UUID
+	RefreshToken     []byte
+	IdentityProvider string
+}
+
+// The account unlinked the provider: the sessions it signed in through it end, all but keep, the one that asks.
+func (q *Queries) DeleteSessionsOfAccountThrough(ctx context.Context, arg DeleteSessionsOfAccountThroughParams) ([]DeleteSessionsOfAccountThroughRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccountThrough, arg.AccountID, arg.Provider, arg.Keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteSessionsOfAccountThroughRow
+	for rows.Next() {
+		var i DeleteSessionsOfAccountThroughRow
+		if err := rows.Scan(&i.ID, &i.RefreshToken, &i.IdentityProvider); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const deleteSessionsOfIdentity = `-- name: DeleteSessionsOfIdentity :many
+delete from sessions s
+using account_identities i
+where i.account_id = s.account_id
+  and i.provider = $1
+  and i.subject = $2
+  and s.identity_provider = $1
+  and octet_length(s.refresh_token) > 0
+returning s.id
+`
+
+type DeleteSessionsOfIdentityParams struct {
+	Provider string
+	Subject  string
+}
+
+// A provider of the built-in sign-in has ended every session of a person (specification 5.3).
+func (q *Queries) DeleteSessionsOfIdentity(ctx context.Context, arg DeleteSessionsOfIdentityParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfIdentity, arg.Provider, arg.Subject)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -353,7 +482,8 @@ func (q *Queries) ExtendOwnSession(ctx context.Context, arg ExtendOwnSessionPara
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email,
+       s.identity_provider
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = $1
@@ -361,14 +491,15 @@ where s.token_hash = $1
 `
 
 type GetSessionByTokenHashRow struct {
-	ID             uuid.UUID
-	AccountID      uuid.UUID
-	RefreshToken   []byte
-	TokenExpiresAt time.Time
-	ExpiresAt      time.Time
-	CreatedAt      time.Time
-	PlatformAdmin  bool
-	Email          string
+	ID               uuid.UUID
+	AccountID        uuid.UUID
+	RefreshToken     []byte
+	TokenExpiresAt   time.Time
+	ExpiresAt        time.Time
+	CreatedAt        time.Time
+	PlatformAdmin    bool
+	Email            string
+	IdentityProvider string
 }
 
 func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (GetSessionByTokenHashRow, error) {
@@ -383,6 +514,7 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.CreatedAt,
 		&i.PlatformAdmin,
 		&i.Email,
+		&i.IdentityProvider,
 	)
 	return i, err
 }
@@ -471,6 +603,82 @@ for update of s
 // Before DeleteSessionsOfAccountByProviderID, in its transaction, as LockSessionsOfProviderSession.
 func (q *Queries) LockSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, lockSessionsOfAccountByProviderID, keycloakID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSessionsOfAccountThrough = `-- name: LockSessionsOfAccountThrough :many
+select id
+from sessions
+where account_id = $1
+  and identity_provider = $2
+  and id <> $3
+order by id
+for update
+`
+
+type LockSessionsOfAccountThroughParams struct {
+	AccountID uuid.UUID
+	Provider  string
+	Keep      uuid.UUID
+}
+
+// Before DeleteSessionsOfAccountThrough, as LockSessionsOfAccount: the sessions an account signed in through a
+// provider, but keep.
+func (q *Queries) LockSessionsOfAccountThrough(ctx context.Context, arg LockSessionsOfAccountThroughParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfAccountThrough, arg.AccountID, arg.Provider, arg.Keep)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSessionsOfIdentity = `-- name: LockSessionsOfIdentity :many
+select s.id
+from sessions s
+join account_identities i on i.account_id = s.account_id
+where i.provider = $1
+  and i.subject = $2
+  and s.identity_provider = $1
+  and octet_length(s.refresh_token) > 0
+order by s.id
+for update of s
+`
+
+type LockSessionsOfIdentityParams struct {
+	Provider string
+	Subject  string
+}
+
+// Before DeleteSessionsOfIdentity, as LockSessionsOfProviderSession: the sessions a provider follows for an identity.
+func (q *Queries) LockSessionsOfIdentity(ctx context.Context, arg LockSessionsOfIdentityParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfIdentity, arg.Provider, arg.Subject)
 	if err != nil {
 		return nil, err
 	}
@@ -603,6 +811,7 @@ set refresh_token    = $1,
     expires_at       = $3,
     platform_admin   = coalesce($4::boolean, platform_admin)
 where id = $5
+  and octet_length(refresh_token) > 0
 `
 
 type UpdateSessionTokensParams struct {
@@ -613,7 +822,8 @@ type UpdateSessionTokensParams struct {
 	ID             uuid.UUID
 }
 
-// A renewal without an ID token says nothing about the role (null): the session keeps what it knew.
+// A renewal without an ID token says nothing about the role (null): the session keeps what it knew. One that became a
+// session of Nacho's own meanwhile, by unlinking its provider, stays one.
 func (q *Queries) UpdateSessionTokens(ctx context.Context, arg UpdateSessionTokensParams) error {
 	_, err := q.db.Exec(ctx, updateSessionTokens,
 		arg.RefreshToken,

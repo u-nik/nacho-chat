@@ -90,9 +90,15 @@ tasks:
       - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename {{.MANIFESTS}}"
       - >-
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
-        {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml {{.VALUES}}
+        {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml
+        {{if eq .CLUSTER "nacho"}}--values dev/values.providers.yaml{{end}} {{.VALUES}}
         --set image.server.tag={{.SERVER_BUILD}} --set image.keycloak.tag={{.KEYCLOAK_BUILD}}
         --wait --timeout 15m
+      # The identity provider of the built-in sign-in for the browser tests (dev/values.providers.yaml), in the local
+      # cluster only: the installations of test:install have their own clusters and none.
+      - cmd: >-
+          [ "{{.CLUSTER}}" = nacho ] || exit 0;
+          dev/scripts/provider-keycloak.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} sso {{.NAMESPACE}}
 
   urls:
     desc: Show the addresses of the local cluster
@@ -454,19 +460,21 @@ tasks:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
       NACHO_E2E_AUTH_ORIGIN: "{{.AUTH_ORIGIN}}"
       NACHO_E2E_SIGN_IN: "{{.SIGN_IN}}"
+      # Only the local cluster runs the identity provider of the browser tests (dev/values.providers.yaml).
+      NACHO_E2E_PROVIDER: '{{if eq .CLUSTER "nacho"}}keycloak{{end}}'
       # Node does not know the local certificate authority by itself; the browser takes it from the system.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
-      # The test of sign-in through an external provider (tests/e2e/broker.spec.ts) sets that provider up itself
-      # through Keycloak's admin API. The task fetches the credentials from the cluster, not from a file.
+      # The test of sign-in through an identity provider (tests/e2e/broker.spec.ts) creates its people through the
+      # provider's admin API. The task fetches the credentials from the cluster, not from a file.
       NACHO_E2E_KEYCLOAK_ADMIN_USERNAME:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.username}' | base64 --decode"
       NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
-      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green. Only
-      # where Keycloak signs people in: the built-in sign-in has no admin API.
+      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green: they
+      # reach the admin API of Keycloak, or of the identity provider of the built-in sign-in (dev/scripts/provider-keycloak.sh).
       - cmd: |
-          if [ "$NACHO_E2E_SIGN_IN" = keycloak ] && { [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; }; then
+          if { [ "$NACHO_E2E_SIGN_IN" = keycloak ] || [ "{{.CLUSTER}}" = nacho ]; } && { [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; }; then
             echo "The Secret {{.KEYCLOAK_ADMIN_SECRET}} in the namespace {{.NAMESPACE}} provides no credentials for Keycloak's admin API." >&2
             exit 1
           fi

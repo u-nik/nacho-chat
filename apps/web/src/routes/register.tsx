@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CenteredPage } from "@/components/layout/centered-page";
+import { ProviderButtons } from "@/components/sign-in/provider-buttons";
 import { ProviderSignIn } from "@/components/sign-in/provider-sign-in";
 import { RegistrationForm } from "@/components/sign-in/registration-form";
 import { publicConfig } from "@/lib/public-config";
@@ -26,7 +27,10 @@ function Register() {
   return (
     <CenteredPage title={texts.title} testId="register">
       {publicConfig.builtInSignIn ? (
-        <RegistrationForm email={email ?? ""} returnTo={target} />
+        <>
+          {publicConfig.passwordSignIn && <RegistrationForm email={email ?? ""} returnTo={target} />}
+          <ProviderButtons returnTo={target} divided={publicConfig.passwordSignIn} />
+        </>
       ) : (
         <ProviderSignIn returnTo={target} intent="register" />
       )}

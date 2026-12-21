@@ -87,6 +87,10 @@ func (b *BuiltIn) Security(ctx context.Context, accountID uuid.UUID) (Security, 
 // lockout before it is checked, as at the sign-in. An account without a password needs a fresh sign-in of the session
 // instead. It returns the hash checked against, or "" for an account without a password.
 func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid.UUID, password string) (string, error) {
+	if b.passwordOff {
+		// Where people sign in with no password, an old one confirms nothing, and nobody could reset it.
+		return "", b.freshSession(ctx, sessionID)
+	}
 	claimed, err := b.queries.ClaimSignInAttempt(ctx, accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		has, err := b.hasPassword(ctx, accountID)
@@ -97,14 +101,7 @@ func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid
 			// Locked: no password is checked, but the time is spent all the same.
 			return "", b.refuse(ctx, password)
 		}
-		started, err := b.queries.GetSessionStart(ctx, sessionID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && b.now().Sub(started) > freshSignIn) {
-			return "", ErrReauthenticationRequired
-		}
-		if err != nil {
-			return "", fmt.Errorf("load session: %w", err)
-		}
-		return "", nil
+		return "", b.freshSession(ctx, sessionID)
 	}
 	if err != nil {
 		return "", fmt.Errorf("count attempt: %w", err)
@@ -120,6 +117,27 @@ func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid
 		return "", fmt.Errorf("end the count: %w", err)
 	}
 	return claimed.PasswordHash, nil
+}
+
+// freshSession says whether the session signed in within the last ten minutes, ErrReauthenticationRequired otherwise.
+func (b *BuiltIn) freshSession(ctx context.Context, sessionID uuid.UUID) error {
+	started, err := b.queries.GetSessionStart(ctx, sessionID)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && b.now().Sub(started) > freshSignIn) {
+		return ErrReauthenticationRequired
+	}
+	if err != nil {
+		return fmt.Errorf("load session: %w", err)
+	}
+	return nil
+}
+
+// stillCheckedBy is stillChecked where the password confirmed the change; where people sign in with no password, a
+// fresh sign-in confirmed it, and no password is held.
+func (b *BuiltIn) stillCheckedBy(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID, checked string) error {
+	if b.passwordOff {
+		return nil
+	}
+	return stillChecked(ctx, queries, accountID, checked)
 }
 
 func (b *BuiltIn) hasPassword(ctx context.Context, accountID uuid.UUID) (bool, error) {
@@ -243,7 +261,7 @@ func (b *BuiltIn) RequestEmailChange(ctx context.Context, accountID, sessionID u
 			return fmt.Errorf("lock links: %w", err)
 		}
 		// A reset or a new password since the check wins: it removes the account's links, and this one comes after.
-		if err := stillChecked(ctx, queries, accountID, checked); err != nil {
+		if err := b.stillCheckedBy(ctx, queries, accountID, checked); err != nil {
 			return err
 		}
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 	"golang.org/x/sync/singleflight"
 )
@@ -96,6 +98,9 @@ type OIDC struct {
 	redirectURL  string
 	httpClient   *http.Client
 	now          func() time.Time
+	// provider is set for a provider of the built-in sign-in (NewProviderOIDC), unset for Keycloak.
+	isProvider bool
+	options    ProviderOptions
 
 	provider  atomic.Pointer[oidcProvider]
 	discovery singleflight.Group
@@ -116,6 +121,45 @@ func NewOIDC(issuer, clientID, clientSecret, redirectURL string) *OIDC {
 		httpClient:   &http.Client{Timeout: 10 * time.Second},
 		now:          time.Now,
 	}
+}
+
+// ProviderOptions is what sets a provider of the built-in sign-in apart from Keycloak (docs/specification.md 5.3).
+type ProviderOptions struct {
+	// FollowSession: the session keeps the provider's refresh token and ends with the provider's session. Only then
+	// does the provider need an end-session endpoint and a refresh token in every answer.
+	FollowSession bool
+	// Microsoft: the issuer differs per tenant. Under a tenant alias (common, organizations, consumers) the discovery
+	// document names a placeholder as its issuer, and each token's issuer must match its own tenant (tid).
+	Microsoft bool
+}
+
+// NewProviderOIDC speaks OpenID Connect to a provider of the built-in sign-in. Its claims make nobody a platform
+// admin: the list of the installation does that.
+func NewProviderOIDC(issuer, clientID, clientSecret, redirectURL string, options ProviderOptions) *OIDC {
+	o := NewOIDC(issuer, clientID, clientSecret, redirectURL)
+	o.isProvider = true
+	o.options = options
+	return o
+}
+
+// followsSession reports whether the session follows the provider: Keycloak's always does.
+func (o *OIDC) followsSession() bool {
+	return !o.isProvider || o.options.FollowSession
+}
+
+// microsoftIssuer is the issuer of a token of Microsoft's tenant tid.
+func microsoftIssuer(tid string) string {
+	return "https://login.microsoftonline.com/" + tid + "/v2.0"
+}
+
+// microsoftTenant is the tenant of a configured Microsoft issuer, https://login.microsoftonline.com/<tenant>/v2.0: a
+// tenant's ID or one of the aliases common, organizations and consumers.
+func microsoftTenant(issuer string) string {
+	segments := strings.Split(strings.Trim(issuer, "/"), "/")
+	if len(segments) < 2 {
+		return ""
+	}
+	return segments[len(segments)-2]
 }
 
 // load discovers the provider on first use and keeps it. The role starts without Keycloak; sign-in works
@@ -147,6 +191,10 @@ func (o *OIDC) discover() (*oidcProvider, error) {
 	// The key set keeps this context for later key downloads, so it must not carry a deadline; the HTTP
 	// client bounds every request.
 	ctx := oidc.ClientContext(context.Background(), o.httpClient)
+	if o.options.Microsoft {
+		// Under a tenant alias the document names "{tenantid}" as its issuer; tokens checks each one's own.
+		ctx = oidc.InsecureIssuerURLContext(ctx, o.issuer)
+	}
 	discovered, err := oidc.NewProvider(ctx, o.issuer)
 	if err != nil {
 		return nil, fmt.Errorf("discover identity provider: %w", err)
@@ -157,18 +205,21 @@ func (o *OIDC) discover() (*oidcProvider, error) {
 	if err := discovered.Claims(&metadata); err != nil {
 		return nil, fmt.Errorf("read identity provider metadata: %w", err)
 	}
-	if metadata.EndSession == "" {
+	if metadata.EndSession == "" && o.followsSession() {
 		return nil, errors.New("identity provider metadata has no end_session_endpoint")
 	}
+	// No offline_access, also for a provider that the session follows: an offline token outlives the provider's
+	// session, and its end would no longer end Nacho's.
+	scopes := []string{oidc.ScopeOpenID, "email", "profile"}
 	provider := &oidcProvider{
 		oauth: oauth2.Config{
 			ClientID:     o.clientID,
 			ClientSecret: o.clientSecret,
 			Endpoint:     discovered.Endpoint(),
 			RedirectURL:  o.redirectURL,
-			Scopes:       []string{oidc.ScopeOpenID, "email", "profile"},
+			Scopes:       scopes,
 		},
-		verifier:   discovered.Verifier(&oidc.Config{ClientID: o.clientID}),
+		verifier:   discovered.Verifier(&oidc.Config{ClientID: o.clientID, SkipIssuerCheck: o.options.Microsoft}),
 		endSession: metadata.EndSession,
 	}
 	o.provider.Store(provider)
@@ -232,7 +283,7 @@ func (o *OIDC) Refresh(ctx context.Context, refreshToken string) (Tokens, error)
 // tokens verifies the ID token, if the answer has one, and reads what the application keeps. nonce is
 // checked when given.
 func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2.Token, nonce string) (Tokens, error) {
-	if token.RefreshToken == "" {
+	if token.RefreshToken == "" && o.followsSession() {
 		return Tokens{}, errors.New("token response has no refresh token")
 	}
 	now := o.now()
@@ -263,6 +314,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 		Name          string `json:"name"`
+		Tenant        string `json:"tid"`
 		// A mapper of the client copies the provider of the session into this claim
 		// (.infra/templates/keycloak-realm.yaml).
 		IdentityProvider string   `json:"idp"`
@@ -272,12 +324,25 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 	if err := idToken.Claims(&claims); err != nil {
 		return Tokens{}, fmt.Errorf("read id token claims: %w", err)
 	}
+	if o.options.Microsoft {
+		tenant := microsoftTenant(o.issuer)
+		alias := tenant == "common" || tenant == "organizations" || tenant == "consumers"
+		// A tenant's ID is a GUID; the token's issuer is that tenant's, and a configured tenant takes only its own.
+		if _, err := uuid.Parse(claims.Tenant); err != nil || idToken.Issuer != microsoftIssuer(claims.Tenant) || (!alias && !strings.EqualFold(claims.Tenant, tenant)) {
+			return Tokens{}, errors.New("id token of another Microsoft tenant")
+		}
+	}
 	tokens.Subject = idToken.Subject
 	tokens.Email = claims.Email
 	tokens.EmailVerified = claims.EmailVerified
 	tokens.Name = claims.Name
-	tokens.IdentityProvider = claims.IdentityProvider
 	tokens.SessionID = claims.SessionID
+	if o.isProvider {
+		// The provider's own sign-in, not one brokered through Keycloak; and only the installation's list makes
+		// platform admins.
+		return tokens, nil
+	}
+	tokens.IdentityProvider = claims.IdentityProvider
 	platformAdmin := slices.Contains(claims.Roles, PlatformAdminRole)
 	tokens.PlatformAdmin = &platformAdmin
 	return tokens, nil
@@ -325,6 +390,10 @@ func (o *OIDC) Logout(ctx context.Context, refreshToken string) error {
 	if err != nil {
 		return err
 	}
+	if provider.endSession == "" || refreshToken == "" {
+		// A provider that only signs in: its session is its own.
+		return nil
+	}
 	form := url.Values{
 		"client_id":     {o.clientID},
 		"client_secret": {o.clientSecret},
@@ -350,6 +419,11 @@ func (o *OIDC) Logout(ctx context.Context, refreshToken string) error {
 	_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&answer)
 	if response.StatusCode == http.StatusBadRequest && answer.Error == "invalid_grant" {
 		// Keycloak no longer knows the refresh token: that session is over already.
+		return nil
+	}
+	if o.isProvider && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
+		// A provider that takes no sign-out over the back channel, as Keycloak does: trying again changes nothing.
+		slog.WarnContext(ctx, "provider refuses the sign-out over the back channel", "status", response.StatusCode)
 		return nil
 	}
 	return fmt.Errorf("logout at identity provider: status %d", response.StatusCode)

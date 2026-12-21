@@ -78,6 +78,16 @@ type PublicConfig struct {
 	OutboundIntegrations bool `json:"outboundIntegrations"`
 	// Captcha says whether the built-in registration asks for the captcha (docs/specification.md 5.3).
 	Captcha bool `json:"captcha"`
+	// PasswordSignIn says whether people sign in with a password of Nacho's own; without, only the providers sign in.
+	PasswordSignIn bool `json:"passwordSignIn"`
+	// Providers are the identity providers of the built-in sign-in, in their order: the buttons of the sign-in page.
+	Providers []SignInProvider `json:"providers"`
+}
+
+// SignInProvider is a button of the sign-in page: the provider's ID, for its address, and its name.
+type SignInProvider struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 // Features are what an installation can switch off and the client needs to know about.
@@ -86,6 +96,9 @@ type Features struct {
 	OutboundIntegrations bool
 	// Captcha: the built-in registration has a captcha.
 	Captcha bool
+	// PasswordSignIn and Providers: how the built-in sign-in lets people in.
+	PasswordSignIn bool
+	Providers      []SignInProvider
 }
 
 type Site struct {
@@ -143,6 +156,8 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		LinkPreviews:         features.LinkPreviews,
 		OutboundIntegrations: features.OutboundIntegrations,
 		Captcha:              features.Captcha,
+		PasswordSignIn:       features.PasswordSignIn,
+		Providers:            append([]SignInProvider{}, features.Providers...),
 	})
 	if err != nil {
 		return nil, err
@@ -279,7 +294,7 @@ func newNonce() string {
 
 // linkPages are the routes of the client that take a link from an email (docs/specification.md 5.3): they load
 // nothing from elsewhere, not even from the object store, and send no referrer.
-var linkPages = []string{"create-password", "reset-password", "confirm-email"}
+var linkPages = []string{"create-password", "reset-password", "confirm-email", "confirm-identity"}
 
 func (s *Site) policy(nonce string, linkPage bool) string {
 	files := " " + s.fileOrigin

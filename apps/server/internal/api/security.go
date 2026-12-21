@@ -25,10 +25,23 @@ func (s *Server) signedIn(ctx context.Context) (auth.Identity, *auth.BuiltIn, er
 	return identity, builtIn, nil
 }
 
+// signedInWithPassword is signedIn where people sign in with a password of Nacho's own: the password and the one-time
+// codes, which only follow it, do not exist where only providers sign in.
+func (s *Server) signedInWithPassword(ctx context.Context) (auth.Identity, *auth.BuiltIn, error) {
+	identity, builtIn, err := s.signedIn(ctx)
+	if err == nil && !builtIn.PasswordSignIn() {
+		return auth.Identity{}, nil, apierror.NotFound()
+	}
+	return identity, builtIn, err
+}
+
 // securityError turns the errors of a change of credentials into the codes of the API.
 func securityError(err error) error {
-	if errors.Is(err, auth.ErrReauthenticationRequired) {
+	switch {
+	case errors.Is(err, auth.ErrReauthenticationRequired):
 		return apierror.ReauthenticationRequired()
+	case errors.Is(err, auth.ErrLastWayIn):
+		return apierror.LastWayIn()
 	}
 	return signInError(err)
 }
@@ -66,7 +79,7 @@ func (s *Server) GetAccountSecurity(ctx context.Context, _ openapi.GetAccountSec
 }
 
 func (s *Server) PutAccountPassword(ctx context.Context, request openapi.PutAccountPasswordRequestObject) (openapi.PutAccountPasswordResponseObject, error) {
-	identity, builtIn, err := s.signedIn(ctx)
+	identity, builtIn, err := s.signedInWithPassword(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +110,7 @@ func (s *Server) CreateEmailChange(ctx context.Context, request openapi.CreateEm
 }
 
 func (s *Server) CreateOneTimeCodeSetup(ctx context.Context, _ openapi.CreateOneTimeCodeSetupRequestObject) (openapi.CreateOneTimeCodeSetupResponseObject, error) {
-	identity, builtIn, err := s.signedIn(ctx)
+	identity, builtIn, err := s.signedInWithPassword(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +122,7 @@ func (s *Server) CreateOneTimeCodeSetup(ctx context.Context, _ openapi.CreateOne
 }
 
 func (s *Server) PutOneTimeCodes(ctx context.Context, request openapi.PutOneTimeCodesRequestObject) (openapi.PutOneTimeCodesResponseObject, error) {
-	identity, builtIn, err := s.signedIn(ctx)
+	identity, builtIn, err := s.signedInWithPassword(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -124,7 +137,7 @@ func (s *Server) PutOneTimeCodes(ctx context.Context, request openapi.PutOneTime
 }
 
 func (s *Server) DeleteOneTimeCodes(ctx context.Context, request openapi.DeleteOneTimeCodesRequestObject) (openapi.DeleteOneTimeCodesResponseObject, error) {
-	identity, builtIn, err := s.signedIn(ctx)
+	identity, builtIn, err := s.signedInWithPassword(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -138,7 +151,7 @@ func (s *Server) DeleteOneTimeCodes(ctx context.Context, request openapi.DeleteO
 }
 
 func (s *Server) CreateRecoveryCodes(ctx context.Context, request openapi.CreateRecoveryCodesRequestObject) (openapi.CreateRecoveryCodesResponseObject, error) {
-	identity, builtIn, err := s.signedIn(ctx)
+	identity, builtIn, err := s.signedInWithPassword(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -150,4 +163,34 @@ func (s *Server) CreateRecoveryCodes(ctx context.Context, request openapi.Create
 		return nil, securityError(err)
 	}
 	return openapi.CreateRecoveryCodes200JSONResponse{RecoveryCodes: codes}, nil
+}
+
+func (s *Server) CreateIdentityLink(ctx context.Context, request openapi.CreateIdentityLinkRequestObject) (openapi.CreateIdentityLinkResponseObject, error) {
+	identity, builtIn, err := s.signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	intent, err := builtIn.RequestIdentityLink(ctx, identity.AccountID, identity.SessionID, request.Body.Provider, password(request.Body.Password))
+	if err != nil {
+		return nil, securityError(err)
+	}
+	setCookie(ctx, hostCookie(auth.LinkIntentCookie, intent, int(auth.LinkIntentLifetime.Seconds())))
+	return openapi.CreateIdentityLink204Response{}, nil
+}
+
+func (s *Server) DeleteAccountIdentity(ctx context.Context, request openapi.DeleteAccountIdentityRequestObject) (openapi.DeleteAccountIdentityResponseObject, error) {
+	identity, builtIn, err := s.signedIn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	if err := builtIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, request.Provider, password(request.Body.Password)); err != nil {
+		return nil, securityError(err)
+	}
+	return openapi.DeleteAccountIdentity204Response{}, nil
 }

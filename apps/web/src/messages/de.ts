@@ -165,6 +165,10 @@ export const de = {
       unverified: "Deine E-Mail-Adresse ist noch nicht bestätigt. Bitte öffne den Link in der E-Mail von Nacho.",
       unavailable: "Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten noch einmal.",
       deleted: "Dieser Account wird gelöscht. Danach kannst du dich mit derselben E-Mail-Adresse neu registrieren.",
+      closed: "Mit dieser E-Mail-Adresse legt hier niemand einen Account an.",
+      taken: "Diese Anmeldung ist schon mit einem anderen Account bei Nacho verbunden.",
+      no_address:
+        "Der Anbieter hat keine E-Mail-Adresse genannt, mit der Nacho dich anmelden kann. Erlaube ihm, sie weiterzugeben, oder melde dich anders an.",
       incomplete:
         "Die Anmeldung wurde nicht abgeschlossen. Landest du nach dem Anmelden wieder hier, nimmt dein Browser das Cookie dieser Seite nicht an.",
     } satisfies Record<LoginFailedReason, string>,
@@ -237,6 +241,30 @@ export const de = {
       requestNew: "Neuen Link anfordern",
       registerAgain: "Noch einmal registrieren",
     },
+    providers: {
+      or: "Oder melde dich über einen Anbieter an:",
+      continueWith: (name: string) => `Weiter mit ${name}`,
+      linking: {
+        account: (name: string, email: string) =>
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben, oder melde dich hier mit deinem Passwort an.`,
+        accountLinkOnly: (name: string, email: string) =>
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben.`,
+        password: (name: string, email: string) =>
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort und deinem Einmalcode an.`,
+        confirm: (name: string, email: string) =>
+          `Wir haben einen Link an ${email} geschickt. Öffne ihn, um die Anmeldung mit ${name} abzuschließen.`,
+      },
+    },
+    confirmIdentity: {
+      title: "Anmeldung bestätigen",
+      text: "Mit der Bestätigung verbindest du die Anmeldung über deinen Anbieter mit deinem Account bei Nacho.",
+      submit: "Bestätigen",
+      submitting: "Wird bestätigt …",
+      linked: (name: string) => `${name} ist jetzt mit deinem Account verbunden. Melde dich damit an.`,
+      continueWith: (name: string) => `Weiter mit ${name}`,
+      missing: "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
+      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Melde dich noch einmal über deinen Anbieter an.",
+    },
     confirmEmail: {
       title: "Neue Adresse bestätigen",
       text: "Mit der Bestätigung wird diese Adresse die deines Accounts: für die Anmeldung und für E-Mails von Nacho.",
@@ -298,6 +326,7 @@ export const de = {
     precondition_required: "Der Stand zum Speichern fehlt. Bitte lade die Seite neu.",
     rate_limited: "Das war zu viel in kurzer Zeit. Bitte warte einen Moment und versuche es dann noch einmal.",
     reauthentication_required: "Melde dich bitte noch einmal an, um das zu ändern.",
+    last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
@@ -3757,6 +3786,29 @@ export const de = {
         renewText: "Die neuen Codes ersetzen die alten; die alten gelten danach nicht mehr.",
         renewSubmit: "Neue Codes erzeugen",
         renewing: "Wird erzeugt …",
+      },
+      providers: {
+        linkedSince: (date: string) => `Verbunden seit ${date}.`,
+        notLinked: "Nicht verbunden.",
+        linkInBrowser: "Nicht verbunden. Verbinden geht im Browser, nicht in der App.",
+        linked: (name: string) => `${name} ist jetzt mit deinem Account verbunden.`,
+        link: {
+          button: "Verbinden",
+          title: (name: string) => `${name} verbinden`,
+          text: (name: string) =>
+            `Danach meldest du dich auch mit ${name} an. Du gehst gleich zu ${name} und kommst danach hierher zurück.`,
+          submit: (name: string) => `Weiter zu ${name}`,
+          submitting: "Einen Moment …",
+        },
+        unlink: {
+          button: "Trennen",
+          title: (name: string) => `${name} trennen`,
+          text: (name: string) =>
+            `Danach meldest du dich nicht mehr mit ${name} an; deine anderen Anmeldungen darüber enden.`,
+          submit: "Trennen",
+          submitting: "Wird getrennt …",
+          done: (name: string) => `${name} ist getrennt.`,
+        },
       },
       off: {
         button: "Ausschalten",

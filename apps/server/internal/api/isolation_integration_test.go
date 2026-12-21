@@ -122,12 +122,15 @@ func (w world) bodies() map[string]struct {
 	return map[string]request{
 		"updateAccount": {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
 		// The built-in sign-in, which an installation with Keycloak does not have (not_found).
-		"createRegistration":      {body: object{"email": "nobody@example.com", "captcha": ""}},
-		"createSignIn":            {body: object{"email": "nobody@example.com", "password": "not a password"}},
-		"createSignInCode":        {body: object{"code": "123456"}},
-		"createPasswordReset":     {body: object{"email": "nobody@example.com"}},
-		"createPassword":          {body: object{"token": "not a link", "password": "not a password"}},
-		"createEmailConfirmation": {body: object{"token": "not a link"}},
+		"createRegistration":         {body: object{"email": "nobody@example.com", "captcha": ""}},
+		"createSignIn":               {body: object{"email": "nobody@example.com", "password": "not a password"}},
+		"createSignInCode":           {body: object{"code": "123456"}},
+		"createPasswordReset":        {body: object{"email": "nobody@example.com"}},
+		"createPassword":             {body: object{"token": "not a link", "password": "not a password"}},
+		"createEmailConfirmation":    {body: object{"token": "not a link"}},
+		"createIdentityConfirmation": {body: object{"token": "not a link"}},
+		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
+		"deleteAccountIdentity":      {body: object{"password": "not a password"}},
 		// The account's security in the built-in sign-in: not_found with Keycloak.
 		"putAccountPassword":  {body: object{"currentPassword": "not a password", "newPassword": "not a password either"}},
 		"createEmailChange":   {body: object{"email": "nobody@example.com", "password": "not a password"}},
@@ -202,6 +205,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 	return strings.NewReplacer(
 		"{spaceId}", space.String(),
 		"{memberId}", member.String(),
+		"{provider}", "company",
 		"{invitationId}", w.invitation.String(),
 		"{token}", w.token,
 		"{conversationId}", w.channel.Id.String(),

@@ -1,4 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { toast } from "sonner";
 import { AccountDeletion } from "@/components/account/account-deletion";
 import { AccountSecurity } from "@/components/account/account-security";
 import { AppearanceSection } from "@/components/account/appearance-section";
@@ -12,14 +14,32 @@ import { DeviceNotifications } from "@/components/notifications/device-notificat
 import { HomeScreenHint } from "@/components/notifications/home-screen-hint";
 import { inDesktopApp } from "@/lib/desktop";
 import { publicConfig } from "@/lib/public-config";
+import * as z from "@/lib/schema";
+import { providerName } from "@/lib/sign-in";
 import { useMessages } from "@/messages";
 
+const searchSchema = z.object({
+  // A provider the account linked just now (apps/server/internal/auth/provider_handlers.go, finishLink).
+  linked: z.string().max(32).optional().catch(undefined),
+});
+
 export const Route = createFileRoute("/_app/account")({
+  validateSearch: searchSchema,
   component: Profile,
 });
 
 function Profile() {
   const messages = useMessages();
+  const { linked } = Route.useSearch();
+  const navigate = useNavigate();
+  const linkedText = messages.profile.security.providers.linked;
+  useEffect(() => {
+    if (linked === undefined) {
+      return;
+    }
+    toast.success(linkedText(providerName(publicConfig.providers, linked)), { testId: "toast-provider-linked" });
+    void navigate({ to: ".", search: {}, replace: true });
+  }, [linked, linkedText, navigate]);
   return (
     <ContentPage title={messages.profile.title} description={messages.profile.description} testId="profile">
       <ProfilePicture />

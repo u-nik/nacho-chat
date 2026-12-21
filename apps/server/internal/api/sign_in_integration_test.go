@@ -181,7 +181,7 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 func TestTheBuiltInRoutesAreNotThereWithKeycloak(t *testing.T) {
 	a := newApp(t)
 	browser := a.browser(t)
-	for _, path := range []string{"/auth/registrations", "/auth/sign-ins", "/auth/sign-in-codes", "/auth/password-resets", "/auth/passwords", "/auth/email-confirmations"} {
+	for _, path := range []string{"/auth/registrations", "/auth/sign-ins", "/auth/sign-in-codes", "/auth/password-resets", "/auth/passwords", "/auth/email-confirmations", "/auth/identity-confirmations"} {
 		if answer := a.postBefore(t, browser, path, map[string]string{}); !answer.failed(t, http.StatusNotFound, "not_found") {
 			t.Errorf("%s: %d %s", path, answer.status, answer.body)
 		}

@@ -331,6 +331,54 @@ nobody reach the internal port of `api`. The emails of the sign-in (the link to 
 the notices) go through the SMTP server in `smtp` like every other email, from `worker`; without it nobody can
 register. `signInRateLimit` limits the routes of the sign-in per IP address, as it limited Keycloak's pages.
 
+### Identity providers
+
+Next to the password, or instead of it, people sign in through identity providers over OpenID Connect (specification
+5.3): Google, Microsoft, a company's Keycloak or any other. Each needs a confidential client at the provider with the
+redirect URI `<publicUrl>/auth/callback/<id>`, and its client secret in the Secret `secrets.identityProviders`:
+`googleClientSecret` and `microsoftClientSecret` for the presets, the provider's `id` for the others.
+
+```yaml
+signIn:
+  password:
+    enabled: true        # false: only the providers sign in; with one, /auth/login leads straight to it
+  google:
+    enabled: true
+    clientId: 1234.apps.googleusercontent.com
+  microsoft:
+    enabled: true
+    clientId: 00000000-0000-0000-0000-000000000000
+    tenant: organizations   # common, organizations, consumers or your tenant's ID
+  providers:
+    - id: company
+      name: Company login
+      issuer: https://sso.example.com/realms/acme
+      clientId: nacho
+      emailTrusted: true    # the provider confirms addresses itself
+      accounts: all         # registration: only addresses that registration.mode allows get an account
+      followSession: true   # see below
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: sso }
+```
+
+- An address a trusted provider reports as confirmed gets an account at once. Microsoft's never counts as confirmed
+  (anybody who administers a tenant enters them), nor that of a provider with `emailTrusted: false`: Nacho sends a link
+  to the address first.
+- An address that has an account already links the provider only after the link sent to it, or after signing in with the
+  account's password in the same browser; an account with one-time codes only by the latter. People link and unlink
+  providers in the settings of their account, as long as one way to sign in remains.
+- `followSession` keeps the provider's refresh token: the session ends when the provider's does, and signing out of
+  Nacho ends the provider's session. Use it only for a provider that keeps a refresh token valid when it issues a new
+  one (a Keycloak realm does by default; turn off "Revoke Refresh Token"), with an end-session endpoint. Its client gets
+  the back-channel logout URL `http://<release>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>` (the internal port,
+  never published), and `signIn.backchannelFrom` names who may reach it through the NetworkPolicies. Without
+  `followSession`, the provider only signs people in, and the session is Nacho's.
+- Where a Keycloak signs people in (`keycloak.enabled` or `keycloak.external.url`), it brings its own providers
+  (`keycloak.identityProviders`); the chart refuses these values next to it.
+
+### What whoever runs the installation does
+
 People change their password, address and one-time codes in the settings of their account. Whoever runs the
 installation does three things from the command line, in a pod of `api` with its configuration, until platform
 administration has pages for them (the Deployment carries the name of the release, here `nacho`). Each names the

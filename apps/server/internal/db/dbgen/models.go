@@ -234,6 +234,9 @@ type EmailLink struct {
 	Locale    string
 	ExpiresAt time.Time
 	CreatedAt time.Time
+	Provider  *string
+	Subject   *string
+	Name      *string
 }
 
 type EmailNotice struct {

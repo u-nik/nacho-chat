@@ -63,7 +63,7 @@ export interface paths {
          *     answer does not say so. `forbidden` where nobody registers (`registration.mode: off`), `invalid_request` with
          *     `not_allowed` on `email` for an address outside `registration.domains`, `captcha_failed` for a solution that
          *     is missing, wrong, expired or used. The language of the email is that of `Accept-Language`. Only where the
-         *     installation signs people in itself; otherwise `not_found`.
+         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createRegistration"];
         delete?: never;
@@ -87,7 +87,7 @@ export interface paths {
          *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
          *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
          *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where the
-         *     installation signs people in itself; otherwise `not_found`.
+         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -111,7 +111,7 @@ export interface paths {
          *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
          *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
          *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where the
-         *     installation signs people in itself; otherwise `not_found`.
+         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createSignInCode"];
         delete?: never;
@@ -134,7 +134,7 @@ export interface paths {
          * @description Sends the link to set a new password to the address, if it belongs to an account (specification 5.3). The
          *     answer is `202` either way, and at most five emails of the sign-in go to an address in an hour. The language
          *     of the email is the account's, or that of `Accept-Language`. Only where the installation signs people in
-         *     itself; otherwise `not_found`.
+         *     itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createPasswordReset"];
         delete?: never;
@@ -160,7 +160,7 @@ export interface paths {
          *     session of the account, sends a notice to the address and signs nobody in. The password is checked before the
          *     link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
          *     address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
-         *     for something else. Only where the installation signs people in itself; otherwise `not_found`.
+         *     for something else. Only where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createPassword"];
         delete?: never;
@@ -214,6 +214,32 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/auth/identity-confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link an identity of a provider through a link
+         * @description Takes a link that a sign-in through a provider sent (specification 5.3): it links the provider's identity to
+         *     the account of the address, or, for an address without an account, creates the account, linked to the
+         *     identity, and signs the browser in (`signedIn`). An account that existed signs in through the provider next,
+         *     so that a link alone signs nobody in to it. `link_invalid` for a link that is unknown, used, expired or meant
+         *     for something else, and when the identity or the address went to another account meanwhile; `forbidden` where
+         *     the provider creates accounts only for addresses the registration allows. Needs no session. Only where the
+         *     installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createIdentityConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/security": {
         parameters: {
             query?: never;
@@ -251,7 +277,7 @@ export interface paths {
          *     address. An account without a password (one that only a provider signs in) sets one without
          *     `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
          *     `invalid_request` on `newPassword` as for `createPassword`. Only where the installation signs people in
-         *     itself; otherwise `not_found`.
+         *     itself, with passwords of its own; otherwise `not_found`.
          */
         put: operations["putAccountPassword"];
         post?: never;
@@ -298,7 +324,7 @@ export interface paths {
          * Propose a secret for one-time codes
          * @description A new secret for an authenticator app, as text and as an `otpauth:` address for the QR code, and the sealed
          *     proposal that `putOneTimeCodes` takes back within ten minutes with a code of the app. Nothing is stored. Only
-         *     where the installation signs people in itself; otherwise `not_found`.
+         *     where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         post: operations["createOneTimeCodeSetup"];
         delete?: never;
@@ -320,7 +346,7 @@ export interface paths {
          * @description Stores the proposed secret once a code of the app proves it holds it and the password confirms the change;
          *     one-time codes set up before give way. The answer carries ten new recovery codes, shown this once. A notice
          *     goes to the address. `invalid_request` on `setupToken` for a proposal that ran out or is another account's, on
-         *     `code` for a code that does not fit it. Only where the installation signs people in itself; otherwise
+         *     `code` for a code that does not fit it. Only where the installation signs people in itself, with passwords of its own; otherwise
          *     `not_found`.
          */
         put: operations["putOneTimeCodes"];
@@ -328,9 +354,56 @@ export interface paths {
         /**
          * Remove one-time codes
          * @description Removes the one-time codes and the recovery codes after checking the password; a notice goes to the address.
-         *     Only where the installation signs people in itself; otherwise `not_found`.
+         *     Only where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
          */
         delete: operations["deleteOneTimeCodes"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/identity-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Link a provider to the account
+         * @description Prepares linking a provider of the built-in sign-in after checking the password, or a fresh sign-in where the
+         *     account has none or people sign in with no password (specification 5.3). The answer sets the cookie `__Host-nacho-link` for ten minutes; the
+         *     browser then goes to `/auth/login/{provider}`, and the identity the provider reports is linked to this account.
+         *     `invalid_request` on `provider` for one the installation does not have. Only where the installation signs
+         *     people in itself; otherwise `not_found`.
+         */
+        post: operations["createIdentityLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/identities/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Unlink a provider from the account
+         * @description Removes the link of the account to a provider after checking the password, or a fresh sign-in where the
+         *     account has none or people sign in with no password (specification 5.3). The sessions signed in through it end, this one stays. `last_way_in` if
+         *     the account would have no way left to sign in; `not_found` if it has no link to the provider, and where the
+         *     installation does not sign people in itself.
+         */
+        delete: operations["deleteAccountIdentity"];
         options?: never;
         head?: never;
         patch?: never;
@@ -348,7 +421,7 @@ export interface paths {
         /**
          * New recovery codes
          * @description Replaces the recovery codes of an account with one-time codes after checking the password; the old ones hold
-         *     no more. `not_found` without one-time codes, and where the installation does not sign people in itself.
+         *     no more. `not_found` without one-time codes, and where the installation does not sign people in itself with passwords of its own.
          */
         post: operations["createRecoveryCodes"];
         delete?: never;
@@ -3846,6 +3919,18 @@ export interface components {
         OneTimeCodesEnable: {
             setupToken: string;
             code: string;
+            password?: string;
+        };
+        IdentityConfirmed: {
+            /** @description The provider whose identity is linked now. */
+            provider: string;
+            /** @description A new account, and the browser is signed in; otherwise the account signs in through the provider. */
+            signedIn: boolean;
+            /** @description Where a new account goes once signed in, when the link is opened in the browser that started. */
+            returnTo?: string;
+        };
+        IdentityLinkRequest: {
+            provider: string;
             password?: string;
         };
         PasswordConfirmation: {
@@ -8192,7 +8277,10 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
-            cookie?: never;
+            cookie?: {
+                /** @description An identity of a provider that waits for this sign-in to link it (specification 5.3). */
+                "__Host-nacho-pending"?: string;
+            };
         };
         requestBody: {
             content: {
@@ -8219,6 +8307,8 @@ export interface operations {
             path?: never;
             cookie?: {
                 "__Host-nacho-sign-in"?: string;
+                /** @description An identity of a provider that waits for this sign-in to link it (specification 5.3). */
+                "__Host-nacho-pending"?: string;
             };
         };
         requestBody: {
@@ -8366,6 +8456,34 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createIdentityConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo. */
+                "__Host-nacho-return"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Linked, and for a new account signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityConfirmed"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getAccountSecurity: {
         parameters: {
             query?: never;
@@ -8493,6 +8611,54 @@ export interface operations {
         };
         responses: {
             /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIdentityLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityLinkRequest"];
+            };
+        };
+        responses: {
+            /** @description The browser may go to the provider now. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteAccountIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Unlinked */
             204: {
                 headers: {
                     [name: string]: unknown;

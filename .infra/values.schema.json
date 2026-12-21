@@ -1201,6 +1201,132 @@
       "type": "object",
       "description": "The built-in sign-in, where no Keycloak is named (docs/specification.md 5.3)",
       "properties": {
+        "password": {
+          "type": "object",
+          "description": "Whether people sign in with a password of Nacho's own; false: only the providers sign in",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled"
+          ]
+        },
+        "google": {
+          "type": "object",
+          "description": "Google over OpenID Connect; the client secret is googleClientSecret in secrets.identityProviders",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "clientId": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "clientId"
+          ]
+        },
+        "microsoft": {
+          "type": "object",
+          "description": "Microsoft over OpenID Connect; the client secret is microsoftClientSecret in secrets.identityProviders. Its addresses are never trusted (decision 24)",
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "clientId": {
+              "type": "string",
+              "maxLength": 255
+            },
+            "tenant": {
+              "type": "string",
+              "pattern": "^(common|organizations|consumers|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "enabled",
+            "clientId",
+            "tenant"
+          ]
+        },
+        "providers": {
+          "type": "array",
+          "maxItems": 18,
+          "description": "More identity providers over OpenID Connect; the client secret of each is in secrets.identityProviders under its id",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                "not": {
+                  "enum": [
+                    "nacho",
+                    "google",
+                    "microsoft"
+                  ]
+                }
+              },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "issuer": {
+                "type": "string",
+                "pattern": "^https://[^?#]+$"
+              },
+              "clientId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "emailTrusted": {
+                "type": "boolean"
+              },
+              "accounts": {
+                "type": "string",
+                "enum": [
+                  "all",
+                  "registration"
+                ]
+              },
+              "followSession": {
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false,
+            "required": [
+              "id",
+              "name",
+              "issuer",
+              "clientId"
+            ]
+          }
+        },
+        "backchannelFrom": {
+          "type": "array",
+          "description": "NetworkPolicy peers that may report ended sessions to api's internal port, for providers with followSession",
+          "items": {
+            "type": "object",
+            "properties": {
+              "namespaceSelector": {
+                "type": "object"
+              },
+              "podSelector": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false,
+            "minProperties": 1
+          }
+        },
         "captcha": {
           "type": "object",
           "properties": {
@@ -1228,6 +1354,11 @@
       },
       "additionalProperties": false,
       "required": [
+        "password",
+        "google",
+        "microsoft",
+        "providers",
+        "backchannelFrom",
         "captcha"
       ]
     },
@@ -2047,6 +2178,128 @@
         "required": [
           "platformAdmins"
         ]
+      }
+    },
+    {
+      "if": {
+        "anyOf": [
+          {
+            "properties": {
+              "keycloak": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "keycloak": {
+                "properties": {
+                  "external": {
+                    "properties": {
+                      "url": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "url"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "then": {
+        "properties": {
+          "signIn": {
+            "properties": {
+              "password": {
+                "properties": {
+                  "enabled": {
+                    "const": true
+                  }
+                }
+              },
+              "google": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                }
+              },
+              "microsoft": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                }
+              },
+              "providers": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "signIn": {
+            "properties": {
+              "password": {
+                "properties": {
+                  "enabled": {
+                    "const": false
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "signIn": {
+            "anyOf": [
+              {
+                "properties": {
+                  "google": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "microsoft": {
+                    "properties": {
+                      "enabled": {
+                        "const": true
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "properties": {
+                  "providers": {
+                    "minItems": 1
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
     }
   ]

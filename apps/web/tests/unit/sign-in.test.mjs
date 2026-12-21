@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { linkSecret, localReturnTo, passwordProblem } from "../../src/lib/sign-in.ts";
+import { linkSecret, localReturnTo, passwordProblem, providerName } from "../../src/lib/sign-in.ts";
 
 test("a new password follows the rules of the server", () => {
   assert.equal(passwordProblem("", "ada@example.com"), "required");
@@ -45,4 +45,14 @@ test("a return address leads only to a page of this application", () => {
   ]) {
     assert.equal(localReturnTo(value), undefined, String(value));
   }
+});
+
+test("a provider is named by the installation's list, or by its ID once it is gone", () => {
+  const providers = [
+    { id: "google", name: "Google" },
+    { id: "company", name: "Company login" },
+  ];
+  assert.equal(providerName(providers, "company"), "Company login");
+  assert.equal(providerName(providers, "gone"), "gone");
+  assert.equal(providerName([], "google"), "google");
 });

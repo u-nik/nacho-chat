@@ -1,153 +1,198 @@
 import type { Page } from "@playwright/test";
-import { expectShell, signUp } from "./support/app.ts";
+import { expectShell, openProfile, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { builtInSignIn } from "./support/sign-in.ts";
+import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
+import { CONFIRM_IDENTITY_LINK } from "./support/nacho-sign-in.ts";
 import {
-  confirmAddress,
-  expectAccountExists,
-  expectNoAccountForProvider,
-  linkExistingAccount,
-  newPerson,
-  type Person,
-  signInThrough,
-} from "./support/keycloak.ts";
-import {
-  accountExists,
-  adminAccess,
-  createProviderAccount,
-  newProvider,
-  removeProvider,
-  setUpProvider,
-} from "./support/keycloak-admin.ts";
+  chooseProvider,
+  createAtProvider,
+  endAtProvider,
+  providerAccess,
+  removeFromProvider,
+  signInAtProvider,
+  TRUSTED,
+  UNTRUSTED,
+} from "./support/provider.ts";
+import { expectSignInPage, newPerson, type Person, signIn } from "./support/sign-in.ts";
 
-// Google and Microsoft cannot be reached without credentials. A stand-in checks the path through Keycloak and the
-// application: a provider that this run sets up itself (docs/specification.md 5.3).
-// The provider belongs to all tests in this file, so they run one after another in one process.
-test.describe.configure({ mode: "serial" });
-// Whoever starts Playwright without the task has no access; `task test:e2e` passes it through and aborts without it.
-test.skip(!adminAccess, "no access to the Keycloak Admin API");
-// Where the installation signs people in itself there is no realm to broker into; phase 4 of #155 brings providers
-// over OpenID Connect, and with them this test against a Keycloak as a provider (docs/specification.md 5.3).
-test.skip(builtInSignIn, "no Keycloak signs people in");
+// Identity providers of the built-in sign-in (docs/specification.md 5.3, phase 4), against the local Keycloak with the
+// realm e2e, named once trusted, like a company's Keycloak, and once not, like Microsoft (dev/values.providers.yaml).
+// Whoever starts Playwright without the task has no access to its admin API; `task test:e2e` passes it through.
+test.skip(!providerAccess, "no access to the provider's admin API");
 
-// The names are fixed before anything is created: this way `afterAll` also cleans up what a failed setup leaves
-// behind.
-const provider = newProvider();
+const created: Person[] = [];
 
-test.beforeAll(async () => {
-  await setUpProvider(provider);
-});
+async function atProvider(person: Person, options?: { confirmed?: boolean }): Promise<Person> {
+  await createAtProvider(person, options);
+  created.push(person);
+  return person;
+}
 
 test.afterAll(async () => {
-  await removeProvider(provider);
+  for (const person of created.splice(0)) {
+    await removeFromProvider(person).catch(() => undefined);
+  }
 });
 
 async function expectName(page: Page, person: Person): Promise<void> {
   await page.getByTestId("account-menu").click();
   await expect(page.getByTestId("account-name")).toHaveText(person.name);
+  await page.keyboard.press("Escape");
 }
 
-test("through a provider whose addresses count as confirmed, the way leads straight into the application", async ({
+// The link that the sign-in sent to the person's address, opened and confirmed in page.
+async function confirmLink(page: Page, person: Person): Promise<void> {
+  await page.goto(linkIn(await mailWithLinkTo(person.email, CONFIRM_IDENTITY_LINK), CONFIRM_IDENTITY_LINK));
+  await expect(page).toHaveURL(/\/confirm-identity$/);
+  await page.getByTestId("confirm-identity-submit").click();
+}
+
+test("through a trusted provider, a new address leads straight into the application, with the provider's name", async ({
   page,
 }) => {
-  const person = newPerson();
-  await createProviderAccount(provider, person);
-
-  await page.goto("/auth/login");
-  await signInThrough(page, provider.trusted, provider.realm, person);
-
-  // The provider brings the name along; the application does not ask for it again.
+  const person = await atProvider(newPerson());
+  await page.goto("/sign-in");
+  await chooseProvider(page, TRUSTED);
+  await signInAtProvider(page, person);
   await expectShell(page, person);
   await expectName(page, person);
 });
 
-test("if the provider does not vouch for the address, the person confirms it via the link from the email", async ({
+test("through a provider that is not trusted, a new address gets its account after the link sent to it", async ({
   page,
 }) => {
-  const person = newPerson();
-  await createProviderAccount(provider, person);
+  const person = await atProvider(newPerson());
+  await page.goto("/sign-in");
+  await chooseProvider(page, UNTRUSTED);
+  await signInAtProvider(page, person);
+  await expectSignInPage(page);
+  await expect(page.getByTestId("sign-in-linking").locator("[data-linking]")).toHaveAttribute(
+    "data-linking",
+    "confirm",
+  );
+  await expect(page.getByTestId("sign-in-linking")).toContainText(person.email);
 
-  await page.goto("/auth/login");
-  await signInThrough(page, provider.untrusted, provider.realm, person);
-  await confirmAddress(page, person);
-
+  await confirmLink(page, person);
   await expectShell(page, person);
   await expectName(page, person);
 });
 
-test("if a trusted provider reports the address as unconfirmed, Keycloak still has it confirmed", async ({
-  page,
-}) => {
-  const person = newPerson();
-  await createProviderAccount(provider, person, { emailVerified: false });
-
-  await page.goto("/auth/login");
-  await signInThrough(page, provider.trusted, provider.realm, person);
-  await confirmAddress(page, person);
-
+test("a trusted provider that has not confirmed the address gets the link as well", async ({ page }) => {
+  const person = await atProvider(newPerson(), { confirmed: false });
+  await page.goto("/sign-in");
+  await chooseProvider(page, TRUSTED);
+  await signInAtProvider(page, person);
+  await expect(page.getByTestId("sign-in-linking").locator("[data-linking]")).toHaveAttribute(
+    "data-linking",
+    "confirm",
+  );
+  await confirmLink(page, person);
   await expectShell(page, person);
 });
 
-// Whether Keycloak trusts the provider's address changes nothing here: an existing account is never handed over on
-// the provider's word alone.
-for (const [level, alias] of [
-  ["trusted", provider.trusted],
-  ["not trusted", provider.untrusted],
-] as const) {
-  test(`if an account already exists for the address, only the link sent to that address connects the sign-in with it (provider ${level})`, async ({
-    page,
-    newSession,
-  }) => {
-    const person = newPerson();
-    await signUp(page, person);
-    // At the provider the same person has a different name; their name in Nacho stays the one they gave there.
-    await createProviderAccount(provider, { ...person, name: "Anders Benannt" });
-
-    const other = await newSession();
-    await other.goto("/auth/login");
-    await signInThrough(other, alias, provider.realm, person);
-    // Keycloak does not take the provider's word alone that the account belongs to this person.
-    await expectAccountExists(other);
-    await linkExistingAccount(other, person);
-
-    await expectShell(other, person);
-    await expectName(other, person);
-
-    // The connection lasts: another browser gets in through the provider without a confirmation prompt.
-    const later = await newSession();
-    await later.goto("/auth/login");
-    await signInThrough(later, alias, provider.realm, person);
-    await expectShell(later, person);
-  });
-}
-
-// With registration off (docs/specification.md 3.17), Google and Microsoft sign in to existing accounts only. The
-// local cluster allows registration; the stand-in uses the flow of the installations without it.
-test("without registration, a provider creates no account for an unknown address", async ({ page }) => {
-  const person = newPerson();
-  await createProviderAccount(provider, person);
-
-  await page.goto("/auth/login");
-  await signInThrough(page, provider.linkOnly, provider.realm, person);
-
-  await expectNoAccountForProvider(page, person);
-  expect(await accountExists(person)).toBe(false);
-});
-
-test("without registration, a provider signs in to an existing account once the link sent to its address confirms it", async ({
+test("an address that has an account links the provider after the link sent to it, and keeps its name", async ({
   page,
   newSession,
 }) => {
   const person = newPerson();
   await signUp(page, person);
-  await createProviderAccount(provider, person);
+  const atKeycloak = await atProvider({ ...person, name: `${person.name} Keycloak` });
 
   const other = await newSession();
-  await other.goto("/auth/login");
-  await signInThrough(other, provider.linkOnly, provider.realm, person);
-  await expectAccountExists(other);
-  await linkExistingAccount(other, person);
+  await other.goto("/sign-in");
+  await chooseProvider(other, TRUSTED);
+  await signInAtProvider(other, atKeycloak);
+  await expect(other.getByTestId("sign-in-linking").locator("[data-linking]")).toHaveAttribute(
+    "data-linking",
+    "account",
+  );
 
+  // The link links; the account signs in through the provider next, which knows the person already.
+  await confirmLink(other, person);
+  await expect(other.getByTestId("confirm-identity-linked")).toContainText(TRUSTED.name);
+  await other.getByTestId("confirm-identity-continue").click();
   await expectShell(other, person);
   await expectName(other, person);
+});
+
+test("an address that has an account links the provider when it signs in with its password in the same browser", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const person = newPerson();
+  await signUp(page, person);
+  await atProvider(person);
+
+  guard.allowSignedOut();
+  const other = await newSession();
+  await other.goto("/sign-in");
+  await chooseProvider(other, UNTRUSTED);
+  await signInAtProvider(other, person);
+  await expect(other.getByTestId("sign-in-linking")).toBeVisible();
+  await signIn(other, person);
+  await expectShell(other, person);
+
+  // Linked: the next sign-in through the provider goes straight in.
+  await signOut(other);
+  await other.goto("/sign-in");
+  await chooseProvider(other, UNTRUSTED);
+  await expectShell(other, person);
+});
+
+test("a provider that follows the session ends it when the person signs out there, and the reverse", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowSignedOut();
+  const person = await atProvider(newPerson());
+  await page.goto("/sign-in");
+  await chooseProvider(page, TRUSTED);
+  await signInAtProvider(page, person);
+  await expectShell(page, person);
+
+  // Signed out at the provider: it reports the end through the back channel.
+  await endAtProvider(person);
+  await expect(page.getByTestId("signed-out")).toBeVisible({ timeout: 15_000 });
+
+  // Signed out here: the provider's session ends too, and the next sign-in there asks again.
+  const other = await newSession();
+  await other.goto("/sign-in");
+  await chooseProvider(other, TRUSTED);
+  await signInAtProvider(other, person);
+  await expectShell(other, person);
+  await signOut(other);
+  await expect
+    .poll(
+      async () => {
+        await other.goto("/sign-in");
+        await chooseProvider(other, TRUSTED);
+        return other.url();
+      },
+      { message: "the provider still knows the session", timeout: 15_000 },
+    )
+    .toMatch(/\/auth\/realms\/e2e\//);
+});
+
+test("in the settings, a provider is linked through its sign-in and unlinked with the password", async ({ page }) => {
+  const person = newPerson();
+  await signUp(page, person);
+  await atProvider(person);
+  await openProfile(page);
+  const state = page.getByTestId(`provider-state-${TRUSTED.id}`);
+  await expect(state).toHaveAttribute("data-state", "off");
+
+  await page.getByTestId(`provider-link-${TRUSTED.id}`).click();
+  await page.getByTestId("provider-link-password").fill(person.password);
+  await page.getByTestId("provider-link-submit").click();
+  await signInAtProvider(page, person);
+  await expect(page.getByTestId("toast-provider-linked")).toBeVisible();
+  await expect(state).toHaveAttribute("data-state", "on");
+
+  await page.getByTestId(`provider-unlink-${TRUSTED.id}`).click();
+  await page.getByTestId("provider-unlink-password").fill(person.password);
+  await page.getByTestId("provider-unlink-submit").click();
+  await expect(page.getByTestId("toast-provider-unlinked")).toBeVisible();
+  await expect(state).toHaveAttribute("data-state", "off");
 });

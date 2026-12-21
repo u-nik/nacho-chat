@@ -1,0 +1,458 @@
+//go:build integration
+
+package auth_test
+
+import (
+	"context"
+	"errors"
+	"regexp"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+)
+
+// providerFixture is the built-in sign-in with three providers: trusted and following the session, not trusted, and
+// trusted but creating accounts only where the registration allows.
+type providerFixture struct {
+	*builtInFixture
+	idp                           *authtest.IdentityProvider
+	trusted, untrusted, forSignUp *auth.Provider
+}
+
+func newProviders(t *testing.T, registration installation.Registration) *providerFixture {
+	t.Helper()
+	f := &providerFixture{builtInFixture: newBuiltIn(t, registration, nil), idp: &authtest.IdentityProvider{}}
+	f.trusted = &auth.Provider{ID: "company", Name: "Company", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: f.idp}
+	f.untrusted = &auth.Provider{ID: "partner", Name: "Partner", Accounts: "all", IDP: f.idp}
+	f.forSignUp = &auth.Provider{ID: "school", Name: "School", EmailTrusted: true, Accounts: auth.ProvidersOnlyForRegistration, IDP: f.idp}
+	providers := auth.NewProviders([]*auth.Provider{f.trusted, f.untrusted, f.forSignUp})
+	// Where the installation signs people in itself, no Keycloak renews sessions: the providers do.
+	f.manager = auth.NewManager(f.db.Pool, nil, f.box, f.conn, f.jobs).WithProviders(providers)
+	passwords, err := auth.NewPasswords(testParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.signIn = auth.NewBuiltIn(f.db.Pool, f.manager, passwords, nil, f.box, f.jobs, registration).WithProviders(providers, true)
+	return f
+}
+
+var identityLinkPattern = regexp.MustCompile(`https://chat\.example/confirm-identity#([A-Za-z0-9_-]+)`)
+
+// identityLink returns the secret of the newest identity link in an email to address.
+func (f *providerFixture) identityLink(t *testing.T, address string) string {
+	t.Helper()
+	f.deliver(t)
+	messages := f.outbox.To(address)
+	for i := len(messages) - 1; i >= 0; i-- {
+		if match := identityLinkPattern.FindStringSubmatch(messages[i].Body); match != nil {
+			return match[1]
+		}
+	}
+	t.Fatalf("no email with an identity link to %s", address)
+	return ""
+}
+
+func providerTokens(subject, email, sid string) auth.Tokens {
+	tokens := authtest.Tokens(subject, email, "refresh-"+subject)
+	tokens.PlatformAdmin = nil
+	tokens.Name = "Grace Hopper"
+	tokens.SessionID = sid
+	return tokens
+}
+
+func (f *providerFixture) accountOf(t *testing.T, token string) uuid.UUID {
+	t.Helper()
+	identity, err := f.manager.Authenticate(context.Background(), requestWith(token))
+	if err != nil {
+		t.Fatalf("Authenticate: %v", err)
+	}
+	return identity.AccountID
+}
+
+// A trusted provider's confirmed new address gets an account at once, with the provider's name, and the identity
+// signs it in from then on; the session follows the provider.
+func TestATrustedProviderCreatesTheAccount(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-1", "grace@example.com", "sid-1"), "en")
+	if err != nil || result.SessionToken == "" {
+		t.Fatalf("SignInThrough: %+v, %v", result, err)
+	}
+	accountID := f.accountOf(t, result.SessionToken)
+	var name, provider string
+	var refresh []byte
+	if err := f.db.Pool.QueryRow(ctx, "select a.name, s.identity_provider, s.refresh_token from accounts a join sessions s on s.account_id = a.id where a.id = $1", accountID).Scan(&name, &provider, &refresh); err != nil {
+		t.Fatal(err)
+	}
+	if name != "Grace Hopper" || provider != "company" || len(refresh) == 0 {
+		t.Errorf("account %q, session through %q with %d bytes of refresh token", name, provider, len(refresh))
+	}
+	again, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-1", "changed@example.com", "sid-2"), "en")
+	if err != nil || f.accountOf(t, again.SessionToken) != accountID {
+		t.Errorf("the identity's second sign-in: %+v, %v", again, err)
+	}
+	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-9", "not an address", ""), "en"); !errors.Is(err, auth.ErrNoAddress) {
+		t.Errorf("no usable address: %v", err)
+	}
+}
+
+// A provider that is not trusted, or one that has not confirmed the address, gets the account only after the link
+// sent to the address; the link creates it, linked, and signs in.
+func TestAnUntrustedProviderConfirmsTheAddressWithALink(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	for _, tc := range []struct {
+		provider *auth.Provider
+		email    string
+		verified bool
+	}{{f.untrusted, "ada@example.com", true}, {f.trusted, "linus@example.com", false}} {
+		tokens := providerTokens("sub-"+tc.email, tc.email, "")
+		tokens.EmailVerified = tc.verified
+		result, err := f.signIn.SignInThrough(ctx, tc.provider, tokens, "en")
+		if err != nil || result.SessionToken != "" || !result.LinkSent || result.Existing {
+			t.Fatalf("SignInThrough %s: %+v, %v", tc.email, result, err)
+		}
+		link := f.identityLink(t, tc.email)
+		confirmed, err := f.signIn.ConfirmIdentity(ctx, link)
+		if err != nil || confirmed.SessionToken == "" || confirmed.Provider != tc.provider.ID {
+			t.Fatalf("ConfirmIdentity %s: %+v, %v", tc.email, confirmed, err)
+		}
+		if _, err := f.signIn.ConfirmIdentity(ctx, link); !errors.Is(err, auth.ErrLinkInvalid) {
+			t.Errorf("the link again: %v", err)
+		}
+		next, err := f.signIn.SignInThrough(ctx, tc.provider, tokens, "en")
+		if err != nil || f.accountOf(t, next.SessionToken) != f.accountOf(t, confirmed.SessionToken) {
+			t.Errorf("the identity's next sign-in: %+v, %v", next, err)
+		}
+	}
+}
+
+// An address that has an account links the identity after the link sent to it, which signs nobody in, or after the
+// account's password sign-in in the same browser; an account with one-time codes gets no link.
+func TestAnAddressWithAnAccountLinksOnlyAfterItsLinkOrItsPassword(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
+
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-owner", "Owner@example.com", ""), "en")
+	if err != nil || !result.Existing || !result.LinkSent || result.Pending == "" || result.SessionToken != "" {
+		t.Fatalf("SignInThrough: %+v, %v", result, err)
+	}
+	confirmed, err := f.signIn.ConfirmIdentity(ctx, f.identityLink(t, "owner@example.com"))
+	if err != nil || confirmed.SessionToken != "" {
+		t.Fatalf("ConfirmIdentity: %+v, %v", confirmed, err)
+	}
+	linked, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-owner", "owner@example.com", ""), "en")
+	if err != nil || f.accountOf(t, linked.SessionToken) != accountID {
+		t.Errorf("after the link: %+v, %v", linked, err)
+	}
+
+	// The password sign-in in the same browser links what waited.
+	pending, err := f.signIn.SignInThrough(ctx, f.untrusted, providerTokens("partner-owner", "owner@example.com", ""), "en")
+	if err != nil || pending.Pending == "" {
+		t.Fatal(pending, err)
+	}
+	otherID, _ := f.register(t, "other@example.com", "another horse battery")
+	other, err := f.signIn.SignIn(ctx, "other@example.com", "another horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := f.signIn.LinkPending(ctx, pending.Pending, other.SessionToken); err != nil || done {
+		t.Errorf("another account's sign-in linked the identity: %v, %v (account %v)", done, err, otherID)
+	}
+	own, err := f.signIn.SignIn(ctx, "owner@example.com", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done, err := f.signIn.LinkPending(ctx, pending.Pending, own.SessionToken); err != nil || !done {
+		t.Fatalf("LinkPending: %v, %v", done, err)
+	}
+	if next, err := f.signIn.SignInThrough(ctx, f.untrusted, providerTokens("partner-owner", "owner@example.com", ""), "en"); err != nil || f.accountOf(t, next.SessionToken) != accountID {
+		t.Errorf("after the password sign-in: %+v, %v", next, err)
+	}
+	f.deliver(t)
+	linkedNotices := 0
+	for _, message := range f.outbox.To("owner@example.com") {
+		if message.Subject == "A new way into your account on Nacho" {
+			linkedNotices++
+		}
+	}
+	if linkedNotices != 2 {
+		t.Errorf("%d notices of a linked provider, want one per provider", linkedNotices)
+	}
+	// The same identity once more through the password: linked already, and no second notice.
+	again, err := f.signIn.SignInThrough(ctx, f.untrusted, providerTokens("partner-owner", "owner@example.com", ""), "en")
+	if err != nil || again.SessionToken == "" {
+		t.Fatal(again, err)
+	}
+
+	// One-time codes: the email alone must not pass over the second factor.
+	guarded, _ := f.register(t, "guarded@example.com", "correct horse battery")
+	if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", guarded, f.box.Seal(auth.PurposeTOTPSecret, []byte("12345678901234567890"))); err != nil {
+		t.Fatal(err)
+	}
+	before := len(f.outbox.To("guarded@example.com"))
+	result, err = f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-guarded", "guarded@example.com", ""), "en")
+	f.deliver(t)
+	if err != nil || !result.Existing || result.LinkSent || !result.PasswordOnly || len(f.outbox.To("guarded@example.com")) != before {
+		t.Errorf("an account with one-time codes: %+v, %v", result, err)
+	}
+}
+
+// A provider that creates accounts only where the registration allows creates none where nobody registers; an
+// address that has an account still links.
+func TestAProviderForRegistrationCreatesNoAccountWhereNobodyRegisters(t *testing.T) {
+	f := newProviders(t, installation.Registration{Mode: installation.RegistrationOff})
+	ctx := context.Background()
+	if _, err := f.signIn.SignInThrough(ctx, f.forSignUp, providerTokens("sub-new", "new@example.com", ""), "en"); !errors.Is(err, auth.ErrRegistrationClosed) {
+		t.Errorf("a new address: %v", err)
+	}
+	var accounts int
+	if err := f.db.Pool.QueryRow(ctx, "select count(*) from accounts where lower(email) = 'new@example.com'").Scan(&accounts); err != nil || accounts != 0 {
+		t.Errorf("%d accounts, %v", accounts, err)
+	}
+	// "all" creates it all the same: the provider decides who may sign in.
+	if result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-new", "new@example.com", ""), "en"); err != nil || result.SessionToken == "" {
+		t.Errorf("a provider for all: %+v, %v", result, err)
+	}
+	accountID, err := f.signIn.CreateAccount(ctx, "existing@example.com", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.signIn.SignInThrough(ctx, f.forSignUp, providerTokens("sub-existing", "existing@example.com", ""), "en")
+	if err != nil || !result.Existing || !result.LinkSent {
+		t.Fatalf("an address with an account: %+v, %v (account %v)", result, err, accountID)
+	}
+}
+
+// Unlinking keeps a way to sign in, and ends the sessions signed in through the provider but the one that asks.
+func TestUnlinkingKeepsAWayIn(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-only", "only@example.com", "s-1"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, "company", ""); !errors.Is(err, auth.ErrLastWayIn) {
+		t.Errorf("the last way in: %v", err)
+	}
+
+	accountID, session := f.register(t, "both@example.com", "correct horse battery")
+	sessionID := f.sessionOf(t, session)
+	intent, err := f.signIn.RequestIdentityLink(ctx, accountID, sessionID, "company", "correct horse battery")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if account, asked, ok := f.signIn.LinkIntent(intent, "company"); !ok || account != accountID || asked != sessionID {
+		t.Fatalf("LinkIntent: %v %v %v", account, asked, ok)
+	}
+	if _, _, ok := f.signIn.LinkIntent(intent, "partner"); ok {
+		t.Error("an intent for another provider")
+	}
+	if err := f.signIn.LinkToAccount(ctx, accountID, f.trusted, "sub-only"); !errors.Is(err, auth.ErrIdentityTaken) {
+		t.Errorf("an identity another account has: %v", err)
+	}
+	if err := f.signIn.LinkToAccount(ctx, accountID, f.trusted, "sub-both"); err != nil {
+		t.Fatal(err)
+	}
+	through, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-both", "both@example.com", "s-2"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.UnlinkIdentity(ctx, accountID, sessionID, "company", "correct horse battery"); err != nil {
+		t.Fatalf("UnlinkIdentity: %v", err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(through.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("a session through the unlinked provider outlived it: %v", err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(session)); err != nil {
+		t.Errorf("the session that asked ended: %v", err)
+	}
+	if err := f.signIn.UnlinkIdentity(ctx, accountID, sessionID, "company", "correct horse battery"); err == nil {
+		t.Error("unlinking twice")
+	}
+}
+
+// A provider's back-channel report ends only the sessions it follows, of its own sign-in or of the person.
+func TestTheBackChannelOfAProviderEndsOnlyItsSessions(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	first, _ := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-b", "b@example.com", "shared-sid"), "en")
+	second, _ := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-b", "b@example.com", "other-sid"), "en")
+	if err := f.manager.EndByIdentityProvider(ctx, "partner", auth.LogoutToken{SessionID: "shared-sid"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(first.SessionToken)); err != nil {
+		t.Errorf("another provider's report ended the session: %v", err)
+	}
+	if err := f.manager.EndByIdentityProvider(ctx, "company", auth.LogoutToken{SessionID: "shared-sid"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(first.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("the report of its sign-in: %v", err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(second.SessionToken)); err != nil {
+		t.Errorf("a report of another sign-in ended this one: %v", err)
+	}
+	if err := f.manager.EndByIdentityProvider(ctx, "company", auth.LogoutToken{Subject: "sub-b"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(second.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("the report about the person: %v", err)
+	}
+}
+
+// A session the provider follows renews at it and follows a confirmed address that no other account carries; it ends
+// when the provider says so.
+func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	f.register(t, "taken@example.com", "correct horse battery")
+	tokens := providerTokens("sub-r", "renew@example.com", "sid-r")
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, tokens, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountID := f.accountOf(t, result.SessionToken)
+	expire := func() {
+		t.Helper()
+		if _, err := f.db.Pool.Exec(ctx, "update sessions set token_expires_at = now() - interval '1 second' where account_id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	email := func() string {
+		var value string
+		if err := f.db.Pool.QueryRow(ctx, "select email from accounts where id = $1", accountID).Scan(&value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
+		return providerTokens("sub-r", "taken@example.com", "sid-r"), nil
+	}
+	expire()
+	f.accountOf(t, result.SessionToken)
+	if got := email(); got != "renew@example.com" {
+		t.Errorf("an address another account carries was followed: %s", got)
+	}
+	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
+		return providerTokens("sub-r", "moved@example.com", "sid-r"), nil
+	}
+	expire()
+	f.accountOf(t, result.SessionToken)
+	if got := email(); got != "moved@example.com" {
+		t.Errorf("the provider's new address: %s", got)
+	}
+	// As a change of address: the old address gets a notice, once, even if the sign-in renews again.
+	expire()
+	f.accountOf(t, result.SessionToken)
+	f.deliver(t)
+	notices := 0
+	for _, message := range f.outbox.To("renew@example.com") {
+		if message.Subject == "The email address of your account on Nacho changed" {
+			notices++
+		}
+	}
+	if notices != 1 {
+		t.Errorf("%d notices to the old address, want 1", notices)
+	}
+	// The provider ended the sign-in: the session ends at its next renewal.
+	f.idp.OnRefresh = nil
+	expire()
+	if _, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("a session the provider no longer renews: %v", err)
+	}
+}
+
+// One-time codes turned on after a link went make the link hold no more: the email alone must not pass over them.
+func TestALinkHoldsNoMoreOnceOneTimeCodesAreOn(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	accountID, _ := f.register(t, "late@example.com", "correct horse battery")
+	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-late", "late@example.com", ""), "en"); err != nil {
+		t.Fatal(err)
+	}
+	link := f.identityLink(t, "late@example.com")
+	if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, []byte("12345678901234567890"))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.signIn.ConfirmIdentity(ctx, link); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("a link after one-time codes went on: %v", err)
+	}
+}
+
+// Only providers the installation still has count as a way in; the session that unlinks the provider it signed in
+// through stays, as a session of Nacho's own.
+func TestUnlinkingCountsOnlyProvidersThatAreThere(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-gone", "gone@example.com", "sid-gone"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, "insert into account_identities (account_id, provider, subject) values ($1, 'removed', 'sub-gone')", identity.AccountID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, "company", ""); !errors.Is(err, auth.ErrLastWayIn) {
+		t.Errorf("a provider the installation no longer has counted as a way in: %v", err)
+	}
+	if err := f.signIn.LinkToAccount(ctx, identity.AccountID, f.untrusted, "partner-gone"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, "company", ""); err != nil {
+		t.Fatalf("UnlinkIdentity: %v", err)
+	}
+	var refresh []byte
+	if err := f.db.Pool.QueryRow(ctx, "select refresh_token from sessions where id = $1", identity.SessionID).Scan(&refresh); err != nil || len(refresh) != 0 {
+		t.Errorf("the session that unlinked its provider still follows it: %d bytes, %v", len(refresh), err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken)); err != nil {
+		t.Errorf("the session that unlinked its provider ended: %v", err)
+	}
+}
+
+// Where people sign in with no password, an old password confirms nothing: a fresh sign-in does.
+func TestWithThePasswordOffAFreshSignInConfirms(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	accountID, session := f.register(t, "former@example.com", "correct horse battery")
+	sessionID := f.sessionOf(t, session)
+	f.signIn.WithProviders(auth.NewProviders([]*auth.Provider{f.trusted, f.untrusted}), false)
+	if _, err := f.signIn.RequestIdentityLink(ctx, accountID, sessionID, "company", "wrong horse battery"); err != nil {
+		t.Errorf("a fresh session with the password off: %v", err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, "update sessions set created_at = now() - interval '11 minutes' where id = $1", sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.signIn.RequestIdentityLink(ctx, accountID, sessionID, "company", "correct horse battery"); !errors.Is(err, auth.ErrReauthenticationRequired) {
+		t.Errorf("an old session with the old password: %v", err)
+	}
+}
+
+// A sign-in through the identity of an account whose deletion has begun says so.
+func TestAnAccountBeingDeletedSaysSoAtItsProvider(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-del", "del@example.com", ""), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, "update accounts set deleted_at = now() where id = $1", f.accountOf(t, result.SessionToken)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-del", "del@example.com", ""), "en"); !errors.Is(err, auth.ErrAccountDeleted) {
+		t.Errorf("SignInThrough: %v", err)
+	}
+}

@@ -29,6 +29,11 @@ function devPublicConfig(): Plugin {
           build: "dev",
           builtInSignIn: true,
           captcha: true,
+          passwordSignIn: true,
+          providers: [
+            { id: "keycloak", name: "Keycloak" },
+            { id: "keycloak-untrusted", name: "Keycloak (untrusted)" },
+          ],
           registration: true,
           appName: PRODUCT_NAME,
         }),

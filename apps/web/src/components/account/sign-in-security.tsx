@@ -4,11 +4,13 @@ import { FormDialog } from "@/components/form/form-dialog";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
+import { publicConfig } from "@/lib/public-config";
 import { accountQueries } from "@/lib/queries/account";
 import { useLocale, useMessages } from "@/messages";
 import { EmailChangeForm } from "./email-change-form";
 import { OneTimeCodesForm } from "./one-time-codes-form";
 import { PasswordChangeForm } from "./password-change-form";
+import { ProviderRow } from "./provider-row";
 import { SecondFactorChangeForm } from "./second-factor-change-form";
 import { SecurityRow } from "./security-row";
 import { useOneTimeCodeProposal } from "./use-one-time-code-proposal";
@@ -40,8 +42,9 @@ export function SignInSecurity() {
       </p>
     );
   }
-  const { password, oneTimeCodes } = security.data;
-  const hasPassword = password !== null;
+  const { password, oneTimeCodes, providers } = security.data;
+  // Where people sign in with no password, an old one confirms nothing: a fresh sign-in does.
+  const hasPassword = password !== null && publicConfig.passwordSignIn;
   const opened = (name: SecurityDialog) => (open: boolean) => setDialog(open ? name : null);
   const close = () => setDialog(null);
   return (
@@ -63,50 +66,64 @@ export function SignInSecurity() {
             {account.email}
           </p>
         </SecurityRow>
-        <SecurityRow
-          title={texts.password}
-          testId="security-password"
-          actions={
-            <Button variant="secondary" onClick={() => setDialog("password")} data-testid="password-change">
-              {texts.changePassword.button}
-            </Button>
-          }
-        >
-          <p>{password === null ? texts.noPassword : texts.passwordChanged(formatDate(locale, password.changedAt))}</p>
-        </SecurityRow>
-        <SecurityRow
-          ref={codesRow}
-          title={texts.oneTimeCodes}
-          testId="security-one-time-codes"
-          actions={
-            oneTimeCodes === null ? (
-              <Button
-                variant="secondary"
-                onClick={proposal.propose}
-                disabled={proposal.busy}
-                aria-busy={proposal.busy}
-                data-testid="one-time-codes-setup"
-              >
-                {texts.setup.button}
-              </Button>
-            ) : (
-              <>
-                <Button variant="secondary" onClick={() => setDialog("renew")} data-testid="recovery-codes-renew">
-                  {texts.recovery.renew}
+        {publicConfig.passwordSignIn && (
+          <>
+            <SecurityRow
+              title={texts.password}
+              testId="security-password"
+              actions={
+                <Button variant="secondary" onClick={() => setDialog("password")} data-testid="password-change">
+                  {texts.changePassword.button}
                 </Button>
-                <Button variant="secondary" onClick={() => setDialog("off")} data-testid="one-time-codes-off">
-                  {texts.off.button}
-                </Button>
-              </>
-            )
-          }
-        >
-          <p data-testid="one-time-codes-state" data-state={oneTimeCodes === null ? "off" : "on"}>
-            {oneTimeCodes === null
-              ? texts.codesOff
-              : texts.codesOn(formatDate(locale, oneTimeCodes.since), oneTimeCodes.recoveryCodesLeft)}
-          </p>
-        </SecurityRow>
+              }
+            >
+              <p>
+                {password === null ? texts.noPassword : texts.passwordChanged(formatDate(locale, password.changedAt))}
+              </p>
+            </SecurityRow>
+            <SecurityRow
+              ref={codesRow}
+              title={texts.oneTimeCodes}
+              testId="security-one-time-codes"
+              actions={
+                oneTimeCodes === null ? (
+                  <Button
+                    variant="secondary"
+                    onClick={proposal.propose}
+                    disabled={proposal.busy}
+                    aria-busy={proposal.busy}
+                    data-testid="one-time-codes-setup"
+                  >
+                    {texts.setup.button}
+                  </Button>
+                ) : (
+                  <>
+                    <Button variant="secondary" onClick={() => setDialog("renew")} data-testid="recovery-codes-renew">
+                      {texts.recovery.renew}
+                    </Button>
+                    <Button variant="secondary" onClick={() => setDialog("off")} data-testid="one-time-codes-off">
+                      {texts.off.button}
+                    </Button>
+                  </>
+                )
+              }
+            >
+              <p data-testid="one-time-codes-state" data-state={oneTimeCodes === null ? "off" : "on"}>
+                {oneTimeCodes === null
+                  ? texts.codesOff
+                  : texts.codesOn(formatDate(locale, oneTimeCodes.since), oneTimeCodes.recoveryCodesLeft)}
+              </p>
+            </SecurityRow>
+          </>
+        )}
+        {publicConfig.providers.map((provider) => (
+          <ProviderRow
+            key={provider.id}
+            provider={provider}
+            linkedSince={providers.find((linked) => linked.provider === provider.id)?.since ?? null}
+            hasPassword={hasPassword}
+          />
+        ))}
       </ul>
       <FormDialog
         open={dialog === "email"}

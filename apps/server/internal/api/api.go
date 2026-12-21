@@ -78,25 +78,27 @@ func limitBody(next http.Handler) http.Handler {
 var publicOperations = map[string]bool{
 	"GetVersion": true,
 	// The built-in sign-in (sign_in.go): before there is a session.
-	"GetCaptchaChallenge":     true,
-	"CreateRegistration":      true,
-	"CreateSignIn":            true,
-	"CreateSignInCode":        true,
-	"CreatePasswordReset":     true,
-	"CreatePassword":          true,
-	"CreateEmailConfirmation": true,
+	"GetCaptchaChallenge":        true,
+	"CreateRegistration":         true,
+	"CreateSignIn":               true,
+	"CreateSignInCode":           true,
+	"CreatePasswordReset":        true,
+	"CreatePassword":             true,
+	"CreateEmailConfirmation":    true,
+	"CreateIdentityConfirmation": true,
 }
 
 // signInOperations need no session but are closed to tokens (x-token: forbidden): a bot does not sign in, and an
 // answer to a request with a token never sets a cookie (docs/specification.md 5.3).
 var signInOperations = map[string]bool{
-	"GetCaptchaChallenge":     true,
-	"CreateRegistration":      true,
-	"CreateSignIn":            true,
-	"CreateSignInCode":        true,
-	"CreatePasswordReset":     true,
-	"CreatePassword":          true,
-	"CreateEmailConfirmation": true,
+	"GetCaptchaChallenge":        true,
+	"CreateRegistration":         true,
+	"CreateSignIn":               true,
+	"CreateSignInCode":           true,
+	"CreatePasswordReset":        true,
+	"CreatePassword":             true,
+	"CreateEmailConfirmation":    true,
+	"CreateIdentityConfirmation": true,
 }
 
 // Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account,
@@ -164,6 +166,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutOneTimeCodes":                ratelimit.Credentials,
 	"DeleteOneTimeCodes":             ratelimit.Credentials,
 	"CreateRecoveryCodes":            ratelimit.Credentials,
+	"CreateIdentityLink":             ratelimit.Credentials,
+	"DeleteAccountIdentity":          ratelimit.Credentials,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
@@ -294,7 +298,14 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
-		return next(auth.WithIdentity(ctx, identity), w, r, request)
+		// A few operations of a signed-in person set a cookie too, such as the intent to link a provider.
+		jar := &cookieJar{}
+		ctx = context.WithValue(ctx, cookieJarKey{}, jar)
+		response, err := next(auth.WithIdentity(ctx, identity), w, r, request)
+		if err == nil {
+			jar.write(w)
+		}
+		return response, err
 	}
 }
 
@@ -309,9 +320,7 @@ func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *htt
 	if err != nil {
 		return response, err
 	}
-	for _, cookie := range jar.cookies {
-		http.SetCookie(w, cookie)
-	}
+	jar.write(w)
 	return response, nil
 }
 

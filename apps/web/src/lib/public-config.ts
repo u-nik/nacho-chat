@@ -20,6 +20,21 @@ const schema = z.object({
   outboundIntegrations: z.boolean().default(true),
   // Whether the built-in registration asks for the captcha (docs/specification.md 5.3).
   captcha: z.boolean().default(false),
+  // Whether people sign in with a password of Nacho's own; without, only the providers sign in. A pod of the previous
+  // release does not name it.
+  passwordSignIn: z.boolean().default(true),
+  // The identity providers of the built-in sign-in, in their order: the buttons of the sign-in page.
+  providers: z
+    .array(
+      z.object({
+        id: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+        name: z
+          .string()
+          .min(1)
+          .refine((name) => [...name].length <= 64),
+      }),
+    )
+    .default([]),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

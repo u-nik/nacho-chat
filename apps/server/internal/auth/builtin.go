@@ -68,7 +68,10 @@ type BuiltIn struct {
 	box          *secret.Box
 	jobs         Jobs
 	registration installation.Registration
-	now          func() time.Time
+	// providers are the identity providers next to the password; passwordOff: only they sign in (WithProviders).
+	providers   *Providers
+	passwordOff bool
+	now         func() time.Time
 }
 
 // NewBuiltIn returns the built-in sign-in. captcha is nil where the installation switched the captcha off.
