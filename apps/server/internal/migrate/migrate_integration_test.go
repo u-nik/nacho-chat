@@ -325,3 +325,54 @@ func TestApplicationRoleRights(t *testing.T) {
 		}
 	}
 }
+
+// Until 00050, an account's address was a copy of Keycloak's that could lag behind, so that two accounts could carry
+// one address. The migration that makes addresses unique stops with a message naming both accounts by their ID, not
+// the address; once whoever runs the installation has settled the pair, it runs. A deleted account does not count.
+func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 48); err != nil {
+		t.Fatalf("down to 48: %v", err)
+	}
+	first, second, deleted := uuid.New(), uuid.New(), uuid.New()
+	_, err = conn.ExecContext(ctx, `insert into accounts (id, keycloak_id, email, deleted_at)
+		values ($1, 'kc-1', 'jörg@example.org', null), ($2, 'kc-2', 'JÖRG@example.org', null),
+		       ($3, 'kc-3', 'jörg@example.org', now())`, first, second, deleted)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = provider.Up(ctx)
+	if err == nil {
+		t.Fatal("the migration ran over two accounts with one address")
+	}
+	message := err.Error()
+	if !strings.Contains(message, first.String()) || !strings.Contains(message, second.String()) ||
+		strings.Contains(message, deleted.String()) || strings.Contains(strings.ToLower(message), "jörg") {
+		t.Errorf("message %q: want both accounts by ID, not the deleted one, not the address", message)
+	}
+
+	if _, err := conn.ExecContext(ctx, "update accounts set email = 'joerg@example.org' where id = $1", second); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up after settling the pair: %v", err)
+	}
+	var confirmed int
+	if err := conn.QueryRowContext(ctx, "select count(*) from accounts where email_confirmed_at is not null").Scan(&confirmed); err != nil {
+		t.Fatal(err)
+	}
+	if confirmed != 3 {
+		t.Errorf("%d of 3 accounts count as confirmed", confirmed)
+	}
+}

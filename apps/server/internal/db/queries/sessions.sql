@@ -5,7 +5,7 @@ values (@id, @token_hash, @account_id, @refresh_token, @token_expires_at, @expir
         @identity_provider, @keycloak_session_id, @platform_admin);
 
 -- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.platform_admin, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = @token_hash
@@ -19,6 +19,16 @@ set refresh_token    = @refresh_token,
     expires_at       = @expires_at,
     platform_admin   = coalesce(sqlc.narg(platform_admin)::boolean, platform_admin)
 where id = @id;
+
+-- name: ExtendOwnSession :exec
+-- A session of Nacho's own, without a refresh token (specification 5.3): its end without activity moves forward, and
+-- token_expires_at with it, so that a pod of the previous release never tries to renew it. Never backwards.
+update sessions
+set expires_at       = @expires_at,
+    token_expires_at = @expires_at
+where id = @id
+  and octet_length(refresh_token) = 0
+  and expires_at < @expires_at;
 
 -- name: PostponeSessionRefresh :exec
 update sessions
@@ -141,4 +151,9 @@ returning created.id;
 
 -- name: DeleteExpiredAppSignInCodes :execrows
 delete from app_sign_in_codes
+where expires_at <= now();
+
+-- name: DeleteExpiredEmailLinks :execrows
+-- The links in emails that nobody used in time (specification 5.3).
+delete from email_links
 where expires_at <= now();

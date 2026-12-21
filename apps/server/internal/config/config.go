@@ -652,9 +652,47 @@ func LoadWorker() (Worker, error) {
 	return cfg, r.err()
 }
 
-// installation reads who may register and who may create Spaces (docs/specification.md 3.17).
+// installation reads who may register, who may create Spaces and who the platform admins are
+// (docs/specification.md 3.17, 5.3).
 func (r *reader) installation() installation.Settings {
-	return installation.Settings{Registration: r.registration(), SpaceCreation: r.spaceCreation()}
+	return installation.Settings{
+		Registration:   r.registration(),
+		SpaceCreation:  r.spaceCreation(),
+		PlatformAdmins: r.platformAdmins(),
+	}
+}
+
+// maxPlatformAdmins bounds the list; it is compared with every request.
+const maxPlatformAdmins = 100
+
+// platformAdmins reads the addresses of the platform admins, separated by commas, in lower case
+// (docs/specification.md 5.3). Empty: nobody, except whoever Keycloak gives the realm role while it runs.
+func (r *reader) platformAdmins() installation.PlatformAdmins {
+	const name = "NACHO_PLATFORM_ADMINS"
+	raw := r.optional(name, "")
+	if raw == "" {
+		return nil
+	}
+	entries := strings.Split(raw, ",")
+	if len(entries) > maxPlatformAdmins {
+		r.fail(name, fmt.Sprintf("expected at most %d addresses", maxPlatformAdmins))
+		return nil
+	}
+	var admins installation.PlatformAdmins
+	for i, entry := range entries {
+		address := strings.ToLower(strings.TrimSpace(entry))
+		parsed, err := mail.ParseAddress(address)
+		switch {
+		// Only the bare address: ParseAddress also takes "Name <a@b>".
+		case err != nil || parsed.Address != address || !strings.Contains(address, "@"):
+			r.fail(name, fmt.Sprintf("entry %d is not an email address such as person@example.com", i+1))
+		case slices.Contains(admins, address):
+			r.fail(name, fmt.Sprintf("entry %d repeats an earlier one", i+1))
+		default:
+			admins = append(admins, address)
+		}
+	}
+	return admins
 }
 
 // registration reads who may register. Keycloak enforces it with the same values from the chart; the

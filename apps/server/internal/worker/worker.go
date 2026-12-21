@@ -36,8 +36,8 @@ const (
 	stopTimeout            = 30 * time.Second
 )
 
-// SessionCleanupArgs removes sessions whose refresh token has run out and the codes of an app's sign-in that
-// have run out. Nothing accepts them any more; the job only keeps the tables small.
+// SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out and the links
+// in emails that have. Nothing accepts them any more; the job only keeps the tables small.
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
@@ -62,6 +62,10 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	// The codes of an app's sign-in that nobody exchanged (docs/specification.md 5.3).
 	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
 		return fmt.Errorf("delete expired codes of the desktop sign-in: %w", err)
+	}
+	// The links in emails that nobody used in time.
+	if _, err := w.queries.DeleteExpiredEmailLinks(ctx); err != nil {
+		return fmt.Errorf("delete expired links in emails: %w", err)
 	}
 	return nil
 }

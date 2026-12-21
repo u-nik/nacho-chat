@@ -254,12 +254,17 @@ func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string,
 }
 
 const updateAccountEmail = `-- name: UpdateAccountEmail :exec
-update accounts
+update accounts a
 set email      = $1,
-    version    = version + 1,
+    version    = a.version + 1,
     updated_at = now()
-where id = $2
-  and email is distinct from $1
+where a.id = $2
+  and a.email is distinct from $1
+  and not exists (select 1
+                  from accounts other
+                  where lower(other.email) = lower($1::text collate "pg_c_utf8")
+                    and other.deleted_at is null
+                    and other.id <> a.id)
 `
 
 type UpdateAccountEmailParams struct {
@@ -267,6 +272,8 @@ type UpdateAccountEmailParams struct {
 	ID    uuid.UUID
 }
 
+// The copy of the address follows Keycloak, unless another account carries the address already: an address belongs to
+// one account (accounts_email_key), and the copy then stays as it was until that is settled.
 func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmailParams) error {
 	_, err := q.db.Exec(ctx, updateAccountEmail, arg.Email, arg.ID)
 	return err

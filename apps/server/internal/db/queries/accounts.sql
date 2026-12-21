@@ -47,12 +47,19 @@ returning id, email, name, locale, version, created_at, notify_browser, notify_p
           emoji_skin_tone, notify_sound, color_scheme;
 
 -- name: UpdateAccountEmail :exec
-update accounts
+-- The copy of the address follows Keycloak, unless another account carries the address already: an address belongs to
+-- one account (accounts_email_key), and the copy then stays as it was until that is settled.
+update accounts a
 set email      = @email,
-    version    = version + 1,
+    version    = a.version + 1,
     updated_at = now()
-where id = @id
-  and email is distinct from @email;
+where a.id = @id
+  and a.email is distinct from @email
+  and not exists (select 1
+                  from accounts other
+                  where lower(other.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+                    and other.deleted_at is null
+                    and other.id <> a.id);
 
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);

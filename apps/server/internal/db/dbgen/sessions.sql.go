@@ -92,6 +92,20 @@ func (q *Queries) DeleteExpiredAppSignInCodes(ctx context.Context) (int64, error
 	return result.RowsAffected(), nil
 }
 
+const deleteExpiredEmailLinks = `-- name: DeleteExpiredEmailLinks :execrows
+delete from email_links
+where expires_at <= now()
+`
+
+// The links in emails that nobody used in time (specification 5.3).
+func (q *Queries) DeleteExpiredEmailLinks(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteExpiredEmailLinks)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
 delete from sessions
 where expires_at <= now()
@@ -241,8 +255,29 @@ func (q *Queries) DeleteSessionsOfProviderSession(ctx context.Context, keycloakS
 	return items, nil
 }
 
+const extendOwnSession = `-- name: ExtendOwnSession :exec
+update sessions
+set expires_at       = $1,
+    token_expires_at = $1
+where id = $2
+  and octet_length(refresh_token) = 0
+  and expires_at < $1
+`
+
+type ExtendOwnSessionParams struct {
+	ExpiresAt time.Time
+	ID        uuid.UUID
+}
+
+// A session of Nacho's own, without a refresh token (specification 5.3): its end without activity moves forward, and
+// token_expires_at with it, so that a pod of the previous release never tries to renew it. Never backwards.
+func (q *Queries) ExtendOwnSession(ctx context.Context, arg ExtendOwnSessionParams) error {
+	_, err := q.db.Exec(ctx, extendOwnSession, arg.ExpiresAt, arg.ID)
+	return err
+}
+
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.platform_admin, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = $1
@@ -254,6 +289,8 @@ type GetSessionByTokenHashRow struct {
 	AccountID      uuid.UUID
 	RefreshToken   []byte
 	TokenExpiresAt time.Time
+	ExpiresAt      time.Time
+	CreatedAt      time.Time
 	PlatformAdmin  bool
 	Email          string
 }
@@ -266,6 +303,8 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.AccountID,
 		&i.RefreshToken,
 		&i.TokenExpiresAt,
+		&i.ExpiresAt,
+		&i.CreatedAt,
 		&i.PlatformAdmin,
 		&i.Email,
 	)

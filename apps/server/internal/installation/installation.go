@@ -1,7 +1,7 @@
-// Package installation holds what differs from one installation to the next: who may register and who may
-// create Spaces (docs/specification.md 3.17). The code has no separate paths for the hosted service; it reads
-// these settings. Keycloak enforces registration itself; the application only stops offering what would fail
-// there.
+// Package installation holds what differs from one installation to the next: who may register, who may create
+// Spaces and who the platform admins are (docs/specification.md 3.17, 5.3). The code has no separate paths for the
+// hosted service; it reads these settings. Keycloak enforces registration itself where it runs; the application
+// only stops offering what would fail there.
 package installation
 
 import (
@@ -14,6 +14,18 @@ import (
 type Settings struct {
 	Registration  Registration
 	SpaceCreation SpaceCreation
+	// PlatformAdmins are the addresses of the platform admins (platformAdmins in the values).
+	PlatformAdmins PlatformAdmins
+}
+
+// PlatformAdmins are the addresses whose accounts are platform admins, in lower case (docs/specification.md 5.3,
+// 5.4). No column and no command names them: an account whose confirmed address is in the list is one, decided anew
+// with every request.
+type PlatformAdmins []string
+
+// Includes reports whether an account with this address is a platform admin; case does not matter.
+func (p PlatformAdmins) Includes(email string) bool {
+	return email != "" && slices.Contains(p, strings.ToLower(email))
 }
 
 // RegistrationMode says who may register.
@@ -61,8 +73,8 @@ const (
 	// SpaceCreationEveryone lets every account create Spaces; every account has a confirmed address, the
 	// sign-in takes no other (docs/specification.md 3.2).
 	SpaceCreationEveryone SpaceCreation = "everyone"
-	// SpaceCreationPlatformAdmins lets only platform admins create Spaces: people with the realm role
-	// platform-admin in Keycloak (docs/specification.md 5.4).
+	// SpaceCreationPlatformAdmins lets only platform admins create Spaces: accounts whose address is in
+	// PlatformAdmins, and until Keycloak goes, people with its realm role platform-admin (docs/specification.md 5.4).
 	SpaceCreationPlatformAdmins SpaceCreation = "platform-admins"
 )
 

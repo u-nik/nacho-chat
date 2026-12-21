@@ -189,7 +189,7 @@ func runAPI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	sessions := auth.NewManager(pool, idp, box, nats, jobs)
+	sessions := auth.NewManager(pool, idp, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins)
 	store := objectStore(cfg.ObjectStore)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).

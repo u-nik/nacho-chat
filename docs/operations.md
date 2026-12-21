@@ -386,6 +386,7 @@ registration:
   domains: [example.com]   # only with domains
 spaces:
   creation: platform-admins   # everyone or platform-admins
+platformAdmins: [ops@example.com]   # required with platform-admins
 ```
 
 With `domains`, accounts that already exist under other domains keep signing in, but Keycloak refuses to save their
@@ -396,14 +397,45 @@ With `off`, accounts are created in Keycloak's admin console, realm `nacho`, und
 the username; under Credentials, "Credential Reset" with the actions "Verify Email" and "Update Password" sends the
 person the link to set their password. Google and Microsoft then only sign in to these accounts.
 
-Platform admins carry the realm role `platform-admin` (5.4): in the admin console under Users, the person, "Role
-mapping", "Assign role", filtered by realm roles; or with Keycloak's CLI, signed in with `kcadm.sh config credentials`:
+Platform admins are the accounts whose confirmed address is in `platformAdmins` (specification 5.3, 5.4), compared
+without regard to case. `api` decides it with every request: a change of the list takes effect when the pods of `api`
+have restarted with it, and an account that changes its address leaves the list with it. The chart refuses
+`spaces.creation: platform-admins` with an empty list, which would let nobody create a Space.
+
+As long as Keycloak runs (until phase 5 of the built-in sign-in, specification 5.3), its realm role `platform-admin`
+counts as well: in the admin console under Users, the person, "Role mapping", "Assign role", filtered by realm roles;
+or with Keycloak's CLI, signed in with `kcadm.sh config credentials`:
 
 ```sh
 kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-admin
 ```
 
 The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
+
+### Two accounts with one address
+
+An address belongs to one account, without regard to case (specification 5.3). Until the release that made this a
+rule of the database, the address of an account was a copy of Keycloak's that could lag behind, so that two accounts
+could carry one address. The migration of that release stops with a message that names both accounts by their ID,
+and no pod of the new release starts until the pair is settled. Look at both, as the user `postgres` in the database
+`nacho`:
+
+```sql
+select id, email, created_at, deleted_at, (select count(*) from memberships m where m.account_id = a.id) as spaces
+from accounts a
+where id in ('<first ID>', '<second ID>');
+```
+
+Usually one of them is the account of a person who changed the address at Keycloak, and the other one carries it
+since: give the account whose person no longer holds the address the address Keycloak holds for that person now, or
+delete it in the web client if it is not needed. Changing the address by hand:
+
+```sql
+update accounts set email = '<the address Keycloak holds>', version = version + 1, updated_at = now()
+where id = '<ID>';
+```
+
+Then start the upgrade again; the migration runs as soon as no pair is left.
 
 The name under which browsers install the app (specification 3.16, 7.1) is the product name, Nacho, unless the
 installation sets its own; it also ends the window title:

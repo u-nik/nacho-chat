@@ -41,7 +41,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
 		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "", "NACHO_REGISTRATION": "",
-		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "",
+		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "", "NACHO_PLATFORM_ADMINS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -495,6 +495,40 @@ func TestSpaceCreation(t *testing.T) {
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_SPACE_CREATION") {
 			t.Errorf("%q: err = %v", value, err)
 		}
+	}
+}
+
+// The platform admins are a list of addresses in the values (docs/specification.md 5.3): read in lower case, each
+// once, only bare addresses.
+func TestPlatformAdmins(t *testing.T) {
+	setAPIEnv(t, nil)
+	if cfg, err := LoadAPI(); err != nil || cfg.Installation.PlatformAdmins != nil {
+		t.Fatalf("without the variable: %v, %v", cfg.Installation.PlatformAdmins, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_PLATFORM_ADMINS": " Ada@Example.com, ops@nacho.example "})
+	cfg, err := LoadAPI()
+	if err != nil || !slices.Equal(cfg.Installation.PlatformAdmins, installation.PlatformAdmins{"ada@example.com", "ops@nacho.example"}) {
+		t.Fatalf("two addresses: %v, %v", cfg.Installation.PlatformAdmins, err)
+	}
+	if !cfg.Installation.PlatformAdmins.Includes("ADA@example.com") {
+		t.Error("an address in another case is not included")
+	}
+	for value, entry := range map[string]string{
+		"ada@example.com,":                     "entry 2",
+		"Ada <ada@example.com>":                "entry 1",
+		"ada@example.com,ADA@example.com":      "entry 2",
+		"example.com":                          "entry 1",
+		"ada@example.com,bob@example.com,nope": "entry 3",
+	} {
+		setAPIEnv(t, map[string]string{"NACHO_PLATFORM_ADMINS": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_PLATFORM_ADMINS") || !strings.Contains(err.Error(), entry) {
+			t.Errorf("%q: err = %v, want %s", value, err, entry)
+		}
+	}
+	many := strings.Repeat("a@example.com,", maxPlatformAdmins) + "b@example.com"
+	setAPIEnv(t, map[string]string{"NACHO_PLATFORM_ADMINS": many})
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "at most") {
+		t.Errorf("too many: err = %v", err)
 	}
 }
 

@@ -34,6 +34,11 @@ func (w *ProviderLogoutWorker) Timeout(*river.Job[ProviderLogoutArgs]) time.Dura
 }
 
 func (w *ProviderLogoutWorker) Work(ctx context.Context, job *river.Job[ProviderLogoutArgs]) error {
+	// A session of Nacho's own has no sign-in at a provider; a pod of the previous release still queues the job for
+	// it when it signs one out.
+	if ownSession(job.Args.RefreshToken) {
+		return nil
+	}
 	refreshToken, err := w.box.Open(purposeRefreshToken, job.Args.RefreshToken)
 	if err != nil {
 		// No key here opens it: a key exchange skipped a step or dropped the old key too early (secret.Box).
