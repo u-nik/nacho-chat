@@ -12,15 +12,17 @@ import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import { isChannel } from "@/lib/conversations";
-import { pasteCarriesFiles } from "@/lib/files";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ChannelWorkflow, Conversation, Space } from "@/types";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
+import { FormatToolbar } from "./format-toolbar";
+import { ModeToggle } from "./mode-toggle";
 import { PendingAttachments } from "./pending-attachments";
 import { RefusedFiles } from "./refused-files";
+import { RichTextField } from "./rich-text-field";
 import { ScheduleDialog } from "./schedule-dialog";
 import { ScheduledNotice } from "./scheduled-notice";
 import { SendLaterMenu } from "./send-later-menu";
@@ -41,14 +43,15 @@ function carriesFiles(event: DragEvent): boolean {
   return event.dataTransfer.types.includes("Files");
 }
 
-// The composer below the history or below a thread: a text field with Markdown. `@`, `#`, `:` and a `/` at the start
-// open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
+// The composer below the history or below a thread: a rich-text field with its toolbar, or, as the account chooses, a
+// text field with Markdown (specification 3.7). `@`, `#`, `:` and a `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
 // usable without a connection; whatever is sent then appears in the history as pending or failed. Next to the send
 // button, "Send later" schedules the message instead; next to the paper clip, the lightning starts a workflow.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
   const id = useId();
+  const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
   const name = useConversationName(space)(conversation);
@@ -58,7 +61,8 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
       : isChannel(conversation)
         ? texts.channelLabel(name)
         : texts.label(name);
-  const composer = useComposer(space, conversation, threadRootId);
+  // Whoever goes on writing has seen what the last start of a workflow failed on.
+  const composer = useComposer(space, conversation, threadRootId, () => dismissStart());
   const workflow = useStartWorkflow(space, conversation.id);
   const formStart = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).
@@ -68,13 +72,13 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   // A workflow that begins with a form starts from its dialog.
   const [formFor, setFormFor] = useState<ChannelWorkflow | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  // Whoever goes on writing has seen what the last start failed on.
   const dismissStart = () => {
     if (workflow.error != null) {
       workflow.dismiss();
     }
   };
-  const { remaining, suggestions, command, attachments, schedule, locked } = composer;
+  const { remaining, suggestions, command, attachments, schedule, locked, rich, mode } = composer;
+  const richShown = rich.controller !== null;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
@@ -82,7 +86,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const [picking, setPicking] = useState(false);
   // The dialog closes after scheduling: work continues in the emptied field.
   const scheduled = useRef(false);
-  const focusInput = () => composer.inputRef.current?.focus();
+  const focusInput = composer.focus;
   // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
   // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
@@ -166,135 +170,142 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
         />
         <SuggestionPopover
           suggestions={suggestions}
-          inputRef={composer.inputRef}
+          fieldElement={composer.fieldElement}
           onIds={composer.onIds}
           side="top"
           sheet={sheet}
         >
           {/* One floating box: focus in the field rings it; a too-long text marks it (the field has no border). */}
           <div
-            className="focus-box flex items-end gap-1 rounded-surface border border-control bg-surface p-1 shadow-raised has-aria-invalid:border-danger has-[textarea:read-only]:bg-surface-raised"
+            className="focus-box flex flex-col gap-1 rounded-surface border border-control bg-surface p-1 shadow-raised has-aria-invalid:border-danger data-[locked=true]:bg-surface-raised"
             data-testid="composer-box"
+            data-locked={locked}
+            data-field={richShown ? "rich" : "text"}
           >
-            <AttachButton disabled={locked} onFiles={attachments.add} />
-            {offersWorkflows && (
-              <StartWorkflowMenu
-                workflows={startable.workflows}
-                error={startable.error}
-                onRetry={startable.retry}
-                disabled={workflow.running}
-                onStart={(picked) => {
-                  if (picked.form != null) {
-                    // Every opening starts without what the last one went through or failed on.
-                    formStart.dismiss();
-                    setFormFor(picked);
-                    setFormOpen(true);
-                    return;
-                  }
-                  workflow.start(picked);
-                }}
-                onPicked={focusInput}
+            {richShown && (
+              <FormatToolbar
+                field={rich}
+                locked={locked}
+                end={<ModeToggle setting={mode} field={rich} size="icon" testId="composer-mode" />}
+                testId="composer-toolbar"
               />
             )}
-            <label htmlFor={id} className="sr-only">
-              {label}
-            </label>
-            <PopoverAnchor asChild>
-              {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
+            <div className="flex items-end gap-1">
+              <AttachButton disabled={locked} onFiles={attachments.add} />
+              {offersWorkflows && (
+                <StartWorkflowMenu
+                  workflows={startable.workflows}
+                  error={startable.error}
+                  onRetry={startable.retry}
+                  disabled={workflow.running}
+                  onStart={(picked) => {
+                    if (picked.form != null) {
+                      // Every opening starts without what the last one went through or failed on.
+                      formStart.dismiss();
+                      setFormFor(picked);
+                      setFormOpen(true);
+                      return;
+                    }
+                    workflow.start(picked);
+                  }}
+                  onPicked={focusInput}
+                />
+              )}
+              <label id={labelId} htmlFor={id} className="sr-only">
+                {label}
+              </label>
+              <PopoverAnchor asChild>
+                {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
                 would count it. */}
-              <Textarea
-                ref={composer.inputRef}
-                id={id}
-                rows={1}
-                value={composer.text}
-                placeholder={placeholder}
-                readOnly={locked}
-                aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
-                aria-invalid={tooLong ? true : undefined}
-                {...composer.fieldProps}
-                className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
-                onChange={(event) => {
-                  dismissStart();
-                  composer.change(event.target.value, event.target.selectionStart);
-                }}
-                onCopy={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-                onCut={(event) => composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
-                onKeyDown={(event) => {
-                  // Enter sends without changing the text first.
-                  if (event.key === "Enter") {
-                    dismissStart();
-                  }
-                  composer.onKeyDown(event);
-                }}
-                onPaste={(event) => {
-                  const clipboard = event.clipboardData;
-                  const files = [...clipboard.files];
-                  if (
-                    !locked &&
-                    pasteCarriesFiles(
-                      files.length,
-                      clipboard.getData("text/plain"),
-                      clipboard.types.includes("text/html"),
-                    )
-                  ) {
-                    event.preventDefault();
-                    attachments.add(files);
-                  }
-                }}
-                data-testid="composer-input"
-              />
-            </PopoverAnchor>
-            <EmojiPicker
-              label={texts.emoji}
-              size="iconLg"
-              // What is on its way no longer changes: the field is then disabled, and so is the picker.
-              disabled={locked}
-              onPick={(emoji) => {
-                dismissStart();
-                composer.insertEmoji(emoji);
-              }}
-              // The field holds an emoji of the Space by its name; sending turns it into its token.
-              spaceEmoji={{
-                spaceId: space.id,
-                onPick: (emoji) => {
-                  dismissStart();
-                  composer.insertEmoji(`:${emoji.name}:`, true);
-                },
-              }}
-              // The emoji is in the field: work continues there, not at the button.
-              onClosed={(event) => {
-                event.preventDefault();
-                composer.inputRef.current?.focus();
-              }}
-              testId="composer-emoji"
-            >
-              <Smile aria-hidden="true" />
-            </EmojiPicker>
-            <div className="flex">
-              <Button
-                type="submit"
+                {richShown ? (
+                  <RichTextField
+                    field={rich}
+                    labelledBy={labelId}
+                    describedBy={remaining === null ? hintId : `${hintId} ${counterId}`}
+                    invalid={tooLong}
+                    placeholder={placeholder}
+                    locked={locked}
+                    listProps={composer.listProps}
+                    className="max-h-60 min-h-10 px-1 py-2 text-body pointer-coarse:min-h-touch pointer-coarse:text-entry"
+                    testId="composer-input"
+                  />
+                ) : (
+                  <Textarea
+                    ref={composer.inputRef}
+                    id={id}
+                    rows={1}
+                    value={composer.text}
+                    placeholder={placeholder}
+                    readOnly={locked}
+                    aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
+                    aria-invalid={tooLong ? true : undefined}
+                    {...composer.fieldProps}
+                    className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
+                    onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
+                    onCopy={(event) =>
+                      composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                    }
+                    onCut={(event) =>
+                      composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                    }
+                    onKeyDown={composer.onKeyDown}
+                    onPaste={(event) => {
+                      if (composer.paste(event.clipboardData)) {
+                        event.preventDefault();
+                      }
+                    }}
+                    data-testid="composer-input"
+                    data-field="text"
+                  />
+                )}
+              </PopoverAnchor>
+              {!richShown && <ModeToggle setting={mode} field={rich} size="iconLg" testId="composer-mode" />}
+              <EmojiPicker
+                label={texts.emoji}
                 size="iconLg"
-                aria-label={texts.send}
-                title={texts.send}
-                disabled={!composer.canSend}
-                join="start"
-                className={sendLook(composer.canSend)}
-                data-testid="composer-send"
+                // What is on its way no longer changes: the field is then disabled, and so is the picker.
+                disabled={locked}
+                onPick={(emoji) => composer.insertEmoji(emoji)}
+                // The field holds an emoji of the Space by its name; sending turns it into its token.
+                spaceEmoji={{
+                  spaceId: space.id,
+                  onPick: (emoji) => composer.insertEmoji(`:${emoji.name}:`, true),
+                }}
+                // The emoji is in the field: work continues there, not at the button.
+                onClosed={(event) => {
+                  event.preventDefault();
+                  composer.focus();
+                }}
+                testId="composer-emoji"
               >
-                <Send aria-hidden="true" />
-              </Button>
-              <SendLaterMenu
-                disabled={!schedule.available}
-                onPick={(at) => {
-                  dismissStart();
-                  schedule.run(at);
-                }}
-                onCustom={() => {
-                  schedule.dismiss();
-                  setPicking(true);
-                }}
-                onPicked={focusInput}
-              />
+                <Smile aria-hidden="true" />
+              </EmojiPicker>
+              <div className="flex">
+                <Button
+                  type="submit"
+                  size="iconLg"
+                  aria-label={texts.send}
+                  title={texts.send}
+                  disabled={!composer.canSend}
+                  join="start"
+                  className={sendLook(composer.canSend)}
+                  data-testid="composer-send"
+                >
+                  <Send aria-hidden="true" />
+                </Button>
+                <SendLaterMenu
+                  disabled={!schedule.available}
+                  onPick={(at) => {
+                    dismissStart();
+                    schedule.run(at);
+                  }}
+                  onCustom={() => {
+                    schedule.dismiss();
+                    setPicking(true);
+                  }}
+                  onPicked={focusInput}
+                />
+              </div>
             </div>
           </div>
         </SuggestionPopover>
@@ -332,7 +343,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           form={formFor?.form ?? null}
           open={formOpen}
           onOpenChange={setFormOpen}
-          fallbackFocus={() => composer.inputRef.current}
+          fallbackFocus={composer.fieldElement}
         />
       )}
     </>

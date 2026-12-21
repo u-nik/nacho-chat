@@ -21,8 +21,32 @@ export default defineConfig({
   },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"] }, testIgnore: "phone.spec.ts" },
+    // The composer's tests once more with the text field with Markdown, which an account can choose instead of the
+    // rich-text field (docs/specification.md 3.7, support/composer.ts).
+    {
+      name: "chromium-markdown",
+      use: { ...devices["Desktop Chrome"] },
+      metadata: { composer: "markdown" },
+      testMatch: [
+        "chat.spec.ts",
+        "interaction.spec.ts",
+        "commands.spec.ts",
+        "emoji.spec.ts",
+        "scheduled.spec.ts",
+        "files.spec.ts",
+        "groups.spec.ts",
+        "search.spec.ts",
+        "notifications.spec.ts",
+      ],
+    },
     // A phone in portrait, in the engines of Android and iOS (docs/specification.md 3.16).
     { name: "phone-chromium", use: { ...devices["Pixel 7"] }, testMatch: "phone.spec.ts" },
+    {
+      name: "phone-chromium-markdown",
+      use: { ...devices["Pixel 7"] },
+      metadata: { composer: "markdown" },
+      testMatch: "phone.spec.ts",
+    },
     // WebKit hides the caret for Playwright's screenshot with an inline <style>, which the CSP rejects and the guard
     // reports; the trace keeps the pictures of a failure.
     { name: "phone-webkit", use: { ...devices["iPhone 13"], screenshot: "off" }, testMatch: "phone.spec.ts" },

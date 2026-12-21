@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
+import { chooseComposer, projectComposer } from "./composer.ts";
 import { type Person, register } from "./keycloak.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
 import { unique } from "./unique.ts";
@@ -47,12 +48,20 @@ export async function answerName(page: Page, person: Person): Promise<void> {
   await expect(page.getByTestId("name-gate")).toBeHidden();
 }
 
-/** Registers the person and enters their name. Afterwards they are on the start page, still without a space. */
+/**
+ * Registers the person and enters their name. Afterwards they are on the start page, still without a space. In a
+ * project of the text field with Markdown, the account chooses it first (support/composer.ts).
+ */
 export async function signUp(page: Page, person: Person): Promise<void> {
   await register(page, person);
   await answerName(page, person);
   await expectShell(page, person);
   await expect(page.getByTestId("start")).toBeVisible();
+  if (projectComposer() === "markdown") {
+    await chooseComposer(page, "markdown");
+    await page.reload();
+    await expectShell(page, person);
+  }
 }
 
 /** Opens the profile through the account menu. */

@@ -45,6 +45,7 @@ import {
   spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
+import { expectField, writeMarkdown } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson } from "./support/keycloak.ts";
 import { unique } from "./support/unique.ts";
@@ -422,7 +423,7 @@ test("whoever sends while their read state is still on its way sends only afterw
   const input = bensPage.getByTestId("composer-input");
   await input.fill("zwei");
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(bensPage.getByTestId("outgoing-message")).toHaveCount(1);
   expect(order).toEqual(["gemeldet"]);
 
@@ -554,7 +555,7 @@ test("edits and deletions show up immediately for the other person too", async (
   await expect(page.getByTestId("message-edit")).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(editor).toBeFocused();
-  await expect(editor).toHaveValue("Erste Fassung");
+  await expectField(editor).toHaveValue("Erste Fassung");
 
   // Escape discards what was typed and returns the focus to the menu of the message.
   await editor.fill("Verworfen");
@@ -579,7 +580,7 @@ test("edits and deletions show up immediately for the other person too", async (
   // The same text is not an edit.
   await openMessageMenu(page, untouched);
   await page.getByTestId("message-edit").click();
-  await expect(editor).toHaveValue("Bleibt, wie sie ist");
+  await expectField(editor).toHaveValue("Bleibt, wie sie ist");
   await editor.press("Enter");
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
   await expect(untouched).toHaveAttribute("data-edited", "false");
@@ -648,7 +649,7 @@ test("editing with the mouse: an error shows at the field, and the response clos
   await last.getByTestId("message-editor-save").click();
   await expect(last.getByTestId("message-editor-error")).toBeVisible();
   await expect(editor).toHaveAttribute("data-saving", "false");
-  await expect(input).toHaveValue("Kommt nicht an");
+  await expectField(input).toHaveValue("Kommt nicht an");
   await last.getByTestId("message-editor-cancel").click();
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
   await expect(bodyAt(page, 48)).toHaveText("Nachricht 48");
@@ -664,7 +665,7 @@ test("editing with the mouse: an error shows at the field, and the response clos
   await expect(last.getByTestId("message-editor-cancel")).toBeDisabled();
   await input.press("Escape");
   await expect(editor).toHaveAttribute("data-saving", "true");
-  await expect(input).toHaveValue("Zweite Fassung");
+  await expectField(input).toHaveValue("Zweite Fassung");
 
   // Meanwhile the person starts editing another message. The response for the first changes the first and leaves the
   // second field open.
@@ -677,7 +678,7 @@ test("editing with the mouse: an error shows at the field, and the response clos
   await expect(bodyAt(page, 48)).toHaveText("Zweite Fassung");
   await expect(last).toHaveAttribute("data-edited", "true");
   await expect(page.getByTestId("message-editor")).toHaveCount(1);
-  await expect(otherInput).toHaveValue("Entwurf an der anderen");
+  await expectField(otherInput).toHaveValue("Entwurf an der anderen");
 
   // The draft belongs to the history, not to the row: if the row scrolls out of the document and back in, the draft is
   // still there.
@@ -687,7 +688,7 @@ test("editing with the mouse: an error shows at the field, and the response clos
   await expect(other).toHaveCount(0);
   await page.mouse.wheel(0, 100_000);
   await expect(other).toBeInViewport();
-  await expect(otherInput).toHaveValue("Entwurf an der anderen");
+  await expectField(otherInput).toHaveValue("Entwurf an der anderen");
   await otherInput.press("Enter");
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
   await expect(bodyAt(page, 47)).toHaveText("Entwurf an der anderen");
@@ -743,25 +744,25 @@ test("a draft belongs to its conversation and survives switching and reloading",
   await expect(conversationLink(page, other.name)).toHaveAttribute("data-kind", "public");
   const input = page.getByTestId("composer-input");
   // The field names the channel it writes to, with its "#".
-  await expect(input).toHaveAttribute("placeholder", `Nachricht an #${main.name}`);
+  await expectField(input).toHavePlaceholder(`Nachricht an #${main.name}`);
 
   await input.fill("Halb fertig");
   await openConversation(page, other.name);
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await input.fill("Etwas anderes");
   await openConversation(page, main.name);
-  await expect(input).toHaveValue("Halb fertig");
+  await expectField(input).toHaveValue("Halb fertig");
 
   await page.reload();
   await expectConversation(page, main.name);
-  await expect(input).toHaveValue("Halb fertig");
+  await expectField(input).toHaveValue("Halb fertig");
   await openConversation(page, other.name);
-  await expect(input).toHaveValue("Etwas anderes");
+  await expectField(input).toHaveValue("Etwas anderes");
 
   // Once sent, the draft is gone; the other one stays.
   await input.press("Enter");
   await expect(bodyAt(page, 1)).toHaveText("Etwas anderes");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 
   // Editing belongs to the conversation too: whoever switches and comes back finds no open field.
   await openMessageMenu(page, messageAt(page, 1));
@@ -769,20 +770,23 @@ test("a draft belongs to its conversation and survives switching and reloading",
   await page.getByTestId("message-editor-input").fill("Nicht gespeichert");
   await openConversation(page, main.name);
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
-  await expect(input).toHaveValue("Halb fertig");
+  await expectField(input).toHaveValue("Halb fertig");
   await openConversation(page, other.name);
   await expect(bodyAt(page, 1)).toHaveText("Etwas anderes");
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
 
   await page.reload();
   await expectConversation(page, other.name);
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await openConversation(page, main.name);
-  await expect(input).toHaveValue("Halb fertig");
+  await expectField(input).toHaveValue("Halb fertig");
 });
 
 test("Markdown is rendered, HTML stays text", async ({ page, newSession }) => {
-  const { bensPage } = await spaceWithTwo(page, newSession);
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // The Markdown is typed as text: in the rich-text field it would stay text (rich-text.spec.ts).
+  await writeMarkdown(page);
+  await expectConversation(page, main.name);
 
   await sendMessage(
     page,
@@ -903,10 +907,10 @@ test("Enter sends, Shift+Enter starts a new line", async ({ page }) => {
   await input.fill("Zeile eins");
   await input.press("Shift+Enter");
   await input.pressSequentially("Zeile zwei");
-  await expect(input).toHaveValue("Zeile eins\nZeile zwei");
+  await expectField(input).toHaveValue("Zeile eins\nZeile zwei");
   await input.press("Enter");
   await expect(messageAt(page, 1)).toHaveAttribute("data-own", "true");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   // One message with two lines, not two messages.
   await expect(page.getByTestId("message")).toHaveCount(1);
   expect((await storedMessages(page, main)).map((message) => message.body)).toEqual(["Zeile eins\nZeile zwei"]);
@@ -916,7 +920,7 @@ test("Enter sends, Shift+Enter starts a new line", async ({ page }) => {
   await input.fill("Mit der Maus");
   await send.click();
   await expect(bodyAt(page, 2)).toHaveText("Mit der Maus");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
 
   // When the limit comes into view, the field counts the remaining characters: on the text as the server stores it,
   // that is without the trailing whitespace.
@@ -936,7 +940,7 @@ test("Enter sends, Shift+Enter starts a new line", async ({ page }) => {
   );
   await expect(send).toBeDisabled();
   await input.press("Enter");
-  await expect(input).toHaveValue("a".repeat(10_001));
+  await expectField(input).toHaveValue("a".repeat(10_001));
   await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
   await expect(page.getByTestId("message")).toHaveCount(2);
   await input.fill("a".repeat(8_999));
@@ -1562,7 +1566,7 @@ test('if sending fails, the message stays and goes out exactly once with "Try ag
   await expect(outgoing.getByTestId("message-body")).toHaveText("Kommt an");
   await expect(outgoing.getByRole("alert")).toBeVisible();
   // The text is in the history, no longer in the field.
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await expect(page.getByTestId("message")).toHaveCount(0);
 
   // The message still counts as failed from the first attempt: only the reported second failure shows that the server

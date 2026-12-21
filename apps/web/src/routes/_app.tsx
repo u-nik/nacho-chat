@@ -22,9 +22,11 @@ import { SpaceRail } from "@/components/space/space-rail";
 import { hasErrorCode } from "@/lib/api/errors";
 import { loginSucceeded, redirectToLogin } from "@/lib/auth";
 import { showAppBadge } from "@/lib/browser-notifications";
+import { COMPOSER_SETTING } from "@/lib/composer";
 import { closeOverlay } from "@/lib/overlays";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
+import { clientSettingQueries } from "@/lib/queries/client-settings";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
@@ -73,6 +75,8 @@ export const Route = createFileRoute("/_app")({
     // What the app shell shows first; the startup has already brought Spaces and counters. An error appears in the area
     // that needs the data, not in place of the whole application.
     void context.queryClient.prefetchInfiniteQuery(accountQueries.invitations());
+    // Which field the composer shows: until the account has answered, it is the text field.
+    void context.queryClient.prefetchQuery(clientSettingQueries.one(COMPOSER_SETTING));
     await context.queryClient.prefetchQuery(spaceQueries.list());
   },
   component: AppLayout,

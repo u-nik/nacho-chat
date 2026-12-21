@@ -8,6 +8,7 @@ import {
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { createGroup } from "./support/groups.ts";
 import { reaction, suggestion } from "./support/interaction.ts";
@@ -63,9 +64,9 @@ test("one person adds an emoji to the space; another uses it in a message and as
   const offered = suggestion(bensPage, `customEmoji:${parrot.id}`);
   await expect(offered).toBeVisible();
   await offered.click();
-  await expect(input).toHaveValue("Schaut mal :party_parrot: ");
+  await expectField(input).toHaveValue("Schaut mal :party_parrot: ");
   await input.press("Enter");
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   const bens = bensPage.locator('[data-testid="message"][data-own="true"]').last();
   await expect(customEmoji(bens, parrot.id)).toBeVisible();
   await expect(customEmoji(bens, parrot.id)).toHaveAttribute("alt", ":party_parrot:");

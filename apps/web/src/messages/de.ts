@@ -1061,6 +1061,24 @@ export const de = {
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,
     emoji: "Emoji einfügen",
+    // The rich-text field (specification 3.7): its toolbar, what it announces, and the switch to the text field with
+    // Markdown. The buttons are named like their shortcuts (`hotkeys.names`).
+    format: {
+      toolbar: "Formatierung",
+      on: (name: string) => `${name} an`,
+      off: (name: string) => `${name} aus`,
+      linkLabel: "Adresse des Links",
+      linkPlaceholder: "https://…",
+      linkInvalid: "Nur Adressen mit https://, http:// oder mailto: werden zu Links.",
+      linkApply: "Übernehmen",
+      linkRemove: "Link entfernen",
+      rich: "Formatierter Text",
+      toMarkdown: "Zum Textfeld mit Markdown wechseln",
+      toRich: "Zum formatierten Text wechseln",
+      modeFailed: "Die Wahl des Eingabefelds wurde nicht gespeichert.",
+      modeUnknown: "Deine Wahl des Eingabefelds ließ sich nicht laden. Es gilt formatierter Text.",
+      richUnavailable: "Formatierter Text ließ sich nicht laden. Du schreibst im Textfeld mit Markdown.",
+    },
     suggestions: {
       label: {
         member: "Mitglieder und Gruppen zum Erwähnen",
@@ -1120,6 +1138,7 @@ export const de = {
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
+      formatting: "Formatierung",
       emoji: "Emoji",
       help: "Hilfe",
     } satisfies Record<HotkeyGroup, string>,
@@ -1134,6 +1153,15 @@ export const de = {
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "shortcuts.show": "Tastenkürzel anzeigen",
+      "format.bold": "Fett",
+      "format.italic": "Kursiv",
+      "format.strikethrough": "Durchgestrichen",
+      "format.code": "Code",
+      "format.link": "Link",
+      "format.numberedList": "Nummerierte Liste",
+      "format.bulletList": "Aufzählung",
+      "format.quote": "Zitat",
+      "format.codeBlock": "Codeblock",
     } satisfies Record<HotkeyId, string>,
     unbound: "Nicht belegt",
     custom: "Eigene Belegung",
