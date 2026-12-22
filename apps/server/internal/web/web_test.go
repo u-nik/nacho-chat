@@ -403,4 +403,10 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	if body := response.Body.String(); !strings.Contains(body, `"calls":true}`) {
 		t.Errorf("with calls: public configuration %s", body)
 	}
+	// The pages that take a link from an email reach the media server as little as the object store.
+	for _, page := range linkPages {
+		if policy := serve(site, http.MethodGet, "/"+page).Header().Get("Content-Security-Policy"); policy == "" || strings.Contains(policy, "calls.nacho.example") {
+			t.Errorf("/%s with calls: policy %q", page, policy)
+		}
+	}
 }
