@@ -34,7 +34,8 @@ func (f *fixture) handlers(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	auth.NewHandlers(f.manager, f.idp, box, urls.New(origin), nil, installation.Registration{}).Register(mux)
+	auth.NewHandlers(f.manager, box, urls.New(origin), nil, installation.Registration{}).
+		WithProviders(auth.NewProviders([]*auth.Provider{f.provider}), f.signIn).Register(mux)
 	return mux
 }
 
@@ -265,7 +266,7 @@ func TestAppCodeOfAnEndedSessionHoldsNothing(t *testing.T) {
 	}
 }
 
-// The app's session belongs to the same sign-in at Keycloak: when Keycloak ends that one, both end.
+// The app's session belongs to the same sign-in at the provider: when the provider ends that one, both end.
 func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
@@ -285,7 +286,7 @@ func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := f.manager.EndByProvider(ctx, auth.LogoutToken{Subject: "kc-1", SessionID: "kc-session-1"}); err != nil {
+	if err := f.manager.EndByIdentityProvider(ctx, f.provider.ID, auth.LogoutToken{Subject: "kc-1", SessionID: "kc-session-1"}); err != nil {
 		t.Fatal(err)
 	}
 	for name, token := range map[string]string{"browser": browserToken, "app": appToken} {
@@ -296,8 +297,8 @@ func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
 	f.expectEnded(t, app.SessionID)
 }
 
-// Signing out in the browser ends the app's session at once, and the other way round: both are one sign-in at Keycloak,
-// whose report through the back channel would otherwise end the other only later. Another sign-in stays.
+// Signing out in the browser ends the app's session at once, and the other way round: both are one sign-in at the
+// provider, whose report through the back channel would otherwise end the other only later. Another sign-in stays.
 func TestSigningOutEndsTheAppsSessionAtOnce(t *testing.T) {
 	for _, signsOut := range []string{"browser", "app"} {
 		t.Run(signsOut, func(t *testing.T) {
@@ -335,7 +336,7 @@ func TestSigningOutEndsTheAppsSessionAtOnce(t *testing.T) {
 				t.Errorf("another sign-in ended as well: %v", err)
 			}
 			if n := f.queuedLogouts(t); n != 1 {
-				t.Errorf("%d sign-outs at Keycloak queued, want 1", n)
+				t.Errorf("%d sign-outs at the provider queued, want 1", n)
 			}
 		})
 	}
@@ -402,7 +403,7 @@ func TestAppSessionUnderWayEndsWithTheSignOut(t *testing.T) {
 	}
 }
 
-// A copy for the app that is under way while Keycloak ends the sign-in ends with it: the end waits for the
+// A copy for the app that is under way while the provider ends the sign-in ends with it: the end waits for the
 // copy instead of deleting past it.
 func TestAppSessionUnderWayEndsWithTheSignInAtTheProvider(t *testing.T) {
 	for name, token := range map[string]auth.LogoutToken{
@@ -429,7 +430,7 @@ func TestAppSessionUnderWayEndsWithTheSignInAtTheProvider(t *testing.T) {
 			}
 
 			ended := make(chan error, 1)
-			go func() { ended <- f.manager.EndByProvider(ctx, token) }()
+			go func() { ended <- f.manager.EndByIdentityProvider(ctx, f.provider.ID, token) }()
 			select {
 			case err := <-ended:
 				t.Fatalf("the end did not wait for the copy under way: %v", err)
@@ -477,17 +478,18 @@ func TestAppSessionRenewsItself(t *testing.T) {
 	}
 }
 
-// Without a session the browser signs in at Keycloak first; the callback opens the browser's session and leads to the
-// confirmation as well.
+// Without a session the browser signs in first, here at a provider; its callback opens the browser's session and leads
+// to the confirmation as well.
 func TestCallbackOfAnAppSignInLeadsToTheConfirmation(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	handler := f.handlers(t)
 	f.idp.AuthURL = "https://auth.nacho.example/auth"
 	f.idp.AddCode("provider-code", authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
-	cookie, state := begin(t, handler, f.idp, appBeginTarget(appChallenge(appVerifier), appState))
+	page := location(t, get(handler, appBeginTarget(appChallenge(appVerifier), appState)))
+	cookie, state := begin(t, handler, f.idp, auth.ProviderLoginPath+f.provider.ID+"?"+url.Values{"returnTo": {page.Query().Get("returnTo")}}.Encode())
 
-	response := get(handler, "/auth/callback?code=provider-code&state="+state, cookie)
+	response := get(handler, auth.ProviderCallbackPath+f.provider.ID+"?code=provider-code&state="+state, cookie)
 	expectConfirmation(t, response)
 	browserCookie := cookieNamed(response, auth.SessionCookie)
 	if browserCookie == nil {

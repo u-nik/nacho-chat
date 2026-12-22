@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -187,11 +186,10 @@ type OwnerNoticeWorker struct {
 	tenants *tenant.Tenants
 	public  *urls.Public
 	sender  mail.Sender
-	mailbox *auth.Mailbox
 }
 
-func NewOwnerNoticeWorker(tenants *tenant.Tenants, public *urls.Public, sender mail.Sender, mailbox *auth.Mailbox) *OwnerNoticeWorker {
-	return &OwnerNoticeWorker{tenants: tenants, public: public, sender: sender, mailbox: mailbox}
+func NewOwnerNoticeWorker(tenants *tenant.Tenants, public *urls.Public, sender mail.Sender) *OwnerNoticeWorker {
+	return &OwnerNoticeWorker{tenants: tenants, public: public, sender: sender}
 }
 
 // nameOf returns the name a member goes by; empty for nobody and for a member whose account is gone.
@@ -260,14 +258,10 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 	if message == nil {
 		return nil
 	}
-	// Outside of the transaction: Keycloak may be slow to answer.
-	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
-	if err != nil {
-		return fmt.Errorf("address of the recipient: %w", err)
-	}
-	if !ok {
+	// The account's own address (docs/specification.md 5.3); without one, nowhere to write to.
+	if recipient.Email == "" {
 		return nil
 	}
-	message.To = address
+	message.To = recipient.Email
 	return deliver(ctx, w.sender, *message)
 }

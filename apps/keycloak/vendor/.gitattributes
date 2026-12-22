@@ -1,3 +1,0 @@
-# Published files, byte for byte: no line-ending conversion, no diff.
-*.jar binary
-*.min.js -text -diff

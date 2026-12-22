@@ -162,7 +162,6 @@ export const de = {
     reasons: {
       expired: "Die Anmeldung hat zu lange gedauert oder wurde in einem anderen Tab neu begonnen.",
       denied: "Die Anmeldung wurde abgebrochen.",
-      unverified: "Deine E-Mail-Adresse ist noch nicht bestätigt. Bitte öffne den Link in der E-Mail von Nacho.",
       unavailable: "Die Anmeldung ist gerade nicht erreichbar. Bitte versuche es in ein paar Minuten noch einmal.",
       deleted: "Dieser Account wird gelöscht. Danach kannst du dich mit derselben E-Mail-Adresse neu registrieren.",
       closed: "Mit dieser E-Mail-Adresse legt hier niemand einen Account an.",
@@ -3718,12 +3717,8 @@ export const de = {
     },
     security: {
       title: "Anmeldung und Sicherheit",
-      text: "E-Mail-Adresse, Passwort und Zwei-Faktor-Anmeldung verwaltest du auf den Kontoseiten der Anmeldung.",
+      text: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes, die deine Anmeldung zusätzlich schützen.",
       email: "E-Mail-Adresse",
-      link: "Kontoseiten öffnen",
-      newTab: "(öffnet in einem neuen Tab)",
-      // Wo Nacho selbst anmeldet: die Einstellungen der Anmeldung hier (docs/specification.md 5.3).
-      builtInText: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes, die deine Anmeldung zusätzlich schützen.",
       loading: "Wird geladen …",
       password: "Passwort",
       passwordChanged: (date: string) => `Zuletzt geändert am ${date}.`,

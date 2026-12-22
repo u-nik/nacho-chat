@@ -5,7 +5,6 @@
 # generates the Secrets.
 hosts:
   app: app.nacho.localhost
-  auth: auth.nacho.localhost
   files: files.nacho.localhost
 # Matching dev/kind-config.yaml and dev/traefik-values.yaml.
 publicPort: "8443"
@@ -13,8 +12,6 @@ publicPort: "8443"
 image:
   server:
     repository: nacho/server
-  keycloak:
-    repository: nacho/keycloak
   # Without the ClamAV signatures, which are not needed here (clamav.signatures).
   clamav:
     tag: 1.5.5_base
@@ -37,11 +34,6 @@ postgres:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 1Gi }
-
-# The local cluster and CI sign people in without Keycloak (docs/specification.md 5.3, #155): no bundled Keycloak and
-# no existing one. tests/chart/install/existing-keycloak.yaml names one for task test:install:keycloak.
-keycloak:
-  enabled: false
 
 # The local mailbox (dev/manifests/mailpit.yaml) accepts everything without TLS and without authentication.
 smtp:

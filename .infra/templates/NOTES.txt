@@ -9,7 +9,6 @@
 Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
 
   Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
-  Sign-in      {{ if include "nacho.keycloak" . }}{{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}{{ else }}built into Nacho, on its own pages{{ end }}
 
 Once every pod is ready, check the installation from inside the cluster:
 
@@ -23,7 +22,7 @@ Secrets: the job {{ $fullname }}-secrets created those that were missing and nee
 {{- if not $routed }}
 
 No routing: ingress and gateway are both off. Route {{ .Values.hosts.app }} to the Service {{ $fullname }}-api
-(the path /ws to {{ $fullname }}-realtime){{ if .Values.keycloak.enabled }}, {{ .Values.hosts.auth }} to {{ $fullname }}-keycloak{{ end }}{{ if .Values.objectStore.enabled }} and {{ .Values.hosts.files }} to
+(the path /ws to {{ $fullname }}-realtime){{ if .Values.objectStore.enabled }} and {{ .Values.hosts.files }} to
 {{ $fullname }}-object-store{{ end }} yourself.
 {{- end }}
 {{- if .Values.networkPolicies.enabled }}
@@ -51,12 +50,12 @@ clamav.signatures is test: the scan finds only the EICAR test file. Never for re
 {{- end }}
 {{- if $noLimit }}
 
-No limit per IP address before sign-in (signInRateLimit): Keycloak still locks an account after repeated failed
+No limit per IP address before sign-in (signInRateLimit): Nacho still locks an account after repeated failed
 passwords. Set up a limit at the ingress controller, with Ingresses for example through ingress.signInAnnotations.
 {{- end }}
 {{- if $missing }}
 
 For production, values-production.yaml, which comes with the chart, switches on backup, virus scan, NetworkPolicies
-and the limit before sign-in, with more than one pod for the application, Keycloak, PostgreSQL, NATS and ClamAV
+and the limit before sign-in, with more than one pod for the application, PostgreSQL, NATS and ClamAV
 (docs/operations.md, Values).
 {{- end }}

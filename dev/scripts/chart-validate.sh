@@ -29,9 +29,9 @@ api_args=()
 for api in "${apis[@]}"; do api_args+=(--api-versions "$api"); done
 
 # Release name and values per set: the minimal defaults, the local cluster over the production profile and over the
-# defaults, the profile with the example of a production environment, every data store external and an existing
-# Keycloak under a release without "nacho", and every extension point for existing clusters (all three over the
-# profile).
+# defaults, the profile with the example of a production environment, every data store external, an organization's
+# identity provider with Gateway API under a release without "nacho", and every extension point for existing clusters
+# (all three over the profile).
 profile=.infra/values-production.yaml
 sets=(
   "nacho --set smtp.host=smtp.mail.example"
@@ -39,7 +39,7 @@ sets=(
   "nacho --values dev/values.local.yaml"
   "nacho --values $profile --values docs/values.example.yaml"
   "nacho --values $profile --values tests/chart/external.yaml"
-  "chat --values $profile --values tests/chart/existing-keycloak.yaml"
+  "chat --values $profile --values tests/chart/organization.yaml"
   "nacho --values $profile --values tests/chart/extensions.yaml"
 )
 

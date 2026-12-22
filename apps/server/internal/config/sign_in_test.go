@@ -5,11 +5,10 @@ import (
 	"testing"
 )
 
-// builtInEnv is the API's environment without Keycloak, with the given sign-in variables.
+// builtInEnv is the API's environment with the given sign-in variables.
 func builtInEnv(t *testing.T, overrides map[string]string) {
 	t.Helper()
 	env := map[string]string{
-		"NACHO_OIDC_ISSUER_URL": "", "NACHO_OIDC_CLIENT_ID": "", "NACHO_OIDC_CLIENT_SECRET": "",
 		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
 		"NACHO_SIGN_IN_PASSWORD": "", "NACHO_SIGN_IN_PROVIDERS": "",
 	}
@@ -84,8 +83,8 @@ func TestSignInProvidersRefuse(t *testing.T) {
 	}
 }
 
-// With Keycloak, it brings its own providers: neither variable may be set.
-func TestSignInProvidersNeedTheBuiltInSignIn(t *testing.T) {
+// Without the password and without a provider, nobody could sign in.
+func TestThePasswordGoesOffOnlyWithAProvider(t *testing.T) {
 	setAPIEnv(t, map[string]string{"NACHO_SIGN_IN_PASSWORD": "false", "NACHO_SIGN_IN_PROVIDERS": ""})
 	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_SIGN_IN_PASSWORD") {
 		t.Errorf("error %v", err)

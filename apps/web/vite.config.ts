@@ -27,7 +27,6 @@ function devPublicConfig(): Plugin {
         // (dev/values.local.yaml); otherwise api provides the values.
         JSON.stringify({
           build: "dev",
-          builtInSignIn: true,
           captcha: true,
           passwordSignIn: true,
           providers: [

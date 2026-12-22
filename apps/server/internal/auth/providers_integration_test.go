@@ -30,8 +30,7 @@ func newProviders(t *testing.T, registration installation.Registration) *provide
 	f.untrusted = &auth.Provider{ID: "partner", Name: "Partner", Accounts: "all", IDP: f.idp}
 	f.forSignUp = &auth.Provider{ID: "school", Name: "School", EmailTrusted: true, Accounts: auth.ProvidersOnlyForRegistration, IDP: f.idp}
 	providers := auth.NewProviders([]*auth.Provider{f.trusted, f.untrusted, f.forSignUp})
-	// Where the installation signs people in itself, no Keycloak renews sessions: the providers do.
-	f.manager = auth.NewManager(f.db.Pool, nil, f.box, f.conn, f.jobs).WithProviders(providers)
+	f.manager = auth.NewManager(f.db.Pool, f.box, f.conn, f.jobs).WithProviders(providers)
 	passwords, err := auth.NewPasswords(testParams)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +57,6 @@ func (f *providerFixture) identityLink(t *testing.T, address string) string {
 
 func providerTokens(subject, email, sid string) auth.Tokens {
 	tokens := authtest.Tokens(subject, email, "refresh-"+subject)
-	tokens.PlatformAdmin = nil
 	tokens.Name = "Grace Hopper"
 	tokens.SessionID = sid
 	return tokens

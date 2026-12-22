@@ -10,7 +10,8 @@ ports:
     expose:
       default: false
   websecure:
-    # The same port as on the laptop, so that pods reach Keycloak under the same URL as the browser.
+    # The same port as on the laptop, so that pods reach the identity provider of the browser tests under the same URL
+    # as the browser (dev/scripts/dns.sh).
     exposedPort: 8443
     nodePort: 30443
     # An upload may take as long as its address is valid (docs/specification.md 5.10). By default, Traefik

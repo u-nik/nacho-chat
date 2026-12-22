@@ -21,11 +21,12 @@ import (
 
 const loginCookie = "__Host-nacho-login"
 
-// signInOpen is how long a sign-in stays open (docs/specification.md 5.3). A registration has to fit in:
-// the link in the e-mail is good for 30 minutes, and the person sets a password after it.
+// signInOpen is how long a sign-in at a provider stays open (docs/specification.md 5.3): long enough for a
+// confirmation by e-mail at the provider in between.
 const signInOpen = time.Hour
 
-// The paths tested here end before the first database access, so the manager gets no pool.
+// The paths tested here end before the first database access, so the manager gets no pool. idp is the provider
+// "test" of the installation, next to the password.
 func newHandlers(t *testing.T, idp *authtest.IdentityProvider, configure ...func(*auth.Handlers)) http.Handler {
 	t.Helper()
 	return newHandlersWith(t, idp, nil, installation.Registration{}, configure...)
@@ -43,7 +44,10 @@ func newHandlersWith(t *testing.T, idp *authtest.IdentityProvider, invited auth.
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	handlers := auth.NewHandlers(auth.NewManager(nil, idp, box, nil, nil), idp, box, urls.New(origin), invited, registration)
+	providers := auth.NewProviders([]*auth.Provider{{ID: "test", Name: "Test", IDP: idp}})
+	manager := auth.NewManager(nil, box, nil, nil).WithProviders(providers)
+	builtIn := auth.NewBuiltIn(nil, manager, nil, nil, box, nil, registration).WithProviders(providers, true)
+	handlers := auth.NewHandlers(manager, box, urls.New(origin), invited, registration).WithProviders(providers, builtIn)
 	for _, apply := range configure {
 		apply(handlers)
 	}
@@ -84,14 +88,14 @@ func location(t *testing.T, response *http.Response) *url.URL {
 
 func TestLoginSendsBrowserToProviderWithStateInCookie(t *testing.T) {
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/realms/nacho/auth"}
-	response := get(newHandlers(t, idp), "/auth/login?returnTo=/s/acme")
+	response := get(newHandlers(t, idp), "/auth/login/test?returnTo=/s/acme")
 
 	target := location(t, response)
 	if !strings.HasPrefix(target.String(), idp.AuthURL+"?") {
 		t.Fatalf("Location = %q, want the sign-in page of the provider", target)
 	}
 	sent := idp.LastAuth()
-	if sent.State == "" || sent.Nonce == "" || sent.Verifier == "" || sent.Register {
+	if sent.State == "" || sent.Nonce == "" || sent.Verifier == "" {
 		t.Fatalf("sign-in started with %+v", sent)
 	}
 	if target.Query().Get("state") != sent.State {
@@ -118,36 +122,29 @@ func TestLoginSendsBrowserToProviderWithStateInCookie(t *testing.T) {
 	}
 }
 
-func TestRegisterOpensTheRegistrationForm(t *testing.T) {
-	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-	response := get(newHandlers(t, idp), "/auth/register")
-
-	if location(t, response).Query().Get("prompt") != "create" || !idp.LastAuth().Register {
-		t.Fatal("/auth/register did not ask the provider for the registration form")
-	}
-}
-
-// Where nobody registers, Keycloak would refuse the form: an old link to the registration signs in instead.
-func TestRegisterSignsInWhereNobodyRegisters(t *testing.T) {
+// /auth/register leads to the page of the registration where the installation offers it; otherwise, as an old link
+// or bookmark, to the sign-in.
+func TestRegisterLeadsToTheRegistrationWhereItIsOffered(t *testing.T) {
 	for mode, register := range map[installation.RegistrationMode]bool{
 		installation.RegistrationOpen: true, installation.RegistrationDomains: true, installation.RegistrationOff: false,
 	} {
-		idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 		registration := installation.Registration{Mode: mode, Domains: []string{"example.com"}}
-		response := get(newHandlersWith(t, idp, nil, registration), "/auth/register?returnTo=/s/acme")
-
-		target := location(t, response)
-		if got := target.Query().Get("prompt") == "create"; got != register || idp.LastAuth().Register != register {
-			t.Errorf("%s: registration form %t, want %t", mode, got, register)
+		target := location(t, get(newHandlersWith(t, &authtest.IdentityProvider{}, nil, registration), "/auth/register?returnTo=/s/acme"))
+		want := "/sign-in"
+		if register {
+			want = "/register"
 		}
-		if cookieNamed(response, loginCookie) == nil {
-			t.Errorf("%s: no sign-in started", mode)
+		if target.Path != want || target.Query().Get("returnTo") != "/s/acme" {
+			t.Errorf("%s: %s, want %s with the return address", mode, target, want)
 		}
+	}
+	if got := location(t, get(newHandlers(t, &authtest.IdentityProvider{}), "/auth/login")); got.String() != "/sign-in" {
+		t.Errorf("/auth/login: %s", got)
 	}
 }
 
-// An invitation by e-mail opens the registration form for its address only if nobody has an account with it
-// and the address may register; otherwise the sign-in form, with the address preset.
+// An invitation by e-mail leads to the registration for its address only if nobody has an account with it and the
+// address may register; otherwise to the sign-in. Either page opens with the address, and so does a provider.
 func TestInvitationOpensRegistrationOnlyForAnAddressThatMayRegister(t *testing.T) {
 	invitation := "/invitations/" + strings.Repeat("A", 43)
 	for _, tc := range []struct {
@@ -164,26 +161,30 @@ func TestInvitationOpensRegistrationOnlyForAnAddressThatMayRegister(t *testing.T
 		{"other domain, with an account", installation.Registration{Mode: installation.RegistrationDomains, Domains: []string{"example.com"}}, "bob@other.example", true, false},
 		{"off", installation.Registration{Mode: installation.RegistrationOff}, "new@example.com", false, false},
 	} {
+		idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+		invited := func(_ context.Context, token string) (string, bool, bool, error) {
+			return tc.email, tc.registered, token == strings.Repeat("A", 43), nil
+		}
+		handler := newHandlersWith(t, idp, invited, tc.registration)
 		for _, path := range []string{"/auth/login", "/auth/register"} {
-			idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-			invited := func(_ context.Context, token string) (string, bool, bool, error) {
-				return tc.email, tc.registered, token == strings.Repeat("A", 43), nil
+			target := location(t, get(handler, path+"?returnTo="+url.QueryEscape(invitation)))
+			want := "/sign-in"
+			if tc.register {
+				want = "/register"
 			}
-			response := get(newHandlersWith(t, idp, invited, tc.registration), path+"?returnTo="+url.QueryEscape(invitation))
-
-			query := location(t, response).Query()
-			if query.Get("login_hint") != tc.email {
-				t.Errorf("%s, %s: login hint %q, want %q", tc.name, path, query.Get("login_hint"), tc.email)
+			if target.Path != want || target.Query().Get("email") != tc.email || target.Query().Get("returnTo") != invitation {
+				t.Errorf("%s, %s: %s, want %s with the address", tc.name, path, target, want)
 			}
-			if got := query.Get("prompt") == "create"; got != tc.register || idp.LastAuth().Register != tc.register {
-				t.Errorf("%s, %s: registration form %t, want %t", tc.name, path, got, tc.register)
-			}
+		}
+		target := location(t, get(handler, "/auth/login/test?returnTo="+url.QueryEscape(invitation)))
+		if target.Query().Get("login_hint") != tc.email {
+			t.Errorf("%s, at the provider: login hint %q, want %q", tc.name, target.Query().Get("login_hint"), tc.email)
 		}
 	}
 }
 
 func TestLoginWithUnreachableProviderShowsErrorPage(t *testing.T) {
-	response := get(newHandlers(t, &authtest.IdentityProvider{Fail: true}), "/auth/login")
+	response := get(newHandlers(t, &authtest.IdentityProvider{Fail: true}), "/auth/login/test")
 
 	if got := location(t, response).String(); got != "/login-failed?reason=unavailable" {
 		t.Fatalf("Location = %q", got)
@@ -193,7 +194,7 @@ func TestLoginWithUnreachableProviderShowsErrorPage(t *testing.T) {
 	}
 }
 
-// begin runs /auth/login and returns the login cookie and the state the provider would send back.
+// begin starts a sign-in at the provider and returns the login cookie and the state the provider would send back.
 func begin(t *testing.T, handler http.Handler, idp *authtest.IdentityProvider, target string) (*http.Cookie, string) {
 	t.Helper()
 	response := get(handler, target)
@@ -209,7 +210,7 @@ func TestCallbackRejectsAnswersThatDoNotBelongToThisBrowser(t *testing.T) {
 		"code": authtest.Tokens("subject", "ada@example.com", "refresh"),
 	}}
 	handler := newHandlers(t, idp)
-	cookie, state := begin(t, handler, idp, "/auth/login")
+	cookie, state := begin(t, handler, idp, "/auth/login/test")
 
 	// One flipped bit, so that the value differs whatever it was.
 	raw, err := base64.RawURLEncoding.DecodeString(cookie.Value)
@@ -224,7 +225,7 @@ func TestCallbackRejectsAnswersThatDoNotBelongToThisBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	forged, err := json.Marshal(map[string]any{"s": state, "n": "nonce", "v": "verifier", "r": "/", "e": time.Now().Add(time.Hour).Unix()})
+	forged, err := json.Marshal(map[string]any{"s": state, "n": "nonce", "v": "verifier", "r": "/", "e": time.Now().Add(time.Hour).Unix(), "p": "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,15 +235,15 @@ func TestCallbackRejectsAnswersThatDoNotBelongToThisBrowser(t *testing.T) {
 		target  string
 		cookies []*http.Cookie
 	}{
-		"no cookie":       {"/auth/callback?code=code&state=" + state, nil},
-		"other state":     {"/auth/callback?code=code&state=other", []*http.Cookie{cookie}},
-		"no state":        {"/auth/callback?code=code", []*http.Cookie{cookie}},
-		"altered cookie":  {"/auth/callback?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: altered}}},
-		"foreign key":     {"/auth/callback?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: foreign}}},
-		"garbage cookie":  {"/auth/callback?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: "%%%"}}},
-		"no code":         {"/auth/callback?state=" + state, []*http.Cookie{cookie}},
-		"empty code":      {"/auth/callback?code=&state=" + state, []*http.Cookie{cookie}},
-		"state as cookie": {"/auth/callback?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: state}}},
+		"no cookie":       {"/auth/callback/test?code=code&state=" + state, nil},
+		"other state":     {"/auth/callback/test?code=code&state=other", []*http.Cookie{cookie}},
+		"no state":        {"/auth/callback/test?code=code", []*http.Cookie{cookie}},
+		"altered cookie":  {"/auth/callback/test?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: altered}}},
+		"foreign key":     {"/auth/callback/test?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: foreign}}},
+		"garbage cookie":  {"/auth/callback/test?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: "%%%"}}},
+		"no code":         {"/auth/callback/test?state=" + state, []*http.Cookie{cookie}},
+		"empty code":      {"/auth/callback/test?code=&state=" + state, []*http.Cookie{cookie}},
+		"state as cookie": {"/auth/callback/test?code=code&state=" + state, []*http.Cookie{{Name: loginCookie, Value: state}}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -260,27 +261,27 @@ func TestCallbackRejectsAnswersThatDoNotBelongToThisBrowser(t *testing.T) {
 	}
 }
 
-// A registration waits for an e-mail in the middle; the sign-in must still be open when the person comes
-// back, and must not stay open for ever.
+// A sign-in at a provider may wait for an e-mail of the provider in the middle; it must still be open when the person
+// comes back, and must not stay open for ever.
 func TestCallbackAcceptsASignInOnlyWhileItIsOpen(t *testing.T) {
 	cases := map[string]struct {
 		after time.Duration
 		want  string
 	}{
 		// The code is unknown to the provider: reaching the exchange shows that the state was accepted.
-		"link opened at its last minute, then a password": {45 * time.Minute, "/login-failed?reason=unavailable"},
-		"shortly before the end":                          {signInOpen - time.Minute, "/login-failed?reason=unavailable"},
-		"after the end":                                   {signInOpen + time.Second, "/login-failed?reason=expired"},
+		"a confirmation by e-mail in between": {45 * time.Minute, "/login-failed?reason=unavailable"},
+		"shortly before the end":              {signInOpen - time.Minute, "/login-failed?reason=unavailable"},
+		"after the end":                       {signInOpen + time.Second, "/login-failed?reason=expired"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
 			now := time.Now()
 			idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 			handler := newHandlers(t, idp, func(h *auth.Handlers) { h.SetNow(func() time.Time { return now }) })
-			cookie, state := begin(t, handler, idp, "/auth/login")
+			cookie, state := begin(t, handler, idp, "/auth/login/test")
 
 			now = now.Add(tc.after)
-			response := get(handler, "/auth/callback?code=unknown&state="+state, cookie)
+			response := get(handler, "/auth/callback/test?code=unknown&state="+state, cookie)
 			if got := location(t, response).String(); got != tc.want {
 				t.Errorf("Location = %q, want %q", got, tc.want)
 			}
@@ -291,9 +292,9 @@ func TestCallbackAcceptsASignInOnlyWhileItIsOpen(t *testing.T) {
 func TestCallbackReportsDeclinedSignIn(t *testing.T) {
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 	handler := newHandlers(t, idp)
-	cookie, state := begin(t, handler, idp, "/auth/login")
+	cookie, state := begin(t, handler, idp, "/auth/login/test")
 
-	response := get(handler, "/auth/callback?error=access_denied&state="+state, cookie)
+	response := get(handler, "/auth/callback/test?error=access_denied&state="+state, cookie)
 	if got := location(t, response).String(); got != "/login-failed?reason=denied" {
 		t.Fatalf("Location = %q", got)
 	}
@@ -302,34 +303,11 @@ func TestCallbackReportsDeclinedSignIn(t *testing.T) {
 func TestCallbackReportsUnreachableProvider(t *testing.T) {
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 	handler := newHandlers(t, idp)
-	cookie, state := begin(t, handler, idp, "/auth/login")
+	cookie, state := begin(t, handler, idp, "/auth/login/test")
 
 	// The code is unknown to the provider: the exchange fails.
-	response := get(handler, "/auth/callback?code=unknown&state="+state, cookie)
+	response := get(handler, "/auth/callback/test?code=unknown&state="+state, cookie)
 	if got := location(t, response).String(); got != "/login-failed?reason=unavailable" {
 		t.Fatalf("Location = %q", got)
-	}
-}
-
-// An address Keycloak has not verified must not become the address of an account.
-func TestCallbackRejectsUnverifiedAddress(t *testing.T) {
-	unverified := authtest.Tokens("subject", "ada@example.com", "refresh")
-	unverified.EmailVerified = false
-	noAddress := authtest.Tokens("subject", "", "refresh")
-
-	for name, tokens := range map[string]auth.Tokens{"unverified": unverified, "no address": noAddress} {
-		t.Run(name, func(t *testing.T) {
-			idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth", Codes: map[string]auth.Tokens{"code": tokens}}
-			handler := newHandlers(t, idp)
-			cookie, state := begin(t, handler, idp, "/auth/login")
-
-			response := get(handler, "/auth/callback?code=code&state="+state, cookie)
-			if got := location(t, response).String(); got != "/login-failed?reason=unverified" {
-				t.Errorf("Location = %q", got)
-			}
-			if cookieNamed(response, auth.SessionCookie) != nil {
-				t.Error("a session cookie was set")
-			}
-		})
 	}
 }

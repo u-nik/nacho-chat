@@ -121,7 +121,7 @@ func TestSignInSetsAHostBoundCookieAndShowsTheAccount(t *testing.T) {
 		t.Error("the account reveals the id at the identity provider")
 	}
 
-	// Somebody who is signed in is not sent to Keycloak again.
+	// Somebody who is signed in is not sent to the sign-in again.
 	again := a.do(t, client, http.MethodGet, "/auth/login?returnTo=/s/acme", nil)
 	if again.status != http.StatusSeeOther || again.header.Get("Location") != "/s/acme" {
 		t.Errorf("/auth/login with a session: status %d, Location %q", again.status, again.header.Get("Location"))
@@ -136,13 +136,13 @@ func TestSecondSignInReplacesTheSessionOfTheBrowser(t *testing.T) {
 	// The callback arrives although the browser already holds a session, e.g. from a second tab.
 	a.idp.AddCode("code-again", authtest.Tokens("kc-ada", "ada@example.com", "refresh-again"))
 	anonymous := a.browser(t)
-	a.do(t, anonymous, http.MethodGet, "/auth/login", nil)
+	a.do(t, anonymous, http.MethodGet, auth.ProviderLoginPath+testProvider, nil)
 	loginURL, err := url.Parse(a.origin)
 	if err != nil {
 		t.Fatal(err)
 	}
 	client.Jar.SetCookies(loginURL, anonymous.Jar.Cookies(loginURL))
-	finished := a.do(t, client, http.MethodGet, "/auth/callback?code=code-again&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
+	finished := a.do(t, client, http.MethodGet, auth.ProviderCallbackPath+testProvider+"?code=code-again&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
 	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/" {
 		t.Fatalf("second callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
 	}

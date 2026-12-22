@@ -41,8 +41,8 @@ spec:
       ports:
         - port: 8089
 {{- /*
-The three roles: HTTP from the ingress controller (not worker), the internal port for metrics and, for api,
-for Keycloak and the pod of helm test.
+The three roles: HTTP from the ingress controller (not worker), the internal port for metrics and, for api, for the
+pod of helm test and the back channel of identity providers.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 ---
@@ -71,69 +71,16 @@ spec:
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "root" $ "component" "test") | nindent 14 }}
-        # Keycloak reports ended sessions through the back channel (docs/specification.md 5.3); without Keycloak
-        # nobody does.
-        {{- if eq (include "nacho.keycloak" $) "bundled" }}
-        - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
-        {{- else if include "nacho.keycloak" $ }}
-        {{- $peer := dict }}
-        {{- with $.Values.keycloak.external.namespaceSelector }}
-        {{- $_ := set $peer "namespaceSelector" . }}
-        {{- end }}
-        {{- with $.Values.keycloak.external.podSelector }}
-        {{- $_ := set $peer "podSelector" . }}
-        {{- end }}
-        {{- if not $peer }}
-        {{- fail "keycloak.external.namespaceSelector or podSelector is missing: with networkPolicies, the existing Keycloak needs them to reach api and end sessions" }}
-        {{- end }}
-        - {{ toYaml $peer | nindent 10 | trim }}
-        {{- end }}
-        {{- if not (include "nacho.keycloak" $) }}
-        # Providers of the built-in sign-in that the sessions follow report ended sessions the same way.
-        {{- range $.Values.signIn.backchannelFrom }}
+        {{- with $.Values.signIn.backchannelFrom }}
+        # Identity providers that the sessions follow report ended sessions through the back channel
+        # (docs/specification.md 5.3).
+        {{- range . }}
         - {{ toYaml . | nindent 10 | trim }}
         {{- end }}
         {{- end }}
         {{- end }}
       ports:
         - port: internal
-{{- end }}
-{{- if .Values.keycloak.enabled }}
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: {{ $fullname }}-keycloak
-  labels:
-    {{- include "nacho.componentLabels" (dict "root" . "component" "keycloak") | nindent 4 }}
-spec:
-  podSelector:
-    matchLabels:
-      {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 6 }}
-  policyTypes: [Ingress]
-  ingress:
-    # Browsers and api come through the Ingress; keycloak-config-cli and worker with the admin API through the
-    # Service.
-    - from:
-        - {{ toYaml $ingressController | nindent 10 | trim }}
-        {{- range $component := list "keycloak-config" "worker" }}
-        - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
-        {{- end }}
-      ports:
-        - port: http
-    - from:
-        - {{ toYaml $monitoring | nindent 10 | trim }}
-      ports:
-        - port: management
-    # The pods' cluster for their caches, on several ports.
-    - from:
-        - podSelector:
-            matchLabels:
-              {{- include "nacho.selectorLabels" (dict "root" $ "component" "keycloak") | nindent 14 }}
 {{- end }}
 {{- if .Values.postgres.enabled }}
 ---
@@ -149,14 +96,10 @@ spec:
       cnpg.io/cluster: {{ $fullname }}-postgres
   policyTypes: [Ingress]
   ingress:
-    # The roles (and their migrations) and the bundled Keycloak; the instances among each other for replication; the
-    # restore check for its mark.
+    # The roles (and their migrations); the instances among each other for replication; the restore check for its
+    # mark.
     - from:
-        {{- $clients := list "api" "realtime" "worker" "restore-check" }}
-        {{- if .Values.keycloak.enabled }}
-        {{- $clients = append $clients "keycloak" }}
-        {{- end }}
-        {{- range $component := $clients }}
+        {{- range $component := list "api" "realtime" "worker" "restore-check" }}
         - podSelector:
             matchLabels:
               {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}

@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
-import type { Person } from "./keycloak.ts";
 import { linkIn, linksTo, mailWithLinkTo } from "./mailbox.ts";
+import type { Person } from "./person.ts";
 
 // The pages of the built-in sign-in (docs/specification.md 5.3): pages of the web client, found by their data-testid.
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";

@@ -14,7 +14,6 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 |---|---|
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
-| `apps/keycloak/` | Keycloak image with the theme for the login pages and emails and the captcha for registration |
 | `apps/desktop/` | Desktop client (Tauri, Rust): a window onto an installation's web client, with a number on the icon, notifications and `nacho://` links; [its README](apps/desktop/README.md) |
 | `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
@@ -40,18 +39,20 @@ Then:
 | https://mail.nacho.localhost:8443 | Mailbox for all email from the cluster (Mailpit) |
 | https://files.nacho.localhost:8443 | Object storage; browsers upload and download files there, only with a signed address |
 
-The local cluster signs people in without Keycloak, on Nacho's own pages (specification 5.3). To register: enter an
-address, open the link from the email in the mailbox, set a password. Invitations also land in the mailbox.
+Nacho signs people in on its own pages (specification 5.3). To register: enter an address, open the link from the email
+in the mailbox, set a password. Invitations also land in the mailbox.
 
-Sign-in with Google and Microsoft is not part of the local cluster; it comes with identity providers over OpenID Connect
-(specification 5.3, phase 4 of #155).
+Sign-in with Google and Microsoft is not part of the local cluster. In their place, a Keycloak in the namespace `sso`
+is the identity provider of the browser tests, and the sign-in page shows its buttons. To try it, create a person in
+its realm `e2e` in the admin console at https://auth.nacho.localhost:8443/auth/admin/ (login: `nacho-keycloak-admin`
+in `dev/manifests/secrets.yaml`; `task urls` lists it).
 
 Every browser resolves `*.localhost` to the local machine; no entry in `/etc/hosts` is needed. The port is 8443
 because 443 is often taken on development machines.
 
 | Command | Effect |
 |---|---|
-| `task deploy` | After changes to server, web client, theme, or chart: build and roll out. Unchanged parts stay as they are |
+| `task deploy` | After changes to server, web client, or chart: build and roll out. Unchanged parts stay as they are |
 | `task web` | Vite server with hot reload at https://app.nacho.localhost:5173; API, sign-in, and WebSocket go to the cluster |
 | `task status`, `task logs -- api` | Show pods, follow a role's logs |
 | `task down` | Delete the cluster including its data |
@@ -73,11 +74,11 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
-| `task test:chart` | The chart's own test (`helm test`) against the cluster from `task up`: `api` is ready, and where Keycloak runs it answers for the realm under the issuer |
+| `task test:chart` | The chart's own test (`helm test`) against the cluster from `task up`: `api` is ready |
 | `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
 | `task test:rollout` | Rolls out a second build with other client files in the cluster from `task up` while requests for the files of both builds run (specification 5.12); `api` runs with two pods meanwhile, and afterwards the first build runs again; needs Docker |
 | `task test:install:minimal` | The chart's minimal defaults in a kind cluster of their own, without the production profile and with the Secrets from the chart's job: every pod ready and `helm test` (specification 7.6); needs Docker and the cluster from `task up` stopped |
-| `task test:install:external`, `task test:install:keycloak -- minimum` (or `bundled`, or a version), `task test:install:oldest` | The chart in a kind cluster of its own with every data store outside it, with an existing Keycloak, or bundled on the oldest supported Kubernetes, each with the network check and browser tests (specification 7.5); needs Docker and the cluster from `task up` stopped, because they take the same port. After success the cluster is deleted, after a failure it stays: `task test:install:down` deletes them all |
+| `task test:install:external`, `task test:install:keycloak`, `task test:install:oldest` | The chart in a kind cluster of its own with every data store outside it, with a Keycloak as the only identity provider, or bundled on the oldest supported Kubernetes, each with the network check and browser tests (specification 7.5); needs Docker and the cluster from `task up` stopped, because they take the same port. After success the cluster is deleted, after a failure it stays: `task test:install:down` deletes them all |
 | `task test:load` | Load test against the cluster from `task up`, for example `task test:load -- -members 2000`; needs Docker Desktop, which lets containers reach the machine as `host.docker.internal`; not part of the checks before a PR (specification 4.1) |
 | `task test:object-store-failover` | Failure test for RustFS as a distributed setup of four nodes in throwaway containers, without a cluster; not part of the checks before a PR (specification 10, question 2) |
 | `task server:generate` | Regenerate Go code from `openapi.yaml` and the SQL queries |
@@ -119,9 +120,9 @@ release-please prepares every release (specification 7.5): each push to `main` u
 in `docs/changelog.md` and the version in `.infra/Chart.yaml`. `feat` raises the minor version, `fix`, `perf` and
 `docs` the patch version, and below 1.0 a breaking change raises the minor version; commits of other types alone open
 no release pull request. Merging that pull request cuts the release: release-please creates the tag `vX.Y.Z` and a draft
-release with the changelog, and the tag starts `release.yml`, which publishes images, chart and JARs and attaches the
-files to the draft. The release notes are then written by hand (contract steps, the jobs they rely on, the supported
-Keycloak versions; specification 7.6) before the draft is published.
+release with the changelog, and the tag starts `release.yml`, which publishes the image and the chart and attaches the
+chart's package with its checksum to the draft. The release notes are then written by hand (contract steps and the jobs
+they rely on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
   `release.yml`, follows the merge at once.

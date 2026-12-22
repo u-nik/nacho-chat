@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
@@ -25,12 +26,16 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
+// fixture signs people in through a provider that the sessions follow; idp stands in for it.
 type fixture struct {
-	database *testenv.DB
-	idp      *authtest.IdentityProvider
-	box      *secret.Box
-	manager  *auth.Manager
-	outbox   *mailtest.Outbox
+	database  *testenv.DB
+	idp       *authtest.IdentityProvider
+	provider  *auth.Provider
+	providers *auth.Providers
+	box       *secret.Box
+	manager   *auth.Manager
+	signIn    *auth.BuiltIn
+	outbox    *mailtest.Outbox
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -45,13 +50,33 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	idp := &authtest.IdentityProvider{}
-	return &fixture{
-		database: database,
-		idp:      idp,
-		box:      box,
-		manager:  auth.NewManager(database.Pool, idp, box, testenv.NATS(t), jobs),
-		outbox:   &mailtest.Outbox{},
+	provider := &auth.Provider{ID: "company", Name: "Company", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: idp}
+	providers := auth.NewProviders([]*auth.Provider{provider})
+	manager := auth.NewManager(database.Pool, box, testenv.NATS(t), jobs).WithProviders(providers)
+	passwords, err := auth.NewPasswords(auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32})
+	if err != nil {
+		t.Fatal(err)
 	}
+	return &fixture{
+		database:  database,
+		idp:       idp,
+		provider:  provider,
+		providers: providers,
+		box:       box,
+		manager:   manager,
+		signIn:    auth.NewBuiltIn(database.Pool, manager, passwords, nil, box, jobs, installation.Registration{}).WithProviders(providers, true),
+		outbox:    &mailtest.Outbox{},
+	}
+}
+
+// start signs in through the provider with its answer tokens, as its callback does, and returns the session's token.
+func (f *fixture) start(t *testing.T, tokens auth.Tokens) string {
+	t.Helper()
+	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "en")
+	if err != nil || result.SessionToken == "" {
+		t.Fatalf("SignInThrough: %+v, %v", result, err)
+	}
+	return result.SessionToken
 }
 
 // run starts the worker role and returns the function that stops it and waits for the end.
@@ -68,15 +93,15 @@ func (f *fixture) run(t *testing.T) (stop func()) {
 	}
 	store := testenv.ObjectStore(t, origin.String())
 	client, err := worker.NewClient(f.database.Pool, worker.Dependencies{
-		IdentityProvider: f.idp,
-		Box:              f.box,
-		Public:           urls.New(origin),
-		Mail:             f.outbox,
-		Store:            store,
-		Marks:            store,
-		WebAssets:        store,
-		Presence:         realtime.NewPresenceReader(events.OpenPresenceStore(testenv.NATS(t)), prometheus.NewRegistry()),
-		Push:             pusher,
+		Providers: f.providers,
+		Box:       f.box,
+		Public:    urls.New(origin),
+		Mail:      f.outbox,
+		Store:     store,
+		Marks:     store,
+		WebAssets: store,
+		Presence:  realtime.NewPresenceReader(events.OpenPresenceStore(testenv.NATS(t)), prometheus.NewRegistry()),
+		Push:      pusher,
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
@@ -117,12 +142,8 @@ func TestWorkerRemovesExpiredSessions(t *testing.T) {
 
 	over := authtest.Tokens("kc-1", "ada@example.com", "refresh-1")
 	over.RefreshExpiry = time.Now().Add(-time.Hour)
-	if _, err := f.manager.Start(ctx, over); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.manager.Start(ctx, authtest.Tokens("kc-1", "ada@example.com", "refresh-2")); err != nil {
-		t.Fatal(err)
-	}
+	f.start(t, over)
+	f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-2"))
 
 	count := func() (n int) {
 		t.Helper()
@@ -139,15 +160,12 @@ func TestWorkerRemovesExpiredSessions(t *testing.T) {
 	}
 }
 
-// A sign-out ends the session at Keycloak as well, also when Keycloak does not answer at that moment:
-// the job waits and is tried again.
+// A sign-out ends the session at the provider that follows it as well, also when the provider does not answer at that
+// moment: the job waits and is tried again.
 func TestWorkerEndsSignedOutSessionsAtTheProvider(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	token, err := f.manager.Start(ctx, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.AddCookie(&http.Cookie{Name: auth.SessionCookie, Value: token})
 	identity, err := f.manager.Lookup(ctx, request)

@@ -1,18 +1,10 @@
--- name: UpsertAccount :one
--- The first sign-in creates the account; every later one reconciles the address. Only an account that has no
--- name yet takes the name from the ID token. An account whose deletion has begun returns no row: it no longer
--- signs in.
-insert into accounts (id, keycloak_id, email, name)
-values (@id, @keycloak_id, @email, @name)
-on conflict (keycloak_id) do update
-    set email      = excluded.email,
-        name       = case when accounts.name = '' then excluded.name else accounts.name end,
-        version    = accounts.version
-            + case when accounts.email is distinct from excluded.email
-                       or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
-        updated_at = case when accounts.email is distinct from excluded.email
-                              or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
-    where accounts.deleted_at is null
+-- name: EnsureAccount :one
+-- The account with a confirmed address, created unless one carries it already: for the load test (internal/loadtest),
+-- which signs its members in without the pages of the sign-in. An account whose deletion has begun counts for none.
+insert into accounts (id, email, name, email_confirmed_at)
+values (@id, @email, @name, now())
+on conflict (lower(email)) where deleted_at is null and email <> '' do update
+    set email = accounts.email
 returning id;
 
 -- name: GetAccount :one
@@ -23,7 +15,7 @@ where id = @id;
 
 -- name: GetMailRecipient :one
 -- Where an email to the account would go. An account that is being deleted gets none any more.
-select id, email, locale, keycloak_id
+select id, email, locale
 from accounts
 where id = @id
   and deleted_at is null;
@@ -46,36 +38,13 @@ where id = @id
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
           emoji_skin_tone, notify_sound, color_scheme;
 
--- name: UpdateAccountEmail :exec
--- The copy of the address follows Keycloak. Before, ReleaseEmailOfOthers takes it from another account whose copy
--- still carries it: an address belongs to one account (accounts_email_key).
-update accounts
-set email      = @email,
-    version    = version + 1,
-    updated_at = now()
-where id = @id
-  and email is distinct from @email;
-
--- name: ReleaseEmailOfOthers :exec
--- Keycloak has confirmed the address for the person behind keycloak_id: another account whose copy still carries it,
--- one whose person changed the address at Keycloak or was deleted there, gives it up and carries none until Keycloak
--- tells it its own (specification 5.3). Only while Keycloak runs.
-update accounts
-set email      = '',
-    version    = version + 1,
-    updated_at = now()
-where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
-  and email <> ''
-  and deleted_at is null
-  and keycloak_id <> @keycloak_id;
-
 -- name: AccountExistsWithEmail :one
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
 
 -- name: ListAccountsWithEmail :many
--- The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
--- in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
--- there is one at most, unless the copy of a changed address is not yet up to date.
+-- The accounts an invitation by email is addressed to. The sign-in confirmed the address of each (specification
+-- 5.3); an account whose deletion has begun is left out. An address belongs to one account (accounts_email_key), so
+-- there is one at most.
 select id
 from accounts
 where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
@@ -111,11 +80,11 @@ set deleted_at = now(),
     updated_at = now()
 where id = @id
   and deleted_at is null
-returning keycloak_id;
+returning id;
 
 -- name: GetAccountBeingDeleted :one
 -- The account whose deletion has begun; no row if it no longer exists.
-select keycloak_id, deleted_at
+select deleted_at
 from accounts
 where id = @id;
 

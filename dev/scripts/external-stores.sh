@@ -52,8 +52,6 @@ field postgres MIGRATE_USER nacho-db-migrate username
 field postgres MIGRATE_PASSWORD nacho-db-migrate password
 field postgres APP_USER nacho-db-app username
 field postgres APP_PASSWORD nacho-db-app password
-field postgres KEYCLOAK_USER nacho-db-keycloak username
-field postgres KEYCLOAK_PASSWORD nacho-db-keycloak password
 # The administrator only creates the logins; nobody else uses it.
 openssl rand -hex 24 | tr -d '\n' >"$work/postgres/POSTGRES_PASSWORD"
 secret_from postgres postgres

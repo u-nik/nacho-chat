@@ -72,8 +72,8 @@ spec:
         - name: tls
           secret: { secretName: postgres-tls, defaultMode: 0440 }
 ---
-# The logins and databases of docs/specification.md 7.4, as an administrator creates them on an external server
-# (docs/operations.md), plus the database of the bundled Keycloak.
+# The logins and the database of docs/specification.md 7.4, as an administrator creates them on an external server
+# (docs/operations.md).
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -84,13 +84,10 @@ data:
     set -eu
     psql --variable ON_ERROR_STOP=1 --username "$POSTGRES_USER" --dbname postgres \
       --set migrate_user="$MIGRATE_USER" --set migrate_password="$MIGRATE_PASSWORD" \
-      --set app_user="$APP_USER" --set app_password="$APP_PASSWORD" \
-      --set keycloak_user="$KEYCLOAK_USER" --set keycloak_password="$KEYCLOAK_PASSWORD" <<'SQL'
+      --set app_user="$APP_USER" --set app_password="$APP_PASSWORD" <<'SQL'
     create role :"migrate_user" login password :'migrate_password';
     create role :"app_user" login password :'app_password';
     create database nacho owner :"migrate_user" encoding 'UTF8' template template0;
-    create role :"keycloak_user" login password :'keycloak_password';
-    create database keycloak owner :"keycloak_user" encoding 'UTF8' template template0;
     SQL
 ---
 apiVersion: v1

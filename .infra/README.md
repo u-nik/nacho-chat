@@ -1,8 +1,9 @@
 # Nacho
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform: Spaces with channels, direct messages,
-threads, files, search and notifications, sign-in through Keycloak. This chart runs all of it on Kubernetes, the same
-way for a self-hosted installation, the hosted service and local development.
+threads, files, search and notifications, and a sign-in of its own with passwords, one-time codes and identity
+providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted installation, the
+hosted service and local development.
 
 Source, issues and the full documentation: <https://github.com/u-nik/nacho-chat>. The operations guide
 ([docs/operations.md](https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md)) is the reference for
@@ -10,14 +11,15 @@ everything below.
 
 ## What the chart runs
 
-- `api`, `realtime` and `worker`: the three roles of the server, from one image. `api` also serves the web client.
-- Keycloak with the realm of the installation, applied by keycloak-config-cli.
+- `api`, `realtime` and `worker`: the three roles of the server, from one image. `api` also serves the web client and
+  signs people in.
 - PostgreSQL through CloudNativePG, NATS, object storage (RustFS) and the virus scan (ClamAV).
 - Backup of database and files with a weekly rehearsed restore, NetworkPolicies, and optionally PodMonitors, alert
   rules and a Grafana dashboard.
 
-Each data store and Keycloak can be switched off and replaced by a service outside the chart: an external
-PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
+Each data store can be switched off and replaced by a service outside the chart: an external PostgreSQL, an S3
+service, a NATS or a `clamd`. An identity provider the organization runs, such as its Keycloak, signs people in next
+to the password or in its place (`signIn`).
 
 ## Minimal defaults and the production profile
 
@@ -27,9 +29,9 @@ instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no lim
 the Secrets, they need only the SMTP login; the chart generates the others. The notes after installing name what is
 off.
 
-`values-production.yaml`, which comes with the chart, switches on what production needs: two pods per role and for
-Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sign-in through Traefik and
-the NetworkPolicies. It needs at least four nodes and assumes Traefik; the environment's own values go on top, among
+`values-production.yaml`, which comes with the chart, switches on what production needs: two pods per role, two
+PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sign-in through Traefik and the
+NetworkPolicies. It needs at least four nodes and assumes Traefik; the environment's own values go on top, among
 them the file storage as a distributed setup (`objectStore.replicas`), which is decided at the first installation.
 
 ## Prerequisites
@@ -43,7 +45,7 @@ is always external. Before it installs anything, the
 chart checks that the cluster offers the APIs it needs and names what is missing.
 
 The Secrets with credentials and keys are referenced by name (`secrets`). Those that need nothing but random values,
-such as the session keys and the passwords of the bundled PostgreSQL, Keycloak and storage, a job of the chart creates
+such as the session keys and the passwords of the bundled PostgreSQL and storage, a job of the chart creates
 before every installation and upgrade if they are missing (`secrets.generate`); it never changes one that exists. The
 others exist before the installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of
 every external service. All of them can come from External Secrets instead (`externalSecrets`). The values exist only in
@@ -68,8 +70,8 @@ helm test nacho --namespace nacho
 
 With ArgoCD, the Application names `values-production.yaml` under `valueFiles`, before the environment's values.
 
-`helm test` asks `api` whether it is ready and Keycloak for the realm under the address the application signs in
-with, through the routing. ArgoCD skips the test pod; the operations guide shows how to start it by hand there.
+`helm test` asks `api` whether it is ready, which it is once it reaches its database. ArgoCD skips the test pod; the
+operations guide shows how to start it by hand there.
 
 ## Values
 
@@ -85,7 +87,7 @@ environment over the profile is in
 | Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound` |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |
 | Data stores | `postgres`, `objectStore`, `nats` / `externalNats`, `clamav`, each with its way outside the chart |
-| Keycloak | `keycloak`, bundled or an existing one (`keycloak.enabled=false`) |
+| Sign-in | `signIn`: the password, Google, Microsoft and further identity providers over OpenID Connect; `platformAdmins` |
 | Backup | `backup`, including an encrypted copy outside the cluster |
 | Secrets | `secrets`, `externalSecrets` |
 | Observability | `observability` |
@@ -95,11 +97,10 @@ environment over the profile is in
 
 - For every pod: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels`,
   `imagePullSecrets`, `serviceAccount`; `commonLabels` on every resource.
-- Per component (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`, `backup.store`, `postgres`): the
-  same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
-- `api`, `realtime`, `worker` and `keycloak` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`,
-  `extraVolumeMounts`, `extraContainers` and `extraInitContainers`; `api`, `realtime` and `keycloak`
-  `serviceAnnotations`.
+- Per component (`api`, `realtime`, `worker`, `clamav`, `objectStore`, `backup.store`, `postgres`): the same pod
+  settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
+- `api`, `realtime` and `worker` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`, `extraVolumeMounts`,
+  `extraContainers` and `extraInitContainers`; `api` and `realtime` `serviceAnnotations`.
 - `extraObjects`: further manifests, for example cert-manager certificates, rendered with the chart's names.
 - `imageRegistry` for a mirror, a `digest` per image, `extraCA` for additional certificate authorities.
 

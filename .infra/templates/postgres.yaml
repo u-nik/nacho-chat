@@ -1,9 +1,8 @@
 {{- if .Values.postgres.enabled }}
 {{- /*
-PostgreSQL for everything persistent (CloudNativePG). Three logins, separated by task:
+PostgreSQL for everything persistent (CloudNativePG). Two logins, separated by task:
   nacho_migrate  owner of the database nacho; changes the schema, only in the init container
   nacho_app      login of the three roles; cannot bypass row-level security
-  keycloak       owner of the database keycloak, only with the bundled Keycloak
 Continuous backup and rehearsed restore: templates/backup.yaml (docs/specification.md 7.4).
 */}}
 {{- $fullname := include "nacho.fullname" . }}
@@ -87,25 +86,4 @@ spec:
         login: true
         passwordSecret:
           name: {{ $secrets.dbApp | quote }}
-      {{- if .Values.keycloak.enabled }}
-      - name: keycloak
-        ensure: present
-        login: true
-        passwordSecret:
-          name: {{ $secrets.dbKeycloak | quote }}
-      {{- end }}
-{{- if .Values.keycloak.enabled }}
----
-apiVersion: postgresql.cnpg.io/v1
-kind: Database
-metadata:
-  name: {{ $fullname }}-keycloak
-  labels:
-    {{- include "nacho.labels" . | nindent 4 }}
-spec:
-  cluster:
-    name: {{ $fullname }}-postgres
-  name: keycloak
-  owner: keycloak
-{{- end }}
 {{- end }}

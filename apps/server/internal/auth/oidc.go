@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -31,46 +30,32 @@ type Tokens struct {
 	Subject       string
 	Email         string
 	EmailVerified bool
-	// Name is what Keycloak knows as the name of the person: set after a sign-in through Google or
-	// Microsoft, empty for somebody who registered with an e-mail address.
+	// Name is what the provider knows as the name of the person; it may be empty.
 	Name string
-	// IdentityProvider is the alias of the provider Keycloak handed the sign-in to; empty for a sign-in
-	// with a password.
-	IdentityProvider string
-	// SessionID names the session at Keycloak (claim sid). Keycloak refers to it when it ends the session.
-	SessionID string
-	// PlatformAdmin says whether the person has the realm role PlatformAdminRole. It is nil when the answer
-	// carried no ID token: then it says nothing about the role.
-	PlatformAdmin *bool
+	// SessionID names the session at the provider (claim sid), which it refers to when it ends the session.
+	SessionID     string
 	RefreshToken  string
 	AccessExpiry  time.Time
 	RefreshExpiry time.Time
 }
 
-// PlatformAdminRole is the realm role of platform admins (docs/specification.md 5.4). The realm puts it, and
-// no other realm role, into the ID token of the application as the claim nacho_roles, a list that is missing
-// for whoever has no such role (.infra/templates/keycloak-realm.yaml).
-const PlatformAdminRole = "platform-admin"
-
-// AuthRequest is one sign-in on its way to Keycloak.
+// AuthRequest is one sign-in on its way to the identity provider.
 type AuthRequest struct {
 	State    string
 	Nonce    string
 	Verifier string
-	// Register opens the registration form instead of the sign-in form.
-	Register bool
 	// LoginHint presets the e-mail address of the form.
 	LoginHint string
 }
 
-// LogoutToken is what Keycloak says when it ends sessions on its own: the session, or without one every
+// LogoutToken is what an identity provider says when it ends sessions on its own: the session, or without one every
 // session of the person.
 type LogoutToken struct {
 	Subject   string
 	SessionID string
 }
 
-// IdentityProvider is the part of Keycloak the application talks to.
+// IdentityProvider is the part of an identity provider of the built-in sign-in the application talks to.
 type IdentityProvider interface {
 	// AuthCodeURL returns where to send the browser.
 	AuthCodeURL(ctx context.Context, request AuthRequest) (string, error)
@@ -79,13 +64,8 @@ type IdentityProvider interface {
 	Refresh(ctx context.Context, refreshToken string) (Tokens, error)
 	// Logout ends the session at the provider. A session that is over already is not an error.
 	Logout(ctx context.Context, refreshToken string) error
-	// VerifyLogoutToken checks a logout token as Keycloak sends it over the back channel.
+	// VerifyLogoutToken checks a logout token as the provider sends it over the back channel.
 	VerifyLogoutToken(ctx context.Context, raw string) (LogoutToken, error)
-}
-
-// AccountConsoleURL returns where Keycloak lets people of the realm behind issuer manage their sign-in.
-func AccountConsoleURL(issuer string) string {
-	return strings.TrimRight(issuer, "/") + "/account"
 }
 
 // fallbackSessionLifetime applies when the provider does not say how long a refresh token lives.
@@ -98,9 +78,7 @@ type OIDC struct {
 	redirectURL  string
 	httpClient   *http.Client
 	now          func() time.Time
-	// provider is set for a provider of the built-in sign-in (NewProviderOIDC), unset for Keycloak.
-	isProvider bool
-	options    ProviderOptions
+	options      ProviderOptions
 
 	provider  atomic.Pointer[oidcProvider]
 	discovery singleflight.Group
@@ -112,18 +90,7 @@ type oidcProvider struct {
 	endSession string
 }
 
-func NewOIDC(issuer, clientID, clientSecret, redirectURL string) *OIDC {
-	return &OIDC{
-		issuer:       issuer,
-		clientID:     clientID,
-		clientSecret: clientSecret,
-		redirectURL:  redirectURL,
-		httpClient:   &http.Client{Timeout: 10 * time.Second},
-		now:          time.Now,
-	}
-}
-
-// ProviderOptions is what sets a provider of the built-in sign-in apart from Keycloak (docs/specification.md 5.3).
+// ProviderOptions is what sets one provider of the built-in sign-in apart from another (docs/specification.md 5.3).
 type ProviderOptions struct {
 	// FollowSession: the session keeps the provider's refresh token and ends with the provider's session. Only then
 	// does the provider need an end-session endpoint and a refresh token in every answer.
@@ -136,15 +103,20 @@ type ProviderOptions struct {
 // NewProviderOIDC speaks OpenID Connect to a provider of the built-in sign-in. Its claims make nobody a platform
 // admin: the list of the installation does that.
 func NewProviderOIDC(issuer, clientID, clientSecret, redirectURL string, options ProviderOptions) *OIDC {
-	o := NewOIDC(issuer, clientID, clientSecret, redirectURL)
-	o.isProvider = true
-	o.options = options
-	return o
+	return &OIDC{
+		issuer:       issuer,
+		clientID:     clientID,
+		clientSecret: clientSecret,
+		redirectURL:  redirectURL,
+		httpClient:   &http.Client{Timeout: 10 * time.Second},
+		now:          time.Now,
+		options:      options,
+	}
 }
 
-// followsSession reports whether the session follows the provider: Keycloak's always does.
+// followsSession reports whether the session follows the provider.
 func (o *OIDC) followsSession() bool {
-	return !o.isProvider || o.options.FollowSession
+	return o.options.FollowSession
 }
 
 // microsoftIssuer is the issuer of a token of Microsoft's tenant tid.
@@ -162,8 +134,8 @@ func microsoftTenant(issuer string) string {
 	return segments[len(segments)-2]
 }
 
-// load discovers the provider on first use and keeps it. The role starts without Keycloak; sign-in works
-// as soon as Keycloak answers. Callers that arrive together share one discovery, and each waits no longer
+// load discovers the provider on first use and keeps it. The role starts without the provider; sign-in through it
+// works as soon as it answers. Callers that arrive together share one discovery, and each waits no longer
 // than its own ctx allows.
 func (o *OIDC) load(ctx context.Context) (*oidcProvider, error) {
 	if provider := o.provider.Load(); provider != nil {
@@ -236,9 +208,6 @@ func (o *OIDC) AuthCodeURL(ctx context.Context, request AuthRequest) (string, er
 		return "", err
 	}
 	options := []oauth2.AuthCodeOption{oidc.Nonce(request.Nonce), oauth2.S256ChallengeOption(request.Verifier)}
-	if request.Register {
-		options = append(options, oauth2.SetAuthURLParam("prompt", "create"))
-	}
 	if request.LoginHint != "" {
 		options = append(options, oauth2.SetAuthURLParam("login_hint", request.LoginHint))
 	}
@@ -315,11 +284,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 		EmailVerified bool   `json:"email_verified"`
 		Name          string `json:"name"`
 		Tenant        string `json:"tid"`
-		// A mapper of the client copies the provider of the session into this claim
-		// (.infra/templates/keycloak-realm.yaml).
-		IdentityProvider string   `json:"idp"`
-		SessionID        string   `json:"sid"`
-		Roles            []string `json:"nacho_roles"`
+		SessionID     string `json:"sid"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		return Tokens{}, fmt.Errorf("read id token claims: %w", err)
@@ -337,14 +302,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 	tokens.EmailVerified = claims.EmailVerified
 	tokens.Name = claims.Name
 	tokens.SessionID = claims.SessionID
-	if o.isProvider {
-		// The provider's own sign-in, not one brokered through Keycloak; and only the installation's list makes
-		// platform admins.
-		return tokens, nil
-	}
-	tokens.IdentityProvider = claims.IdentityProvider
-	platformAdmin := slices.Contains(claims.Roles, PlatformAdminRole)
-	tokens.PlatformAdmin = &platformAdmin
+	// Nothing a provider claims makes a platform admin: the installation's list does.
 	return tokens, nil
 }
 
@@ -352,7 +310,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 // Connect Back-Channel Logout 1.0, 2.4).
 const backchannelLogoutEvent = "http://schemas.openid.net/event/backchannel-logout"
 
-// VerifyLogoutToken accepts a token only if Keycloak signed it for this client and it is a logout token:
+// VerifyLogoutToken accepts a token only if the provider signed it for this client and it is a logout token:
 // an ID token, which is signed the same way, must not end sessions, and a logout token must not sign in.
 func (o *OIDC) VerifyLogoutToken(ctx context.Context, raw string) (LogoutToken, error) {
 	provider, err := o.load(ctx)
@@ -383,7 +341,7 @@ func (o *OIDC) VerifyLogoutToken(ctx context.Context, raw string) (LogoutToken, 
 	return LogoutToken{Subject: token.Subject, SessionID: claims.SessionID}, nil
 }
 
-// Logout ends the session at Keycloak over the back channel, so that the next sign-in asks for the
+// Logout ends the session at the provider over the back channel, so that the next sign-in there asks for the
 // password again.
 func (o *OIDC) Logout(ctx context.Context, refreshToken string) error {
 	provider, err := o.load(ctx)
@@ -418,11 +376,11 @@ func (o *OIDC) Logout(ctx context.Context, refreshToken string) error {
 	// The body is read only for its error code; one that cannot be read counts as unknown.
 	_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&answer)
 	if response.StatusCode == http.StatusBadRequest && answer.Error == "invalid_grant" {
-		// Keycloak no longer knows the refresh token: that session is over already.
+		// The provider no longer knows the refresh token: that session is over already.
 		return nil
 	}
-	if o.isProvider && response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
-		// A provider that takes no sign-out over the back channel, as Keycloak does: trying again changes nothing.
+	if response.StatusCode >= 400 && response.StatusCode < 500 && response.StatusCode != http.StatusTooManyRequests {
+		// A provider that takes no sign-out over the back channel: trying again changes nothing.
 		slog.WarnContext(ctx, "provider refuses the sign-out over the back channel", "status", response.StatusCode)
 		return nil
 	}

@@ -188,31 +188,24 @@ func runAPI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// Without Keycloak the installation signs people in itself (docs/specification.md 5.3).
-	var idp auth.IdentityProvider
-	accountConsole := ""
-	if !cfg.OIDC.BuiltIn() {
-		idp = auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, public.Absolute(auth.CallbackPath))
-		accountConsole = auth.AccountConsoleURL(cfg.OIDC.IssuerURL)
-	}
-	// The identity providers of the built-in sign-in (docs/specification.md 5.3); none with Keycloak.
+	// The installation signs people in itself, with passwords and through identity providers (docs/specification.md
+	// 5.3).
 	providers := signInProviders(cfg.SignIn, public)
-	sessions := auth.NewManager(pool, idp, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins).WithProviders(providers)
-	var builtIn *auth.BuiltIn
-	if cfg.OIDC.BuiltIn() {
-		builtIn, err = builtInSignIn(pool, sessions, box, jobs, cfg)
-		if err != nil {
-			return err
-		}
-		builtIn.WithProviders(providers, cfg.SignIn.Password)
+	sessions := auth.NewManager(pool, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins).WithProviders(providers)
+	builtIn, err := builtInSignIn(pool, sessions, box, jobs, cfg)
+	if err != nil {
+		return err
 	}
+	builtIn.WithProviders(providers, cfg.SignIn.Password)
+	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
+	registry.MustRegister(builtIn)
 	store := objectStore(cfg.ObjectStore)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, accountConsole, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
-		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations, Captcha: builtIn != nil && builtIn.Captcha() != nil,
+	site, err := web.NewSite(cfg.WebDir, public, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
+		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations, Captcha: builtIn.Captcha() != nil,
 		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
 	}, assets)
 	if err != nil {
@@ -233,7 +226,7 @@ func runAPI(ctx context.Context) error {
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
 	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
 	// guard checks their addresses also where the installation switched the calls off.
-	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
+	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL)
 	registry.MustRegister(calls)
 	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
 	// What a request changes in a conversation queues the calls of the event subscriptions of the bots there, in its
@@ -256,7 +249,7 @@ func runAPI(ctx context.Context) error {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	}
-	signIn := auth.NewHandlers(sessions, idp, box, public, invited, cfg.Installation.Registration).WithProviders(providers, builtIn)
+	signIn := auth.NewHandlers(sessions, box, public, invited, cfg.Installation.Registration).WithProviders(providers, builtIn)
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
@@ -282,22 +275,15 @@ func runAPI(ctx context.Context) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	// Keycloak, and providers the sessions follow, report ended sessions from inside the cluster; the routes are not
-	// on the public port.
+	// Providers the sessions follow report ended sessions from inside the cluster; the route is not on the public port.
 	var internalRoutes []ops.Route
-	if idp != nil {
-		internalRoutes = append(internalRoutes, ops.Route{
-			Pattern: "POST " + auth.BackchannelLogoutPath,
-			Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
-		})
-	}
 	if len(providers.List()) > 0 {
 		internalRoutes = append(internalRoutes, ops.Route{
 			Pattern: "POST " + auth.ProviderBackchannelLogoutPath + "{provider}",
 			Handler: httpx.Wrap(signIn.ProviderBackchannelLogout(), metrics, onPanic),
 		})
 	}
-	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin(), "builtInSignIn", builtIn != nil)
+	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
 	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
 	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, internalRoutes...))
 }
@@ -406,14 +392,6 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	defer nats.Close()
-	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI. Without
-	// Keycloak there is nothing to end there, and no admin API to delete users at or ask for addresses.
-	var idp auth.IdentityProvider
-	var directory auth.Directory
-	if !cfg.OIDC.BuiltIn() {
-		idp = auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
-		directory = auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret)
-	}
 	public := urls.New(cfg.PublicURL)
 	providers := signInProviders(cfg.SignIn, nil)
 	pusher, err := pushSender(cfg.Push, public)
@@ -439,7 +417,7 @@ func runWorker(ctx context.Context) error {
 	var previews chat.Fetcher
 	var integrations spaces.EventCaller
 	if cfg.LinkPreviews || cfg.OutboundIntegrations {
-		caller := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL, cfg.OIDC.IssuerURL)
+		caller := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL)
 		registry.MustRegister(caller)
 		if cfg.LinkPreviews {
 			previews = caller
@@ -455,15 +433,14 @@ func runWorker(ctx context.Context) error {
 		slog.Info("outbound integrations switched off")
 	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
-		IdentityProvider: idp,
-		Directory:        directory,
-		Providers:        providers,
-		Box:              box,
-		Public:           public,
-		Events:           events.NewPublisher(nats, registry),
-		Store:            store,
-		Marks:            store,
-		WebAssets:        store,
+
+		Providers: providers,
+		Box:       box,
+		Public:    public,
+		Events:    events.NewPublisher(nats, registry),
+		Store:     store,
+		Marks:     store,
+		WebAssets: store,
 		// Who is at a browser decides whether a push or an e-mail goes out; worker only reads it.
 		Presence:     realtime.NewPresenceReader(events.OpenPresenceStore(nats), registry),
 		Push:         pusher,
@@ -500,13 +477,9 @@ func runWorker(ctx context.Context) error {
 
 // outboundClient is how a role calls addresses from users: worker the pages of links and the event subscriptions of
 // a Space, api the custom commands of a Space and the challenges of its subscriptions. The installation itself is
-// never one of them: neither the application nor its object storage nor its Keycloak (docs/specification.md 3.10,
-// 3.20, 3.26).
-func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL, issuerURL string) *outbound.Client {
+// never one of them: neither the application nor its object storage (docs/specification.md 3.10, 3.20, 3.26).
+func outboundClient(cfg config.Outbound, publicURL, filesURL *url.URL) *outbound.Client {
 	own := []string{publicURL.Hostname(), filesURL.Hostname()}
-	if issuer, err := url.Parse(issuerURL); err == nil && issuer.Hostname() != "" {
-		own = append(own, issuer.Hostname())
-	}
 	return outbound.New(outbound.Config{
 		AllowHosts:    cfg.AllowHosts,
 		DenyHosts:     append(slices.Clone(cfg.DenyHosts), own...),

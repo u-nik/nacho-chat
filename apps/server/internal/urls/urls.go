@@ -58,7 +58,7 @@ func (p *Public) Owns(host string) bool {
 	return host == own || strings.HasSuffix(host, "."+own)
 }
 
-// Absolute turns a path of the application into a full URL, for redirects to and from Keycloak and later
+// Absolute turns a path of the application into a full URL, for redirects to and from identity providers and
 // for links in e-mails.
 func (p *Public) Absolute(path string) string {
 	return p.Origin() + path

@@ -16,7 +16,7 @@ import (
 )
 
 // accountUsage is what `nacho account` takes. It runs in a pod of api, with its configuration
-// (`kubectl exec deploy/<release>-api -c api -- /app/nacho account …`), and names the account in its output by its ID.
+// (`kubectl exec deploy/<prefix>-api -c api -- /app/nacho account …`), and names the account in its output by its ID.
 const accountUsage = `usage: nacho account create <address>                create an account that gets a link to set its password
        nacho account remove-second-factor <address>  remove the one-time codes and recovery codes of an account
        nacho account end-sessions <address>          end every session of an account`
@@ -90,9 +90,6 @@ func accountTools(ctx context.Context) (*auth.BuiltIn, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	if !cfg.OIDC.BuiltIn() {
-		return nil, nil, errors.New("this installation signs people in at Keycloak; manage accounts there")
-	}
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-account")
 	if err != nil {
 		return nil, nil, err
@@ -116,7 +113,7 @@ func accountTools(ctx context.Context) (*auth.BuiltIn, func(), error) {
 		closeAll()
 		return nil, nil, err
 	}
-	sessions := auth.NewManager(pool, nil, box, nats, jobs)
+	sessions := auth.NewManager(pool, box, nats, jobs)
 	passwords, err := auth.NewPasswords(auth.DefaultPasswordParams)
 	if err != nil {
 		closeAll()

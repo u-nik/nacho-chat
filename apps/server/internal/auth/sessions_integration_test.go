@@ -18,18 +18,23 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
+// fixture signs people in through a provider that the sessions follow, as a company's Keycloak does: trusted, for
+// every address. idp stands in for it.
 type fixture struct {
-	db      *testenv.DB
-	idp     *authtest.IdentityProvider
-	manager *auth.Manager
-	ended   *nats.Subscription
-	jobs    auth.Jobs
-	conn    *nats.Conn
+	db       *testenv.DB
+	idp      *authtest.IdentityProvider
+	provider *auth.Provider
+	manager  *auth.Manager
+	signIn   *auth.BuiltIn
+	ended    *nats.Subscription
+	jobs     auth.Jobs
+	conn     *nats.Conn
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -49,7 +54,26 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	idp := &authtest.IdentityProvider{}
-	return &fixture{db: database, idp: idp, manager: auth.NewManager(database.Pool, idp, box, conn, jobs), ended: ended, jobs: jobs, conn: conn}
+	provider := &auth.Provider{ID: "company", Name: "Company", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: idp}
+	providers := auth.NewProviders([]*auth.Provider{provider})
+	manager := auth.NewManager(database.Pool, box, conn, jobs).WithProviders(providers)
+	passwords, err := auth.NewPasswords(testParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signIn := auth.NewBuiltIn(database.Pool, manager, passwords, nil, box, jobs, installation.Registration{}).WithProviders(providers, true)
+	return &fixture{db: database, idp: idp, provider: provider, manager: manager, signIn: signIn, ended: ended, jobs: jobs, conn: conn}
+}
+
+// startToken signs in through the provider with its answer tokens, as its callback does, and returns the token of the
+// session.
+func (f *fixture) startToken(t *testing.T, tokens auth.Tokens) string {
+	t.Helper()
+	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "en")
+	if err != nil || result.SessionToken == "" {
+		t.Fatalf("SignInThrough: %+v, %v", result, err)
+	}
+	return result.SessionToken
 }
 
 // queuedLogouts counts the jobs that end a session at the provider.
@@ -79,10 +103,7 @@ func expired(subject, email, refreshToken string) auth.Tokens {
 
 func (f *fixture) start(t *testing.T, tokens auth.Tokens) (string, auth.Identity) {
 	t.Helper()
-	token, err := f.manager.Start(context.Background(), tokens)
-	if err != nil {
-		t.Fatalf("Start: %v", err)
-	}
+	token := f.startToken(t, tokens)
 	identity, err := f.manager.Lookup(context.Background(), requestWith(token))
 	if err != nil {
 		t.Fatalf("Lookup of a new session: %v", err)
@@ -160,7 +181,7 @@ func TestStartCreatesAccountOnceAndASessionPerSignIn(t *testing.T) {
 	}
 }
 
-// A copy of the database must hold nothing a browser or Keycloak would accept.
+// A copy of the database must hold nothing a browser or a provider would accept.
 func TestDatabaseHoldsNeitherCookieNorRefreshTokenInTheClear(t *testing.T) {
 	f := newFixture(t)
 	token, identity := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-token-in-the-clear"))
@@ -200,10 +221,7 @@ func TestSessionEndsWithItsRefreshToken(t *testing.T) {
 	f := newFixture(t)
 	tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh")
 	tokens.RefreshExpiry = time.Now().Add(-time.Minute)
-	token, err := f.manager.Start(context.Background(), tokens)
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := f.startToken(t, tokens)
 	if _, err := f.manager.Authenticate(context.Background(), requestWith(token)); !errors.Is(err, auth.ErrNoSession) {
 		t.Fatalf("err = %v, want ErrNoSession for a session past its end", err)
 	}
@@ -224,10 +242,10 @@ func TestAuthenticateRenewsExpiredTokenAndFollowsTheAddress(t *testing.T) {
 		t.Fatalf("refresh tokens presented = %v", refreshed)
 	}
 	if email := f.email(t, identity.AccountID); email != "ada@new.example" {
-		t.Errorf("e-mail address after renewal = %q, want the one Keycloak reports", email)
+		t.Errorf("e-mail address after renewal = %q, want the one the provider reports", email)
 	}
 
-	// The renewed token is valid for minutes: the next request must not ask Keycloak again.
+	// The renewed token is valid for minutes: the next request must not ask the provider again.
 	if _, err := f.manager.Authenticate(context.Background(), requestWith(token)); err != nil {
 		t.Fatal(err)
 	}
@@ -235,83 +253,6 @@ func TestAuthenticateRenewsExpiredTokenAndFollowsTheAddress(t *testing.T) {
 		t.Errorf("%d renewals, want 1", n)
 	}
 	f.expectNotEnded(t, identity.SessionID)
-}
-
-// platformAdmin reads the flag of a session from the database, as the next request finds it.
-func (f *fixture) platformAdmin(t *testing.T, sessionID uuid.UUID) bool {
-	t.Helper()
-	var admin bool
-	if err := f.db.Pool.QueryRow(context.Background(), "select platform_admin from sessions where id = $1", sessionID).Scan(&admin); err != nil {
-		t.Fatal(err)
-	}
-	return admin
-}
-
-// The session takes from the ID token of the sign-in whether the person is a platform admin.
-func TestStartNotesWhetherThePersonIsAPlatformAdmin(t *testing.T) {
-	f := newFixture(t)
-	admin := authtest.Tokens("kc-root", "root@example.com", "refresh-root")
-	yes := true
-	admin.PlatformAdmin = &yes
-
-	_, root := f.start(t, admin)
-	_, ada := f.start(t, authtest.Tokens("kc-ada", "ada@example.com", "refresh-ada"))
-	// A stand-in that leaves the role out entirely signs in nobody as a platform admin.
-	unknown := authtest.Tokens("kc-bob", "bob@example.com", "refresh-bob")
-	unknown.PlatformAdmin = nil
-	_, bob := f.start(t, unknown)
-
-	if !root.PlatformAdmin || !f.platformAdmin(t, root.SessionID) {
-		t.Errorf("session of a platform admin: identity %t, stored %t", root.PlatformAdmin, f.platformAdmin(t, root.SessionID))
-	}
-	for name, identity := range map[string]auth.Identity{"ada": ada, "bob": bob} {
-		if identity.PlatformAdmin || f.platformAdmin(t, identity.SessionID) {
-			t.Errorf("session of %s counts as a platform admin's", name)
-		}
-	}
-}
-
-// Every renewal that carries an ID token says anew whether the person is a platform admin, and the request
-// that renews already goes by it. One without an ID token says nothing, and the session keeps what it knew.
-func TestRenewalFollowsThePlatformAdminRole(t *testing.T) {
-	f := newFixture(t)
-	yes, no := true, false
-	signIn := expired("kc-root", "root@example.com", "refresh-1")
-	signIn.PlatformAdmin = &yes
-	token, identity := f.start(t, signIn)
-
-	for i, step := range []struct {
-		name   string
-		answer *bool
-		want   bool
-	}{
-		{"without an ID token", nil, true},
-		{"role taken away", &no, false},
-		{"without an ID token again", nil, false},
-		{"role given again", &yes, true},
-	} {
-		f.idp.OnRefresh = func(refreshToken string) (auth.Tokens, error) {
-			tokens := expired("kc-root", "root@example.com", refreshToken+"+")
-			tokens.PlatformAdmin = step.answer
-			return tokens, nil
-		}
-		got, err := f.manager.Authenticate(context.Background(), requestWith(token))
-		if err != nil {
-			t.Fatalf("%s: %v", step.name, err)
-		}
-		if n := len(f.idp.Refreshed()); n != i+1 {
-			t.Fatalf("%s: %d renewals, want %d", step.name, n, i+1)
-		}
-		if got.SessionID != identity.SessionID || got.PlatformAdmin != step.want {
-			t.Errorf("%s: identity %+v, want platform admin %t", step.name, got, step.want)
-		}
-		if stored := f.platformAdmin(t, identity.SessionID); stored != step.want {
-			t.Errorf("%s: stored %t, want %t", step.name, stored, step.want)
-		}
-		if looked, err := f.manager.Lookup(context.Background(), requestWith(token)); err != nil || looked.PlatformAdmin != step.want {
-			t.Errorf("%s: Lookup = %+v, %v", step.name, looked, err)
-		}
-	}
 }
 
 func TestRenewalIgnoresUnverifiedAddress(t *testing.T) {
@@ -345,7 +286,7 @@ func TestSessionEndsWhenTheProviderRefusesTheRefreshToken(t *testing.T) {
 	}
 }
 
-// A Keycloak outage must not sign everybody out.
+// An outage of the provider must not sign everybody out.
 func TestSessionSurvivesAnUnreachableProvider(t *testing.T) {
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
@@ -363,7 +304,7 @@ func TestSessionSurvivesAnUnreachableProvider(t *testing.T) {
 	f.expectNotEnded(t, identity.SessionID)
 }
 
-// Keycloak accepts the connection and never answers: the renewal gives up, and the time it spent waiting
+// The provider accepts the connection and never answers: the renewal gives up, and the time it spent waiting
 // must not be missing when the session is told to try again later.
 func TestSessionSurvivesAProviderThatDoesNotAnswer(t *testing.T) {
 	f := newFixture(t)

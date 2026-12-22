@@ -2,7 +2,7 @@
 # ("chore(main): release X.Y.Z") up to date: the next version from the Conventional Commits since the last release, the
 # changelog in docs/changelog.md and the version in .infra/Chart.yaml (.github/release-please-config.json). Merging it
 # is the decision to release: release-please then creates the tag vX.Y.Z and a draft release with the changelog, and
-# the tag starts release.yml, which publishes images, chart and JARs and attaches them to that draft.
+# the tag starts release.yml, which publishes the image and the chart and attaches the chart to that draft.
 #
 # release-please works with a token of the GitHub App in RELEASE_APP_CLIENT_ID and RELEASE_APP_PRIVATE_KEY (README,
 # "Release"): what GITHUB_TOKEN creates starts no workflow, neither CI on the release pull request nor release.yml on

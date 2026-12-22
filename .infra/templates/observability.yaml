@@ -6,7 +6,7 @@ name the resources nacho-…; for another prefix the chart puts that one in.
 {{- $fullname := include "nacho.fullname" . }}
 {{- $o := .Values.observability }}
 {{- if $o.podMonitors }}
-# The three roles and the bundled Keycloak. The label component names the role; the alert rules need it on `up`.
+# The three roles. The label component names the role; the alert rules need it on `up`.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -24,16 +24,13 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: [api, realtime, worker{{ if .Values.keycloak.enabled }}, keycloak{{ end }}]
+        values: [api, realtime, worker]
   podMetricsEndpoints:
-    {{- /* A pod without the port yields no target: api, realtime and worker have internal, Keycloak has management. */}}
-    {{- range $port := list "internal" "management" }}
-    - port: {{ $port }}
+    - port: internal
       path: /metrics
       relabelings:
         - sourceLabels: [__meta_kubernetes_pod_label_app_kubernetes_io_component]
           targetLabel: component
-    {{- end }}
 {{- if .Values.postgres.enabled }}
 ---
 # The PostgreSQL instances with the metrics of CloudNativePG and of the Barman Cloud plugin. The throwaway copy

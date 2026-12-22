@@ -64,7 +64,7 @@ func (h *Handlers) registerProviders(mux *http.ServeMux) {
 }
 
 func (h *Handlers) provider(r *http.Request) (*Provider, bool) {
-	if h.idp != nil || h.builtIn == nil {
+	if h.builtIn == nil {
 		return nil, false
 	}
 	return h.providers.Get(r.PathValue("provider"))

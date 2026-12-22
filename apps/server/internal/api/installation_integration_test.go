@@ -4,27 +4,28 @@ package api_test
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
-// platformAdmin signs somebody in whom Keycloak names a platform admin.
+// platformAdmin signs somebody in whose address the installation names a platform admin: the settings of the app
+// list <name>@example.com in PlatformAdmins (docs/specification.md 5.3).
 func (a *app) platformAdmin(t *testing.T, name string) *person {
 	t.Helper()
-	p := &person{name: name, email: name + "@example.com", client: a.browser(t)}
-	tokens := authtest.Tokens("kc-"+name, p.email, "refresh-"+name)
-	tokens.Name = strings.ToUpper(name[:1]) + name[1:]
-	admin := true
-	tokens.PlatformAdmin = &admin
-	a.directory.SetUser(tokens.Subject, auth.DirectoryUser{Email: p.email, EmailVerified: true})
-	a.signInWith(t, p.client, tokens)
-	p.id = into[openapi.Account](t, a.call(t, p, http.MethodGet, "/api/v1/account", nil), http.StatusOK).Id
-	return p
+	if !a.installation.PlatformAdmins.Includes(name + "@example.com") {
+		t.Fatalf("the settings of the app do not name %s@example.com a platform admin", name)
+	}
+	return a.person(t, name)
+}
+
+// rootIsPlatformAdmin are the settings of an installation in which root@example.com is the platform admin.
+func rootIsPlatformAdmin(settings installation.Settings) installation.Settings {
+	settings.PlatformAdmins = installation.PlatformAdmins{"root@example.com"}
+	return settings
 }
 
 // mayCreateSpaces reads canCreateSpaces from every answer that carries the profile and fails unless all agree.
@@ -51,7 +52,10 @@ func (a *app) mayCreateSpaces(t *testing.T, who *person) bool {
 
 // By default every account creates spaces, a platform admin as well.
 func TestEveryAccountCreatesSpacesByDefault(t *testing.T) {
-	a := newApp(t)
+	a := newAppWith(t, rootIsPlatformAdmin(installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	}))
 	ada, root := a.person(t, "ada"), a.platformAdmin(t, "root")
 	for _, who := range []*person{ada, root} {
 		if !a.mayCreateSpaces(t, who) {
@@ -67,10 +71,10 @@ func TestEveryAccountCreatesSpacesByDefault(t *testing.T) {
 // hears so from the profile beforehand and gets forbidden if they try anyway; who they are in other spaces does
 // not matter.
 func TestOnlyPlatformAdminsCreateSpacesWhereTheInstallationSaysSo(t *testing.T) {
-	a := newAppWith(t, installation.Settings{
+	a := newAppWith(t, rootIsPlatformAdmin(installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationPlatformAdmins,
-	})
+	}))
 	ada, root := a.person(t, "ada"), a.platformAdmin(t, "root")
 
 	if a.mayCreateSpaces(t, ada) {
@@ -100,56 +104,8 @@ func TestOnlyPlatformAdminsCreateSpacesWhereTheInstallationSaysSo(t *testing.T) 
 	}
 }
 
-// Keycloak names a platform admin in the ID token of every renewal that carries one. A role taken away counts
-// from the renewal on, without signing in again; a renewal without an ID token changes nothing.
-func TestThePlatformAdminRoleFollowsTheRenewal(t *testing.T) {
-	a := newAppWith(t, installation.Settings{SpaceCreation: installation.SpaceCreationPlatformAdmins})
-	root := a.platformAdmin(t, "root")
-	renew := func(platformAdmin *bool) {
-		t.Helper()
-		a.idp.SetOnRefresh(func(refreshToken string) (auth.Tokens, error) {
-			tokens := authtest.Tokens("kc-root", root.email, refreshToken)
-			tokens.PlatformAdmin = platformAdmin
-			return tokens, nil
-		})
-		a.sql(t, "update sessions set token_expires_at = now() - interval '1 second' where account_id = $1", root.id)
-	}
-	create := func(slug string) answer {
-		t.Helper()
-		return a.call(t, root, http.MethodPost, "/api/v1/spaces", object{"name": "Space", "slug": slug})
-	}
-
-	// Without an ID token the renewal says nothing about the role.
-	renew(nil)
-	if got := create("first"); got.status != http.StatusCreated {
-		t.Fatalf("after a renewal without an ID token: status %d, body %q", got.status, got.body)
-	}
-	if len(a.idp.Refreshed()) != 1 {
-		t.Fatalf("%d renewals, want 1", len(a.idp.Refreshed()))
-	}
-
-	// The request that renews already goes by the new answer.
-	taken := false
-	renew(&taken)
-	if got := create("second"); !got.failed(t, http.StatusForbidden, "forbidden") {
-		t.Fatalf("after the role was taken away: status %d, body %q", got.status, got.body)
-	}
-	if a.mayCreateSpaces(t, root) {
-		t.Error("the profile still says root may create spaces")
-	}
-
-	given := true
-	renew(&given)
-	if !a.mayCreateSpaces(t, root) {
-		t.Error("the profile does not say root may create spaces again")
-	}
-	if got := create("third"); got.status != http.StatusCreated {
-		t.Errorf("with the role again: status %d, body %q", got.status, got.body)
-	}
-}
-
-// Where only some addresses or nobody may register, the sign-in does not open a registration that Keycloak
-// would refuse, and the e-mail of an invitation does not promise one.
+// Where only some addresses or nobody may register, the sign-in does not lead to a registration that would refuse,
+// and the e-mail of an invitation does not promise one.
 func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 	accountSentences := []string{
 		"If you do not have an account yet, you create one in the same step.",
@@ -182,11 +138,11 @@ func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 			begin := func(path string) (hint string, register bool) {
 				t.Helper()
 				started := a.do(t, a.browser(t), http.MethodGet, path, nil)
-				if started.status != http.StatusSeeOther || !strings.HasPrefix(started.header.Get("Location"), a.idp.AuthURL) {
+				target, err := url.Parse(started.header.Get("Location"))
+				if started.status != http.StatusSeeOther || err != nil {
 					t.Fatalf("%s: status %d, Location %q", path, started.status, started.header.Get("Location"))
 				}
-				request := a.idp.LastAuth()
-				return request.LoginHint, request.Register
+				return target.Query().Get("email"), target.Path == "/register"
 			}
 
 			if _, register := begin("/auth/register"); register != tc.registerPage {

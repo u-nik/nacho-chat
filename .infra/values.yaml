@@ -21,14 +21,13 @@ checkAPIs: true
 # Public host names. `nacho.example` is a placeholder until the domain is settled (specification 10).
 hosts:
   app: app.nacho.example
-  auth: auth.nacho.example
   # Browsers reach the chart's object storage under this name (objectStore.enabled).
   files: files.nacho.example
 # Set only if the Ingress is not reachable on 443 (locally). The value goes into every public URL.
 publicPort: ""
 
 # Registry for all images of the chart, for a mirror or a cluster without internet access: it replaces the
-# registry of every image below (ghcr.io, docker.io, quay.io), for example registry.example.com/mirror. NATS takes
+# registry of every image below (ghcr.io, docker.io), for example registry.example.com/mirror. NATS takes
 # its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
 imageRegistry: ""
 
@@ -41,15 +40,6 @@ image:
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
-  keycloak:
-    repository: ghcr.io/u-nik/nacho-chat/keycloak
-    tag: ""
-    digest: ""
-    pullPolicy: IfNotPresent
-  keycloakConfigCli:
-    repository: docker.io/adorsys/keycloak-config-cli
-    tag: 6.6.0-26.8.1
-    digest: ""
   postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
   objectStore:
     repository: docker.io/rustfs/rustfs
@@ -98,19 +88,19 @@ podLabels: {}
 # applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
 commonLabels: {}
 
-# The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store and
-# postgres) also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
+# The components that run all the time (api, realtime, worker, clamav, objectStore, backup.store and postgres) also
+# take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
 #   nodeSelector               wins key by key over the one for every pod.
 #   tolerations                in addition to those for every pod.
 #   affinity                   Kubernetes' affinity of the pod. A key (nodeAffinity, podAffinity, podAntiAffinity)
 #                              replaces what the chart sets under it: the pods of a distributed setup on different
 #                              nodes (separateNodes). postgres: CloudNativePG's affinity (for example
 #                              podAntiAffinityType: required), without nodeSelector and tolerations.
-#   topologySpreadConstraints  replace the chart's spread across nodes (api, realtime, worker, keycloak, clamav); an
-#                              empty list keeps it. One without labelSelector selects the component's pods.
+#   topologySpreadConstraints  replace the chart's spread across nodes (api, realtime, worker, clamav); an empty list
+#                              keeps it. One without labelSelector selects the component's pods.
 #   priorityClassName          replaces the one for every pod.
 #   podAnnotations, podLabels  win key by key over those for every pod; the chart's own labels win over both.
-# api, realtime, worker and keycloak also take what their pods need in addition, for example an agent of a secret
+# api, realtime and worker also take what their pods need in addition, for example an agent of a secret
 # store, a proxy for outgoing calls or a log shipper:
 #   extraEnv, extraEnvFrom     variables of the main container, as in Kubernetes; not for what the chart sets
 #                              itself, which the values here configure. api's also go to the pod of helm test
@@ -119,7 +109,7 @@ commonLabels: {}
 #   extraContainers            further containers of the pod.
 #   extraInitContainers        before the chart's own (api, realtime, worker: the migration), so that a sidecar with
 #                              restartPolicy Always, such as a proxy to an external database, already runs then.
-#   serviceAnnotations         on the Service (api, realtime, keycloak).
+#   serviceAnnotations         on the Service (api, realtime).
 
 logLevel: info
 
@@ -253,16 +243,14 @@ ingress:
   # files. A key here wins over the same key in annotations.
   hostAnnotations:
     app: {}
-    auth: {}
     files: {}
-  # In addition on the Ingresses of what is reachable before sign-in: the application's /auth/ and /hooks/ and the
-  # pages of the bundled Keycloak, not what api and worker fetch from Keycloak themselves. The place for the limit per
-  # IP address of a controller other than Traefik (signInRateLimit.enabled=false). Wins over hostAnnotations.
+  # In addition on the Ingress of what is reachable before sign-in: the application's /auth/ and /hooks/. The place for
+  # the limit per IP address of a controller other than Traefik (signInRateLimit.enabled=false). Wins over
+  # hostAnnotations.
   signInAnnotations: {}
   # Secret with the certificate per host name. Empty: the ingress controller's default certificate.
   tlsSecrets:
     app: ""
-    auth: ""
     files: ""
 
 # Routing with Gateway API: HTTPRoutes attached to a Gateway that already exists. Certificates and timeouts are
@@ -274,13 +262,12 @@ gateway:
   parentRefs: []
   annotations: {}
 
-# Limit per IP address for everything that is reachable before sign-in: the bundled Keycloak, the application's
-# /auth/ and the addresses of incoming webhooks under /hooks/, which are checked against their secret only behind it
-# (docs/specification.md 5.7). A Traefik middleware, attached to the Ingresses or, with gateway, to the
-# HTTPRoutes as an ExtensionRef filter; with any other controller or Gateway, switch it off and set it up there.
-# Counted per second on average, with a burst on top. A Keycloak page loads a good dozen files, and many people can
-# be behind one address (office, mobile network). Off by default, because it needs Traefik; Keycloak's protection
-# against guessing passwords applies either way (production: on).
+# Limit per IP address for everything that is reachable before sign-in: the application's /auth/ and the addresses of
+# incoming webhooks under /hooks/, which are checked against their secret only behind it (docs/specification.md 5.7).
+# A Traefik middleware, attached to the Ingresses or, with gateway, to the HTTPRoutes as an ExtensionRef filter; with
+# any other controller or Gateway, switch it off and set it up there. Counted per second on average, with a burst on
+# top; many people can be behind one address (office, mobile network). Off by default, because it needs Traefik; the
+# lockout of an account after failed passwords applies either way (production: on).
 signInRateLimit:
   enabled: false
   average: 20
@@ -288,8 +275,8 @@ signInRateLimit:
   # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
   ipDepth: 0
 
-# PostgreSQL through CloudNativePG with the databases nacho and keycloak. When disabled, the chart expects
-# an external server under `external` on which roles and databases already exist. The application's login
+# PostgreSQL through CloudNativePG with the database nacho. When disabled, the chart expects an external server under
+# `external` on which the roles and the database already exist. The application's login
 # is named `nacho_app` in both cases: the migrations grant their privileges to this name, and the roles
 # start with no other name, and not with this one either if it is a member of the tables' owner
 # (apps/server/internal/db).
@@ -328,87 +315,8 @@ postgres:
     port: 5432
     database: nacho
 
-# Keycloak: bundled by default. With enabled=false, an existing Keycloak from version 26.8.2 on in the same
-# cluster takes its place, named under external.url; with enabled=false and no URL, Nacho signs people in itself
-# (signIn, docs/specification.md 5.3). An existing Keycloak: Nacho gets a realm of its own there, which
-# keycloak-config-cli applies with the admin account from secrets.keycloakAdmin. The theme and the captcha
-# extension come as JARs for its providers folder with every release; without them, set theme to "" and
-# captcha.enabled to false. Most of the following applies to both; replicas, resources and database only to the
-# bundled one.
-keycloak:
-  enabled: true
-  # Bundled only (production: 2).
-  replicas: 1
-  realm: nacho
-  # Only with enabled=false.
-  external:
-    # How browsers and pods reach it, with its path prefix if it has one, for example https://sso.example.com or
-    # https://example.com/auth. The issuer of every token.
-    url: ""
-    # How keycloak-config-cli and worker reach its admin API inside the cluster, with its path prefix if it has one,
-    # for example http://keycloak.sso:8080 or http://keycloak.sso:8080/auth. Empty: url.
-    adminUrl: ""
-    # Where it runs, for the NetworkPolicies: it reports ended sessions to the internal port of api.
-    namespaceSelector: {}
-    podSelector: {}
-  # Theme of the sign-in pages and emails (apps/keycloak/themes). Empty: Keycloak's own.
-  theme: nacho
-  clientId: nacho-web
-  # The client worker uses to talk to the admin API (templates/keycloak-realm.yaml); its secret is in the
-  # Secret secrets.app.
-  adminClientId: nacho-worker
-  # The admin console does not belong on the internet; locally it is reachable through the Ingress. Bundled only.
-  exposeAdmin: false
-  # Session duration: without activity and in total. A session in Nacho is valid for as long.
-  session:
-    idleSeconds: 2592000
-    maxSeconds: 7776000
-  # Captcha for registration: ALTCHA, a computational challenge solved in the browser without a third-party
-  # service (docs/specification.md 5.3). The key Keycloak signs the challenges with is in the Secret
-  # secrets.captcha.
-  captcha:
-    enabled: true
-    # Effort per challenge (PBKDF2 rounds). More costs bots more, and people with old devices waiting time.
-    complexity: 100000
-    # How long a challenge is valid, in seconds. Keep it short: only the pod that checked a solved challenge
-    # remembers it.
-    expireSeconds: 900
-  # Sign-in through Google and Microsoft. When disabled, the button does not appear. The client secrets are
-  # in the Secret secrets.identityProviders.
-  identityProviders:
-    google:
-      enabled: false
-      clientId: ""
-    microsoft:
-      enabled: false
-      clientId: ""
-      # Empty: accounts of all organizations and personal accounts. Otherwise the ID of a tenant in Entra ID,
-      # `organizations` (organizations only) or `consumers` (personal accounts only).
-      tenant: ""
-  database:
-    # Only with postgres.enabled=false.
-    url: ""
-  resources:
-    requests: { cpu: 250m, memory: 768Mi }
-    limits: { memory: 1536Mi }
-  # Pod settings and additions of the bundled one (above).
-  nodeSelector: {}
-  tolerations: []
-  affinity: {}
-  topologySpreadConstraints: []
-  priorityClassName: ""
-  podAnnotations: {}
-  podLabels: {}
-  extraEnv: []
-  extraEnvFrom: []
-  extraVolumes: []
-  extraVolumeMounts: []
-  extraContainers: []
-  extraInitContainers: []
-  serviceAnnotations: {}
-
-# The built-in sign-in (docs/specification.md 5.3): where neither the bundled Keycloak (keycloak.enabled=false) nor an
-# existing one (keycloak.external.url) is named, Nacho signs people in itself, on the pages of its web client.
+# The sign-in (docs/specification.md 5.3): Nacho signs people in itself, on the pages of its web client, with a password
+# of its own and through identity providers over OpenID Connect.
 signIn:
   # Whether people sign in with an address and a password of Nacho's own. false: only the providers below sign in; with
   # only one, /auth/login leads straight to it.
@@ -438,7 +346,7 @@ signIn:
   providers: []
   # Who may report ended sessions to api's internal port, for providers with followSession, as NetworkPolicy peers
   # (namespaceSelector, podSelector); the provider's back-channel logout URL is
-  # http://<release>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>.
+  # http://<prefix>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>.
   backchannelFrom: []
   # Captcha for registration: ALTCHA, a computational challenge that api issues and checks itself and the browser
   # solves, without a third-party service. The key that signs the challenges is in the Secret secrets.captcha.
@@ -452,16 +360,15 @@ signIn:
 
 # Settings of the installation (docs/specification.md 3.17).
 registration:
-  # open: anyone may register. domains: only addresses under `domains` (Keycloak checks every address it accepts,
-  # also from Google and Microsoft and when it is changed; existing accounts under other domains keep signing in, but
-  # their profile cannot be saved until their address is under one of them). off: nobody; whoever runs the
-  # installation creates accounts in Keycloak, and invitations reach only existing accounts.
+  # open: anyone may register. domains: only addresses under `domains`, also at the first sign-in through Google,
+  # Microsoft or a provider of signIn.providers with accounts: registration. off: nobody; whoever runs the installation
+  # creates accounts (nacho account create, docs/operations.md), and invitations reach only existing accounts.
   mode: open
   # Only with mode=domains, for example [example.com, example.org].
   domains: []
 spaces:
   # Who may create Spaces: everyone (every account with a confirmed address) or platform-admins (the accounts in
-  # platformAdmins, and while Keycloak runs, people with its realm role platform-admin).
+  # platformAdmins).
   creation: everyone
 # The platform admins (docs/specification.md 5.3, 5.4): the accounts whose confirmed address is in this list, compared
 # without regard to case and decided anew with every request. No command and no page names them. Required, with at
@@ -471,8 +378,8 @@ platformAdmins: []
 # home screen and at the end of the window title. Empty: the product name, Nacho. One line of at most 40 characters.
 appName: ""
 
-# The SMTP server through which Keycloak (sign-in, password) and the worker role (invitations, notices to
-# Owners) send emails.
+# The SMTP server through which worker sends the application's emails: the links of the sign-in, invitations, notices
+# to Owners.
 smtp:
   host: ""
   port: 587
@@ -481,7 +388,7 @@ smtp:
   # starttls, tls or none. `none` exists only for the local mailbox: without TLS no password goes over
   # the wire, which is why it does not go together with `auth`.
   security: starttls
-  # With authentication, keycloak-config-cli and worker read user name and password from the Secret secrets.smtp.
+  # With authentication, worker reads user name and password from the Secret secrets.smtp.
   auth: true
 
 # Web Push (docs/specification.md 3.14): wakes the browsers of members who are not connected at the moment.
@@ -770,13 +677,10 @@ backup:
 # The Secrets of the installation, by name. Empty: <prefix>-<name>, for example nacho-app, nacho-db-app,
 # nacho-identity-providers. Those marked "generated" the job of secrets.generate creates when they are missing; all
 # others must exist before the installation (production: External Secrets with OpenBao, externalSecrets).
-#   app:           NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET, NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET (generated)
-#   dbApp, dbMigrate, dbKeycloak: username, password (type kubernetes.io/basic-auth). `username` is always
-#                  nacho_app in dbApp; with CloudNativePG also nacho_migrate and keycloak, because the
-#                  chart creates the roles under these names. dbKeycloak only with the bundled Keycloak.
+#   app:           NACHO_SECRET_KEYS (generated)
+#   dbApp, dbMigrate: username, password (type kubernetes.io/basic-auth). `username` is always nacho_app in dbApp;
+#                  with CloudNativePG also nacho_migrate, because the chart creates the roles under these names.
 #                  Generated with the bundled PostgreSQL.
-#   keycloakAdmin: username, password; with an existing Keycloak, an admin account of its realm master for
-#                  keycloak-config-cli. Generated with the bundled Keycloak, as the user admin.
 #   objectStore:   accessKey, secretKey (generated with the bundled storage)
 #   backupStore:   accessKey, secretKey (only with backup.enabled; generated with the bundled storage)
 #   backupOffsite: accessKey, secretKey of the offsite target and cryptPassword, cryptSalt, two long random
@@ -787,9 +691,9 @@ backup:
 #                  in base64url, for example from
 #                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
 #                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
-#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled, or signIn.captcha.enabled
-#                  without Keycloak; generated)
-#   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
+#   captcha:       hmacKey, a long random string (only with signIn.captcha.enabled; generated)
+#   identityProviders: googleClientSecret, microsoftClientSecret (each only if the preset is enabled) and the client
+#                  secret of every entry of signIn.providers under its id
 secrets:
   # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
   # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
@@ -805,8 +709,6 @@ secrets:
   app: ""
   dbApp: ""
   dbMigrate: ""
-  dbKeycloak: ""
-  keycloakAdmin: ""
   objectStore: ""
   backupStore: ""
   backupOffsite: ""
@@ -817,8 +719,7 @@ secrets:
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with
-# NACHO_SECRET_KEYS, NACHO_OIDC_CLIENT_SECRET and NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET. The SecretStore that
-# talks to OpenBao belongs to the cluster, not to the chart.
+# NACHO_SECRET_KEYS. The SecretStore that talks to OpenBao belongs to the cluster, not to the chart.
 externalSecrets:
   enabled: false
   storeRef:
@@ -848,7 +749,7 @@ extraObjects: []
 # For the existing observability stack with Prometheus Operator, kube-state-metrics and Grafana
 # (specification 4.4). None of it runs locally; that is why everything is off.
 observability:
-  # PodMonitors for api, realtime, worker, Keycloak and PostgreSQL.
+  # PodMonitors for api, realtime, worker and PostgreSQL.
   podMonitors: false
   # Alert rules as a PrometheusRule (files/prometheus-rules.yaml). They need the PodMonitors and
   # kube-state-metrics; their deadlines for the backup follow the schedules under backup.

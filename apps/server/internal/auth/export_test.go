@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-// SetIdentityProviderTimeout shortens how long a renewal waits for Keycloak.
+// SetIdentityProviderTimeout shortens how long a renewal waits for the provider.
 func (m *Manager) SetIdentityProviderTimeout(timeout time.Duration) { m.idpTimeout = timeout }
 
 // SetNow replaces the clock of the handlers.

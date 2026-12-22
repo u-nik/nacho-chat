@@ -1,5 +1,5 @@
-// Package auth signs people in through Keycloak and keeps their web sessions. The browser only ever
-// holds a cookie; tokens stay on the server (docs/specification.md 5.3).
+// Package auth signs people in, with a password of their own or through an identity provider, and keeps their web
+// sessions. The browser only ever holds a cookie; tokens stay on the server (docs/specification.md 5.3).
 package auth
 
 import (
@@ -30,14 +30,14 @@ const (
 	// Domain, so it is bound to exactly one host name (docs/specification.md 5.13).
 	SessionCookie = "__Host-nacho-session"
 
-	// The cookie outlives every session at Keycloak; whether it is still valid is decided on the server.
+	// The cookie outlives every session; whether it is still valid is decided on the server.
 	sessionCookieLifetime = 180 * 24 * time.Hour
 
 	purposeRefreshToken = "refresh-token"
 	idpTimeout          = 10 * time.Second
 	// storeTimeout bounds the database work of a renewal, which runs detached from its request.
 	storeTimeout = 10 * time.Second
-	// refreshRetryDelay is how long a session goes on without renewal after Keycloak failed to answer.
+	// refreshRetryDelay is how long a session goes on without renewal after its provider failed to answer.
 	refreshRetryDelay = 30 * time.Second
 
 	// A session of Nacho's own, which no provider renews (docs/specification.md 5.3), ends after ownSessionIdle
@@ -46,7 +46,8 @@ const (
 	ownSessionIdle = 30 * 24 * time.Hour
 	ownSessionMax  = 90 * 24 * time.Hour
 	ownSessionStep = time.Hour
-	// ownSignInPrefix marks the name of a sign-in of Nacho's own in keycloak_session_id; Keycloak's names are UUIDs.
+	// ownSignInPrefix marks the name of a sign-in of Nacho's own in keycloak_session_id; a provider's is
+	// <provider>:<sid> (providerSignInName).
 	ownSignInPrefix = "nacho:"
 )
 
@@ -59,8 +60,7 @@ type Identity struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
 	// PlatformAdmin says whether the account is a platform admin: its address is in the list of the installation
-	// (installation.PlatformAdmins), or the session last heard from Keycloak that it has the realm role
-	// PlatformAdminRole.
+	// (installation.PlatformAdmins).
 	PlatformAdmin bool
 	// Token is set, and the fields above are empty, when a bot's token authenticated the request.
 	Token *Token
@@ -106,13 +106,14 @@ func (s *Store) find(ctx context.Context, r *http.Request) (dbgen.GetSessionByTo
 	return row, hash, nil
 }
 
-// Lookup returns the identity behind the session cookie without renewing anything.
+// Lookup returns the identity behind the session cookie without renewing anything. It does not know the platform
+// admins (Manager.Lookup does).
 func (s *Store) Lookup(ctx context.Context, r *http.Request) (Identity, error) {
 	row, _, err := s.find(ctx, r)
 	if err != nil {
 		return Identity{}, err
 	}
-	return Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin}, nil
+	return Identity{SessionID: row.ID, AccountID: row.AccountID}, nil
 }
 
 func (s *Store) Active(ctx context.Context, sessionID uuid.UUID) (bool, error) {
@@ -133,7 +134,6 @@ type Manager struct {
 	*Store
 	admins     installation.PlatformAdmins
 	pool       *pgxpool.Pool
-	idp        IdentityProvider
 	providers  *Providers
 	box        *secret.Box
 	publisher  Publisher
@@ -143,11 +143,10 @@ type Manager struct {
 	idpTimeout time.Duration
 }
 
-func NewManager(pool *pgxpool.Pool, idp IdentityProvider, box *secret.Box, publisher Publisher, jobs Jobs) *Manager {
+func NewManager(pool *pgxpool.Pool, box *secret.Box, publisher Publisher, jobs Jobs) *Manager {
 	return &Manager{
 		Store:      NewStore(pool),
 		pool:       pool,
-		idp:        idp,
 		box:        box,
 		publisher:  publisher,
 		jobs:       jobs,
@@ -168,19 +167,18 @@ func (m *Manager) Lookup(ctx context.Context, r *http.Request) (Identity, error)
 	if err != nil {
 		return Identity{}, err
 	}
-	return Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin || m.admins.Includes(row.Email)}, nil
+	return Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: m.admins.Includes(row.Email)}, nil
 }
 
-// Authenticate returns the identity behind the session cookie. When the token of the session has run
-// out, it is renewed at Keycloak first; that is also the moment the session ends if Keycloak says so. A session of
+// Authenticate returns the identity behind the session cookie. When the token of a session that a provider follows has
+// run out, it is renewed there first; that is also the moment the session ends if the provider says so. A session of
 // Nacho's own is never renewed: its end without activity moves forward instead.
 func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, error) {
 	row, hash, err := m.find(ctx, r)
 	if err != nil {
 		return Identity{}, err
 	}
-	listed := m.admins.Includes(row.Email)
-	identity := Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin || listed}
+	identity := Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: m.admins.Includes(row.Email)}
 	if ownSession(row.RefreshToken) {
 		m.extend(ctx, row)
 		return identity, nil
@@ -190,14 +188,12 @@ func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, 
 	}
 	// Requests of one session that arrive together share one renewal; it finishes even if the request
 	// that started it is cancelled.
-	renewed, err, _ := m.refreshes.Do(row.ID.String(), func() (any, error) {
-		return m.refresh(context.WithoutCancel(ctx), hash)
+	_, err, _ = m.refreshes.Do(row.ID.String(), func() (any, error) {
+		return nil, m.refresh(context.WithoutCancel(ctx), hash)
 	})
 	if err != nil {
 		return Identity{}, err
 	}
-	// The renewal may have brought news about the role; the request already goes by it.
-	identity.PlatformAdmin = renewed.(bool) || listed
 	return identity, nil
 }
 
@@ -229,12 +225,11 @@ func (m *Manager) extend(ctx context.Context, row dbgen.GetSessionByTokenHashRow
 	}
 }
 
-// refresh renews the token of a session and returns whether the session belongs to a platform admin
-// afterwards. Two pods may do this for the same session at once: both get valid tokens and the later write
-// wins. That holds only while the realm does not rotate refresh tokens (revokeRefreshToken stays off,
-// .infra/templates/keycloak-realm.yaml).
-func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
-	// Keycloak and the database each get their own time: a provider that used up its share must not take
+// refresh renews the token of a session that a provider follows. Two pods may do this for the same session at once:
+// both get valid tokens and the later write wins. That holds only for a provider that does not rotate refresh tokens
+// (docs/specification.md 5.3, followSession).
+func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
+	// The provider and the database each get their own time: a provider that used up its share must not take
 	// away the time to record that.
 	loadCtx, cancel := context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
@@ -242,105 +237,73 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	// Read again: a renewal that just finished has already stored a fresh token.
 	row, err := m.queries.GetSessionByTokenHash(loadCtx, tokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return false, ErrNoSession
+		return ErrNoSession
 	}
 	if err != nil {
-		return false, fmt.Errorf("load session: %w", err)
+		return fmt.Errorf("load session: %w", err)
 	}
 	if m.now().Before(row.TokenExpiresAt) {
-		return row.PlatformAdmin, nil
+		return nil
 	}
 
-	idp := m.idp
-	var provider *Provider
-	if idp == nil {
-		if found, ok := m.providers.Get(row.IdentityProvider); ok && found.FollowSession {
-			provider, idp = found, found.IDP
-		}
-	}
-	if idp == nil {
-		// A session that a provider renews, where that provider is not configured, or no longer follows it: it ends.
+	provider, ok := m.providers.Get(row.IdentityProvider)
+	if !ok || !provider.FollowSession {
+		// A session that a provider renews, where that provider is not configured, or no longer follows it, or one of
+		// Keycloak's from a release before: it ends.
 		if err := m.remove(loadCtx, row.ID); err != nil {
-			return false, err
+			return err
 		}
-		return false, ErrNoSession
+		return ErrNoSession
 	}
 	refreshToken, err := m.box.Open(purposeRefreshToken, row.RefreshToken)
 	if err != nil {
 		slog.ErrorContext(ctx, "refresh token of session cannot be opened; ending session", "sessionId", row.ID)
 		if err := m.remove(loadCtx, row.ID); err != nil {
-			return false, err
+			return err
 		}
-		return false, ErrNoSession
+		return ErrNoSession
 	}
 
 	idpCtx, cancel := context.WithTimeout(ctx, m.idpTimeout)
-	tokens, err := idp.Refresh(idpCtx, string(refreshToken))
+	tokens, err := provider.IDP.Refresh(idpCtx, string(refreshToken))
 	cancel()
 
 	ctx, cancel = context.WithTimeout(ctx, storeTimeout)
 	defer cancel()
 	if errors.Is(err, ErrSessionEnded) {
 		if err := m.remove(ctx, row.ID); err != nil {
-			return false, err
+			return err
 		}
-		return false, ErrNoSession
+		return ErrNoSession
 	}
 	if err != nil {
-		// Keycloak did not answer. The session stays valid so that a Keycloak outage does not sign
-		// everybody out; the next attempt follows shortly.
+		// The provider did not answer. The session stays valid so that an outage there does not sign everybody out;
+		// the next attempt follows shortly.
 		slog.WarnContext(ctx, "token renewal failed; session stays valid", "sessionId", row.ID, "error", err)
-		return row.PlatformAdmin, m.queries.PostponeSessionRefresh(ctx, dbgen.PostponeSessionRefreshParams{
+		return m.queries.PostponeSessionRefresh(ctx, dbgen.PostponeSessionRefreshParams{
 			ID:             row.ID,
 			TokenExpiresAt: m.now().Add(refreshRetryDelay),
 		})
 	}
 
-	tx, err := m.pool.Begin(ctx)
-	if err != nil {
-		return false, fmt.Errorf("store renewed session: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := m.queries.WithTx(tx)
-	err = queries.UpdateSessionTokens(ctx, dbgen.UpdateSessionTokensParams{
+	err = m.queries.UpdateSessionTokens(ctx, dbgen.UpdateSessionTokensParams{
 		ID:             row.ID,
 		RefreshToken:   m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
 		TokenExpiresAt: tokens.AccessExpiry,
 		ExpiresAt:      tokens.RefreshExpiry,
-		// Nil without an ID token: the session keeps what it knew.
-		PlatformAdmin: tokens.PlatformAdmin,
 	})
 	if err != nil {
-		return false, fmt.Errorf("store renewed session: %w", err)
+		return fmt.Errorf("store renewed session: %w", err)
 	}
-	followAddress := provider != nil && provider.EmailTrusted && tokens.EmailVerified && tokens.Email != "" &&
-		!strings.EqualFold(tokens.Email, row.Email) && ConfirmableAddress(tokens.Email)
-	if provider == nil && tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
-		// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified. Another account
-		// whose copy still carries it gives it up first: an address belongs to one account.
-		err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
-		if err != nil {
-			return false, fmt.Errorf("release e-mail address: %w", err)
-		}
-		err = queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: row.AccountID, Email: tokens.Email})
-		if err != nil {
-			return false, fmt.Errorf("store e-mail address: %w", err)
-		}
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return false, fmt.Errorf("store renewed session: %w", err)
-	}
-	if followAddress {
-		// A provider of the built-in sign-in that the session follows: its address, trusted and confirmed, becomes the
-		// account's if no other account carries it, as a change of address does. A failure costs only the address.
+	if provider.EmailTrusted && tokens.EmailVerified && tokens.Email != "" &&
+		!strings.EqualFold(tokens.Email, row.Email) && ConfirmableAddress(tokens.Email) {
+		// The provider's address, trusted and confirmed, becomes the account's if no other account carries it, as a
+		// change of address does. A failure costs only the address.
 		if err := m.followProviderAddress(ctx, row.AccountID, tokens.Email); err != nil {
 			slog.WarnContext(ctx, "follow the address of a provider", "sessionId", row.ID, "error", err)
 		}
 	}
-	if tokens.PlatformAdmin != nil {
-		return *tokens.PlatformAdmin, nil
-	}
-	return row.PlatformAdmin, nil
+	return nil
 }
 
 // followProviderAddress makes email the account's address as ConfirmEmailChange does: under the lock of the account's
@@ -387,64 +350,6 @@ var errAddressTaken = errors.New("auth: another account carries the address")
 
 // ErrAccountDeleted means the account of a sign-in is being deleted (docs/specification.md 3.1).
 var ErrAccountDeleted = errors.New("auth: the account is being deleted")
-
-// Start creates the account on first sign-in, opens a session and returns the token for the cookie.
-func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
-	accountID, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	sessionID, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	token, hash := secret.NewToken()
-
-	tx, err := m.pool.Begin(ctx)
-	if err != nil {
-		return "", fmt.Errorf("start session: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := m.queries.WithTx(tx)
-	// Keycloak has confirmed the address for this person: an account whose copy still carries it gives it up.
-	err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
-	if err != nil {
-		return "", fmt.Errorf("release e-mail address: %w", err)
-	}
-	// UpsertAccount returns the id of the account that existed already, if one did, and none for an
-	// account that is being deleted.
-	accountID, err = queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
-		ID:         accountID,
-		KeycloakID: tokens.Subject,
-		Email:      tokens.Email,
-		Name:       claimedName(tokens.Name),
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrAccountDeleted
-	}
-	if err != nil {
-		return "", fmt.Errorf("store account: %w", err)
-	}
-	err = queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		ID:                sessionID,
-		TokenHash:         hash,
-		AccountID:         accountID,
-		RefreshToken:      m.box.Seal(purposeRefreshToken, []byte(tokens.RefreshToken)),
-		TokenExpiresAt:    tokens.AccessExpiry,
-		ExpiresAt:         tokens.RefreshExpiry,
-		IdentityProvider:  claimedIdentifier(tokens.IdentityProvider),
-		KeycloakSessionID: claimedIdentifier(tokens.SessionID),
-		// A sign-in always carries an ID token (OIDC.Exchange); nil only where a stand-in leaves it out.
-		PlatformAdmin: tokens.PlatformAdmin != nil && *tokens.PlatformAdmin,
-	})
-	if err != nil {
-		return "", fmt.Errorf("store session: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return "", fmt.Errorf("start session: %w", err)
-	}
-	return token, nil
-}
 
 // StartOwn opens a session of Nacho's own for an account the built-in sign-in signed in (docs/specification.md 5.3)
 // and returns the token for the cookie. It ends 30 days after its last use and 90 days after now at the latest.
@@ -503,7 +408,7 @@ func (m *Manager) endOthersTx(ctx context.Context, tx pgx.Tx, accountID, keep uu
 		if ownSession(row.RefreshToken) {
 			continue
 		}
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: m.logoutProvider(row.IdentityProvider)}, nil); err != nil {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: row.IdentityProvider}, nil); err != nil {
 			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
@@ -537,8 +442,8 @@ func (m *Manager) announceEnd(ctx context.Context, sessionID uuid.UUID) {
 	}
 }
 
-// remove deletes a session that Keycloak has ended already or that is being replaced within the same
-// sign-in at Keycloak. A session that is gone already is not an error.
+// remove deletes a session that its provider has ended already, or that can no longer be renewed. A session that is
+// gone already is not an error.
 func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
 	_, err := m.queries.DeleteSession(ctx, sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -551,44 +456,9 @@ func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
 	return nil
 }
 
-// EndByProvider ends the sessions Keycloak has ended on its side: an admin signed the person out or the
-// person did so in the account console. A session that merely runs out there is not reported; it ends
-// here when its token can no longer be renewed. Nothing is sent back to Keycloak.
-//
-// The sessions are locked first and deleted in a statement after it: a copy for the desktop app that is under
-// way (StartFromAppCode) is committed by then and ends with them.
-func (m *Manager) EndByProvider(ctx context.Context, token LogoutToken) error {
-	tx, err := m.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := m.queries.WithTx(tx)
-	var ended []uuid.UUID
-	if sessionID := claimedIdentifier(token.SessionID); sessionID != "" {
-		if _, err = queries.LockSessionsOfProviderSession(ctx, sessionID); err == nil {
-			ended, err = queries.DeleteSessionsOfProviderSession(ctx, sessionID)
-		}
-	} else {
-		if _, err = queries.LockSessionsOfAccountByProviderID(ctx, token.Subject); err == nil {
-			ended, err = queries.DeleteSessionsOfAccountByProviderID(ctx, token.Subject)
-		}
-	}
-	if err != nil {
-		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
-	}
-	for _, sessionID := range ended {
-		m.announceEnd(ctx, sessionID)
-	}
-	return nil
-}
-
-// End signs the session out. Here it ends at once, and with it the sessions on the same sign-in at Keycloak, the
-// desktop app's copy among them (StartFromAppCode); the sign-out at Keycloak is a job in the same transaction, so it
-// is neither lost nor does it depend on Keycloak answering right now.
+// End signs the session out. Here it ends at once, and with it the sessions on the same sign-in, the desktop app's
+// copy among them (StartFromAppCode); the sign-out at a provider that follows the session is a job in the same
+// transaction, so it is neither lost nor does it depend on the provider answering right now.
 func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	tx, err := m.pool.Begin(ctx)
 	if err != nil {
@@ -596,8 +466,8 @@ func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
-	// First the lock, then the deletion in a statement of its own, as in EndByProvider: a copy for the app that is
-	// under way holds the session it copies, and only a statement after the wait sees the copy.
+	// First the lock, then the deletion in a statement of its own, as in EndByIdentityProvider: a copy for the app that
+	// is under way holds the session it copies, and only a statement after the wait sees the copy.
 	if _, err := queries.LockSessionWithCopies(ctx, sessionID); err != nil {
 		return fmt.Errorf("lock session: %w", err)
 	}
@@ -611,7 +481,7 @@ func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	}
 	// A session of Nacho's own has no sign-in at a provider to end.
 	if !ownSession(ended[own].RefreshToken) {
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken, Provider: m.logoutProvider(ended[own].IdentityProvider)}, nil); err != nil {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken, Provider: ended[own].IdentityProvider}, nil); err != nil {
 			return fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
@@ -636,7 +506,7 @@ func sessionCookie(value string, maxAge int) *http.Cookie {
 	}
 }
 
-// NewSessionCookie returns the cookie for a token from Start.
+// NewSessionCookie returns the cookie for a session token.
 func NewSessionCookie(token string) *http.Cookie {
 	return sessionCookie(token, int(sessionCookieLifetime.Seconds()))
 }
@@ -644,12 +514,4 @@ func NewSessionCookie(token string) *http.Cookie {
 // ExpiredSessionCookie makes the browser drop the session cookie.
 func ExpiredSessionCookie() *http.Cookie {
 	return sessionCookie("", -1)
-}
-
-// logoutProvider names the provider of the built-in sign-in whose sign-in a sign-out ends, or "" for Keycloak.
-func (m *Manager) logoutProvider(identityProvider string) string {
-	if m.idp != nil {
-		return ""
-	}
-	return identityProvider
 }

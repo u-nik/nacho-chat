@@ -2,10 +2,10 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { toast } from "sonner";
 import { AccountDeletion } from "@/components/account/account-deletion";
-import { AccountSecurity } from "@/components/account/account-security";
 import { AppearanceSection } from "@/components/account/appearance-section";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ProfilePicture } from "@/components/account/profile-picture";
+import { SignInSecurity } from "@/components/account/sign-in-security";
 import { ExportButton } from "@/components/export/export-button";
 import { ContentPage } from "@/components/layout/content-page";
 import { Section } from "@/components/layout/section";
@@ -65,12 +65,10 @@ function Profile() {
       )}
       <Section
         title={messages.profile.security.title}
-        description={
-          publicConfig.builtInSignIn ? messages.profile.security.builtInText : messages.profile.security.text
-        }
+        description={messages.profile.security.text}
         testId="account-security"
       >
-        <AccountSecurity />
+        <SignInSecurity />
       </Section>
       <Section title={messages.profile.export.title} description={messages.profile.export.text} testId="account-export">
         <ExportButton

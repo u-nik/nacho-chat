@@ -2,21 +2,12 @@ import { mayRedirectToLogin } from "./login-redirect.ts";
 import { localReturnTo } from "./sign-in.ts";
 import { clearSession, readSessionNumber, writeSessionNumber } from "./storage.ts";
 
-// Routes of the api role, not routes of the client: they redirect to Keycloak and set the cookie.
+// Routes of the api role, not routes of the client: they lead to the pages of the sign-in, or to an identity provider.
 const LOGIN_PATH = "/auth/login";
 const REGISTER_PATH = "/auth/register";
 
 // Reasons with which api redirects to /login-failed (apps/server/internal/auth/handlers.go).
-const SERVER_REASONS = [
-  "expired",
-  "denied",
-  "unverified",
-  "unavailable",
-  "deleted",
-  "closed",
-  "taken",
-  "no_address",
-] as const;
+const SERVER_REASONS = ["expired", "denied", "unavailable", "deleted", "closed", "taken", "no_address"] as const;
 // Set only by the client: sign-in went through, and still no session arrives here.
 const CLIENT_REASONS = ["incomplete"] as const;
 export const LOGIN_FAILED_REASONS = [...SERVER_REASONS, ...CLIENT_REASONS] as const;

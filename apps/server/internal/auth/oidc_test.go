@@ -16,7 +16,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
-// keycloak answers the three requests OIDC sends over the back channel.
+// keycloak answers the three requests OIDC sends over the back channel, as a provider that the sessions follow does,
+// such as a company's Keycloak.
 type keycloak struct {
 	*httptest.Server
 	discoveries atomic.Int32
@@ -97,10 +98,10 @@ func newKeycloak(t *testing.T, token, endSession answer, holdDiscovery bool) *ke
 }
 
 func (k *keycloak) client() *auth.OIDC {
-	return auth.NewOIDC(k.URL, "nacho", "client-secret", "https://app.nacho.example/auth/callback")
+	return auth.NewProviderOIDC(k.URL, "nacho", "client-secret", "https://app.nacho.example/auth/callback/company", auth.ProviderOptions{FollowSession: true})
 }
 
-// Keycloak may take long over the first request after a start. Everyone who arrives meanwhile waits for
+// A provider may take long over the first request after a start. Everyone who arrives meanwhile waits for
 // the same discovery, and nobody longer than their own request allows: one slow answer must not queue up
 // every sign-in and every renewal behind it.
 func TestDiscoveryIsSharedAndWaitsNoLongerThanTheCaller(t *testing.T) {
@@ -155,8 +156,9 @@ func TestDiscoveryIsSharedAndWaitsNoLongerThanTheCaller(t *testing.T) {
 	}
 }
 
-// worker repeats the job that ends a session at Keycloak until Logout returns no error. A refresh token
-// Keycloak no longer knows means that session is over, so the job is done; every other refusal is not.
+// worker repeats the job that ends a session at a provider until Logout returns no error. A refresh token the provider
+// no longer knows means that session is over, and another refusal of the request that trying again does not change,
+// so the job is done; a failure or an overload of the provider is not.
 func TestLogoutTellsAnEndedSessionFromARefusal(t *testing.T) {
 	cases := map[string]struct {
 		answer  answer
@@ -164,9 +166,10 @@ func TestLogoutTellsAnEndedSessionFromARefusal(t *testing.T) {
 	}{
 		"ended now":         {answer{http.StatusNoContent, ""}, false},
 		"ended before":      {answer{http.StatusBadRequest, `{"error":"invalid_grant","error_description":"Invalid refresh token"}`}, false},
-		"request refused":   {answer{http.StatusBadRequest, `{"error":"invalid_request"}`}, true},
-		"refusal, no body":  {answer{http.StatusBadRequest, ""}, true},
-		"client refused":    {answer{http.StatusUnauthorized, `{"error":"invalid_grant"}`}, true},
+		"request refused":   {answer{http.StatusBadRequest, `{"error":"invalid_request"}`}, false},
+		"refusal, no body":  {answer{http.StatusBadRequest, ""}, false},
+		"client refused":    {answer{http.StatusUnauthorized, `{"error":"invalid_grant"}`}, false},
+		"too many requests": {answer{http.StatusTooManyRequests, ""}, true},
 		"provider failed":   {answer{http.StatusInternalServerError, ""}, true},
 		"provider overload": {answer{http.StatusServiceUnavailable, `{"error":"invalid_grant"}`}, true},
 	}
@@ -186,8 +189,8 @@ func TestLogoutTellsAnEndedSessionFromARefusal(t *testing.T) {
 	}
 }
 
-// A session ends here only when Keycloak says its refresh token is no longer good. An answer that says
-// nothing about the session keeps it, so that an outage of Keycloak signs nobody out.
+// A session ends here only when its provider says its refresh token is no longer good. An answer that says
+// nothing about the session keeps it, so that an outage of the provider signs nobody out.
 func TestRefreshTellsAnEndedSessionFromAnOutage(t *testing.T) {
 	t.Run("ended", func(t *testing.T) {
 		fake := newKeycloak(t, answer{http.StatusBadRequest, `{"error":"invalid_grant"}`}, answer{}, false)
@@ -230,52 +233,7 @@ func TestRefreshTellsAnEndedSessionFromAnOutage(t *testing.T) {
 		if form := <-fake.forms; form.Get("grant_type") != "refresh_token" || form.Get("refresh_token") != "refresh-token" {
 			t.Errorf("token endpoint was asked with the fields %v", fieldNames(form))
 		}
-		if tokens.PlatformAdmin != nil {
-			t.Errorf("an answer without an ID token says the person is platform admin: %t", *tokens.PlatformAdmin)
-		}
 	})
-}
-
-// The realm puts the realm role of platform admins, and no other, into the ID token as a list; without the
-// role the claim is missing.
-func TestIDTokenSaysWhetherThePersonIsAPlatformAdmin(t *testing.T) {
-	for name, tc := range map[string]struct {
-		roles any
-		want  bool
-	}{
-		"the role":             {[]string{"platform-admin"}, true},
-		"the role among more":  {[]string{"other", "platform-admin"}, true},
-		"another role":         {[]string{"platform-admins"}, false},
-		"an empty list":        {[]string{}, false},
-		"no claim":             {nil, false},
-		"a client role's name": {[]string{"nacho-web:platform-admin"}, false},
-	} {
-		t.Run(name, func(t *testing.T) {
-			fake := newKeycloak(t, answer{}, answer{}, false)
-			key := newSigner(t, "realm-key")
-			fake.keys = key.keySet()
-			claims := map[string]any{
-				"iss": fake.URL, "aud": "nacho", "sub": "kc-ada", "sid": "session-1",
-				"iat": time.Now().Unix(), "exp": time.Now().Add(5 * time.Minute).Unix(),
-				"email": "ada@example.com", "email_verified": true,
-			}
-			if tc.roles != nil {
-				claims["nacho_roles"] = tc.roles
-			}
-			fake.token = answer{http.StatusOK, `{
-				"access_token": "access", "token_type": "Bearer", "expires_in": 300,
-				"refresh_token": "next", "refresh_expires_in": 1800, "id_token": "` + key.sign(t, claims) + `"
-			}`}
-
-			tokens, err := fake.client().Refresh(context.Background(), "refresh-token")
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tokens.PlatformAdmin == nil || *tokens.PlatformAdmin != tc.want {
-				t.Errorf("PlatformAdmin = %v, want %t", tokens.PlatformAdmin, tc.want)
-			}
-		})
-	}
 }
 
 // fieldNames lists what a form carried without its values, which are credentials.

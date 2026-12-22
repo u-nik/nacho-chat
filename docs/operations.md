@@ -16,9 +16,8 @@ Every release publishes the following, all with the version of the release (spec
 
 | What | Where |
 |---|---|
-| Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho` |
-| Images `server` and `keycloak`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`, `ghcr.io/u-nik/nacho-chat/keycloak`; the chart uses the tag of its own version |
-| Theme and captcha extension for an existing Keycloak | Attached to the release on GitHub: `nacho-keycloak-theme-<version>.jar` and the extension as `keycloak-altcha-<its version>.jar`, each with a signature bundle `.sigstore.json`, and `SHA256SUMS` |
+| Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho`; its package is also attached to the release on GitHub, with `SHA256SUMS` |
+| Image `server`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`; the chart uses the tag of its own version |
 
 Everything is signed with cosign without a key of its own: the signature names the release workflow of the repository
 for the tag of the release as its identity, and Sigstore's public transparency log records it. Before installing:
@@ -27,16 +26,12 @@ for the tag of the release as its identity, and Sigstore's public transparency l
 version=1.0.0
 identity="https://github.com/u-nik/nacho-chat/.github/workflows/release.yml@refs/tags/v$version"
 issuer=https://token.actions.githubusercontent.com
-for artifact in server keycloak nacho; do
+for artifact in server nacho; do
   cosign verify "ghcr.io/u-nik/nacho-chat/$artifact:$version" \
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 done
-# Only for an existing Keycloak: the JARs downloaded from the release.
+# Only for the chart's package downloaded from the release on GitHub.
 sha256sum --check --ignore-missing SHA256SUMS
-for jar in *.jar; do
-  cosign verify-blob "$jar" --bundle "$jar.sigstore.json" \
-    --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
-done
 ```
 
 The chart installs from the registry directly, with Helm or as the source of an ArgoCD application (repository
@@ -53,9 +48,8 @@ helm install nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --n
 After the installation, Helm names the addresses, that the chart generates the missing Secrets (Secrets), and what the
 values switch off that an installation would otherwise expect (routing, NetworkPolicies and whom they let in, backup,
 virus scan, the limit before sign-in). Once every pod is ready, `helm test` checks the installation from inside the
-cluster: `api` reports ready through its Service, and Keycloak answers for the realm under the issuer, through the
-routing and with the certificate authorities of `extraCA`. An address that does not answer yet is asked again, up to 30
-seconds after the test started.
+cluster: `api` reports ready through its Service, on its internal port, once it reaches its database. If it does not
+answer yet, it is asked again, up to 30 seconds after the test started.
 
 ```sh
 helm test nacho --namespace nacho --logs
@@ -92,7 +86,7 @@ marked "production profile" apply with it, the others where the environment's va
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
 | An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
-| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the three hostnames, where the environment takes them from it | v1.21.3 |
+| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the two hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
 | External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (Secrets); otherwise the chart's job generates those that need only random values, and the others are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
@@ -127,7 +121,7 @@ spec:
   issuerRef: { kind: ClusterIssuer, name: letsencrypt }
 ```
 
-Likewise `nacho-auth-tls` and `nacho-files-tls`; `extraObjects` can carry the three in the values (Existing clusters).
+Likewise `nacho-files-tls`; `extraObjects` can carry both in the values (Existing clusters).
 If the issuer validates via HTTP-01, cert-manager creates a solver for
 it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
 deny keeps everything else away. With Gateway API, the certificates belong to the listeners of the Gateway instead.
@@ -169,14 +163,15 @@ a commit on which one of them failed.
 | Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
 | The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
-| An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
+| Keycloak as the only identity provider (`tests/chart/install/keycloak-provider.yaml`: the password off, Keycloak trusted with `accounts: all` and `followSession`) | The newest | Keycloak from the official image, in a namespace of its own (`sso`) and under a path prefix | The sign-in leads straight to Keycloak and a new person arrives with the name Keycloak knows, the settings offer no password; signing out ends the session at Keycloak, and Keycloak's end ends it in Nacho |
 
 What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
 External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed; so are
-the extension points for existing clusters (`tests/chart/extensions.yaml`), and `task check` checks what they render to
-(`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally, with the
-local cluster stopped: `task test:install:minimal`, `task test:install:oldest`, `task test:install:external` and
-`task test:install:keycloak -- minimum` (or `bundled`, or a version), each in a kind cluster of its own.
+an organization that signs in only through its own identity provider, with Gateway API
+(`tests/chart/organization.yaml`), and the extension points for existing clusters (`tests/chart/extensions.yaml`), and
+`task check` checks what they render to (`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test`
+(`task test:chart`). Locally, with the local cluster stopped: `task test:install:minimal`, `task test:install:oldest`,
+`task test:install:external` and `task test:install:keycloak`, each in a kind cluster of its own.
 
 ## Existing clusters
 
@@ -189,8 +184,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `imagePullSecrets`. The PostgreSQL instances take them over; NATS takes its own under `nats.podTemplate` and
   `nats.global.image.pullSecretNames`. `commonLabels` go on every resource of the chart, not under the prefixes
   `app.kubernetes.io/` and `helm.sh/`.
-- Per component that runs all the time (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`,
-  `backup.store`, `postgres`), on top of those for every pod: `nodeSelector` (wins key by key), `tolerations` (in
+- Per component that runs all the time (`api`, `realtime`, `worker`, `clamav`, `objectStore`, `backup.store`,
+  `postgres`), on top of those for every pod: `nodeSelector` (wins key by key), `tolerations` (in
   addition), `priorityClassName` (replaces), `podAnnotations` and `podLabels` (win key by key; the chart's own labels
   win over both), `affinity` and `topologySpreadConstraints`. A key of `affinity` (`nodeAffinity`, `podAffinity`,
   `podAntiAffinity`) replaces only what the chart sets under the same key, such as the separation of the pods of a
@@ -209,7 +204,7 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
       - { key: node.example.com/db, operator: Exists, effect: NoSchedule }
     affinity: { podAntiAffinityType: required }
   ```
-- `api`, `realtime`, `worker` and `keycloak` also take what their pods need in addition: `extraEnv` and
+- `api`, `realtime` and `worker` also take what their pods need in addition: `extraEnv` and
   `extraEnvFrom` for the main container (not for what the chart sets itself, which its values configure; `api`'s also
   go to the pod of `helm test`, without api's volumes and containers),
   `extraVolumes` and `extraVolumeMounts`, `extraContainers`, and `extraInitContainers`, which run before the chart's
@@ -225,15 +220,13 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
         args: ["--port=5432", "project:region:instance"]
   ```
 
-  The same for `realtime` and `worker`, whose pods migrate as well, and for the bundled Keycloak, which keeps its
-  database there too; `postgres.external.host` and `keycloak.database.url` then name `127.0.0.1`, and
-  `postgres.sslmode` what the proxy expects.
-  `api`, `realtime` and Keycloak also take `serviceAnnotations`.
-- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.auth` and
-  `.files` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
-  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/` and the
-  pages of the bundled Keycloak, not what `api` and `worker` fetch from Keycloak themselves). With a controller other
-  than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+  The same for `realtime` and `worker`, whose pods migrate as well; `postgres.external.host` then names `127.0.0.1`,
+  and `postgres.sslmode` what the proxy expects.
+  `api` and `realtime` also take `serviceAnnotations`.
+- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app` and `.files` on
+  those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
+  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`). With a
+  controller other than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
 
@@ -256,7 +249,7 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
   NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
 - Routing through Gateway API instead of Ingress. The Gateway exists beforehand, accepts routes from the namespace
-  (`allowedRoutes`) and terminates TLS for the three hostnames; the NetworkPolicies let its proxy in:
+  (`allowedRoutes`) and terminates TLS for the two hostnames; the NetworkPolicies let its proxy in:
 
   ```yaml
   ingress:
@@ -292,8 +285,7 @@ backs it up there; the chart's backup covers only what it runs itself.
   create database nacho owner nacho_migrate encoding 'UTF8' template template0;
   ```
 
-  The bundled Keycloak needs a database of its own there as well, with the login from `nacho-db-keycloak`, and its
-  address in `keycloak.database.url`. With an external PostgreSQL, the chart backs up only the files (with
+  With an external PostgreSQL, the chart backs up only the files (with
   `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
   the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
@@ -310,15 +302,13 @@ backs it up there; the chart's backup covers only what it runs itself.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
 
-## Without Keycloak: the built-in sign-in
+## Sign-in
 
-Where neither the bundled Keycloak nor an existing one is named, Nacho signs people in itself (specification 5.3):
-registration, sign-in, one-time codes and new passwords on the pages of its web client, with the accounts in its own
-database. Until the release that removes Keycloak, this is the case only with
+Nacho signs people in itself (specification 5.3): registration, sign-in, one-time codes and new passwords on the pages
+of its web client, with the accounts in its own database, and identity providers over OpenID Connect next to the
+password or in its place (below). The captcha of the registration:
 
 ```yaml
-keycloak:
-  enabled: false     # and keycloak.external.url left empty
 signIn:
   captcha:
     enabled: true      # the captcha of the registration; its key is in the Secret secrets.captcha (generated)
@@ -326,10 +316,11 @@ signIn:
     expireSeconds: 900
 ```
 
-Then the chart renders no realm, no job of keycloak-config-cli and no database `keycloak`, and the NetworkPolicies let
-nobody reach the internal port of `api`. The emails of the sign-in (the link to register, the link to a new password,
-the notices) go through the SMTP server in `smtp` like every other email, from `worker`; without it nobody can
-register. `signInRateLimit` limits the routes of the sign-in per IP address, as it limited Keycloak's pages.
+The emails of the sign-in (the link to register, the link to a new password, the notices) go through the SMTP server
+in `smtp` like every other email, from `worker`; without it nobody can register. `signInRateLimit` limits the routes of
+the sign-in per IP address; the lockout of an account after failed passwords applies either way. The NetworkPolicies let
+only Prometheus, the pod of `helm test` and the peers of `signIn.backchannelFrom` (below) reach the internal port of
+`api`.
 
 ### Identity providers
 
@@ -371,11 +362,45 @@ signIn:
 - `followSession` keeps the provider's refresh token: the session ends when the provider's does, and signing out of
   Nacho ends the provider's session. Use it only for a provider that keeps a refresh token valid when it issues a new
   one (a Keycloak realm does by default; turn off "Revoke Refresh Token"), with an end-session endpoint. Its client gets
-  the back-channel logout URL `http://<release>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>` (the internal port,
+  the back-channel logout URL `http://<prefix>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>` (the internal port,
   never published), and `signIn.backchannelFrom` names who may reach it through the NetworkPolicies. Without
   `followSession`, the provider only signs people in, and the session is Nacho's.
-- Where a Keycloak signs people in (`keycloak.enabled` or `keycloak.external.url`), it brings its own providers
-  (`keycloak.identityProviders`); the chart refuses these values next to it.
+
+### Keycloak as an identity provider
+
+A Keycloak the organization runs, the one Nacho signed people in with before the built-in sign-in or another, is an
+identity provider like any other (specification 5.3); the chart brings no realm, theme or JARs for it, and nothing of
+Nacho's changes its realm. Its client for Nacho, in the realm whose people sign in:
+
+- confidential, with the standard flow (authorization code) and PKCE `S256`, without direct access grants;
+- the redirect URI `https://<app host>/auth/callback/<id>`, where `<id>` is the provider's `id` in `signIn.providers`;
+- for `followSession`, the back-channel logout URL
+  `http://<prefix>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>` with "Backchannel logout session required"
+  on, and in the realm "Revoke Refresh Token" off. It runs in the same cluster: `signIn.backchannelFrom` names its
+  namespace (and pods), and its own NetworkPolicies, if it has any, let it reach `api` on port 9090. A Keycloak outside
+  the cluster cannot reach that port: its end of a session reaches Nacho only at the next renewal of the token.
+
+```yaml
+signIn:
+  password:
+    enabled: false          # only Keycloak signs in; with it as the only provider, /auth/login leads straight there
+  providers:
+    - id: company
+      name: Company login
+      issuer: https://sso.example.com/realms/acme   # with Keycloak's path prefix, if it has one
+      clientId: nacho
+      emailTrusted: true
+      accounts: all         # Keycloak decides who signs in
+      followSession: true
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: sso }
+```
+
+Browsers and pods must reach Keycloak under the same address: it is the issuer of every token, and `api` fetches its
+discovery and keys there. An account that exists already is linked at its first sign-in through Keycloak by the link
+Nacho sends to its address, or after signing in with a password of Nacho's own in the same browser (Identity
+providers). `task test:install:keycloak` rehearses this installation (Tested combinations).
 
 ### What whoever runs the installation does
 
@@ -396,45 +421,8 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@exa
 ```
 
 The commands exit with 1 when no account carries the address (or, for `create`, when one does already) and with 2 for
-a command they do not know. Where Keycloak signs people in, they refuse: accounts are managed there.
-
-## An existing Keycloak
-
-Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2
-up to the bundled one, in the same cluster. CI tests both ends of the range (Tested combinations).
-Nacho gets a realm of its own there (`keycloak.realm`).
-
-1. Download the JARs of the release and verify them (Getting a release). Put both into Keycloak's `providers` folder; an
-   optimized image needs `kc.sh build` afterwards. Then restart Keycloak. Without the theme, set
-   `keycloak.theme: ""`; without the extension, `keycloak.captcha.enabled: false`, otherwise every registration fails.
-2. Create an admin account in the realm `master` for keycloak-config-cli and put it into the Secret
-   `nacho-keycloak-admin` (`username`, `password`). keycloak-config-cli creates and updates Nacho's realm with it after
-   every installation and upgrade.
-3. Browsers and pods must reach Keycloak under the same address: it is the issuer of every token. The admin API is
-   reached inside the cluster.
-
-   ```yaml
-   keycloak:
-     enabled: false
-     external:
-       # With its path prefix, if it has one, for example https://example.com/auth.
-       url: https://sso.example.com
-       # Inside the cluster, with the path Keycloak itself is served under (http-relative-path), if not /.
-       adminUrl: http://keycloak.sso:8080
-       # Where it runs: it reports ended sessions to the internal port of api.
-       namespaceSelector:
-         matchLabels: { kubernetes.io/metadata.name: sso }
-       podSelector:
-         matchLabels: { app.kubernetes.io/name: keycloak }
-   ```
-4. Its own NetworkPolicies, if it has any, must let it reach `nacho-api.<namespace>.svc` on port 9090 (sign-out by
-   Keycloak, 5.3) and the SMTP server, and let `nacho-worker` and the job `nacho-keycloak-config` reach its HTTP port.
-
-What changes compared with the bundled one: the limit per IP address before sign-in and which realms are reachable
-from outside are up to whoever runs that Keycloak, and so are its backup, its metrics and the alert on failed sign-ins.
-Restoring that Keycloak alone brings back deleted accounts and loses new ones; restore Nacho's database to the same
-point in time or an earlier one along with it (5.3, 7.4). Before upgrading Nacho, bring Keycloak to a version that both
-releases support; the release notes name the range.
+a command they do not know. With the password off (`signIn.password.enabled: false`), `create` refuses: the providers
+decide who signs in.
 
 ## Values
 
@@ -442,7 +430,7 @@ The defaults in [`.infra/values.yaml`](../.infra/values.yaml) are a minimal setu
 component, one PostgreSQL instance, one NATS node, no backup, no virus scan, no NetworkPolicies and no limit before
 sign-in. Every switch is described there. The production profile
 [`.infra/values-production.yaml`](../.infra/values-production.yaml) comes with the chart and switches on what
-production needs: two pods per role and for Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup,
+production needs: two pods per role, two PostgreSQL instances, three NATS nodes, ClamAV, the backup,
 the limit before sign-in through Traefik and the NetworkPolicies, the backup storage on other nodes than the database
 and a file storage with one pod, and the pods of a distributed file storage on separate nodes (`separateNodes:
 required`). Each of it can be switched on in an installation that already runs. Of the cluster it assumes Traefik in
@@ -460,8 +448,7 @@ To be decided before the first installation:
 - `hosts`: the domain is open (specification 10, question 3).
 - `backup.offsite`: the target is open (10, question 1). Without a target, it stays at `enabled: false`, and the backup
   exists only in the cluster (7.4).
-- `keycloak.identityProviders`: Google and Microsoft only once the applications have been created there
-  (10, question 4).
+- `signIn.google` and `signIn.microsoft`: only once the applications have been created there (10, question 4).
 - `smtp`: host, port and sender of the provider.
 
 ## Settings of the installation
@@ -477,28 +464,20 @@ spaces:
 platformAdmins: [ops@example.com]   # required with platform-admins
 ```
 
-With `domains`, accounts that already exist under other domains keep signing in, but Keycloak refuses to save their
-profile, also in the admin console and even when nothing changes, until their address is under one of the domains:
-change the address in the same step, or delete the account. Resetting the password still works.
+With `domains`, accounts that already exist under other domains keep signing in, and resetting the password still
+works; a new address in the settings must be under one of the domains.
 
-With `off`, accounts are created in Keycloak's admin console, realm `nacho`, under Users, with the email address as
-the username; under Credentials, "Credential Reset" with the actions "Verify Email" and "Update Password" sends the
-person the link to set their password. Google and Microsoft then only sign in to these accounts.
+With `off`, whoever runs the installation creates accounts with `nacho account create` (What whoever runs the
+installation does). Google, Microsoft and every provider with `accounts: registration` then only sign in to these
+accounts.
 
 Platform admins are the accounts whose confirmed address is in `platformAdmins` (specification 5.3, 5.4), compared
 without regard to case. `api` decides it with every request: a change of the list takes effect when the pods of `api`
 have restarted with it, and an account that changes its address leaves the list with it. The chart refuses
 `spaces.creation: platform-admins` with an empty list, which would let nobody create a Space.
 
-As long as Keycloak runs (until phase 5 of the built-in sign-in, specification 5.3), its realm role `platform-admin`
-counts as well: in the admin console under Users, the person, "Role mapping", "Assign role", filtered by realm roles;
-or with Keycloak's CLI, signed in with `kcadm.sh config credentials`:
-
-```sh
-kcadm.sh add-roles -r nacho --uusername person@example.com --rolename platform-admin
-```
-
-The role takes effect after at most five minutes of use or at the next sign-in, and so does taking it away.
+Keycloak's realm role `platform-admin` counts no more since the release that brings the built-in sign-in (Upgrading to
+the built-in sign-in).
 
 ### Two accounts with one address
 
@@ -558,7 +537,7 @@ outbound:
 - A cluster without a way to the internet switches previews off (`linkPreviews.enabled: false`) or names a proxy. With
   a proxy, the proxy resolves names and connects: the guard still checks scheme, port, host lists and addresses written
   as numbers, but the proxy itself must refuse addresses inside the network.
-- The installation's own hosts (application, files, Keycloak) are never called; nothing needs to be listed for them.
+- The installation's own hosts (application, files) are never called; nothing needs to be listed for them.
 - Private, loopback, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to the internet are
   refused for IPv4 and IPv6. Clusters whose pods or services have public addresses name these ranges in `blockedRanges`.
 - `internalHosts` opens the private network for exactly the names listed, for example an intranet whose pages members
@@ -661,15 +640,14 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
 
 ## Sizing
 
-With the production profile and without autoscaling, the chart requests about 2.6 CPU and 9.6 GiB of memory, 0.3 CPU
+With the production profile and without autoscaling, the chart requests about 2.1 CPU and 8 GiB of memory, 0.3 CPU
 and 768 MiB more with the file storage as a distributed setup; the minimal defaults, with one pod each and without
-`clamd` and the backup storage, about 1 CPU and 2.5 GiB:
+`clamd` and the backup storage, about 0.8 CPU and 1.8 GiB:
 
 | Component | Pods (profile / defaults) | Requested per pod | Memory limit per pod |
 |---|---|---|---|
 | `api`, `realtime` | 2 / 1 each | 100m, 128 MiB | 512 MiB (`realtime` 1 GiB) |
 | `worker` | 2 / 1 | 100m, 384 MiB | 768 MiB, of it 256 MiB for the process that decodes certain images (specification 3.11) |
-| Keycloak | 2 / 1 | 250m, 768 MiB | 1.5 GiB |
 | PostgreSQL | 2 / 1 | 250m, 512 MiB | 2 GiB |
 | NATS | 3 / 1 | 110m, 400 MiB | 832 MiB |
 | `clamd` with `freshclam` | 2 / none | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
@@ -683,15 +661,14 @@ to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with promethe
 
 ## Secrets
 
-The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default),
-a job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
-`pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are
-missing: `nacho-app`, and with the bundled data stores and Keycloak `nacho-db-app`, `nacho-db-migrate`,
-`nacho-db-keycloak`, `nacho-keycloak-admin` (user `admin`), `nacho-object-store` and `nacho-backup-store`, as well as
-`nacho-push` and `nacho-captcha`. It never reads or changes a Secret that exists: whoever wants values of their own
-creates the Secret before the installation, and a later change stays. The others are always created before the
-installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of an external service or
-of an existing Keycloak. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
+The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default), a
+job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
+`pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are missing:
+`nacho-app`, and with the bundled data stores `nacho-db-app`, `nacho-db-migrate`, `nacho-object-store` and
+`nacho-backup-store`, as well as `nacho-push` and `nacho-captcha`. It never reads or changes a Secret that exists:
+whoever wants values of their own creates the Secret before the installation, and a later change stays. The others are
+always created before the installation: SMTP, the identity providers, the copy outside the cluster, and the credentials
+of an external service. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
 without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
 
 The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
@@ -700,9 +677,9 @@ installation, for example into a password vault, and recreate them from there be
 lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the job creates
 because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates anew at the
 restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the secrets of
-custom commands and event subscriptions, also those sealed with a key added after the copy was made; without
-`nacho-keycloak-admin`, keycloak-config-cli cannot sign in to a restored Keycloak. The same holds for a Secret of these
-names that you created yourself: the job leaves it, the list below does not show it, and only your copy brings it back.
+custom commands and event subscriptions or the one-time codes of accounts, also those sealed with a key added after the
+copy was made. The same holds for a Secret of these names that you created yourself: the job leaves it, the list below
+does not show it, and only your copy brings it back.
 
 Four cases need care:
 
@@ -710,7 +687,7 @@ Four cases need care:
   come after the job, which has already created random ones: depending on the tool, theirs are refused or replace
   values the installation already uses. Switch the job off for them (`secrets.generate: false`).
 - Moving to OpenBao later: put the values in use there (`kubectl get secret … -o yaml`), not new ones. New values would
-  replace those the data still needs: the session keys and the Keycloak admin would no longer fit.
+  replace those the data still needs: the session keys would no longer fit.
 - Rotating: change a generated Secret in place (Rotating keys); never delete it, or the job creates a new value, with
   the same consequence.
 - Several names under `secrets` may point to one Secret, for example one for every random key: the job creates it once
@@ -735,27 +712,22 @@ is up to the cluster; the chart knows only its name. Only the Secrets that the o
 
 | Entry | Fields | Source |
 |---|---|---|
-| `nacho/nacho-app` | `NACHO_SECRET_KEYS`, `NACHO_OIDC_CLIENT_SECRET`, `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET` | The session keys: 32 bytes in Base64, several separated by commas (5.3). The two client secrets freely chosen; keycloak-config-cli enters them in the realm |
+| `nacho/nacho-app` | `NACHO_SECRET_KEYS` | The session keys: 32 bytes in Base64, several separated by commas (5.3) |
 | `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | freely chosen |
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
-| `nacho/nacho-db-keycloak` | `username` = `keycloak`, `password` | freely chosen |
-| `nacho/nacho-keycloak-admin` | `username`, `password` | the first Keycloak admin in the realm `master`; keycloak-config-cli sets up the realm with it |
 | `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
 | `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
 | `nacho/nacho-smtp` | `username`, `password` | from the SMTP provider (only with `smtp.auth`) |
 | `nacho/nacho-push` | `vapidPrivateKey` | the private key for Web Push (only with `push.enabled`) |
-| `nacho/nacho-captcha` | `hmacKey` | freely chosen (only with `keycloak.captcha.enabled`) |
-| `nacho/nacho-identity-providers` | `googleClientSecret`, `microsoftClientSecret` | from the Google and Microsoft consoles (only if one of them is enabled) |
+| `nacho/nacho-captcha` | `hmacKey` | freely chosen (only with `signIn.captcha.enabled`) |
+| `nacho/nacho-identity-providers` | `googleClientSecret`, `microsoftClientSecret`, and one field per entry of `signIn.providers`, under its `id` | from the Google and Microsoft consoles and from each provider (only if one of them is enabled) |
 
 The values are best generated where they belong, without a detour through a file. With the OpenBao CLI and a KV store
 of version 2 at `secret` (the path depends on the store):
 
 ```sh
-bao kv put -mount=secret nacho/nacho-app \
-  NACHO_SECRET_KEYS="$(openssl rand -base64 32)" \
-  NACHO_OIDC_CLIENT_SECRET="$(openssl rand -hex 32)" \
-  NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET="$(openssl rand -hex 32)"
+bao kv put -mount=secret nacho/nacho-app NACHO_SECRET_KEYS="$(openssl rand -base64 32)"
 bao kv put -mount=secret nacho/nacho-db-app username=nacho_app password="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-captcha hmacKey="$(openssl rand -hex 32)"
 # Web Push: the 32 bytes of a private key on P-256 in base64url.
@@ -783,15 +755,14 @@ kubectl get externalsecrets
    registry and `values-production.yaml` under `valueFiles`, before the environment's values (Getting a release).
    Without ArgoCD, `helm install` as shown there.
 3. Wait until everything is ready. Pods that need a Secret wait until External Secrets has created it; CloudNativePG
-   creates the database, the three roles migrate it in their init container, and keycloak-config-cli sets up the realm
-   after the rollout (hook `PostSync` in ArgoCD, `post-install` in Helm).
+   creates the database, and the three roles migrate it in their init container.
 
    ```sh
    kubectl get externalsecrets,clusters.postgresql.cnpg.io,pods
    helm test nacho --namespace nacho --logs   # with ArgoCD: the test pod by hand (Getting a release)
    ```
-4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
-   file. The file must have been checked after a few
+4. Register once (with registration off, create the account with `nacho account create`; with only identity providers,
+   sign in through one), create a Space, send a message and upload a file. The file must have been checked after a few
    seconds; if it stays at "Being checked …", `clamd` has no signatures yet
    (`kubectl logs deploy/nacho-clamd -c freshclam`).
 5. Check the backup right away instead of waiting for the first night: a full backup, a sync of the files and the
@@ -939,6 +910,9 @@ finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
 
+The release that brings the built-in sign-in (its release notes say "built-in sign-in"; specification 5.3) removes the
+bundled Keycloak in the same step and asks more of the upgrade than any other: Upgrading to the built-in sign-in, below.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -980,6 +954,59 @@ every hour; a tab that has not been reloaded for longer no longer finds its chun
 comes, an `api` pod reads at most 8 of these files at a time from the object storage and lists them at most once a
 second, with one request per thousand files.
 
+### Upgrading to the built-in sign-in
+
+The release that brings the built-in sign-in removes the bundled Keycloak in one step: phases 1 to 5 of #155 reach
+installations together (specification 5.3). What follows is what its release notes say (proposed).
+
+- Sign-in is interrupted during the rollout. Every session through Keycloak ends, the desktop app's copies included
+  (migration `00054`), and everybody signs in again; a session that a pod of the previous release opens during the
+  rollout ends at its first renewal.
+- Passwords do not move over from Keycloak. People with an account set a password through "Forgot your password?" on
+  Nacho's sign-in page, with the address of their account, or sign in through Google or Microsoft once these are
+  configured (below).
+- Remove from the environment's values what the chart no longer knows, or its values schema refuses the upgrade:
+  `keycloak`, `image.keycloak`, `image.keycloakConfigCli`, `hosts.auth`, `ingress.hostAnnotations.auth`,
+  `ingress.tlsSecrets.auth`, `secrets.keycloakAdmin` and `secrets.dbKeycloak`.
+- Google and Microsoft: configure them under `signIn.google` and `signIn.microsoft` (Identity providers), with their
+  secrets `googleClientSecret` and `microsoftClientSecret` in `secrets.identityProviders` as before. Their redirect
+  address changes at Google and at Microsoft to `https://<app host>/auth/callback/google` (and
+  `/auth/callback/microsoft`).
+- Platform admins: Keycloak's realm role `platform-admin` no longer counts. List them in `platformAdmins` before the
+  upgrade (Settings of the installation); the values schema already refuses `spaces.creation: platform-admins` with an
+  empty list.
+- Two accounts that carry one address stop the migration until the pair is settled (Two accounts with one address).
+  Look for them before the upgrade, with Keycloak still there to ask, as the user `postgres` in the database `nacho`:
+
+  ```sql
+  select lower(email), array_agg(id) from accounts
+  where deleted_at is null and email <> '' group by 1 having count(*) > 1;
+  ```
+- A deletion of an account that the previous release began finishes without deleting the user at Keycloak: whoever
+  keeps that Keycloak deletes such users there.
+- A sign-out that the previous release had not yet passed on to Keycloak (its job waits for a next attempt) is dropped:
+  `worker` cancels such jobs. Where Keycloak stays as a provider, that browser's session there lasts until it runs out
+  or the person signs out there.
+- An installation that keeps its existing Keycloak configures it as a provider in `signIn.providers` (Keycloak as an
+  identity provider): a client with the redirect URI `https://<app host>/auth/callback/<id>` and the back-channel
+  logout URL `http://<prefix>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>`, `signIn.backchannelFrom` naming
+  its namespace (where `keycloak.external.namespaceSelector` did), `followSession: true` and usually `accounts: all`.
+  Accounts that exist link at their first sign-in through it by their address, under the rules of Identity providers.
+  `task test:install:keycloak` rehearses exactly this.
+
+What can go after the upgrade, once nobody intends to roll back to the previous release, which would need it:
+
+- The database `keycloak` and its role. CloudNativePG keeps the database when its `Database` object goes (its default
+  `databaseReclaimPolicy: retain`), and a role removed from the managed roles is no longer managed, but not dropped. As
+  the user `postgres` in the database `nacho`: `DROP DATABASE keycloak; DROP ROLE keycloak;`. The backups keep it for
+  as long as they keep everything else (specification 7.4).
+- The host name for Keycloak (`auth.…`) with its DNS entry and its certificate (`nacho-auth-tls`).
+- The Secrets of Keycloak that the chart's job generated, `nacho-db-keycloak` and `nacho-keycloak-admin`, which stay
+  until deleted (`kubectl delete secret`). With External Secrets, the chart no longer renders their ExternalSecrets, and
+  the Secrets go with them; the values stay in OpenBao: delete the entries `nacho/nacho-db-keycloak` and
+  `nacho/nacho-keycloak-admin` there, and the fields `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`
+  of `nacho/nacho-app`. A generated `nacho-app` keeps these two fields as well, which nobody reads any more.
+
 ## Rotating keys
 
 A generated Secret is changed in place (`kubectl edit secret`, or a new one applied over it); the job never touches it
@@ -1000,25 +1027,21 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
   subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
   of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
-  whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Where Nacho signs
-  people in itself, every sign-in with a one-time code seals the account's secret anew with the first key; an account
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Every
+  sign-in with a one-time code seals the account's secret anew with the first key; an account
   that signed in with no code during the 30 days gets its codes refused afterwards and signs in with a recovery code,
   then sets the one-time codes up again (or you remove them for it).
-- `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
-  realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
-  Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,
-  or `helm upgrade` with the installed version (`--version`) and `--reuse-values`, so that no new release comes along.
-  Then restart the roles; until both are done, their requests to Keycloak fail.
-- `nacho-keycloak-admin`: Keycloak takes the password only when it creates the admin. Set the new one on the user
-  `admin` of the realm `master` first (admin console), then in the Secret; keycloak-config-cli signs in with the
-  Secret's at its next run.
+- The client secrets of the identity providers (`secrets.identityProviders`): `api` and `worker` read them at their
+  start. Where a provider accepts two secrets at once, add the new one there, put it into the Secret, restart both
+  roles and only then remove the old one; otherwise sign-ins through the provider, and the renewals of the sessions it
+  follows, fail until both sides hold the new one.
 - `vapidPrivateKey`: with a new key, every browser loses its subscription and subscribes again the next time the
   application is opened (7.1). Rotate only if the old one has become known.
 - `cryptPassword` and `cryptSalt`: never rotate. The copy outside the cluster is encrypted with them; a new value would
   make it unreadable. If it must be done, create a new target with new keys and delete the old one only once the new one
   covers 30 days.
-- Database passwords: CloudNativePG sets those of `nacho_app` and `keycloak` from their Secrets as soon as these change;
-  afterwards restart the roles and Keycloak. This has not been rehearsed yet.
+- Database passwords: CloudNativePG sets that of `nacho_app` from its Secret as soon as it changes; afterwards restart
+  the roles. This has not been rehearsed yet.
 
 ## Alerts
 
@@ -1046,19 +1069,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
-| NachoSignInErrors | The events of the realm (30 days): who, from where, which error (5.3). The admin console is not reachable in production (`keycloak.exposeAdmin: false`); `kcadm.sh` in the pod reads them with the admin credentials from the pod's environment, without printing them (command below the table) |
-
-The sign-in errors since early today (UTC), read in the Keycloak pod:
-
-```sh
-kubectl exec deploy/nacho-keycloak -c keycloak -- sh -c '
-  kc=/opt/keycloak/bin/kcadm.sh; conf=/tmp/kcadm.config
-  $kc config credentials --config $conf --server http://localhost:8080 --realm master \
-    --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" >/dev/null 2>&1 &&
-  $kc get events --config $conf -r nacho -q type=LOGIN_ERROR -q dateFrom=$(date -u +%F) \
-    --fields time,type,clientId,ipAddress,error --limit 100
-  rm -f $conf'
-```
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
 
 ## Restore
 
@@ -1076,10 +1087,9 @@ the Application or `argocd app set nacho --sync-policy none`) and re-enable it o
 resets the number of pods and immediately recreates the deleted cluster, empty, from the old values; the recovery from
 the backup then no longer takes effect, because it applies only at creation.
 
-1. Decide on the point in time, shortly before the error. Shut down the application and Keycloak so that nobody writes
-   anymore; Keycloak goes back too, because its database is in the same cluster:
+1. Decide on the point in time, shortly before the error. Shut down the application so that nobody writes anymore:
    ```sh
-   kubectl scale deployment nacho-api nacho-realtime nacho-worker nacho-keycloak --replicas=0
+   kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    ```
    With autoscaling, first set `autoscaling.<role>.enabled: false` and `replicas: 0` in the values of the environment
    and roll out; otherwise the autoscaler starts the pods again.
@@ -1098,12 +1108,12 @@ the backup then no longer takes effect, because it applies only at creation.
    backup:
      serverName: nacho-postgres-2
    ```
-4. Roll out and wait until the cluster is ready (`kubectl get cluster nacho-postgres`). The rollout brings back Keycloak
-   and the application with the number of pods from the values, all at once; with autoscaling, revert the values from
+4. Roll out and wait until the cluster is ready (`kubectl get cluster nacho-postgres`). The rollout brings back the
+   application with the number of pods from the values, all at once; with autoscaling, revert the values from
    step 1 and roll out once more. Whatever happened after the point in time no longer applies: messages,
    registrations, sign-ins, including deleted Spaces. Deleted accounts stay deleted: a marker in the file storage
-   records every deletion, and on start `worker` restarts every deletion that the database has forgotten, at Keycloak
-   as well (specification 7.4). In the seconds until then, such an account can still sign in; the restarted deletion
+   records every deletion, and on start `worker` restarts every deletion that the database has forgotten
+   (specification 7.4). In the seconds until then, such an account can still sign in; the restarted deletion
    ends this session too. If the log of `worker` then shows
    `a deletion done again leaves a space without an active owner`, the named Space no longer has an active owner; give
    a member the role `owner` there (`memberships.role`).
@@ -1163,6 +1173,6 @@ it like that. The procedure, proposed and not rehearsed:
 
 Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `task test:restore`) and, once by hand,
 the cluster that the chart creates with `postgres.recovery`, as a copy next to the running one. It held the state up to
-the point in time and nothing after it, the three logins logged in with the passwords from their Secrets, the Keycloak
-realm was there, and WAL and full backup went to the new folder. Not rehearsed are removing and recreating
-`nacho-postgres` itself and the path from the copy outside the cluster.
+the point in time and nothing after it, the three logins of the time, Keycloak's among them, logged in with the
+passwords from their Secrets, the Keycloak realm was there, and WAL and full backup went to the new folder. Not
+rehearsed are removing and recreating `nacho-postgres` itself and the path from the copy outside the cluster.

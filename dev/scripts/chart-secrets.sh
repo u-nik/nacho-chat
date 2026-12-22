@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Checks which Secrets the job of secrets.generate creates (docs/specification.md 7.6): only those that need nothing
 # but random values and that the other switches require, under the names from `secrets`; never one of an external
-# service or of an existing Keycloak, nor one that only whoever runs the installation knows; and no job where External
+# service, nor one that only whoever runs the installation knows; and no job where External
 # Secrets creates them or secrets.generate is off. Finally the server reads the plan of the defaults as the job does.
 # Usage: chart-secrets.sh <helm command>
 set -euo pipefail
@@ -48,36 +48,33 @@ expect_no_job() {
   fi
 }
 
-bundled="nacho-app nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate nacho-keycloak-admin"
-bundled="$bundled nacho-object-store nacho-push"
-with_backup="nacho-app nacho-backup-store nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate"
-with_backup="$with_backup nacho-keycloak-admin nacho-object-store nacho-push"
-existing_keycloak="chat-nacho-app chat-nacho-backup-store chat-nacho-captcha chat-nacho-db-app chat-nacho-db-migrate"
-existing_keycloak="$existing_keycloak chat-nacho-object-store chat-nacho-push"
+bundled="nacho-app nacho-captcha nacho-db-app nacho-db-migrate nacho-object-store nacho-push"
+with_backup="nacho-app nacho-backup-store nacho-captcha nacho-db-app nacho-db-migrate nacho-object-store nacho-push"
+organization="chat-nacho-app chat-nacho-backup-store chat-nacho-captcha chat-nacho-db-app chat-nacho-db-migrate"
+organization="$organization chat-nacho-object-store chat-nacho-push"
 
 expect "$bundled" "the defaults: everything bundled, without backup"
 expect "$with_backup" "the production profile: the backup storage as well" --values "$profile"
-expect "nacho-app nacho-captcha nacho-keycloak-admin nacho-push" \
+expect "nacho-app nacho-captcha nacho-push" \
   "every data store outside: none of their credentials" --values "$profile" --values tests/chart/external.yaml
-release=chat expect "$existing_keycloak" \
-  "an existing Keycloak: neither its admin nor its database; the captcha key goes into its realm" \
-  --values "$profile" --values tests/chart/existing-keycloak.yaml --set externalSecrets.enabled=false
+release=chat expect "$organization" \
+  "an organization's identity provider: every name from the release, not the provider's client secret" \
+  --values "$profile" --values tests/chart/organization.yaml --set externalSecrets.enabled=false
 expect "chat-keys nacho-db-app nacho-db-migrate nacho-object-store" \
   "the names from secrets, and only what the switches require" \
-  --set secrets.app=chat-keys --set keycloak.enabled=false --set keycloak.external.url=https://sso.nacho.example \
-  --set push.enabled=false --set keycloak.captcha.enabled=false
+  --set secrets.app=chat-keys --set push.enabled=false --set signIn.captcha.enabled=false
 # What only whoever runs the installation knows stays out, even where its switch is on.
 expect "$with_backup" "never SMTP, the identity providers or the copy outside the cluster" \
   --values "$profile" --values docs/values.example.yaml --set externalSecrets.enabled=false --set smtp.auth=true \
-  --set keycloak.identityProviders.google.enabled=true --set keycloak.identityProviders.google.clientId=nacho
+  --set signIn.google.enabled=true --set signIn.google.clientId=nacho
 # Several names for one Secret: created once with every field; two that need different values in it cannot share it.
-expect "nacho-db-app nacho-db-keycloak nacho-db-migrate nacho-keycloak-admin nacho-keys nacho-object-store" \
+expect "nacho-db-app nacho-db-migrate nacho-keys nacho-object-store" \
   "one Secret for every random key" --set secrets.app=nacho-keys --set secrets.push=nacho-keys \
   --set secrets.captcha=nacho-keys
 fields=$(plan --set secrets.app=nacho-keys --set secrets.push=nacho-keys --set secrets.captcha=nacho-keys \
   | grep -o -E '"(NACHO_[A-Z_]+|vapidPrivateKey|hmacKey)":' | sort -u | wc -l | tr -d ' ')
-if [ "$fields" != 5 ]; then
-  echo "chart-secrets: one Secret for every random key: $fields fields, want 5" >&2
+if [ "$fields" != 3 ]; then
+  echo "chart-secrets: one Secret for every random key: $fields fields, want 3" >&2
   failed=1
 fi
 # One Secret for both storages, the file storage bundled or external: the application would hold the backup's keys.

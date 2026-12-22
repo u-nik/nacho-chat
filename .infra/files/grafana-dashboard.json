@@ -742,8 +742,8 @@
     {
       "type": "timeseries",
       "id": 16,
-      "title": "Sign-ins",
-      "description": "Sign-ins at Keycloak per minute, successful and failed by reason.",
+      "title": "Refused sign-ins",
+      "description": "Sign-ins per minute that api refused for a wrong address, password or one-time code.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -780,17 +780,8 @@
             "uid": "${datasource}"
           },
           "refId": "A",
-          "expr": "sum(rate(keycloak_user_events_total{namespace=\"$namespace\", event=\"login\", error=\"\"}[$__rate_interval])) * 60",
-          "legendFormat": "successful"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${datasource}"
-          },
-          "refId": "B",
-          "expr": "sum by (error) (rate(keycloak_user_events_total{namespace=\"$namespace\", event=\"login\", error!=\"\"}[$__rate_interval])) * 60",
-          "legendFormat": "{{error}}"
+          "expr": "sum(rate(nacho_sign_in_failures_total{namespace=\"$namespace\"}[$__rate_interval])) * 60",
+          "legendFormat": "refused"
         }
       ],
       "gridPos": {

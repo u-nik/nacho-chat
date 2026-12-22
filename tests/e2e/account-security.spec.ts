@@ -2,12 +2,11 @@ import { cancelAlert, expectShell, openProfile, signUp } from "./support/app.ts"
 import { expect, test } from "./support/fixtures.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./support/mailbox.ts";
 import { CONFIRM_EMAIL_LINK } from "./support/nacho-sign-in.ts";
-import { builtInSignIn, expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
+import { expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
 import { currentPeriod, nextOneTimeCode, oneTimeCode, wrongOneTimeCode } from "./support/totp.ts";
 
 // The account's sign-in in its settings (docs/specification.md 5.3, phase 3): the password, the address and the
-// one-time codes. Where Keycloak signs people in, its account pages hold them (profile.spec.ts).
-test.skip(!builtInSignIn, "the installation signs in at Keycloak");
+// one-time codes.
 
 // The notice to an address, in the language of the account.
 const ADDRESS_NOTICE =

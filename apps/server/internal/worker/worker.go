@@ -87,11 +87,6 @@ func NewInserter(pool *pgxpool.Pool) (*river.Client[pgx.Tx], error) {
 
 // Dependencies is what the jobs of the worker role work with.
 type Dependencies struct {
-	// IdentityProvider ends sessions at Keycloak; nil where the installation signs people in itself.
-	IdentityProvider auth.IdentityProvider
-	// Directory is the admin API of Keycloak: accounts are deleted there, and e-mails go to the address it
-	// holds. Nil where the installation signs people in itself.
-	Directory auth.Directory
 	// Providers are the identity providers of the built-in sign-in: worker ends the sessions they follow at them, and
 	// names them in the emails that link them.
 	Providers *auth.Providers
@@ -227,13 +222,11 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if deps.Metrics != nil {
 		deps.Metrics.MustRegister(workflowService, calls)
 	}
-	// E-mail to an account goes to the address Keycloak holds now (docs/specification.md 5.3).
-	mailbox := auth.NewMailbox(deps.Directory, dbgen.New(pool))
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box).WithProviders(deps.Providers)); err != nil {
+	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.Box).WithProviders(deps.Providers)); err != nil {
 		return nil, err
 	}
 	// The emails of the built-in sign-in (docs/specification.md 5.3).
@@ -249,7 +242,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail, mailbox)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
@@ -277,7 +270,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Directory, deps.Marks)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Marks)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
@@ -345,7 +338,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, chat.NewNotifyNamedWorker(notify)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail, mailbox)); err != nil {
+	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {

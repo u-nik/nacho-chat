@@ -7,7 +7,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// What a token says about a person comes from Keycloak, and behind it from Google or Microsoft. It is
+// What a token says about a person comes from an identity provider, such as Google or Microsoft. It is
 // taken over only in a form the application would also accept from a form of its own.
 
 const maxIdentifierLength = 128

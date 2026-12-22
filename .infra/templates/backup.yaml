@@ -191,7 +191,7 @@ spec:
     name: barman-cloud.cloudnative-pg.io
 ---
 # The restore check creates only its own copy and deletes only that. It reaches the database over the network,
-# with the logins of the migrations and of the bundled Keycloak, not through the pods. The copy is named differently from the
+# with the login of the migrations, not through the pods. The copy is named differently from the
 # restore check: CNPG creates a ServiceAccount, Role and RoleBinding under each cluster's name and would otherwise
 # overwrite those of the restore check.
 apiVersion: v1
@@ -323,13 +323,6 @@ spec:
                   valueFrom: { secretKeyRef: { name: {{ $secrets.dbMigrate | quote }}, key: username } }
                 - name: MIGRATE_PASSWORD
                   valueFrom: { secretKeyRef: { name: {{ $secrets.dbMigrate | quote }}, key: password } }
-                {{- if .Values.keycloak.enabled }}
-                - { name: REALM, value: {{ .Values.keycloak.realm | quote }} }
-                - name: KEYCLOAK_USER
-                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbKeycloak | quote }}, key: username } }
-                - name: KEYCLOAK_PASSWORD
-                  valueFrom: { secretKeyRef: { name: {{ $secrets.dbKeycloak | quote }}, key: password } }
-                {{- end }}
               securityContext:
                 {{- include "nacho.containerSecurityContext" . | nindent 16 }}
               resources:

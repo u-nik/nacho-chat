@@ -186,7 +186,8 @@ func followingPage(r *http.Request) bool {
 
 type Server struct {
 	sessions *auth.Manager
-	// builtIn is the built-in sign-in, nil where Keycloak or another provider signs people in.
+	// builtIn is the sign-in of the installation (docs/specification.md 5.3); without it, its operations answer
+	// not_found.
 	builtIn   *auth.BuiltIn
 	box       *secret.Box
 	accounts  *accounts.Service

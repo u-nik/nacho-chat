@@ -1,16 +1,25 @@
 # Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): an
-# existing Keycloak instead of the bundled one, routing through Gateway API, the settings of an installation for an
-# organization and those existing clusters commonly need. The checks render it under a release name without "nacho", so
-# that every name comes from the release. Whatever contains `example` is a placeholder.
+# organization that signs people in only through its own identity provider, which ends their sessions through the back
+# channel from its namespace, routing through Gateway API, the settings of an installation for an organization and those
+# existing clusters commonly need. The checks render it under a release name without "nacho", so that every name comes
+# from the release. task test:install:keycloak installs the same kind of sign-in in kind
+# (tests/chart/install/keycloak-provider.yaml). Whatever contains `example` is a placeholder.
 smtp:
   host: smtp.mail.example
-keycloak:
-  enabled: false
-  external:
-    url: https://sso.example.com/auth
-    adminUrl: http://keycloak.sso.svc:8080/auth
-    namespaceSelector:
-      matchLabels: { kubernetes.io/metadata.name: sso }
+signIn:
+  password:
+    enabled: false
+  providers:
+    - id: company
+      name: Example SSO
+      issuer: https://sso.example.com/auth/realms/example
+      clientId: nacho
+      emailTrusted: true
+      accounts: all
+      followSession: true
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: sso }
 ingress:
   enabled: false
 gateway:

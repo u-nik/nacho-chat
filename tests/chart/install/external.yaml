@@ -7,9 +7,6 @@ smtp:
 postgres:
   external:
     host: postgres.stores.svc
-keycloak:
-  database:
-    url: jdbc:postgresql://postgres.stores.svc:5432/keycloak?sslmode=require
 objectStore:
   external:
     endpoint: http://object-store.stores.svc:9000

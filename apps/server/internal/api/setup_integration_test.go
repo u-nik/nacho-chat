@@ -62,15 +62,15 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// app is the role api as cmd/nacho wires it, with a stand-in for Keycloak. Tests that follow a change all
-// the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
+// app is the role api as cmd/nacho wires it, with a stand-in for an identity provider that the sessions follow, as a
+// company's Keycloak does (testProvider). Tests that follow a change all the way to an e-mail also start the role
+// worker (startWorker), with an outbox instead of a mail server.
 type app struct {
 	origin string
-	// builtIn: the installation signs people in itself; idp and directory then stand for nothing.
-	builtIn bool
-	idp     *authtest.IdentityProvider
-	// directory stands in for the admin API of Keycloak; every person a test signs in is known there.
-	directory *authtest.Directory
+	// idp stands in for the provider testProvider, which signs in every person a test makes (person); an app of
+	// newBuiltInApp has no provider, and idp stands for nothing.
+	idp       *authtest.IdentityProvider
+	providers *auth.Providers
 	database  *testenv.DB
 	server    *httptest.Server
 	// internal serves what api offers on its internal port.
@@ -287,23 +287,30 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 // as NACHO_OUTBOUND_INTEGRATIONS=false does.
 func newAppFrom(t *testing.T, settings installation.Settings, integrations bool) *app {
 	t.Helper()
-	return newAppOf(t, settings, integrations, false)
+	return newAppOf(t, settings, integrations, true)
 }
 
-// newBuiltInApp runs api as an installation that signs people in itself, without Keycloak (docs/specification.md
-// 5.3), and without a captcha.
+// newBuiltInApp runs api as an installation that signs people in with passwords only, without a provider
+// (docs/specification.md 5.3), and without a captcha.
 func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 	t.Helper()
-	return newAppOf(t, settings, true, true)
+	return newAppOf(t, settings, true, false)
 }
 
-func newAppOf(t *testing.T, settings installation.Settings, integrations, builtIn bool) *app {
+// testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
+const testProvider = "test"
+
+func newAppOf(t *testing.T, settings installation.Settings, integrations, withProvider bool) *app {
 	t.Helper()
 	database := testenv.Database(t)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-	var provider auth.IdentityProvider = idp
-	if builtIn {
-		provider = nil
+	var providers *auth.Providers
+	if withProvider {
+		// Trusted, for every address and following the session: a person signs in at once, with the provider's name,
+		// and renews the session there.
+		providers = auth.NewProviders([]*auth.Provider{{
+			ID: testProvider, Name: "Test", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: idp,
+		}})
 	}
 
 	// The public origin is only known once the server listens; the session cookie needs HTTPS.
@@ -328,15 +335,12 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, builtI
 		t.Fatal(err)
 	}
 	bus := testenv.NATS(t)
-	sessions := auth.NewManager(database.Pool, provider, box, bus, jobs)
-	var signInBuiltIn *auth.BuiltIn
-	if builtIn {
-		passwords, err := auth.NewPasswords(auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32})
-		if err != nil {
-			t.Fatal(err)
-		}
-		signInBuiltIn = auth.NewBuiltIn(database.Pool, sessions, passwords, nil, box, jobs, settings.Registration)
+	sessions := auth.NewManager(database.Pool, box, bus, jobs).WithPlatformAdmins(settings.PlatformAdmins).WithProviders(providers)
+	passwords, err := auth.NewPasswords(auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32})
+	if err != nil {
+		t.Fatal(err)
 	}
+	signInBuiltIn := auth.NewBuiltIn(database.Pool, sessions, passwords, nil, box, jobs, settings.Registration).WithProviders(providers, true)
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)
@@ -351,10 +355,10 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, builtI
 	if integrations {
 		caller = calls
 	}
-	signIn := auth.NewHandlers(sessions, provider, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
+	signIn := auth.NewHandlers(sessions, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
-	}, settings.Registration)
+	}, settings.Registration).WithProviders(providers, signInBuiltIn)
 	pushes := newPushService(t)
 	// Any key will do: the stand-in for the push service does not check who signs.
 	pusher, err := push.NewSender(push.Config{
@@ -376,13 +380,13 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, builtI
 	handler = httpx.Wrap(mux, metrics, onPanic)
 
 	internal := http.NewServeMux()
-	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
+	internal.Handle("POST "+auth.ProviderBackchannelLogoutPath+"{provider}", httpx.Wrap(signIn.ProviderBackchannelLogout(), metrics, onPanic))
 	return &app{
-		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
-		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
+		origin: server.URL, idp: idp, providers: providers, database: database, server: server, internal: internal,
+		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, builtIn: builtIn,
+		integrations: integrations,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},
@@ -400,17 +404,13 @@ func (a *app) startWorker(t *testing.T) {
 func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
 	deps := worker.Dependencies{
-		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
+		Providers: a.providers, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
 		Sandbox: a.thumbnails,
 	}
 	if a.integrations {
 		deps.Integrations = a.commands
-	}
-	if a.builtIn {
-		// Without Keycloak: nobody to end sessions at, nothing to ask for addresses.
-		deps.IdentityProvider, deps.Directory = nil, nil
 	}
 	client, err := worker.NewClient(a.database.Pool, deps)
 	if err != nil {
@@ -576,7 +576,7 @@ func (a *app) do(t *testing.T, client *http.Client, method, path string, header 
 	return a.request(t, client, method, path, header, nil)
 }
 
-// signIn takes the browser through /auth/login and the answer of the identity provider.
+// signIn takes the browser through the sign-in at the provider testProvider and its answer.
 func (a *app) signIn(t *testing.T, client *http.Client, subject, email string) answer {
 	t.Helper()
 	return a.signInWith(t, client, authtest.Tokens(subject, email, "refresh-"+subject))
@@ -586,12 +586,12 @@ func (a *app) signInWith(t *testing.T, client *http.Client, tokens auth.Tokens) 
 	t.Helper()
 	code := "code-" + tokens.Subject + "-" + tokens.RefreshToken
 	a.idp.AddCode(code, tokens)
-	if started := a.do(t, client, http.MethodGet, "/auth/login", nil); started.status != http.StatusSeeOther {
-		t.Fatalf("/auth/login: status %d", started.status)
+	if started := a.do(t, client, http.MethodGet, auth.ProviderLoginPath+testProvider, nil); started.status != http.StatusSeeOther {
+		t.Fatalf("sign-in at the provider: status %d", started.status)
 	}
-	finished := a.do(t, client, http.MethodGet, "/auth/callback?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
+	finished := a.do(t, client, http.MethodGet, auth.ProviderCallbackPath+testProvider+"?code="+url.QueryEscape(code)+"&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
 	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/" {
-		t.Fatalf("/auth/callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
+		t.Fatalf("callback of the provider: status %d, Location %q", finished.status, finished.header.Get("Location"))
 	}
 	return finished
 }
@@ -622,7 +622,6 @@ func (a *app) person(t *testing.T, name string) *person {
 	p := &person{name: name, email: name + "@example.com", client: a.browser(t)}
 	tokens := authtest.Tokens("kc-"+name, p.email, "refresh-"+name)
 	tokens.Name = strings.ToUpper(name[:1]) + name[1:]
-	a.directory.SetUser(tokens.Subject, auth.DirectoryUser{Email: p.email, EmailVerified: true})
 	a.signInWith(t, p.client, tokens)
 	p.id = into[openapi.Account](t, a.call(t, p, http.MethodGet, "/api/v1/account", nil), http.StatusOK).Id
 	return p

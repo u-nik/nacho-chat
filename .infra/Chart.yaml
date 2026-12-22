@@ -1,6 +1,6 @@
 apiVersion: v2
 name: nacho
-description: Nacho – multi-tenant chat platform (api, realtime, worker, Keycloak, data stores)
+description: Nacho – multi-tenant chat platform (api, realtime, worker, data stores)
 type: application
 # Chart and application share the version of the release (docs/specification.md 7.6). release-please sets both at the
 # marker in its release pull request (.github/release-please-config.json); task chart:check compares them with
@@ -15,14 +15,11 @@ home: https://github.com/u-nik/nacho-chat
 sources:
   - https://github.com/u-nik/nacho-chat
 icon: https://raw.githubusercontent.com/u-nik/nacho-chat/main/apps/web/public/icon-512.png
-keywords: [chat, messaging, team-chat, multi-tenant, self-hosted, keycloak]
+keywords: [chat, messaging, team-chat, multi-tenant, self-hosted]
 maintainers:
   - name: u-nik
     url: https://github.com/u-nik
 annotations:
-  # The oldest Keycloak an installation may use instead of the bundled one (docs/specification.md 5.3). Only stated
-  # here: task check compares the docs with it, and task test:install:keycloak installs it.
-  keycloakMinimumVersion: "26.8.2"
   # For Artifact Hub, which lists the chart from its OCI repository and shows README.md and values.schema.json.
   artifacthub.io/license: Apache-2.0
   artifacthub.io/links: |

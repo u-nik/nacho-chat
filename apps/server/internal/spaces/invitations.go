@@ -1017,7 +1017,7 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 
 // AccountInvitationIcon returns the picture of the space behind an invitation sent to the address of the
 // account, as long as ListAccountInvitations offers that invitation. No token is needed: the address, which
-// Keycloak has verified, is what the invitation is bound to.
+// the sign-in has confirmed, is what the invitation is bound to.
 func (s *Service) AccountInvitationIcon(ctx context.Context, actor Actor, invitationID uuid.UUID) (pictures.Picture, error) {
 	var picture pictures.Picture
 	err := s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
@@ -1038,7 +1038,7 @@ func (s *Service) AccountInvitationIcon(ctx context.Context, actor Actor, invita
 }
 
 // AcceptAccountInvitation makes the account a member through an invitation sent to its address. No token
-// is needed: the address, which Keycloak has verified, is what the invitation is bound to.
+// is needed: the address, which the sign-in has confirmed, is what the invitation is bound to.
 func (s *Service) AcceptAccountInvitation(ctx context.Context, actor Actor, invitationID uuid.UUID) (openapi.InvitationAcceptance, bool, error) {
 	var acceptance openapi.InvitationAcceptance
 	var created bool

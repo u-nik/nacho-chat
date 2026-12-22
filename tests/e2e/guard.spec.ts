@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./support/fixtures.ts";
 import { PageGuard } from "./support/guard.ts";
-import { builtInSignIn, expectSignInPage } from "./support/sign-in.ts";
+import { chooseProvider, providerRuns, TRUSTED } from "./support/provider.ts";
 
 // The guard from the fixtures is attached to every test. These tests show with a guard of their own that it reports
 // what it should: they trigger the errors themselves, in a browser that only this own guard watches.
@@ -90,16 +90,17 @@ test("an error response from the API is caught until the test expects exactly th
   expect(guard.unexpected()).toEqual([]);
 });
 
-test("the Keycloak pages are not part of the application and are left out", async ({ watched }) => {
+test("the pages of an identity provider are not part of the application and are left out", async ({ watched }) => {
   // Nacho's own sign-in pages are part of the application, and the guard watches them as any other.
-  test.skip(builtInSignIn, "no Keycloak pages");
+  test.skip(!providerRuns, "no identity provider in this installation");
   const { page, guard } = watched;
   guard.allowSignedOut();
-  await page.goto("/");
-  await expectSignInPage(page);
-  await page.evaluate(() => console.error("e2e-keycloak"));
+  await page.goto("/sign-in");
+  await chooseProvider(page, TRUSTED);
+  await expect(page).toHaveURL(/\/auth\/realms\/e2e\//);
+  await page.evaluate(() => console.error("e2e-anbieter"));
 
-  // The messages arrive in order: once the application's message is there, Keycloak's would be too.
+  // The messages arrive in order: once the application's message is there, the provider's would be too.
   await openPage(page);
   await page.evaluate(() => console.error("e2e-anwendung"));
   await expect.poll(() => guard.unexpected().map((finding) => finding.text)).toEqual(["e2e-anwendung"]);

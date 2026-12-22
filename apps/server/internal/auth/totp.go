@@ -12,7 +12,7 @@ import (
 	"github.com/google/uuid"
 )
 
-// One-time codes after RFC 6238, as authenticator apps expect them and Keycloak made them: HMAC-SHA1, six digits, a
+// One-time codes after RFC 6238, as authenticator apps expect them: HMAC-SHA1, six digits, a
 // new code every 30 seconds (docs/specification.md 5.3). A code of the step before or after the current one counts
 // too, for clocks that are a little off, and each step's code counts once: the account remembers the last step it
 // took. Recovery codes stand in for the app when it is lost: each counts once, and only its hash is stored.

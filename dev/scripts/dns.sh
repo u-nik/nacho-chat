@@ -1,7 +1,7 @@
 #!/bin/sh
 # Pods reach a public host name under the same name as the browser: CoreDNS answers it with the address
-# of the ingress controller. Needed for Keycloak, whose name is the issuer in every token
-# (docs/specification.md 7.2).
+# of the ingress controller. Needed for the identity provider of the browser tests (dev/scripts/provider-keycloak.sh),
+# whose name is the issuer in every token: api fetches its discovery and keys under it (docs/specification.md 7.2).
 #
 # Usage: dns.sh <hostname> <kubeconfig> <context>. File and context are mandatory, so that the script never
 # hits the cluster the shell happens to point at.

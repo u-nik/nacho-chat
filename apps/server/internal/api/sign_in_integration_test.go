@@ -176,17 +176,3 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 		t.Errorf("registering where nobody registers: %d %s", answer.status, answer.body)
 	}
 }
-
-// Where Keycloak signs people in, the routes of the built-in sign-in do not exist.
-func TestTheBuiltInRoutesAreNotThereWithKeycloak(t *testing.T) {
-	a := newApp(t)
-	browser := a.browser(t)
-	for _, path := range []string{"/auth/registrations", "/auth/sign-ins", "/auth/sign-in-codes", "/auth/password-resets", "/auth/passwords", "/auth/email-confirmations", "/auth/identity-confirmations"} {
-		if answer := a.postBefore(t, browser, path, map[string]string{}); !answer.failed(t, http.StatusNotFound, "not_found") {
-			t.Errorf("%s: %d %s", path, answer.status, answer.body)
-		}
-	}
-	if answer := a.do(t, browser, http.MethodGet, "/auth/captcha", nil); !answer.failed(t, http.StatusNotFound, "not_found") {
-		t.Errorf("/auth/captcha: %d", answer.status)
-	}
-}

@@ -566,13 +566,13 @@ tests:
   - name: Sign-in
     interval: 1m
     input_series:
-      # 40 failed sign-ins per minute; successful ones do not count.
-      - series: keycloak_user_events_total{namespace="nacho", pod="nacho-keycloak-1", realm="nacho", event="login", error="invalid_user_credentials"}
-        values: 0+40x40
-      - series: keycloak_user_events_total{namespace="nacho", pod="nacho-keycloak-1", realm="nacho", event="login", error=""}
-        values: 0+1000x40
+      # 40 refused sign-ins per minute, spread over two pods of api.
+      - series: nacho_sign_in_failures_total{namespace="nacho", pod="nacho-api-1"}
+        values: 0+25x40
+      - series: nacho_sign_in_failures_total{namespace="nacho", pod="nacho-api-2"}
+        values: 0+15x40
       # 20 per minute in calm.
-      - series: keycloak_user_events_total{namespace="calm", pod="nacho-keycloak-1", realm="nacho", event="login", error="invalid_user_credentials"}
+      - series: nacho_sign_in_failures_total{namespace="calm", pod="nacho-api-1"}
         values: 0+20x40
     alert_rule_test:
       - eval_time: 35m
@@ -582,5 +582,6 @@ tests:
             exp_annotations:
               summary: Unusually many sign-ins fail
               description: >-
-                For a quarter of an hour more than 30 sign-ins per minute have failed: someone is guessing passwords, or
-                sign-in is disrupted. Who was affected is recorded for 30 days in the realm's events (5.3).
+                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
+                one-time code: someone is guessing passwords, or sign-in is disrupted. The count names no person, and
+                Nacho keeps no history of sign-ins (5.3).

@@ -59,12 +59,6 @@ const (
 // PublicConfig is what the client may know at runtime. It is readable by everyone; no secrets.
 type PublicConfig struct {
 	Build string `json:"build"`
-	// AccountConsoleURL is where a person changes what Keycloak holds: address, password, second factors. Empty, and
-	// left out, where the installation signs people in itself.
-	AccountConsoleURL string `json:"accountConsoleUrl,omitempty"`
-	// BuiltInSignIn says that the installation signs people in itself, on the pages of the client
-	// (docs/specification.md 5.3).
-	BuiltInSignIn bool `json:"builtInSignIn"`
 	// Registration says whether anybody may register on this installation; without, the client offers no
 	// registration.
 	Registration bool `json:"registration"`
@@ -129,7 +123,7 @@ type Site struct {
 // reach it: the client uploads files there and shows images from there (docs/specification.md 5.10). appName
 // is the name under which browsers install the app; empty keeps the product name of the build. features say what the
 // installation offers of what it can switch off. assets answer for files of other builds; nil leaves them 404.
-func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin string, registration installation.Registration, appName string, features Features, assets *Assets) (*Site, error) {
+func NewSite(dir string, public *urls.Public, fileOrigin string, registration installation.Registration, appName string, features Features, assets *Assets) (*Site, error) {
 	root := os.DirFS(dir)
 	index, err := fs.ReadFile(root, "index.html")
 	if err != nil {
@@ -149,8 +143,6 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
 	config, err := json.Marshal(PublicConfig{
 		Build:                buildinfo.Build,
-		AccountConsoleURL:    accountConsoleURL,
-		BuiltInSignIn:        accountConsoleURL == "",
 		Registration:         registration.Offered(),
 		AppName:              name,
 		LinkPreviews:         features.LinkPreviews,

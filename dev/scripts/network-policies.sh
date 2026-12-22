@@ -2,13 +2,11 @@
 # Checks the NetworkPolicies in the local cluster (docs/specification.md 7.1): short-lived pods with the labels of a
 # role try to reach the components, and every result must match the expectation. A pod without a
 # role reaches nothing. The installation says what runs where: bundled (task up), external (every data store in the
-# namespace `stores`, task test:install:external) or existing-keycloak (Keycloak in the namespace `sso`, task
-# test:install:keycloak). The first two sign people in without Keycloak (dev/values.local.yaml, docs/specification.md
-# 5.3): nothing of the chart lets a pod that calls itself Keycloak in, not even to the internal port of api. The local
-# mailbox still takes its mail (dev/manifests/mailpit.yaml), for the bundled Keycloak of task test:install:minimal. In
-# the local cluster, the identity provider of the browser tests in the namespace `sso` reports ended sessions to api's
-# internal port (signIn.backchannelFrom, dev/values.providers.yaml), and nothing else of its namespace.
-# Usage: network-policies.sh <kubeconfig> <context> <namespace> [bundled|external|existing-keycloak]
+# namespace `stores`, task test:install:external) or keycloak-provider (the bundled stores, signing in only through the
+# Keycloak in the namespace `sso`, task test:install:keycloak). The identity provider of the browser tests in the
+# namespace `sso` reports ended sessions to api's internal port (signIn.backchannelFrom, dev/values.providers.yaml,
+# tests/chart/install/keycloak-provider.yaml), and nothing else of its namespace reaches the application.
+# Usage: network-policies.sh <kubeconfig> <context> <namespace> [bundled|external|keycloak-provider]
 set -euo pipefail
 
 kubeconfig=$1
@@ -26,14 +24,13 @@ stranger=run=nacho-network-probe
 # Per line: the namespace of the pod (. for the application's), its name, its labels and what it should reach (open)
 # or not (closed). From another namespace, the application's Services carry its name.
 case "$installation" in
-  bundled)
+  bundled | keycloak-provider)
     checks=$(
       cat <<EOF
-. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
+. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
 . probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-api:9090=closed nacho-backup-store:9000=closed
 . probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
 . probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
-. probe-keycloak $(role keycloak) nacho-api:9090=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed
 . probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
 . probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
 . probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
@@ -41,8 +38,9 @@ case "$installation" in
 default probe-elsewhere $stranger nacho-api.$namespace:9090=closed nacho-postgres-rw.$namespace:5432=closed
 EOF
     )
-    # The identity provider of the browser tests runs only in the local cluster (dev/scripts/provider-keycloak.sh).
-    if "${kubectl[@]}" get namespace sso >/dev/null 2>&1; then
+    # The identity provider of the browser tests (dev/scripts/provider-keycloak.sh): in the local cluster, where it
+    # runs, and always in the installation that signs in only through it.
+    if [ "$installation" = keycloak-provider ] || "${kubectl[@]}" get namespace sso >/dev/null 2>&1; then
       checks+=$'\n'"sso probe-provider $stranger nacho-api.$namespace:9090=open nacho-api.$namespace:8080=closed nacho-postgres-rw.$namespace:5432=closed nacho-nats.$namespace:4222=closed nacho-object-store.$namespace:9000=closed"
     fi
     ;;
@@ -55,7 +53,6 @@ EOF
 . probe-worker $(role worker) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open clamd.stores:3310=open nacho-mailpit:1025=open nacho-api:9090=closed
 . probe-api $(role api) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open nacho-mailpit:1025=closed
 . probe-realtime $(role realtime) postgres.stores:5432=open nats.stores:4222=open
-. probe-keycloak $(role keycloak) nacho-api:9090=closed
 . probe-backup-files $(role backup-files) object-store.stores:9000=open backup-store.stores:9000=open
 . probe-backup-offsite $(role backup-offsite) backup-store.stores:9000=open nacho-api:9090=closed
 . probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed
@@ -63,27 +60,8 @@ stores probe-store $stranger nacho-api.$namespace:9090=closed nacho-mailpit.$nam
 EOF
     )
     ;;
-  # keycloak.external.namespaceSelector lets every pod of the namespace sso reach api's internal port, nobody else
-  # outside the application's namespace; worker and keycloak-config-cli reach Keycloak.
-  existing-keycloak)
-    checks=$(
-      cat <<EOF
-. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
-. probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open keycloak.sso:8080=open nacho-api:9090=closed nacho-backup-store:9000=closed
-. probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
-. probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed
-. probe-config $(role keycloak-config) keycloak.sso:8080=open nacho-postgres-rw:5432=closed
-. probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
-. probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
-. probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
-. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-postgres-rw:5432=closed
-sso probe-sso $stranger nacho-api.$namespace:9090=open nacho-api.$namespace:8080=closed nacho-postgres-rw.$namespace:5432=closed nacho-nats.$namespace:4222=closed nacho-object-store.$namespace:9000=closed
-default probe-elsewhere $stranger nacho-api.$namespace:9090=closed nacho-postgres-rw.$namespace:5432=closed
-EOF
-    )
-    ;;
   *)
-    echo "network-policies.sh: unknown installation $installation (bundled, external or existing-keycloak)" >&2
+    echo "network-policies.sh: unknown installation $installation (bundled, external or keycloak-provider)" >&2
     exit 2
     ;;
 esac

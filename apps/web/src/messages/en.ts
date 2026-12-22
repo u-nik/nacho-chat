@@ -126,7 +126,6 @@ export const en: Messages = {
     reasons: {
       expired: "Signing in took too long or was started again in another tab.",
       denied: "Signing in was cancelled.",
-      unverified: "Your email address is not verified yet. Please open the link in the email from Nacho.",
       unavailable: "Signing in is unavailable right now. Please try again in a few minutes.",
       closed: "Nobody creates an account here with this email address.",
       taken: "This sign-in is linked to another account on Nacho already.",
@@ -3580,11 +3579,8 @@ export const en: Messages = {
     },
     security: {
       title: "Sign-in and security",
-      text: "You manage your email address, password and two-factor sign-in on the account pages of the sign-in service.",
+      text: "Your email address, your password and the one-time codes that guard your sign-in as well.",
       email: "Email address",
-      link: "Open account pages",
-      newTab: "(opens in a new tab)",
-      builtInText: "Your email address, your password and the one-time codes that guard your sign-in as well.",
       loading: "Loading …",
       password: "Password",
       passwordChanged: (date: string) => `Last changed on ${date}.`,

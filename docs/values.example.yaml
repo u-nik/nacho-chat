@@ -8,14 +8,12 @@
 
 hosts:
   app: app.nacho.example
-  auth: auth.nacho.example
   files: files.nacho.example
 
 ingress:
   # One certificate per hostname, created by a cert-manager Certificate in the namespace (docs/operations.md).
   tlsSecrets:
     app: nacho-app-tls
-    auth: nacho-auth-tls
     files: nacho-files-tls
 
 signInRateLimit:

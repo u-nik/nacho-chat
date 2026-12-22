@@ -4,7 +4,7 @@ import test from "node:test";
 
 // The first-run screen of the desktop app is a page of the app and cannot load globals.css, so it repeats the tokens it
 // uses as fixed values (apps/desktop/src/start.css, DESIGN.md). Each value names its source token in a comment; this
-// test holds them to globals.css, as keycloak-theme.test.mjs does for the sign-in pages.
+// test holds them to globals.css.
 const globals = readFileSync(new URL("../../src/globals.css", import.meta.url), "utf8");
 const start = readFileSync(new URL("../../../desktop/src/start.css", import.meta.url), "utf8");
 

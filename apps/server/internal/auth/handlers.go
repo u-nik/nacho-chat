@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -12,17 +11,12 @@ import (
 	"net/url"
 	"time"
 
-	"golang.org/x/oauth2"
-
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
-
-// CallbackPath is where Keycloak sends the browser back; it is registered as redirect URI of the client.
-const CallbackPath = "/auth/callback"
 
 // AppPath is where the desktop app sends the system browser to sign in for it; AppSessionPath is where the app
 // exchanges the code the person handed it there for a session of its own (docs/specification.md 5.3, apps.go). Apps
@@ -37,18 +31,14 @@ const (
 	AppConfirmPath = "/auth/app/confirm"
 )
 
-// BackchannelLogoutPath is where Keycloak reports sessions it has ended. The route is served on the
-// internal port only (BackchannelLogout); the client in the realm points at it.
-const BackchannelLogoutPath = "/auth/backchannel-logout"
-
 // maxLogoutTokenBytes bounds the body of a back-channel logout; a logout token is a few hundred bytes.
 const maxLogoutTokenBytes = 16 << 10
 
 const (
 	loginCookie  = "__Host-nacho-login"
 	purposeLogin = "login-state"
-	// A registration waits for an e-mail in the middle: its link is valid for 30 minutes and setting the
-	// password follows (.infra/templates/keycloak-realm.yaml). The login state has to outlast both.
+	// A sign-in at a provider may wait for an e-mail of the provider in the middle, such as a confirmation of the
+	// address. The login state has to outlast it.
 	loginLifetime = time.Hour
 	// The desktop app holds a return address to the same limit (apps/desktop/src-tauri/src/signin.rs, MAX_RETURN_TO).
 	maxReturnToBytes = 2000
@@ -65,25 +55,20 @@ const (
 const (
 	reasonExpired     = "expired"
 	reasonDenied      = "denied"
-	reasonUnverified  = "unverified"
 	reasonUnavailable = "unavailable"
-	// reasonDeleted: the person deleted the account; until Keycloak has forgotten them too, a sign-in there
-	// still succeeds.
+	// reasonDeleted: the person deleted the account, and it is still being deleted; a sign-in at a provider still
+	// succeeds there.
 	reasonDeleted = "deleted"
 )
 
-// loginState travels in an encrypted cookie from /auth/login to /auth/callback. Nothing is written to the
-// database before the person has signed in.
+// loginState travels in an encrypted cookie from the start of a sign-in at a provider (ProviderLoginPath) to its
+// callback. Nothing is written to the database before the person has signed in.
 type loginState struct {
 	State    string `json:"s"`
 	Nonce    string `json:"n"`
 	Verifier string `json:"v"`
 	ReturnTo string `json:"r"`
 	Expires  int64  `json:"e"`
-	// App is set when the browser signs in for the desktop app (AppPath): the end leads to the page where the person
-	// confirms the app instead of opening ReturnTo. A pod of the previous release does not know the field and opens
-	// ReturnTo.
-	App *appRequest `json:"a,omitempty"`
 	// Provider is the provider of the built-in sign-in the browser signs in at (ProviderCallbackPath), Link that it
 	// links it to the account whose settings asked for it.
 	Provider string `json:"p,omitempty"`
@@ -96,13 +81,10 @@ type InvitationLookup func(ctx context.Context, token string) (email string, reg
 
 type Handlers struct {
 	sessions *Manager
-	// idp is Keycloak; nil where the installation signs people in itself, and the routes lead to its pages.
-	idp     IdentityProvider
-	box     *secret.Box
-	public  *urls.Public
-	invited InvitationLookup
-	// registration is who may register. Keycloak enforces it; the sign-in only does not open a form that
-	// would refuse.
+	box      *secret.Box
+	public   *urls.Public
+	invited  InvitationLookup
+	// registration is who may register; the sign-in does not open a form that would refuse.
 	registration installation.Registration
 	// providers are the identity providers of the built-in sign-in, whose rules builtIn applies (WithProviders).
 	providers *Providers
@@ -110,17 +92,15 @@ type Handlers struct {
 	now       func() time.Time
 }
 
-// NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset. idp nil: the installation
-// signs people in itself (docs/specification.md 5.3).
-func NewHandlers(sessions *Manager, idp IdentityProvider, box *secret.Box, public *urls.Public, invited InvitationLookup, registration installation.Registration) *Handlers {
-	return &Handlers{sessions: sessions, idp: idp, box: box, public: public, invited: invited, registration: registration, now: time.Now}
+// NewHandlers builds the routes of the sign-in (docs/specification.md 5.3). invited may be nil; then nobody is preset.
+func NewHandlers(sessions *Manager, box *secret.Box, public *urls.Public, invited InvitationLookup, registration installation.Registration) *Handlers {
+	return &Handlers{sessions: sessions, box: box, public: public, invited: invited, registration: registration, now: time.Now}
 }
 
 func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /auth/login", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, false) })
 	// Where nobody registers, an old link or bookmark to the registration leads to the sign-in.
 	mux.HandleFunc("GET /auth/register", func(w http.ResponseWriter, r *http.Request) { h.begin(w, r, h.registration.Offered()) })
-	mux.HandleFunc("GET "+CallbackPath, h.callback)
 	mux.HandleFunc("GET "+AppPath, h.appBegin)
 	mux.HandleFunc("POST "+AppConfirmPath, h.appConfirm)
 	mux.HandleFunc("POST "+AppSessionPath, h.appSession)
@@ -148,7 +128,7 @@ func (h *Handlers) loginCookie(value string, maxAge int) *http.Cookie {
 	}
 }
 
-// begin sends the browser to Keycloak. Someone who is already signed in goes straight to the target.
+// begin leads the browser to the sign-in (toPage). Someone who is already signed in goes straight to the target.
 func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) {
 	returnTo := r.URL.Query().Get("returnTo")
 	if len(returnTo) > maxReturnToBytes {
@@ -166,16 +146,13 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 		h.fail(w, r, reasonUnavailable)
 		return
 	}
-	if h.idp == nil {
-		h.toPage(w, r, returnTo, returnTo, register)
-		return
-	}
-	h.signIn(w, r, returnTo, register, nil)
+	h.toPage(w, r, returnTo, returnTo, register)
 }
 
 // toPage leads the browser to the page of the built-in sign-in: the registration where it is asked for and offered,
 // otherwise the sign-in. next is where the page goes once the person is signed in. An invitation by email behind
-// preset fills in its address and decides between the two, as it presets Keycloak's form (presetInvited).
+// preset fills in its address and decides between the two (docs/specification.md 3.4, 3.17): whoever holds the link
+// has got it from the e-mail to that address.
 func (h *Handlers) toPage(w http.ResponseWriter, r *http.Request, next, preset string, register bool) {
 	query := url.Values{}
 	if next != "/" {
@@ -187,7 +164,7 @@ func (h *Handlers) toPage(w http.ResponseWriter, r *http.Request, next, preset s
 		register = !registered && h.registration.Allows(email)
 	}
 	if h.builtIn != nil && !h.builtIn.PasswordSignIn() && len(h.providers.List()) == 1 {
-		// Only one way in: straight to the provider, as to Keycloak before.
+		// Only one way in: straight to the provider.
 		target := ProviderLoginPath + h.providers.List()[0].ID
 		if next != "/" {
 			target += "?" + url.Values{"returnTo": {next}}.Encode()
@@ -205,49 +182,6 @@ func (h *Handlers) toPage(w http.ResponseWriter, r *http.Request, next, preset s
 	h.redirect(w, r, page)
 }
 
-// signIn sends the browser to Keycloak; the encrypted cookie remembers what the callback needs. app is set when the
-// browser signs in for the desktop app.
-func (h *Handlers) signIn(w http.ResponseWriter, r *http.Request, returnTo string, register bool, app *appRequest) {
-	state := loginState{
-		State:    secret.RandomString(32),
-		Nonce:    secret.RandomString(32),
-		Verifier: oauth2.GenerateVerifier(),
-		ReturnTo: returnTo,
-		Expires:  h.now().Add(loginLifetime).Unix(),
-		App:      app,
-	}
-	request := AuthRequest{State: state.State, Nonce: state.Nonce, Verifier: state.Verifier, Register: register}
-	h.presetInvited(r.Context(), returnTo, &request)
-	idpCtx, cancel := context.WithTimeout(r.Context(), idpTimeout)
-	defer cancel()
-	target, err := h.idp.AuthCodeURL(idpCtx, request)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "start sign-in", "requestId", httpx.RequestID(r.Context()), "error", err)
-		h.fail(w, r, reasonUnavailable)
-		return
-	}
-	payload, err := json.Marshal(state)
-	if err != nil {
-		slog.ErrorContext(r.Context(), "encode login state", "requestId", httpx.RequestID(r.Context()), "error", err)
-		h.fail(w, r, reasonUnavailable)
-		return
-	}
-	sealed := base64.RawURLEncoding.EncodeToString(h.box.Seal(purposeLogin, payload))
-	http.SetCookie(w, h.loginCookie(sealed, int(loginLifetime.Seconds())))
-	h.redirect(w, r, target)
-}
-
-// presetInvited adjusts a sign-in that leads to an invitation by e-mail: the form opens with the invited
-// address, and as registration if nobody has an account with it yet and the address may register
-// (docs/specification.md 3.4, 3.17). Whoever holds the link has got it from the e-mail to that address. A
-// failed lookup only costs the convenience.
-func (h *Handlers) presetInvited(ctx context.Context, returnTo string, request *AuthRequest) {
-	if email, registered, found := h.invitedAddress(ctx, returnTo); found {
-		request.LoginHint = email
-		request.Register = !registered && h.registration.Allows(email)
-	}
-}
-
 // invitedAddress returns the address of the invitation by email that returnTo leads to, and whether an account has it.
 func (h *Handlers) invitedAddress(ctx context.Context, returnTo string) (email string, registered, found bool) {
 	token, ok := urls.InvitationToken(returnTo)
@@ -262,38 +196,6 @@ func (h *Handlers) invitedAddress(ctx context.Context, returnTo string) (email s
 		return "", false, false
 	}
 	return email, registered, found
-}
-
-// BackchannelLogout returns the handler for BackchannelLogoutPath. Keycloak calls it without a browser in
-// between, so there is no cookie and no origin to check: the signature of the logout token is what counts.
-func (h *Handlers) BackchannelLogout() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx := r.Context()
-		r.Body = http.MaxBytesReader(w, r.Body, maxLogoutTokenBytes)
-		if err := r.ParseForm(); err != nil {
-			apierror.Write(w, r, apierror.InvalidRequest("request cannot be read"))
-			return
-		}
-		raw := r.PostForm.Get("logout_token")
-		if raw == "" {
-			apierror.Write(w, r, apierror.InvalidRequest("logout_token is missing"))
-			return
-		}
-		verifyCtx, cancel := context.WithTimeout(ctx, idpTimeout)
-		token, err := h.idp.VerifyLogoutToken(verifyCtx, raw)
-		cancel()
-		if err != nil {
-			slog.WarnContext(ctx, "logout token rejected", "requestId", httpx.RequestID(ctx), "error", err)
-			apierror.Write(w, r, apierror.InvalidRequest("logout_token is invalid"))
-			return
-		}
-		if err := h.sessions.EndByProvider(ctx, token); err != nil {
-			apierror.Write(w, r, err)
-			return
-		}
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-	})
 }
 
 func (h *Handlers) readLoginState(r *http.Request) (loginState, bool) {
@@ -319,79 +221,9 @@ func (h *Handlers) readLoginState(r *http.Request) (loginState, bool) {
 	return state, true
 }
 
-// callback finishes the sign-in. It only accepts an answer that belongs to a login this very browser
-// started: the state in the query must match the one in the encrypted cookie.
-func (h *Handlers) callback(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	if h.idp == nil {
-		// No provider sends anybody back here.
-		h.fail(w, r, reasonExpired)
-		return
-	}
-	requestID := httpx.RequestID(ctx)
-	query := r.URL.Query()
-
-	state, ok := h.readLoginState(r)
-	http.SetCookie(w, h.loginCookie("", -1))
-	if !ok || subtle.ConstantTimeCompare([]byte(state.State), []byte(query.Get("state"))) != 1 {
-		h.fail(w, r, reasonExpired)
-		return
-	}
-	if query.Get("error") != "" {
-		slog.InfoContext(ctx, "sign-in declined at identity provider", "requestId", requestID)
-		h.fail(w, r, reasonDenied)
-		return
-	}
-	code := query.Get("code")
-	if code == "" {
-		h.fail(w, r, reasonExpired)
-		return
-	}
-
-	exchangeCtx, cancel := context.WithTimeout(ctx, idpTimeout)
-	defer cancel()
-	tokens, err := h.idp.Exchange(exchangeCtx, code, state.Verifier, state.Nonce)
-	if err != nil {
-		slog.ErrorContext(ctx, "finish sign-in", "requestId", requestID, "error", err)
-		h.fail(w, r, reasonUnavailable)
-		return
-	}
-	// The realm verifies every address before the first sign-in; an unverified one must not become the
-	// address of an account.
-	if tokens.Email == "" || !tokens.EmailVerified {
-		slog.WarnContext(ctx, "sign-in without verified e-mail address rejected", "requestId", requestID)
-		h.fail(w, r, reasonUnverified)
-		return
-	}
-
-	// A session this browser still holds is replaced, not kept next to the new one.
-	if previous, err := h.sessions.Lookup(ctx, r); err == nil {
-		if err := h.sessions.remove(ctx, previous.SessionID); err != nil {
-			slog.WarnContext(ctx, "remove previous session", "requestId", requestID, "error", err)
-		}
-	}
-
-	token, err := h.sessions.Start(ctx, tokens)
-	if errors.Is(err, ErrAccountDeleted) {
-		h.fail(w, r, reasonDeleted)
-		return
-	}
-	if err != nil {
-		slog.ErrorContext(ctx, "start session", "requestId", requestID, "error", err)
-		h.fail(w, r, reasonUnavailable)
-		return
-	}
-	http.SetCookie(w, NewSessionCookie(token))
-	if state.App != nil {
-		h.confirmApp(w, r, *state.App)
-		return
-	}
-	h.redirect(w, r, urls.LocalPath(state.ReturnTo, "/"))
-}
-
 // appBegin signs the browser in for the desktop app (docs/specification.md 5.3). A browser that is signed in goes to
-// the page where the person confirms the app; otherwise the sign-in at Keycloak comes first, with the registration if
-// the app asks for it and the installation offers it. returnTo is the page that wanted the sign-in in the app: an
+// the page where the person confirms the app; otherwise the sign-in comes first, with the registration if the app asks
+// for it and the installation offers it. returnTo is the page that wanted the sign-in in the app: an
 // invitation there presets the form, as on the web.
 func (h *Handlers) appBegin(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
@@ -408,13 +240,9 @@ func (h *Handlers) appBegin(w http.ResponseWriter, r *http.Request) {
 		}
 		returnTo = urls.LocalPath(returnTo, "/")
 		register := query.Get("register") == "1" && h.registration.Offered()
-		if h.idp == nil {
-			// The pages of the built-in sign-in lead to the confirmation once the person is signed in; the app's own
-			// return address only presets the form.
-			h.toPage(w, r, appConfirmPath+"?"+url.Values{"challenge": {app.Challenge}, "state": {app.State}}.Encode(), returnTo, register)
-			return
-		}
-		h.signIn(w, r, returnTo, register, &app)
+		// The pages of the sign-in lead to the confirmation once the person is signed in; the app's own return address
+		// only presets the form.
+		h.toPage(w, r, appConfirmPath+"?"+url.Values{"challenge": {app.Challenge}, "state": {app.State}}.Encode(), returnTo, register)
 		return
 	}
 	if err != nil {

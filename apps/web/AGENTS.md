@@ -432,7 +432,9 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
 - If a test sets the clock (`page.clock`), it jumps with `fastForward` and waits for the response; under `runFor`, every
   call's time limit expires before its response arrives.
 - The browser test accesses elements only through `data-testid`, roles, ARIA attributes and `data-*` states, never
-  through CSS classes. Keycloak's pages, which carry no `data-testid`, are the only exception: only
-  `../../tests/e2e/support/keycloak.ts` accesses them, through the fixed IDs of their forms.
+  through CSS classes. The pages of the identity provider of the browser tests, a Keycloak that carries no
+  `data-testid`, are the only exception: only `../../tests/e2e/support/provider.ts` accesses them, through the fixed IDs
+  of their forms. The steps of Nacho's own sign-in are in `../../tests/e2e/support/nacho-sign-in.ts`, which specs import
+  through `support/sign-in.ts`, and `Person` and `newPerson` in `support/person.ts`.
 - Run `npm run format` before committing. `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run lint` and
   `npm run api:check` must be green (`task web:check` in the repository root). No `any`, no `@ts-ignore`.

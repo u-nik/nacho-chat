@@ -1,10 +1,8 @@
-# An existing Keycloak for task test:install:keycloak, as an organization runs it next to Nacho (docs/operations.md,
-# An existing Keycloak): the official image with the theme and captcha JARs of the release in its providers folder,
-# under a path prefix, reached by browsers and pods at the same address. dev/scripts/existing-keycloak.sh applies it
-# into the namespace `sso` after the Secret and the ConfigMap it references, with the image in place of
-# KEYCLOAK_IMAGE; tests/chart/install/existing-keycloak.yaml points the chart here.
-# The same Keycloak, without the JARs, is the identity provider of the built-in sign-in in the local cluster
-# (dev/scripts/provider-keycloak.sh): it imports the realm of the ConfigMap keycloak-realms at its start.
+# The identity provider of the browser tests (docs/specification.md 5.3): a Keycloak as an organization runs it next to
+# Nacho, from the official image, under a path prefix, reached by browsers and pods at the same address
+# (dev/scripts/dns.sh). dev/scripts/provider-keycloak.sh applies it into the namespace `sso` after the Secret and the
+# ConfigMap it references, in the local cluster (dev/values.providers.yaml) and for task test:install:keycloak
+# (tests/chart/install/keycloak-provider.yaml). It imports the realm e2e of the ConfigMap keycloak-realms at its start.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -25,9 +23,9 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: keycloak
-          image: KEYCLOAK_IMAGE
-          # Not optimized: Keycloak builds itself with the providers at the start. Its database is a file in the pod;
-          # Nacho needs nothing else from it.
+          image: quay.io/keycloak/keycloak:26.8.2@sha256:7e66a96e4739239070aeaf72e4c5decf0f7f682cfc725b9f7ea2b336eaba38b3
+          # Not optimized: Keycloak builds itself at the start. Its database is a file in the pod; the browser tests
+          # need nothing else from it.
           args: [start, --import-realm]
           env:
             - { name: KC_DB, value: dev-file }
@@ -36,7 +34,7 @@ spec:
             - { name: KC_HTTP_ENABLED, value: "true" }
             - { name: KC_PROXY_HEADERS, value: xforwarded }
             - { name: KC_HEALTH_ENABLED, value: "true" }
-            # The admin account in the realm master that keycloak-config-cli uses (secrets.keycloakAdmin).
+            # The admin account in the realm master, through which the browser tests create its people.
             - name: KC_BOOTSTRAP_ADMIN_USERNAME
               valueFrom:
                 secretKeyRef: { name: keycloak-admin, key: username }
@@ -62,18 +60,13 @@ spec:
             requests: { cpu: 250m, memory: 768Mi }
             limits: { memory: 1536Mi }
           volumeMounts:
-            - { name: providers, mountPath: /opt/keycloak/providers }
             - { name: data, mountPath: /opt/keycloak/data }
             - { name: realms, mountPath: /opt/keycloak/data/import }
       volumes:
-        # Either may be missing: an existing Keycloak has the JARs and no realm, the provider of the local cluster the
-        # realm and no JARs.
-        - name: providers
-          configMap: { name: keycloak-providers, optional: true }
         - name: data
           emptyDir: {}
         - name: realms
-          configMap: { name: keycloak-realms, optional: true }
+          configMap: { name: keycloak-realms }
 ---
 apiVersion: v1
 kind: Service

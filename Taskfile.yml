@@ -20,7 +20,8 @@ vars:
     helm --kubeconfig {{.KUBECONFIG_FILE}} --kube-context {{.CONTEXT}}
     --repository-config {{.LOCAL}}/helm/repositories.yaml --repository-cache {{.LOCAL}}/helm/cache
   ORIGIN: https://app.nacho.localhost:8443
-  # secrets.keycloakAdmin of the release nacho (dev/manifests/secrets.yaml)
+  # The admin account of the identity provider of the browser tests, in the application's namespace
+  # (dev/manifests/secrets.yaml, dev/scripts/provider-keycloak.sh).
   KEYCLOAK_ADMIN_SECRET: nacho-keycloak-admin
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
@@ -44,12 +45,15 @@ vars:
   # What deploy applies from dev/manifests before the chart: everything, the development Secrets included; only the
   # mailbox for test:install:minimal, where the chart's job generates the Secrets (secrets.generate).
   MANIFESTS: dev/manifests
-  # What runs where, for test:network: bundled, external or existing-keycloak.
+  # What runs where, for test:network: bundled, external or keycloak-provider.
   INSTALLATION: bundled
-  # Where the browser tests reach Keycloak (test:e2e); an existing one has a path prefix.
-  AUTH_ORIGIN: https://auth.nacho.localhost:8443
-  # Who signs people in, for the browser tests (test:e2e): built-in (dev/values.local.yaml, docs/specification.md 5.3)
-  # or keycloak (task test:install:keycloak).
+  # The values that name the identity provider of the browser tests, layered over dev/values.local.yaml (deploy), which
+  # then brings the provider up as well (dev/scripts/provider-keycloak.sh): in the local cluster
+  # dev/values.providers.yaml; empty in the clusters of test:install, unless an installation names its own.
+  PROVIDER_VALUES: '{{if eq .CLUSTER "nacho"}}dev/values.providers.yaml{{end}}'
+  # How the browser tests sign in (test:e2e): built-in, with the password and, where PROVIDER_VALUES names one, the
+  # identity provider next to it (docs/specification.md 5.3), or provider, only through the identity provider (task
+  # test:install:keycloak).
   SIGN_IN: built-in
 
 
@@ -75,29 +79,26 @@ tasks:
       - kind delete cluster --name {{.CLUSTER}}
 
   deploy:
-    desc: Build the images, load them into the cluster and roll out the chart
+    desc: Build the image, load it into the cluster and roll out the chart
     vars:
       SERVER_BUILD:
         sh: dev/scripts/build-id.sh apps/server apps/web .dockerignore
-      KEYCLOAK_BUILD:
-        sh: dev/scripts/build-id.sh apps/keycloak
     cmds:
       - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD={{.SERVER_BUILD}} -t nacho/server:{{.SERVER_BUILD}} .
-      - docker build --quiet -t nacho/keycloak:{{.KEYCLOAK_BUILD}} apps/keycloak
-      - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}} nacho/keycloak:{{.KEYCLOAK_BUILD}}
+      - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}}
       - task: chart:deps
       # What only the local cluster needs and the chart does not bring: its Secrets and the mailbox.
       - "{{.KUBECTL}} --namespace {{.NAMESPACE}} apply --filename {{.MANIFESTS}}"
       - >-
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
         {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml
-        {{if eq .CLUSTER "nacho"}}--values dev/values.providers.yaml{{end}} {{.VALUES}}
-        --set image.server.tag={{.SERVER_BUILD}} --set image.keycloak.tag={{.KEYCLOAK_BUILD}}
+        {{with .PROVIDER_VALUES}}--values {{.}}{{end}} {{.VALUES}}
+        --set image.server.tag={{.SERVER_BUILD}}
         --wait --timeout 15m
-      # The identity provider of the built-in sign-in for the browser tests (dev/values.providers.yaml), in the local
-      # cluster only: the installations of test:install have their own clusters and none.
+      # The identity provider of the browser tests that PROVIDER_VALUES names, in a namespace of its own. api discovers
+      # it at the first sign-in through it, so it may come after the chart.
       - cmd: >-
-          [ "{{.CLUSTER}}" = nacho ] || exit 0;
+          [ -n "{{.PROVIDER_VALUES}}" ] || exit 0;
           dev/scripts/provider-keycloak.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} sso {{.NAMESPACE}}
 
   urls:
@@ -108,7 +109,9 @@ tasks:
         cat <<'TEXT'
 
         Nacho      {{.ORIGIN}}
-        Keycloak   https://auth.nacho.localhost:8443/admin/   (Login: dev/manifests/secrets.yaml, nacho-keycloak-admin)
+        {{- if .PROVIDER_VALUES}}
+        Keycloak   https://auth.nacho.localhost:8443/auth/admin/   (identity provider of the browser tests; Login: dev/manifests/secrets.yaml, nacho-keycloak-admin)
+        {{- end}}
         Mailbox    https://mail.nacho.localhost:8443
         TEXT
 
@@ -143,7 +146,7 @@ tasks:
       - kind export kubeconfig --name {{.CLUSTER}} --kubeconfig {{.KUBECONFIG_FILE}}
 
   # What the chart requires (docs/specification.md 7.1), in a lean form: ingress controller, operator for
-  # PostgreSQL, certificate, Keycloak's name inside the cluster.
+  # PostgreSQL, certificate; and the name of the identity provider of the browser tests inside the cluster.
   platform:
     cmds:
       - dev/scripts/certs.sh {{.LOCAL}}/certs
@@ -281,10 +284,10 @@ tasks:
       # environment, once with the local values over the profile and once over the defaults (test:install:minimal),
       # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
       # database from it, once with everything for the observability stack, once with every data store outside the
-      # chart, once with an existing Keycloak and Gateway API, once with every extension point for existing
-      # clusters: switched off, as by default, the check would never see them. The variants of a production
-      # installation lie over its profile. helm lint knows no cluster: checkAPIs is off here, chart:validate passes
-      # the APIs.
+      # chart, once with an organization's identity provider as the only sign-in and Gateway API, once with every
+      # extension point for existing clusters: switched off, as by default, the check would never see them. The
+      # variants of a production installation lie over its profile. helm lint knows no cluster: checkAPIs is off here,
+      # chart:validate passes the APIs.
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --set smtp.host=smtp.nacho.example
       - >-
@@ -320,7 +323,7 @@ tasks:
         --values tests/chart/external.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
-        --values tests/chart/existing-keycloak.yaml
+        --values tests/chart/organization.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
         --values tests/chart/extensions.yaml
@@ -330,13 +333,12 @@ tasks:
         --values dev/values.local.yaml --values tests/chart/external.yaml --values tests/chart/install/external.yaml
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
-        --values dev/values.local.yaml --values tests/chart/existing-keycloak.yaml
-        --values tests/chart/install/existing-keycloak.yaml
-      # registration.domains reaches api, worker and the realm in lower case and without duplicates (3.17).
+        --values dev/values.local.yaml --values tests/chart/install/keycloak-provider.yaml
+      # registration.domains reaches api and worker in lower case and without duplicates (3.17).
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
-        | grep -c -F -e 'value: "example.com,example.org"' -e '(?:example\\.com|example\\.org)$')" = 3
+        | grep -c -F -e 'value: "example.com,example.org"')" = 2
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example
@@ -345,8 +347,6 @@ tasks:
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
-      # The docs name the minimum version of an existing Keycloak from .infra/Chart.yaml (specification 5.3).
-      - dev/scripts/keycloak-version.sh check
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
       # raises it in its release pull request (.github/release-please-config.json, specification 7.5).
       - |
@@ -458,24 +458,22 @@ tasks:
     deps: [e2e:install]
     env:
       NACHO_E2E_ORIGIN: "{{.ORIGIN}}"
-      NACHO_E2E_AUTH_ORIGIN: "{{.AUTH_ORIGIN}}"
       NACHO_E2E_SIGN_IN: "{{.SIGN_IN}}"
-      # Only the local cluster runs the identity provider of the browser tests (dev/values.providers.yaml).
-      NACHO_E2E_PROVIDER: '{{if eq .CLUSTER "nacho"}}keycloak{{end}}'
+      # The identity provider of the browser tests, where deploy brings it up (PROVIDER_VALUES).
+      NACHO_E2E_PROVIDER: '{{if .PROVIDER_VALUES}}keycloak{{end}}'
       # Node does not know the local certificate authority by itself; the browser takes it from the system.
       NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
-      # The test of sign-in through an identity provider (tests/e2e/broker.spec.ts) creates its people through the
-      # provider's admin API. The task fetches the credentials from the cluster, not from a file.
+      # The tests of sign-in through the identity provider create its people through its admin API. The task fetches
+      # the credentials from the cluster, not from a file.
       NACHO_E2E_KEYCLOAK_ADMIN_USERNAME:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.username}' | base64 --decode"
       NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD:
         sh: "{{.KUBECTL}} --namespace {{.NAMESPACE}} get secret {{.KEYCLOAK_ADMIN_SECRET}} --output jsonpath='{.data.password}' | base64 --decode"
     cmds:
-      # Without the credentials, Playwright would skip the tests in broker.spec.ts, and the run would stay green: they
-      # reach the admin API of Keycloak, or of the identity provider of the built-in sign-in (dev/scripts/provider-keycloak.sh).
+      # Without the credentials, Playwright would skip the tests of the identity provider, and the run would stay green.
       - cmd: |
-          if { [ "$NACHO_E2E_SIGN_IN" = keycloak ] || [ "{{.CLUSTER}}" = nacho ]; } && { [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; }; then
-            echo "The Secret {{.KEYCLOAK_ADMIN_SECRET}} in the namespace {{.NAMESPACE}} provides no credentials for Keycloak's admin API." >&2
+          if [ -n "$NACHO_E2E_PROVIDER" ] && { [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_USERNAME" ] || [ -z "$NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD" ]; }; then
+            echo "The Secret {{.KEYCLOAK_ADMIN_SECRET}} in the namespace {{.NAMESPACE}} provides no credentials for the admin API of the identity provider." >&2
             exit 1
           fi
         silent: true
@@ -526,18 +524,14 @@ tasks:
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   test:install:keycloak:
-    desc: "An existing Keycloak (tests/chart/existing-keycloak.yaml), with the network check and the browser tests tagged @keycloak, in the cluster nacho-keycloak; the version: task test:install:keycloak -- minimum (default), bundled or for example 26.9.0 (needs Docker)"
+    desc: An installation that keeps its Keycloak as the only identity provider (tests/chart/install/keycloak-provider.yaml), with the network check and the browser tests tagged @keycloak, in the cluster nacho-keycloak (needs Docker)
     vars:
       CLUSTER: nacho-keycloak
-      IMAGE:
-        sh: dev/scripts/keycloak-version.sh image {{.CLI_ARGS | default "minimum"}}
     cmds:
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
-      - dev/scripts/existing-keycloak.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} sso {{.NAMESPACE}} {{.IMAGE}}
       - >-
-        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=existing-keycloak AUTH_ORIGIN=https://auth.nacho.localhost:8443/auth
-        SIGN_IN=keycloak
-        VALUES="--values tests/chart/existing-keycloak.yaml --values tests/chart/install/existing-keycloak.yaml"
+        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=keycloak-provider SIGN_IN=provider
+        PROVIDER_VALUES=tests/chart/install/keycloak-provider.yaml
         deploy test:network test:chart test:e2e -- --grep @keycloak
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
