@@ -1,0 +1,177 @@
+# Builds the packages of the desktop client (docs/specification.md 3.16, 7.5) on hosted runners for macOS, Windows and
+# Linux, unsigned (#148 signs them), and keeps them as workflow artifacts `desktop-<system>` for 14 days. desktop.yml
+# calls it for pull requests, main and by hand, with `task desktop:check` first; release.yml for a version tag, with the
+# tag's version, and attaches the packages to the release.
+#
+# - macOS: one universal .dmg (Apple silicon and Intel), built on an Apple-silicon runner, signed ad hoc only
+#   (bundle.macOS.signingIdentity in tauri.conf.json).
+# - Windows x64: NSIS -setup.exe and .msi. WiX takes only a numeric pre-release, so a pre-release such as 1.2.0-rc.1
+#   ships without the .msi.
+# - Linux x64 and arm64: AppImage, .deb, .rpm, built on the oldest Ubuntu GitHub offers: the packages require the
+#   glibc and WebKitGTK of the system they were built on.
+#
+# NACHO_DESKTOP_ADDRESS stays unset: these builds serve every installation (#149 adds the hosted service's build).
+#
+# The actions are pinned to commits, with their version as a comment: release.yml signs what this workflow builds.
+name: Desktop client packages
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: The version the packages carry; empty for that of apps/desktop/package.json
+        type: string
+        default: ""
+      check:
+        description: Run task desktop:check before building
+        type: boolean
+        default: false
+      cache:
+        description: Restore and keep Cargo's registry and target/ per system and architecture
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  TASK_VERSION: 3.55.0
+  NODE_VERSION: 22
+  # rust-version in apps/desktop/src-tauri/Cargo.toml is the oldest that builds; CI pins a stable one, so that a new
+  # Clippy does not turn a pull request red by itself.
+  RUST_VERSION: 1.100.1
+  # Smaller and quicker builds for the checks; incremental builds do not pay off on a fresh runner.
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      # A failure on one system says nothing about the others.
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-universal
+            runner: macos-15
+            target: universal-apple-darwin
+            rust-targets: aarch64-apple-darwin x86_64-apple-darwin
+            bundles: dmg
+          - name: windows-x64
+            runner: windows-2025
+            bundles: nsis,msi
+          - name: linux-x64
+            runner: ubuntu-22.04
+            bundles: appimage,deb,rpm
+          - name: linux-arm64
+            runner: ubuntu-22.04-arm
+            bundles: appimage,deb,rpm
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      # Tauri's prerequisites (https://tauri.app/start/prerequisites/): the web view, the tray, OpenSSL for the check
+      # of an address, and patchelf and file for the AppImage.
+      - name: Install the libraries of the web view
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential pkg-config file patchelf libssl-dev \
+            libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev
+      - name: Install Rust
+        env:
+          RUST_TARGETS: ${{ matrix.rust-targets }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST_VERSION"
+          if [ -n "$RUST_TARGETS" ]; then
+            read -r -a targets <<< "$RUST_TARGETS"
+            rustup target add "${targets[@]}"
+          fi
+          rustc --version
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: arduino/setup-task@c0bc642852239c2689f73f4ea6459c29405f3c52 # v3.0.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      # Per system, architecture and toolchain; a changed Cargo.lock starts from the newest cache before it. Without the
+      # packages, which each build makes anew.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: inputs.cache
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            apps/desktop/src-tauri/target
+            !apps/desktop/src-tauri/target/**/bundle
+          key: desktop-${{ matrix.name }}-rust-${{ env.RUST_VERSION }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
+          restore-keys: desktop-${{ matrix.name }}-rust-${{ env.RUST_VERSION }}-
+      - name: Check
+        if: inputs.check
+        run: task desktop:check
+      - name: Version and packages
+        id: packages
+        env:
+          VERSION: ${{ inputs.version }}
+          BUNDLES: ${{ matrix.bundles }}
+        working-directory: apps/desktop
+        run: |
+          # tauri.conf.json takes the version from package.json, and so does the app's user agent (build.rs).
+          if [ -n "$VERSION" ]; then
+            npm version "$VERSION" --no-git-tag-version --allow-same-version
+          fi
+          version=$(node -p 'require("./package.json").version')
+          kinds=()
+          for kind in ${BUNDLES//,/ }; do
+            if [[ "$kind" == msi && "$version" == *-* ]]; then
+              echo "::notice::$version is a pre-release, which WiX cannot make an .msi of: only the NSIS installer"
+              continue
+            fi
+            kinds+=("$kind")
+          done
+          echo "bundles=$(IFS=,; echo "${kinds[*]}")" >> "$GITHUB_OUTPUT"
+      - name: Build
+        env:
+          BUNDLES: ${{ steps.packages.outputs.bundles }}
+          TARGET: ${{ matrix.target }}
+        run: task desktop:build -- --bundles "$BUNDLES" ${TARGET:+--target "$TARGET"}
+      # Exactly one file of each kind, or the build did not make what the release expects.
+      - name: Collect the packages
+        env:
+          BUNDLES: ${{ steps.packages.outputs.bundles }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          shopt -s nullglob
+          bundle="apps/desktop/src-tauri/target/${TARGET:+$TARGET/}release/bundle"
+          mkdir dist
+          for kind in ${BUNDLES//,/ }; do
+            case "$kind" in
+              dmg) files=("$bundle"/dmg/*.dmg) ;;
+              nsis) files=("$bundle"/nsis/*-setup.exe) ;;
+              msi) files=("$bundle"/msi/*.msi) ;;
+              appimage) files=("$bundle"/appimage/*.AppImage) ;;
+              deb) files=("$bundle"/deb/*.deb) ;;
+              rpm) files=("$bundle"/rpm/*.rpm) ;;
+              *) echo "::error::Unknown kind of package $kind"; exit 1 ;;
+            esac
+            if [ "${#files[@]}" -ne 1 ]; then
+              echo "::error::Expected one $kind package, found ${#files[@]}: ${files[*]}"
+              exit 1
+            fi
+            cp "${files[0]}" dist/
+          done
+          ls -l dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-${{ matrix.name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 14
