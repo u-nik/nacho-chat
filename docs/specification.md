@@ -2,13 +2,13 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.71, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client and the rich-text composer; the built-in sign-in is decided and comes in phases (5.3, #155); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-21
+Status: v0.72, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client and the rich-text composer; the built-in sign-in is decided and comes in phases (5.3, #155); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-21
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
 
-**v0.71** (built-in sign-in, phase 0: decisions and specification). The rules come from issue #155 and the decisions of the maintainer there (2026-12-21): nothing moves over from Keycloak, no release brings both, no sign-in history, passkeys follow (#158), platform admins are a list in the values. The details marked as proposed were decided while writing this, without checking back; they can still be overturned with the phase that builds them.
+**v0.72** (built-in sign-in, phase 0: decisions and specification). The rules come from issue #155 and the decisions of the maintainer there (2026-12-21): nothing moves over from Keycloak, no release brings both, no sign-in history, passkeys follow (#158), platform admins are a list in the values. The details marked as proposed were decided while writing this, without checking back; they can still be overturned with the phase that builds them.
 
 - Decision 3 is overturned: Nacho signs people in itself, with address, password and a one-time code as second factor, and holds what Keycloak holds today in PostgreSQL; Keycloak and any other provider that speaks OpenID Connect connect in the values, next to the built-in sign-in or instead of it. Decisions 4, 22, 23, 24, 31 and 33 follow (5.3).
 - 5.3 is written anew: who holds what, registration, passwords (Argon2id, parameters with the hash), the lockout, the second factor, the links in emails (secret in the fragment, one use, 30 minutes), sign-in, sessions without a refresh token, the captcha in `api`, the emails, platform admins, the subcommands, identity providers (values proposed) and what it is not. "Alternatives to Keycloak" became the reasons for leaving it. The description of Keycloak moves to the end of 5.3, "Keycloak, until phase 5", unchanged.
@@ -640,8 +640,8 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 |---|---|---|---|
 | 1 | Product type | Open source for self-hosting; in addition, a hosted service run by the maintainer for many unrelated tenants | confirmed |
 | 2 | Clients | Web; since v0.67 a desktop client that shows an installation's own web client (3.16); no native mobile clients for now | confirmed |
-| 3 | Identity provider | Nacho signs people in itself: `api` holds address, password hash and second factor in PostgreSQL and runs registration, sign-in and recovery on pages of the web client; Keycloak and any other provider that speaks OpenID Connect connect in the values, next to the built-in sign-in or instead of it. Built in phases; the bundled Keycloak goes in the release that brings it, and nothing moves over from Keycloak (5.3, #155). Until v0.70: Keycloak with its own user store, bundled by default or an existing one, no other providers | confirmed (2026-12-21) |
-| 4 | Sign-in model | One account per email address, one sign-in for all Spaces; email and password with a one-time code as second factor, passkeys later (#158); Google, Microsoft and other providers over OpenID Connect (5.3) | confirmed; the second factor and the providers since v0.71 (#155) |
+| 3 | Identity provider | Nacho signs people in itself: `api` holds address, password hash and second factor in PostgreSQL and runs registration, sign-in and recovery on pages of the web client; Keycloak and any other provider that speaks OpenID Connect connect in the values, next to the built-in sign-in or instead of it. Built in phases; the bundled Keycloak goes in the release that brings it, and nothing moves over from Keycloak (5.3, #155). Until v0.71: Keycloak with its own user store, bundled by default or an existing one, no other providers | confirmed (2026-12-21) |
+| 4 | Sign-in model | One account per email address, one sign-in for all Spaces; email and password with a one-time code as second factor, passkeys later (#158); Google, Microsoft and other providers over OpenID Connect (5.3) | confirmed; the second factor and the providers since v0.72 (#155) |
 | 5 | Tenant SSO | Not in v1, but prepared | confirmed |
 | 6 | Scope of v1 | Core plus threads/reactions/mentions, files, search, presence/notifications, built-in slash commands | confirmed |
 | 7 | Creating Spaces | Every account with a confirmed email address; an installation can restrict it to platform admins (3.17) | confirmed |
@@ -659,18 +659,18 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 19 | Web sign-in | The Go backend runs the sign-in, the browser gets only a session cookie | confirmed |
 | 20 | Structure | Modular monolith with three separately scalable roles | proposed; implemented this way in M0 |
 | 21 | Virus scan | ClamAV, added in M5 before the first paying customer (5.10) | confirmed |
-| 22 | Captcha | Alternative from the EU, self-hosted; since v0.71 issued and checked by `api`, the widget in the web client (5.3). Until then a third-party extension in the Keycloak image | confirmed |
+| 22 | Captcha | Alternative from the EU, self-hosted; since v0.72 issued and checked by `api`, the widget in the web client (5.3). Until then a third-party extension in the Keycloak image | confirmed |
 | 23 | Captcha product | ALTCHA, self-hosted, without calls to third parties; solutions remembered in PostgreSQL, once per installation (5.3) | proposed; implemented this way in M1, in `api` with phase 2 of #155 |
-| 24 | Email address from external providers | Google is trusted, Microsoft is not (5.3); since v0.71 a setting of every provider (`emailTrusted`), with these two as presets | proposed; tested locally with a stand-in, not with real credentials (5.3, 10) |
+| 24 | Email address from external providers | Google is trusted, Microsoft is not (5.3); since v0.72 a setting of every provider (`emailTrusted`), with these two as presets | proposed; tested locally with a stand-in, not with real credentials (5.3, 10) |
 | 25 | Limits per account and Space | 50 memberships and 5 new Spaces per day per account, 200 invitations per day per Space (3.2, 3.4) | proposed; implemented this way in M1 |
 | 26 | License | Apache License 2.0; the entire source is open. Private additions of the hosted service connect through interfaces in the core, added when needed (1) | confirmed |
 | 27 | Distribution | Self-hosting with the Helm chart; images and chart published to `ghcr.io` with every release, the chart as an OCI artifact, signed with cosign without a key of its own (7.6); OpenShift not supported for now | confirmed |
 | 28 | Kubernetes operator | None; reconsidered when the hosted service offers dedicated instances per customer (7.6) | proposed |
 | 29 | Upgrades | Releases may be skipped, with the risks in 7.6 and no guard against it; seamless and lossless only between consecutive releases | confirmed |
 | 30 | Language | English for all documentation; code comments and the other texts outside the documentation as well; code, identifiers and commit types were English already | confirmed; translated in v0.13 |
-| 31 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17). Platform admins are a list of addresses in the values, with no command and no page (5.3, 5.4); `api` checks the domains of registration. Until v0.70: a realm role that only the ID token carries, the domains checked by Keycloak's user profile | confirmed; the list of platform admins decided 2026-12-21 (#155); plan limits proposed |
+| 31 | Settings of an installation | Registration, sign-in through Google and Microsoft, creating Spaces and plan limits configurable per installation (3.17). Platform admins are a list of addresses in the values, with no command and no page (5.3, 5.4); `api` checks the domains of registration. Until v0.71: a realm role that only the ID token carries, the domains checked by Keycloak's user profile | confirmed; the list of platform admins decided 2026-12-21 (#155); plan limits proposed |
 | 32 | Existing clusters | Resource names from the Helm release; Gateway API as an alternative to Ingress (7.6) | confirmed |
-| 33 | Existing Keycloak | In the same cluster only; supported from the minimum version to the bundled one, tested in CI at both ends with the JARs of the release (5.3, 7.5). A Keycloak outside the cluster is a separate point. Since v0.71 replaced in phases: a Keycloak that an installation keeps is an identity provider over OpenID Connect like any other, without realm, theme or JARs from Nacho; a Keycloak outside the cluster then needs only the public route for the back-channel report (#60) | confirmed; to be replaced by phase 4 and 5 of #155 |
+| 33 | Existing Keycloak | In the same cluster only; supported from the minimum version to the bundled one, tested in CI at both ends with the JARs of the release (5.3, 7.5). A Keycloak outside the cluster is a separate point. Since v0.72 replaced in phases: a Keycloak that an installation keeps is an identity provider over OpenID Connect like any other, without realm, theme or JARs from Nacho; a Keycloak outside the cluster then needs only the public route for the back-channel report (#60) | confirmed; to be replaced by phase 4 and 5 of #155 |
 | 34 | Private channels of others | Invisible to owners and admins who do not belong to them; owners see them as a list without content and delete those without an active member (3.5) | confirmed |
 | 35 | Public API | Bots of one Space act through tokens with scopes; they may do what is communication in channels and direct messages, not what administers the Space; whoever manages bots creates tokens for every bot and so reads what a bot belongs to, private channels and direct messages included; personal tokens of people are not part of it (3.22) | proposed; implemented this way in v0.34 |
 | 36 | Incoming webhooks | A webhook belongs to one channel and posts as a bot of the Space, its own or an existing one, through the entry point of sending; its address is the credential, shown once and stored as a hash; whoever may manage bots and add others to the channel creates one (3.23) | proposed; implemented this way in v0.38 |
@@ -709,7 +709,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 - Personal tokens of people; bots and the public API are built since v0.34 (3.22), incoming webhooks since v0.38 (3.23), custom slash commands of a Space since v0.40 (3.10), workflows since v0.43 (3.25), event subscriptions (outgoing webhooks) since v0.45 (3.26)
 - Native mobile clients (the web client and API are built so that such clients can connect later). A desktop client exists since v0.67 (3.16); its signed packages and updates follow (9, #148)
 - Tenant-owned identity provider (prepared, see 5.3)
-- Nacho as an identity provider for other applications, SAML, LDAP and SCIM. Since v0.71, Nacho signs people in itself and connects providers over OpenID Connect, built in phases (5.3, #155); until then, Keycloak is the only provider
+- Nacho as an identity provider for other applications, SAML, LDAP and SCIM. Since v0.72, Nacho signs people in itself and connects providers over OpenID Connect, built in phases (5.3, #155); until then, Keycloak is the only provider
 - OpenShift; a Kubernetes operator (proposed) (7.6)
 - Subdomain or custom domain per Space (prepared, see 5.13)
 - Billing (plan field and limits per Space are prepared)
@@ -741,7 +741,7 @@ A team chat platform modeled on Slack. Every tenant gets its own Space with its 
 
 - Registration with email and password or through Google or Microsoft (where the installation has set them up, 3.17). The email address must be confirmed before a Space can be created or an invitation accepted.
 - Registration is protected against abuse: captcha, rate limit per IP address, protection against password guessing. With an existing Keycloak, captcha and rate limit depend on how it is set up (5.3); the rate limit also depends on the Ingress controller (7.1).
-- Password reset, email address change and two-factor sign-in run on Nacho's pages (since v0.71, 5.3; built in the phases of #155, and until phase 5 through Keycloak where it runs). The second factor is a one-time code (TOTP) with recovery codes; passkeys follow (#158).
+- Password reset, email address change and two-factor sign-in run on Nacho's pages (since v0.72, 5.3; built in the phases of #155, and until phase 5 through Keycloak where it runs). The second factor is a one-time code (TOTP) with recovery codes; passkeys follow (#158).
 - One sign-in applies to all Spaces. Signing out ends the session in all Spaces and all tabs.
 - The account has a global profile (name, avatar, language, since v0.21 the preferred skin tone for emoji, 3.9, and since v0.37 light or dark, 3.16). The application asks for the name at the first sign-in; if the sign-in provider supplies one, the application takes it over once, and after that it belongs to the person. Without a name, nobody creates a Space or joins one: in a Space, every person appears under their name. Display name and avatar can be overridden per Space: in "Your profile in this Space", the person gives themselves a name and a picture that apply only there (picture since v0.19). The picture belongs to the membership: leaving the Space or being removed takes it away, and so does deleting the account; being deactivated keeps it. The same holds for the colors of one's own in a Space (since v0.37, 3.16; deactivating keeps them, proposed).
 - The avatar is a picture or, without one, the initials of the name (proposed, M4), since v0.39 on one of six tones that the member's ID decides: a person has the same tone wherever the Space shows them (proposed). The browser crops the chosen picture to a centered square and scales it down; it applies immediately, without "Save", and can be removed again after a confirmation prompt; the same holds for the picture in a Space. Others see a new picture at once, like a new name: their browsers replace it wherever they show the person (`member.updated`, 5.8). The language is set to "automatic" until the person picks one: then the browser's language applies, otherwise English.
@@ -1733,7 +1733,7 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 - TLS for every connection from outside; in the cluster, NetworkPolicies and the Pod Security Standard "restricted".
 - The application's database user may not bypass row-level security. Migrations run under a separate user; until phase 5 of #155, Keycloak has its own database.
 
-**Threats to the built-in sign-in and how each is met** (since v0.71, 5.3; built in the phases of #155). Account security rests with Nacho: this list is reviewed with every phase, and a change to the sign-in names the line it touches.
+**Threats to the built-in sign-in and how each is met** (since v0.72, 5.3; built in the phases of #155). Account security rests with Nacho: this list is reviewed with every phase, and a change to the sign-in names the line it touches.
 
 | Threat | How it is met |
 |---|---|
@@ -1848,13 +1848,13 @@ No role holds state that has to survive a pod restart. Microservices with their 
 
 ### 5.3 Identity and sign-in
 
-**Nacho signs people in itself** (since v0.71, decision 3, #155). `api` holds the email address, the password and the second factor next to everything else it holds about an account, and runs registration, sign-in and recovery on pages of the web client. An installation that wants an identity provider of its own, a Keycloak or any other that speaks OpenID Connect, connects it in the chart's values, next to the built-in sign-in or instead of it. Nacho is no identity provider: it issues no tokens to other applications and speaks no SAML.
+**Nacho signs people in itself** (since v0.72, decision 3, #155). `api` holds the email address, the password and the second factor next to everything else it holds about an account, and runs registration, sign-in and recovery on pages of the web client. An installation that wants an identity provider of its own, a Keycloak or any other that speaks OpenID Connect, connects it in the chart's values, next to the built-in sign-in or instead of it. Nacho is no identity provider: it issues no tokens to other applications and speaks no SAML.
 
 The move is built in phases. Each is at least one pull request and leaves `main` releasable; phases 1 to 4 only add:
 
 | Phase | Content | State |
 |---|---|---|
-| 0 | Decisions and specification: decision 3, this section, the threats in 4.2, the libraries in 6 and 5.12 | v0.71 |
+| 0 | Decisions and specification: decision 3, this section, the threats in 4.2, the libraries in 6 and 5.12 | v0.72 |
 | 1 | Identities, credentials, links in emails and sessions in the schema (expand) | open |
 | 2 | Registration, sign-in and recovery on Nacho's pages; local development and CI move to them | open |
 | 3 | Account security in the settings, the access request, subcommands for whoever runs the installation | open |
@@ -1923,7 +1923,7 @@ signIn:
 
 **What it is not.** Nacho as an identity provider for other applications; passkeys (#158); SAML, LDAP and SCIM; providers per Space (#48, which then builds on phase 4; SAML only through a provider in front); a list of devices (#51); sign-in through an emailed link or SMS; moving credentials out of Keycloak.
 
-**Why Nacho leaves Keycloak** (v0.71; replaces "Alternatives to Keycloak", which chose it):
+**Why Nacho leaves Keycloak** (v0.72; replaces "Alternatives to Keycloak", which chose it):
 
 - Memory. The bundled Keycloak requests 768 Mi per pod, with a limit of 1536 Mi, and the production profile runs two; `api`, `realtime` and `worker` together request 640 Mi. Sign-in cost more memory than the application, and on top came a database of its own, the job that applies the realm, a second image and a second hostname.
 - Upkeep. Every Keycloak update meant comparing two copied templates and reviewing the captcha extension again (below), and the pages still did not speak like the application everywhere (#114).
@@ -2822,7 +2822,7 @@ How two Spaces share a conversation without any request reading the other Space 
 | Jobs | River in PostgreSQL | Job and domain change in one transaction |
 | Object storage | S3 interface, RustFS in the cluster | The application uses only the S3 interface (7.4); checked for production in M5 with a failure test, as a distributed setup of four pods (10, question 2). The application talks to it without an SDK (5.10) |
 | Virus scan | ClamAV | Widely used free scanner with a network service |
-| Sign-in | Built into `api`, with identity providers over OpenID Connect (since v0.71, in the phases of #155); until phase 5 Keycloak with theme and keycloak-config-cli | See 5.3 and decision 3 |
+| Sign-in | Built into `api`, with identity providers over OpenID Connect (since v0.72, in the phases of #155); until phase 5 Keycloak with theme and keycloak-config-cli | See 5.3 and decision 3 |
 | Routing | Ingress or Gateway API (`HTTPRoute`); Traefik locally and in the hosted service (7.1, 7.6) | Any Ingress controller or Gateway API implementation works; the chart sets up the limit before sign-in only for Traefik (7.1). Traefik handles WebSockets without special configuration |
 | Packaging, delivery | Helm chart under `.infra/`, published with every release (7.6); ArgoCD for the hosted service | One chart for every installation (7.6); with ArgoCD the desired state lives in Git |
 | Secrets | External Secrets with OpenBao in the hosted service, optional for other installations | Secrets stay out of Git and the chart |
@@ -3121,7 +3121,7 @@ Open or deliberately not in M5:
 | There is no production environment: domain, cluster, OpenBao and the target of the copy outside the cluster are open (10). The ExternalSecrets are checked only against the External Secrets schema, not against OpenBao; the rules for prometheus-adapter in `docs/operations.md` are unchecked | First environment |
 | After a rebuild of the database to a point in time, the deletions after it are undone as well, and nothing outside the database records which accounts they were (7.4) | Before the first customer, that is M5; done: a marker in object storage records every deletion, and `account_deletions_redo` restarts it after a rebuild (7.4) |
 | Chart for existing clusters (7.6): an existing Keycloak, names from the release, Gateway API, checks of the required APIs, values schema, cluster settings, local-only parts moved to `dev/` | Before the first public release (10); done in v0.13. Since v0.14, CI installs the chart with external data stores and with an existing Keycloak at both ends of its versions (7.5) |
-| The built-in sign-in instead of Keycloak (decision 3, 5.3): identities, credentials and sessions in the schema, registration, sign-in and recovery, account security in the settings, identity providers over OpenID Connect, and Keycloak's removal | #155, in phases 1 to 5 (5.3); phase 0, the decisions and the specification, in v0.71. Passkeys: #158 |
+| The built-in sign-in instead of Keycloak (decision 3, 5.3): identities, credentials and sessions in the schema, registration, sign-in and recovery, account security in the settings, identity providers over OpenID Connect, and Keycloak's removal | #155, in phases 1 to 5 (5.3); phase 0, the decisions and the specification, in v0.72. Passkeys: #158 |
 | Settings of an installation (3.17): registration and creating Spaces; Google and Microsoft are settings already | With the chart for existing clusters; done in v0.13, with the realm role `platform-admin` in the ID token (5.4). Plan limits with billing |
 | Releases (7.5, 7.6): published images, chart and JARs, signing, tests with several sets of values and Kubernetes versions, the guide for self-hosting | With the first public release (10). Built in v0.13; since v0.42 release-please prepares them (7.5). Not built yet: the check of v0.14 that a tag publishes only from a commit on which CI passed (7.5). No release has been cut yet, so publishing, signing and release-please's tag and draft release have not run |
 | The web client sets and removes the picture in a Space through routes that the server gets in the same release (v0.19, 3.1). During a rollout, a tab could reach a pod of the previous release, which does not know them yet. As long as there is no release, an old version never runs next to the new one | Before the first release; from then on the rule applies to every change |
