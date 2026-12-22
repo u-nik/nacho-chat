@@ -548,13 +548,16 @@ func TestTheSecondStepStopsAtTheLockoutAndEndsWithAReset(t *testing.T) {
 	if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, key)); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := f.db.Pool.Exec(ctx, "update account_credentials set failed_attempts = 3, last_failed_at = now() where account_id = $1", accountID); err != nil {
+		t.Fatal(err)
+	}
 	result, err := f.signIn.SignIn(ctx, "steps@example.com", "correct horse battery")
 	if err != nil || result.SecondStep == "" {
 		t.Fatalf("first step: %+v, %v", result, err)
 	}
-	// The password alone does not end the count: whoever guesses codes cannot reset it with it.
-	if n := f.failures(t, accountID); n != 1 {
-		t.Errorf("%d attempts counted after the password, want 1", n)
+	// The right password takes back only its own attempt: whoever guesses codes cannot reset the count with it.
+	if n := f.failures(t, accountID); n != 3 {
+		t.Errorf("%d attempts counted after the password, want the 3 before it", n)
 	}
 	var wg sync.WaitGroup
 	for i := range 30 {
@@ -648,5 +651,189 @@ func TestASignInWithACodeSealsTheSecretWithTheNewestKey(t *testing.T) {
 	}
 	if err := codeStep(onlyNew, "away@example.com", "ab3def4gh2"); err != nil {
 		t.Errorf("a recovery code after the rotation: %v", err)
+	}
+}
+
+// The right password of an account with one-time codes does not lock out its own code: with nine failures before it,
+// or thirteen whose lockout has run out, the password and the right code still sign in (review of #164). The failures
+// before it end only with the code.
+func TestTheRightPasswordDoesNotLockOutItsCode(t *testing.T) {
+	for _, before := range []int{9, 13} {
+		t.Run(fmt.Sprintf("%d failures before", before), func(t *testing.T) {
+			f := newBuiltIn(t, installation.Registration{}, nil)
+			ctx := context.Background()
+			accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
+			key := []byte("12345678901234567890")
+			if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, key)); err != nil {
+				t.Fatal(err)
+			}
+			_, err := f.db.Pool.Exec(ctx, `update account_credentials set failed_attempts = $2, last_failed_at = now(),
+				locked_until = now() - interval '1 second' where account_id = $1`, accountID, before)
+			if err != nil {
+				t.Fatal(err)
+			}
+			result, err := f.signIn.SignIn(ctx, "owner@example.com", "correct horse battery")
+			if err != nil || result.SecondStep == "" {
+				t.Fatalf("the right password: %+v, %v", result, err)
+			}
+			if n := f.failures(t, accountID); n != before {
+				t.Errorf("%d attempts counted after the right password, want %d", n, before)
+			}
+			token, err := f.signIn.SecondStep(ctx, result.SecondStep, auth.TOTPNow(key))
+			if err != nil || token == "" {
+				t.Fatalf("the right code: %v", err)
+			}
+			if n := f.failures(t, accountID); n != 0 {
+				t.Errorf("%d attempts counted after the sign-in, want 0", n)
+			}
+		})
+	}
+}
+
+// Failures are forgotten twelve hours after the last one, as Keycloak's realm forgot them (docs/specification.md 5.3).
+func TestFailuresAreForgottenTwelveHoursAfterTheLast(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	accountID, _ := f.register(t, "forgetful@example.com", "correct horse battery")
+	for _, tc := range []struct {
+		ago  string
+		want int
+	}{{"13 hours", 1}, {"11 hours", 13}} {
+		_, err := f.db.Pool.Exec(ctx, `update account_credentials set failed_attempts = 12, locked_until = null,
+			last_failed_at = now() - $2::interval where account_id = $1`, accountID, tc.ago)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.signIn.SignIn(ctx, "forgetful@example.com", "wrong password"); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("a wrong password: %v", err)
+		}
+		var locked bool
+		if err := f.db.Pool.QueryRow(ctx, "select coalesce(locked_until > now(), false) from account_credentials where account_id = $1", accountID).Scan(&locked); err != nil {
+			t.Fatal(err)
+		}
+		if n := f.failures(t, accountID); n != tc.want || locked != (tc.want >= 10) {
+			t.Errorf("twelve failures, the last %s ago, and one more: %d counted, locked %t; want %d", tc.ago, n, locked, tc.want)
+		}
+	}
+}
+
+// A sign-in that ends locks the account before its password and its one-time codes, as a reset and the settings do
+// (AGENTS.md): one that comes while a reset holds the account waits for it instead of deadlocking with it, and then
+// finds the password changed (review of #164).
+func TestASignInLocksTheAccountBeforeItsPassword(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	key := []byte("12345678901234567890")
+	for _, step := range []string{"password", "code"} {
+		t.Run(step, func(t *testing.T) {
+			address := "ordered-" + step + "@example.com"
+			accountID, _ := f.register(t, address, "correct horse battery")
+			var second string
+			if step == "code" {
+				if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, key)); err != nil {
+					t.Fatal(err)
+				}
+				result, err := f.signIn.SignIn(ctx, address, "correct horse battery")
+				if err != nil || result.SecondStep == "" {
+					t.Fatalf("first step: %+v, %v", result, err)
+				}
+				second = result.SecondStep
+			}
+			// What a reset holds while it changes the password: the account first.
+			reset, err := f.db.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = reset.Rollback(ctx) }()
+			var holder int
+			if err := reset.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := reset.Exec(ctx, "select id from accounts where id = $1 for no key update", accountID); err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() {
+				if step == "password" {
+					_, err := f.signIn.SignIn(ctx, address, "correct horse battery")
+					done <- err
+					return
+				}
+				_, err := f.signIn.SecondStep(ctx, second, auth.TOTPNow(key))
+				done <- err
+			}()
+			deadline := time.Now().Add(10 * time.Second)
+			for {
+				var waiting int
+				if err := f.db.Pool.QueryRow(ctx, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting > 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatal("the sign-in did not wait for the account")
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			// The reset goes on to the codes and the password; the sign-in holds neither.
+			_, err = reset.Exec(ctx, `update account_credentials set changed_at = now() + interval '1 second',
+				password_hash = '$argon2id$v=19$m=64,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo' where account_id = $1`, accountID)
+			if err != nil {
+				t.Fatalf("the reset locks the password: %v", err)
+			}
+			if _, err := reset.Exec(ctx, "select account_id from account_totp where account_id = $1 for update", accountID); err != nil {
+				t.Fatalf("the reset locks the one-time codes: %v", err)
+			}
+			if err := reset.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := auth.ErrInvalidCredentials
+			if step == "code" {
+				want = auth.ErrSecondStepExpired
+			}
+			if err := <-done; !errors.Is(err, want) {
+				t.Errorf("the sign-in after the reset: %v, want %v", err, want)
+			}
+		})
+	}
+}
+
+// A link of the sign-in holds only for its own purpose and account, and only until it runs out (review of #164): an
+// expired link to register creates no account, and one account's reset leaves another's password and sessions alone.
+func TestALinkHoldsOnlyForItsAccountAndUntilItRunsOut(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	if err := f.signIn.Register(ctx, "late@example.com", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	late := f.link(t, "late@example.com")
+	if _, err := f.db.Pool.Exec(ctx, "update email_links set expires_at = now() - interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.signIn.SetPassword(ctx, late, "correct horse battery"); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("an expired link to register: %v", err)
+	}
+	var accounts int
+	if err := f.db.Pool.QueryRow(ctx, "select count(*) from accounts where lower(email) = 'late@example.com'").Scan(&accounts); err != nil || accounts != 0 {
+		t.Errorf("%d accounts after the expired link, %v", accounts, err)
+	}
+
+	_, adaSession := f.register(t, "ada@example.com", "ada's horse battery")
+	_, bobSession := f.register(t, "bob@example.com", "bob's horse battery")
+	if err := f.signIn.RequestReset(ctx, "ada@example.com", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if result, err := f.signIn.SetPassword(ctx, f.link(t, "ada@example.com"), "ada's new battery"); err != nil || !result.Reset {
+		t.Fatalf("Ada's reset: %+v, %v", result, err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(adaSession)); !errors.Is(err, auth.ErrNoSession) {
+		t.Errorf("Ada's session outlived her reset: %v", err)
+	}
+	if _, err := f.manager.Authenticate(ctx, requestWith(bobSession)); err != nil {
+		t.Errorf("Ada's reset ended Bob's session: %v", err)
+	}
+	if result, err := f.signIn.SignIn(ctx, "bob@example.com", "bob's horse battery"); err != nil || result.SessionToken == "" {
+		t.Errorf("Bob's password after Ada's reset: %+v, %v", result, err)
 	}
 }

@@ -158,6 +158,8 @@ export const en: Messages = {
       submit: "Confirm",
       submitting: "Checking …",
       back: "« Back to sign-in",
+      // A code that was refused: wrong, used, or the account is locked; the password was right.
+      wrong: "The code is not right, or the account is locked for a few minutes.",
     },
     registration: {
       title: "Create an account",

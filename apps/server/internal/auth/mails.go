@@ -87,7 +87,7 @@ func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkAr
 			return fmt.Errorf("store link: %w", err)
 		}
 		language := locale.Resolve(link.AccountLocale, link.Locale)
-		built, ok := linkMail(language, link.Purpose, w.public.PasswordLink(token, link.Purpose == LinkResetPassword), link.ExpiresAt)
+		built, ok := linkMail(language, link.Purpose, w.public.PasswordLink(token, link.Purpose == LinkResetPassword))
 		if !ok {
 			return river.JobCancel(fmt.Errorf("link of purpose %q has no email", link.Purpose))
 		}
@@ -141,7 +141,7 @@ func deliverSignInMail(ctx context.Context, sender mail.Sender, message mail.Mes
 }
 
 // linkMail returns the email of a link; ok is false for a purpose without one here.
-func linkMail(language, purpose, link string, expires time.Time) (mail.Message, bool) {
+func linkMail(language, purpose, link string) (mail.Message, bool) {
 	minutes := int(LinkLifetime / time.Minute)
 	german := language == locale.German
 	var letter mail.Letter
@@ -213,7 +213,6 @@ func linkMail(language, purpose, link string, expires time.Time) (mail.Message, 
 	if german {
 		letter.Language = locale.German
 	}
-	_ = expires
 	return letter.Message(""), true
 }
 

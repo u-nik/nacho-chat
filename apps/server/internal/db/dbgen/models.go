@@ -44,6 +44,7 @@ type AccountCredential struct {
 	FailedAttempts int32
 	LockedUntil    *time.Time
 	ChangedAt      time.Time
+	LastFailedAt   *time.Time
 }
 
 type AccountIdentity struct {

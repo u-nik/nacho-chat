@@ -39,7 +39,10 @@ export function CodeForm({ returnTo }: CodeFormProps) {
           />
         )}
       </FormField>
-      {form.error !== null && <ErrorNote error={form.error} testId="sign-in-code-error" />}
+      {form.error !== null && (
+        // The password was right: a refusal here is about the code.
+        <ErrorNote error={form.error} testId="sign-in-code-error" overrides={{ invalid_credentials: texts.wrong }} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SubmitButton
           busy={form.busy}
