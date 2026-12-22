@@ -197,7 +197,7 @@ func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkAr
 		if link.Purpose == LinkChangeEmail {
 			target = w.public.ConfirmEmailLink(token)
 		}
-		built, ok := linkMail(language, link.Purpose, target, link.ExpiresAt)
+		built, ok := linkMail(language, link.Purpose, target)
 		if link.Purpose == LinkIdentity {
 			name := w.providers[link.Provider]
 			if name == "" {
@@ -258,7 +258,7 @@ func deliverSignInMail(ctx context.Context, sender mail.Sender, message mail.Mes
 }
 
 // linkMail returns the email of a link; ok is false for a purpose without one here.
-func linkMail(language, purpose, link string, expires time.Time) (mail.Message, bool) {
+func linkMail(language, purpose, link string) (mail.Message, bool) {
 	minutes := int(LinkLifetime / time.Minute)
 	german := language == locale.German
 	var letter mail.Letter
@@ -352,7 +352,6 @@ func linkMail(language, purpose, link string, expires time.Time) (mail.Message, 
 	if german {
 		letter.Language = locale.German
 	}
-	_ = expires
 	return letter.Message(""), true
 }
 

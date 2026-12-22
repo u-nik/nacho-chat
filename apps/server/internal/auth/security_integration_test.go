@@ -322,6 +322,95 @@ func TestTheOperatorsCommands(t *testing.T) {
 			t.Errorf("an unknown address: %v", err)
 		}
 	}
+	// An empty address names no account, not one that carries none (review of #164).
+	if _, err := f.db.Pool.Exec(ctx, "update accounts set email = '' where id = $1", accountID); err != nil {
+		t.Fatal(err)
+	}
+	for _, empty := range []func() error{
+		func() error { _, _, err := f.signIn.RemoveSecondFactor(ctx, " "); return err },
+		func() error { _, _, err := f.signIn.EndSessions(ctx, ""); return err },
+	} {
+		if err := empty(); err == nil || errors.Is(err, auth.ErrNoAccount) {
+			t.Errorf("an empty address: %v, want it refused as no address", err)
+		}
+	}
+}
+
+// A link of the sign-in holds only for its own purpose, and only until it runs out (review of #164): the link to a new
+// address sets no password, a link to set or reset a password confirms no address, and an expired link to a new
+// address or to set a password changes nothing. An account that carried no address takes a new one without a notice.
+func TestALinkHoldsOnlyForItsPurpose(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	accountID, session := f.register(t, "purpose@example.com", "correct horse battery")
+	sessionID := f.sessionOf(t, session)
+	if err := f.signIn.RequestEmailChange(ctx, accountID, sessionID, "moved@example.com", "correct horse battery", "en"); err != nil {
+		t.Fatal(err)
+	}
+	change := f.link(t, "moved@example.com")
+	if _, err := f.signIn.SetPassword(ctx, change, "a password through the wrong link"); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("the link to a new address used to set a password: %v", err)
+	}
+	if err := f.signIn.RequestReset(ctx, "purpose@example.com", "en"); err != nil {
+		t.Fatal(err)
+	}
+	reset := f.link(t, "purpose@example.com")
+	if err := f.signIn.ConfirmEmailChange(ctx, reset); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("a reset link used to confirm an address: %v", err)
+	}
+	if err := f.signIn.Register(ctx, "newcomer@example.com", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.ConfirmEmailChange(ctx, f.link(t, "newcomer@example.com")); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("a link to register used to confirm an address: %v", err)
+	}
+	var email string
+	if err := f.db.Pool.QueryRow(ctx, "select email from accounts where id = $1", accountID).Scan(&email); err != nil || email != "purpose@example.com" {
+		t.Errorf("the address after links of other purposes: %q, %v", email, err)
+	}
+	// Both links still hold for their own purpose: the wrong use took neither.
+	if result, err := f.signIn.SetPassword(ctx, reset, "a new horse battery"); err != nil || !result.Reset {
+		t.Fatalf("the reset link for a reset: %+v, %v", result, err)
+	}
+
+	// Expired: the link to a new address, and the link to set the password of an account made by the operator.
+	_, session = f.register(t, "late@example.com", "correct horse battery")
+	lateID := f.sessionOf(t, session)
+	var lateAccount uuid.UUID
+	if err := f.db.Pool.QueryRow(ctx, "select id from accounts where email = 'late@example.com'").Scan(&lateAccount); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.RequestEmailChange(ctx, lateAccount, lateID, "later@example.com", "correct horse battery", "en"); err != nil {
+		t.Fatal(err)
+	}
+	expiredChange := f.link(t, "later@example.com")
+	if _, err := f.signIn.CreateAccount(ctx, "made@example.com", "en"); err != nil {
+		t.Fatal(err)
+	}
+	expiredSet := f.link(t, "made@example.com")
+	if _, err := f.db.Pool.Exec(ctx, "update email_links set expires_at = now() - interval '1 second'"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.ConfirmEmailChange(ctx, expiredChange); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("an expired link to a new address: %v", err)
+	}
+	if _, err := f.signIn.SetPassword(ctx, expiredSet, "correct horse battery"); !errors.Is(err, auth.ErrLinkInvalid) {
+		t.Errorf("an expired link to set a password: %v", err)
+	}
+	if _, err := f.signIn.SignIn(ctx, "made@example.com", "correct horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Errorf("a password through an expired link: %v", err)
+	}
+
+	// No address before: the new one takes without a notice, which would have nowhere to go.
+	if _, err := f.db.Pool.Exec(ctx, "update accounts set email = '' where id = $1", lateAccount); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.RequestEmailChange(ctx, lateAccount, lateID, "found@example.com", "correct horse battery", "en"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.signIn.ConfirmEmailChange(ctx, f.link(t, "found@example.com")); err != nil {
+		t.Errorf("a new address for an account that carried none: %v", err)
+	}
 }
 
 // A reset or a new password voids a new address asked for before: whoever asked for it with a password they should not

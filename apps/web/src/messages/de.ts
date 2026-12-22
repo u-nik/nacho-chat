@@ -198,6 +198,7 @@ export const de = {
       submit: "Bestätigen",
       submitting: "Wird geprüft …",
       back: "« Zurück zur Anmeldung",
+      wrong: "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt.",
     },
     registration: {
       title: "Account anlegen",

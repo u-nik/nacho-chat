@@ -310,8 +310,10 @@ func (b *BuiltIn) ConfirmEmailChange(ctx context.Context, token string) error {
 		if err := queries.LockAccountLinks(ctx, *link.AccountID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
 		}
-		if _, err := queries.TakeEmailLink(ctx, hash); err != nil {
+		if _, err := queries.TakeEmailLink(ctx, hash); errors.Is(err, pgx.ErrNoRows) {
 			return ErrLinkInvalid
+		} else if err != nil {
+			return fmt.Errorf("take link: %w", err)
 		}
 		previous, err := queries.ChangeAccountEmail(ctx, dbgen.ChangeAccountEmailParams{ID: *link.AccountID, Email: link.Email})
 		if errors.Is(err, pgx.ErrNoRows) || takenMeanwhile(err) {
@@ -323,6 +325,10 @@ func (b *BuiltIn) ConfirmEmailChange(ctx context.Context, token string) error {
 		}
 		if err := queries.DeleteAccountLinks(ctx, link.AccountID); err != nil {
 			return fmt.Errorf("remove links: %w", err)
+		}
+		if previous == "" {
+			// An account that carried no address has nowhere to send the notice.
+			return nil
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -588,7 +594,12 @@ func (b *BuiltIn) CreateAccount(ctx context.Context, email, language string) (uu
 
 // accountOf returns the account that carries an address.
 func (b *BuiltIn) accountOf(ctx context.Context, email string) (uuid.UUID, error) {
-	id, err := b.queries.GetAccountIDByEmail(ctx, strings.TrimSpace(email))
+	// An account that carries no address is nobody's to name: an empty or malformed address names none.
+	email, err := checkAddress(email)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	id, err := b.queries.GetAccountIDByEmail(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrNoAccount
 	}
