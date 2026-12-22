@@ -154,9 +154,10 @@ that are open at the same time.
 
 ## Tested combinations
 
-Before a release, CI installs the chart in kind clusters and runs the check of the NetworkPolicies and browser tests
-against each, except the minimal defaults, which have neither (specification 7.5); a version tag publishes nothing from
-a commit on which one of them failed.
+Before a release, whoever cuts it installs the chart in kind clusters (`task test:install:…`) and runs the check of the
+NetworkPolicies and the browser tests against each, except the minimal defaults, which have neither (specification
+7.5); CI runs only the minimal defaults and the bundled installation. A version tag publishes nothing from a commit on
+which one of them failed.
 
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
@@ -991,8 +992,11 @@ installations together (specification 5.3). What follows is what its release not
   identity provider): a client with the redirect URI `https://<app host>/auth/callback/<id>` and the back-channel
   logout URL `http://<prefix>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>`, `signIn.backchannelFrom` naming
   its namespace (where `keycloak.external.namespaceSelector` did), `followSession: true` and usually `accounts: all`.
-  Accounts that exist link at their first sign-in through it by their address, under the rules of Identity providers.
-  `task test:install:keycloak` rehearses exactly this.
+  Its client secret goes into `secrets.identityProviders` under the provider's ID before the upgrade (in OpenBao, the
+  field of that name in `nacho/nacho-identity-providers`), taken over from the client Nacho used at Keycloak if it is
+  the same client: without it, the new pods do not start (`CreateContainerConfigError`). Accounts that exist link at
+  their first sign-in through it by their address, under the rules of Identity providers. `task test:install:keycloak`
+  rehearses exactly this.
 
 What can go after the upgrade, once nobody intends to roll back to the previous release, which would need it:
 

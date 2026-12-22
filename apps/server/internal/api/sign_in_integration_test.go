@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
@@ -174,5 +175,45 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 	}
 	if answer := off.postBefore(t, off.browser(t), "/auth/registrations", map[string]string{"email": "ada@example.com", "captcha": ""}); !answer.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("registering where nobody registers: %d %s", answer.status, answer.body)
+	}
+}
+
+// An account from before the upgrade (docs/operations.md, "Upgrading to the built-in sign-in"): Keycloak held its
+// password, so it has none here, only its user at Keycloak in keycloak_id, and migration 00054 ended its sessions. It
+// gets in through "forgot password" and finds its Spaces (review of #164).
+func TestAnAccountFromBeforeTheUpgradeGetsInThroughForgotPassword(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	a.sql(t, "delete from account_identities where account_id = $1", ada.id)
+	a.sql(t, "update accounts set keycloak_id = 'f6a1c2d3-4b5e-4f60-8a71-9b2c3d4e5f60' where id = $1", ada.id)
+	a.sql(t, "delete from sessions where account_id = $1", ada.id)
+	if account := a.do(t, ada.client, http.MethodGet, "/api/v1/account", nil); account.status != http.StatusUnauthorized {
+		t.Fatalf("the session from before the upgrade: %d", account.status)
+	}
+
+	browser := a.browser(t)
+	if guess := a.postBefore(t, browser, "/auth/sign-ins", map[string]string{"email": ada.email, "password": "the password at Keycloak"}); !guess.failed(t, http.StatusUnauthorized, "invalid_credentials") {
+		t.Errorf("a password before there is one: %d %s", guess.status, guess.body)
+	}
+	if reset := a.postBefore(t, browser, "/auth/password-resets", map[string]string{"email": ada.email}); reset.status != http.StatusAccepted {
+		t.Fatalf("forgot password: %d", reset.status)
+	}
+	set := a.postBefore(t, browser, "/auth/passwords", map[string]string{"token": a.secretIn(t, ada.email, 1), "password": "correct horse battery"})
+	if set.status != http.StatusOK || !strings.Contains(string(set.body), `"signedIn":false`) {
+		t.Fatalf("the new password: %d %s", set.status, set.body)
+	}
+	signedIn := a.postBefore(t, browser, "/auth/sign-ins", map[string]string{"email": ada.email, "password": "correct horse battery"})
+	if signedIn.status != http.StatusOK || !strings.Contains(string(signedIn.body), `"next":"done"`) {
+		t.Fatalf("sign-in: %d %s", signedIn.status, signedIn.body)
+	}
+	back := &person{name: ada.name, email: ada.email, client: browser, id: ada.id}
+	spaces := into[openapi.SpaceList](t, a.call(t, back, http.MethodGet, "/api/v1/spaces", nil), http.StatusOK)
+	if len(spaces.Items) != 1 || spaces.Items[0].Id != acme.Id {
+		t.Errorf("the Spaces after the upgrade: %+v, want Acme", spaces.Items)
+	}
+	if account := into[openapi.Account](t, a.call(t, back, http.MethodGet, "/api/v1/account", nil), http.StatusOK); account.Id != ada.id {
+		t.Errorf("signed in as %s, want the account from before", account.Id)
 	}
 }

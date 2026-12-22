@@ -5,6 +5,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -477,5 +478,51 @@ func TestAnAccountBeingDeletedSaysSoAtItsProvider(t *testing.T) {
 	}
 	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-del", "del@example.com", ""), "en"); !errors.Is(err, auth.ErrAccountDeleted) {
 		t.Errorf("SignInThrough: %v", err)
+	}
+}
+
+// A session with a refresh token renews only through the provider that follows it. One whose provider is no longer
+// configured, one whose provider does not follow sessions, and one of Keycloak's from a release before (no provider,
+// a sign-in name without a colon) end at their next renewal, without asking anybody (docs/specification.md 5.3, phase
+// 5; review of #164).
+func TestASessionNoConfiguredProviderFollowsEndsAtItsRenewal(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	n := 0
+	for name, change := range map[string]string{
+		"a provider that is gone":             "update sessions set identity_provider = 'gone', keycloak_session_id = 'gone:sid' where id = $1",
+		"a provider that only signs in":       "update sessions set identity_provider = 'partner', keycloak_session_id = 'partner:sid' where id = $1",
+		"Keycloak's, from a release before":   "update sessions set identity_provider = '', keycloak_session_id = '0b6c7f1e-5d0f-4b8e-9c55-7a1f2d1c9e3a' where id = $1",
+		"Keycloak's, brokered to google then": "update sessions set identity_provider = 'google', keycloak_session_id = '' where id = $1",
+	} {
+		n++
+		address := fmt.Sprintf("renewed-%d@example.com", n)
+		t.Run(name, func(t *testing.T) {
+			result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-"+address, address, "sid"), "en")
+			if err != nil || result.SessionToken == "" {
+				t.Fatalf("SignInThrough: %+v, %v", result, err)
+			}
+			identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Pool.Exec(ctx, change, identity.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Pool.Exec(ctx, "update sessions set token_expires_at = now() - interval '1 second' where id = $1", identity.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			renewals := len(f.idp.Refreshed())
+			if _, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+				t.Errorf("the renewal: %v, want the session ended", err)
+			}
+			if n := len(f.idp.Refreshed()); n != renewals {
+				t.Errorf("%d renewals asked of a provider, want none", n-renewals)
+			}
+			var left int
+			if err := f.db.Pool.QueryRow(ctx, "select count(*) from sessions where id = $1", identity.SessionID).Scan(&left); err != nil || left != 0 {
+				t.Errorf("%d sessions left, %v", left, err)
+			}
+		})
 	}
 }

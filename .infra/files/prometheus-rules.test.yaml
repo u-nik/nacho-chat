@@ -583,5 +583,5 @@ tests:
               summary: Unusually many sign-ins fail
               description: >-
                 For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code: someone is guessing passwords, or sign-in is disrupted. The count names no person, and
-                Nacho keeps no history of sign-ins (5.3).
+                one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
+                names no person, and Nacho keeps no history of sign-ins (5.3).
