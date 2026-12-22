@@ -1,11 +1,12 @@
 # Publishes a release (docs/specification.md 7.6) when a tag vMAJOR.MINOR.PATCH is pushed: the images server and
 # keycloak for amd64 and arm64 and the chart as an OCI artifact under ghcr.io/u-nik/nacho-chat/, all signed with cosign
 # keyless through the OIDC identity of this workflow, plus the theme and the captcha extension as JARs for an existing
-# Keycloak, signed as well. Chart and application share the version of the tag. The tag and a draft release with the
-# changelog come from release-please when its pull request is merged (release-please.yml); this workflow attaches its
-# files to that draft. A pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub
-# stays a draft: its notes name the contract steps of the release and the jobs they rely on (7.6), which only a person
-# writes.
+# Keycloak and the packages of the desktop client for macOS, Windows and Linux (desktop-build.yml, unsigned for the
+# systems until #148), signed as well. Chart, application and desktop client share the version of the tag. The tag and
+# a draft release with the changelog come from release-please when its pull request is merged (release-please.yml);
+# this workflow attaches its files to that draft. A pre-release tag, pushed by hand, gets a draft of its own. The
+# release on GitHub stays a draft: its notes name the contract steps of the release and the jobs they rely on (7.6),
+# which only a person writes.
 #
 # Verifying a signature, for example of the server image:
 #   cosign verify ghcr.io/u-nik/nacho-chat/server:<version> \
@@ -135,7 +136,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       packages: write
       id-token: write
     env:
@@ -178,15 +179,78 @@ jobs:
           for file in *.jar; do
             cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
           done
-          sha256sum -- *.jar *.tgz > SHA256SUMS
+      # For the last job, which alone attaches files to the draft.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-chart
+          path: |
+            dist/*.jar
+            dist/*.sigstore.json
+            dist/*.tgz
+          if-no-files-found: error
+          retention-days: 14
+
+  # The same packages as for a pull request (desktop.yml), with the version of the tag. Without the cache: what is
+  # signed comes from a build of its own.
+  desktop:
+    name: Desktop client
+    needs: version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop-build.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  # The only job that writes to the release: parallel uploads would race for the draft that a pre-release tag creates.
+  publish:
+    name: Draft release
+    needs: [version, chart, desktop]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      id-token: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-chart
+          path: dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: desktop-*
+          merge-multiple: true
+          path: dist
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - name: Sign the desktop packages
+        run: |
+          cd dist
+          shopt -s nullglob
+          packages=(*.dmg *.exe *.msi *.AppImage *.deb *.rpm)
+          if [ "${#packages[@]}" -eq 0 ]; then
+            echo "::error::No packages of the desktop client"
+            exit 1
+          fi
+          for file in "${packages[@]}"; do
+            cosign sign-blob --yes --bundle "$file.sigstore.json" "$file"
+          done
+          # Over everything the release carries.
+          files=(*)
+          sha256sum -- "${files[@]}" > SHA256SUMS
+          cat SHA256SUMS
       # release-please created the draft along with the tag; it gets the files and the title. A pre-release tag pushed
-      # by hand has no release yet and gets a draft with notes generated from the commits.
+      # by hand has no release yet and gets a draft with notes generated from the commits. Either way the notes say
+      # that the desktop packages are unsigned, once.
       - name: Draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          files=(dist/*.jar dist/*.sigstore.json dist/*.tgz dist/SHA256SUMS)
+          files=(dist/*)
           if found=$(gh release view "$TAG" --json tagName 2>&1); then
             gh release upload "$TAG" --clobber "${files[@]}"
             gh release edit "$TAG" --title "Nacho $VERSION"
@@ -198,4 +262,24 @@ jobs:
           else
             echo "$found" >&2
             exit 1
+          fi
+          marker='<!-- desktop-unsigned -->'
+          notes=$(gh release view "$TAG" --json body --jq .body)
+          if [[ "$notes" != *"$marker"* ]]; then
+            {
+              printf '%s\n\n%s\n' "$notes" "$marker"
+              cat <<'NOTES'
+          ### Desktop client
+
+          The packages of the desktop client are not signed for the systems yet (#148); cosign signs them like
+          everything else here, and `SHA256SUMS` names them.
+
+          - macOS (`.dmg`, Apple silicon and Intel): signed ad hoc only. macOS refuses to open the app the first time;
+            System Settings → Privacy & Security → "Open Anyway" opens it.
+          - Windows x64 (`-setup.exe`, and `.msi` for deployment by administrators, except in a pre-release, of which
+            WiX makes none): SmartScreen warns about an unknown publisher; "More info" → "Run anyway" installs it.
+          - Linux x64 and arm64: AppImage, `.deb` and `.rpm`.
+          NOTES
+            } > notes.md
+            gh release edit "$TAG" --notes-file notes.md
           fi

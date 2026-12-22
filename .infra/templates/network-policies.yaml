@@ -42,7 +42,7 @@ spec:
         - port: 8089
 {{- /*
 The three roles: HTTP from the ingress controller (not worker), the internal port for metrics and, for api,
-for Keycloak and the pod of helm test.
+for Keycloak, the media server of calls and the pod of helm test.
 */}}
 {{- range $role := list "api" "realtime" "worker" }}
 ---
@@ -89,9 +89,68 @@ spec:
         {{- end }}
         - {{ toYaml $peer | nindent 10 | trim }}
         {{- end }}
+        {{- /* The media server of calls reports who joins and leaves (docs/specification.md 5.15). */}}
+        {{- if $.Values.calls.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" "livekit") | nindent 14 }}
+        {{- else if include "nacho.calls" $ }}
+        {{- $peer := dict }}
+        {{- with $.Values.calls.external.namespaceSelector }}
+        {{- $_ := set $peer "namespaceSelector" . }}
+        {{- end }}
+        {{- with $.Values.calls.external.podSelector }}
+        {{- $_ := set $peer "podSelector" . }}
+        {{- end }}
+        {{- if not $peer }}
+        {{- fail "calls.external.namespaceSelector or podSelector is missing: with networkPolicies, the existing media server needs them to reach api and report who joins and leaves" }}
+        {{- end }}
+        - {{ toYaml $peer | nindent 10 | trim }}
+        {{- end }}
         {{- end }}
       ports:
         - port: internal
+{{- end }}
+{{- if .Values.calls.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $fullname }}-livekit
+  labels:
+    {{- include "nacho.componentLabels" (dict "root" . "component" "livekit") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "nacho.selectorLabels" (dict "root" $ "component" "livekit") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    # Browsers' signalling through the Ingress, and TURN once the ingress controller has terminated TLS.
+    - from:
+        - {{ toYaml $ingressController | nindent 10 | trim }}
+      ports:
+        - port: http
+        - port: turn
+    # The API for api and worker, and the media load test (task test:calls:load, docs/operations.md), which talks
+    # to the media server directly.
+    - from:
+        {{- range $component := list "api" "worker" "calls-load-test" }}
+        - podSelector:
+            matchLabels:
+              {{- include "nacho.selectorLabels" (dict "root" $ "component" $component) | nindent 14 }}
+        {{- end }}
+      ports:
+        - port: http
+    - from:
+        - {{ toYaml $monitoring | nindent 10 | trim }}
+      ports:
+        - port: metrics
+    # Media from anywhere: browsers through the load balancer, whose addresses nobody knows beforehand.
+    - ports:
+        - port: rtc-udp
+          protocol: UDP
+        - port: rtc-tcp
+          protocol: TCP
 {{- end }}
 {{- if .Values.keycloak.enabled }}
 ---

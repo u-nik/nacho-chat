@@ -39,10 +39,12 @@ expect 1 "api's nodeSelector over the one for every pod" "node.example.com/pool:
 expect 1 "api keeps its own key of nodeSelector" "node.example.com/disk: ssd" server.yaml
 expect 2 "realtime and worker keep the nodeSelector for every pod" "node.example.com/pool: apps" server.yaml
 expect 1 "clamd's nodeSelector" "node.example.com/pool: scan" clamav.yaml
+expect 1 "the media server's nodeSelector" "node.example.com/pool: media" calls.yaml
 # tolerations: the component's in addition.
 expect 3 "every role keeps the tolerations for every pod" "key: node.example.com/dedicated" server.yaml
 expect 1 "api's own toleration" "key: node.example.com/api" server.yaml
 expect 1 "the backup store's own toleration" "key: node.example.com/backup" backup.yaml
+expect 1 "the media server keeps the tolerations for every pod" "key: node.example.com/dedicated" calls.yaml
 # Names from the values that look like numbers stay strings.
 numeric=$(render --set-string ingress.className=123 --set-string serviceAccount.name=456)
 for name in 'ingressClassName: "123"' 'serviceAccountName: "456"' 'name: "456"'; do
@@ -58,8 +60,10 @@ expect 1 "Keycloak's priority class" 'priorityClassName: "auth-critical"' keyclo
 expect 0 "a label of the chart cannot be overridden" "app.kubernetes.io/component: overridden"
 expect 1 "api's own pod label" "example.com/tier: api" server.yaml
 expect 2 "realtime and worker keep the pod label for every pod" "example.com/tier: backend" server.yaml
+expect 1 "the media server's own pod label" "example.com/tier: media" calls.yaml
 expect 1 "api's own pod annotation" 'example.com/scrape: "true"' server.yaml
 expect 2 "realtime and worker keep the pod annotation for every pod" 'example.com/scrape: "false"' server.yaml
+expect 1 "the media server keeps the pod annotation for every pod" 'example.com/scrape: "false"' calls.yaml
 # affinity: a key of the component's replaces the chart's under the same key, the chart's other keys stay.
 expect 1 "the object store's nodeAffinity" "key: node.example.com/storage" object-store.yaml
 expect 1 "the object store's podAntiAffinity" "topologyKey: topology.kubernetes.io/zone" object-store.yaml
@@ -101,13 +105,14 @@ expect 1 "realtime's Service annotation" "example.com/service: realtime" server.
 expect 1 "Keycloak's Service annotation" "example.com/service: keycloak" keycloak.yaml
 # Ingresses: annotations for every one, per host name, and before sign-in, which gets routes of its own without
 # Traefik's limit; what api and worker fetch from Keycloak stays without them.
-expect 4 "the annotation for every Ingress, except where the host name's wins" "example.com/ingress: every" routes.yaml
+expect 5 "the annotation for every Ingress, except where the host name's wins" "example.com/ingress: every" routes.yaml
 expect 1 "the annotation of the host name files" "example.com/ingress: files" routes.yaml
 expect 1 "the request size of the host name files" "example.com/body-size: 101m" routes.yaml
 expect 2 "the limit before sign-in, on /auth/ and /hooks/ and on Keycloak's pages" "example.com/limit-rps" routes.yaml
 expect 1 "the route before sign-in on the application's host name" "name: nacho-app-sign-in" routes.yaml
 expect 1 "the back channel without the limit" "name: nacho-auth-backchannel" routes.yaml
 expect 0 "no Traefik middleware without signInRateLimit" "router.middlewares"
+expect 0 "no route of Traefik for TURN with calls.turn.route none" "kind: IngressRouteTCP"
 # Labels on every resource of the chart (NATS' own carry its chart), digests, further manifests through tpl.
 chart_labels=$(grep -c -F "helm.sh/chart: nacho-" <<<"$all" || true)
 expect "$chart_labels" "commonLabels on every resource of the chart" "example.com/team: chat"

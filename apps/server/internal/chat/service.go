@@ -84,6 +84,10 @@ type Service struct {
 	// only (LinkPreviews).
 	previews bool
 	fetcher  Fetcher
+	// media is the media server of calls, nil where the installation has none; maxCallPeople is how many people may
+	// be in one call at once (UseMedia).
+	media         Media
+	maxCallPeople int
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, public *urls.Public, store Store) *Service {
@@ -316,6 +320,9 @@ func view(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversat
 	}
 	views := []openapi.Conversation{conversationView(conversation, own, participants[conversation.ID], mentions[conversation.ID], pins[conversation.ID], guests[conversation.ID])}
 	if err := annotateShared(ctx, scope.Queries, scope.Space.ID, views); err != nil {
+		return openapi.Conversation{}, err
+	}
+	if err := annotateCalls(ctx, scope.Queries, scope.Space.ID, views); err != nil {
 		return openapi.Conversation{}, err
 	}
 	return views[0], nil
