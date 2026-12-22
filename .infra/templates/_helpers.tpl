@@ -176,10 +176,6 @@ image's is empty>). With a digest, the runtime pulls exactly that image; the tag
 {{- include "nacho.imageOf" (dict "root" . "image" .Values.image.server "tag" .Chart.AppVersion) -}}
 {{- end }}
 
-{{- define "nacho.keycloakImage" -}}
-{{- include "nacho.imageOf" (dict "root" . "image" .Values.image.keycloak "tag" .Chart.AppVersion) -}}
-{{- end }}
-
 {{- /*
 Fails with a clear message if the cluster lacks an API the chart needs for what is switched on:
 (dict "root" . "api" "postgresql.cnpg.io/v1/Cluster" "for" "postgres.enabled" "install" "the CloudNativePG
@@ -193,64 +189,12 @@ helm install pass the cluster's APIs.
 {{- end }}
 
 {{/*
-Who signs people in (docs/specification.md 5.3): "bundled" for the chart's Keycloak, "existing" for one under
-keycloak.external.url, empty where the installation signs people in itself (keycloak.enabled=false without a URL).
-*/}}
-{{- /*
-Whether the registration has a captcha, and so the Secret secrets.captcha: in Keycloak (keycloak.captcha) or in api
-(signIn.captcha).
-*/}}
-{{- define "nacho.captcha" -}}
-{{- if include "nacho.keycloak" . -}}
-{{- if .Values.keycloak.captcha.enabled }}true{{ end -}}
-{{- else if .Values.signIn.captcha.enabled -}}
-true
-{{- end -}}
-{{- end }}
-
-{{- define "nacho.keycloak" -}}
-{{- if .Values.keycloak.enabled -}}
-bundled
-{{- else if .Values.keycloak.external.url -}}
-existing
-{{- end -}}
-{{- end }}
-
-{{/*
 Public origin of a host name as a browser sends it, that is, without the default port:
 (dict "root" . "host" .Values.hosts.app)
 */}}
 {{- define "nacho.origin" -}}
 {{- $port := toString .root.Values.publicPort -}}
 https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end }}
-{{- end }}
-
-{{- /*
-Keycloak as browsers and pods reach it: the chart's own under hosts.auth, or an existing one under
-keycloak.external.url, with its path prefix if it has one (docs/specification.md 5.3).
-*/}}
-{{- define "nacho.keycloakURL" -}}
-{{- if .Values.keycloak.enabled -}}
-{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.auth) }}
-{{- else -}}
-{{ required "keycloak.external.url is missing (keycloak.enabled=false)" .Values.keycloak.external.url | trimSuffix "/" }}
-{{- end -}}
-{{- end }}
-
-{{- define "nacho.issuer" -}}
-{{ include "nacho.keycloakURL" . }}/realms/{{ .Values.keycloak.realm }}
-{{- end }}
-
-{{- /*
-Where keycloak-config-cli and worker reach Keycloak's admin API: inside the cluster, past the Ingress, which does not
-lead there.
-*/}}
-{{- define "nacho.keycloakAdminURL" -}}
-{{- if .Values.keycloak.enabled -}}
-http://{{ include "nacho.fullname" . }}-keycloak:8080
-{{- else -}}
-{{ .Values.keycloak.external.adminUrl | default (include "nacho.keycloakURL" .) | trimSuffix "/" }}
-{{- end -}}
 {{- end }}
 
 {{- define "nacho.dbHost" -}}
@@ -566,16 +510,13 @@ read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 */}}
 {{- define "nacho.secrets" -}}
 {{- $prefix := include "nacho.fullname" . -}}
-{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "dbKeycloak" "db-keycloak" "keycloakAdmin" "keycloak-admin" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" "calls" "calls" -}}
+{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" "calls" "calls" -}}
 {{- range $key, $suffix := $suffixes }}
 {{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
 {{- end }}
 {{- end }}
 
-{{- /*
-registration.domains in lower case, comma-separated, for api and worker; the realm builds its check from the same
-list (templates/keycloak-realm.yaml).
-*/}}
+{{- /* registration.domains in lower case, comma-separated, for api and worker. */}}
 {{- define "nacho.registrationDomains" -}}
 {{- $domains := list -}}
 {{- range .Values.registration.domains -}}
@@ -688,13 +629,11 @@ inheritedMetadata:
 {{- end }}
 
 {{/*
-The identity providers of the built-in sign-in, presets included, as api reads them (NACHO_SIGN_IN_PROVIDERS): a JSON
-list, empty where Keycloak signs people in. Each entry carries secretKey, the field of its client secret in
-secrets.identityProviders, which api does not read.
+The identity providers of the sign-in, presets included, as api reads them (NACHO_SIGN_IN_PROVIDERS): a JSON list.
+Each entry carries secretKey, the field of its client secret in secrets.identityProviders, which api does not read.
 */}}
 {{- define "nacho.signInProviders" -}}
 {{- $list := list }}
-{{- if not (include "nacho.keycloak" .) }}
 {{- with .Values.signIn.google }}
 {{- if .enabled }}
 {{- $list = append $list (dict "id" "google" "name" "Google" "kind" "google" "clientId" (required "signIn.google.clientId is missing" .clientId) "emailTrusted" true "accounts" "registration" "secretKey" "googleClientSecret") }}
@@ -707,7 +646,6 @@ secrets.identityProviders, which api does not read.
 {{- end }}
 {{- range .Values.signIn.providers }}
 {{- $list = append $list (merge (dict "secretKey" .id) .) }}
-{{- end }}
 {{- end }}
 {{- toJson $list }}
 {{- end }}

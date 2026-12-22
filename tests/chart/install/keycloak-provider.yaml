@@ -1,0 +1,21 @@
+# Layered over the production profile and dev/values.local.yaml for task test:install:keycloak: an installation that
+# keeps its company's Keycloak and signs people in only through it (docs/specification.md 5.3). The Keycloak is the
+# identity provider of the browser tests that dev/scripts/provider-keycloak.sh runs in the namespace `sso`
+# (dev/install/keycloak.yaml), with the realm e2e of dev/install/provider-realm.json under a path prefix. Trusted and
+# with accounts: all, it decides who gets an account; the sessions follow it and end through the back channel. Its
+# client secret is in nacho-identity-providers under `keycloak` (dev/manifests/secrets.yaml), as for
+# dev/values.providers.yaml, which this file replaces there.
+signIn:
+  password:
+    enabled: false
+  providers:
+    - id: keycloak
+      name: Keycloak
+      issuer: https://auth.nacho.localhost:8443/auth/realms/e2e
+      clientId: nacho
+      emailTrusted: true
+      accounts: all
+      followSession: true
+  backchannelFrom:
+    - namespaceSelector:
+        matchLabels: { kubernetes.io/metadata.name: sso }

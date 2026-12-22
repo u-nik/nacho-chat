@@ -42,8 +42,8 @@ function pathOf(url: string): string {
 
 /**
  * Watches what the application reports to the browser: violations of the Content Security Policy, errors in the console
- * and unhandled exceptions. Every report the test does not explicitly expect makes it fail. The pages of Keycloak are
- * not part of the application and are left out.
+ * and unhandled exceptions. Every report the test does not explicitly expect makes it fail. The pages of identity
+ * providers are not part of the application and are left out.
  */
 export class PageGuard {
   private readonly findings: Finding[] = [];

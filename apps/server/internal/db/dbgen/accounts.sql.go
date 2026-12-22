@@ -34,6 +34,29 @@ func (q *Queries) DeleteAccount(ctx context.Context, id uuid.UUID) (bool, error)
 	return nacho_delete_account, err
 }
 
+const ensureAccount = `-- name: EnsureAccount :one
+insert into accounts (id, email, name, email_confirmed_at)
+values ($1, $2, $3, now())
+on conflict (lower(email)) where deleted_at is null and email <> '' do update
+    set email = accounts.email
+returning id
+`
+
+type EnsureAccountParams struct {
+	ID    uuid.UUID
+	Email string
+	Name  string
+}
+
+// The account with a confirmed address, created unless one carries it already: for the load test (internal/loadtest),
+// which signs its members in without the pages of the sign-in. An account whose deletion has begun counts for none.
+func (q *Queries) EnsureAccount(ctx context.Context, arg EnsureAccountParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, ensureAccount, arg.ID, arg.Email, arg.Name)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const getAccount = `-- name: GetAccount :one
 select id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
        emoji_skin_tone, notify_sound, color_scheme
@@ -79,22 +102,17 @@ func (q *Queries) GetAccount(ctx context.Context, id uuid.UUID) (GetAccountRow, 
 }
 
 const getAccountBeingDeleted = `-- name: GetAccountBeingDeleted :one
-select keycloak_id, deleted_at
+select deleted_at
 from accounts
 where id = $1
 `
 
-type GetAccountBeingDeletedRow struct {
-	KeycloakID string
-	DeletedAt  *time.Time
-}
-
 // The account whose deletion has begun; no row if it no longer exists.
-func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (GetAccountBeingDeletedRow, error) {
+func (q *Queries) GetAccountBeingDeleted(ctx context.Context, id uuid.UUID) (*time.Time, error) {
 	row := q.db.QueryRow(ctx, getAccountBeingDeleted, id)
-	var i GetAccountBeingDeletedRow
-	err := row.Scan(&i.KeycloakID, &i.DeletedAt)
-	return i, err
+	var deleted_at *time.Time
+	err := row.Scan(&deleted_at)
+	return deleted_at, err
 }
 
 const getLocaleByEmail = `-- name: GetLocaleByEmail :one
@@ -115,29 +133,23 @@ func (q *Queries) GetLocaleByEmail(ctx context.Context, email string) (string, e
 }
 
 const getMailRecipient = `-- name: GetMailRecipient :one
-select id, email, locale, keycloak_id
+select id, email, locale
 from accounts
 where id = $1
   and deleted_at is null
 `
 
 type GetMailRecipientRow struct {
-	ID         uuid.UUID
-	Email      string
-	Locale     string
-	KeycloakID string
+	ID     uuid.UUID
+	Email  string
+	Locale string
 }
 
 // Where an email to the account would go. An account that is being deleted gets none any more.
 func (q *Queries) GetMailRecipient(ctx context.Context, id uuid.UUID) (GetMailRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getMailRecipient, id)
 	var i GetMailRecipientRow
-	err := row.Scan(
-		&i.ID,
-		&i.Email,
-		&i.Locale,
-		&i.KeycloakID,
-	)
+	err := row.Scan(&i.ID, &i.Email, &i.Locale)
 	return i, err
 }
 
@@ -181,9 +193,9 @@ order by id
 limit 10
 `
 
-// The accounts an invitation by email is addressed to. Keycloak verified the address of each before it signed
-// in (specification 5.3); an account whose deletion has begun is left out. Keycloak holds an address once, so
-// there is one at most, unless the copy of a changed address is not yet up to date.
+// The accounts an invitation by email is addressed to. The sign-in confirmed the address of each (specification
+// 5.3); an account whose deletion has begun is left out. An address belongs to one account (accounts_email_key), so
+// there is one at most.
 func (q *Queries) ListAccountsWithEmail(ctx context.Context, email string) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listAccountsWithEmail, email)
 	if err != nil {
@@ -241,61 +253,16 @@ set deleted_at = now(),
     updated_at = now()
 where id = $1
   and deleted_at is null
-returning keycloak_id
+returning id
 `
 
 // Begins the deletion (specification 3.1): from now on the account no longer signs in and no longer counts
 // anywhere as Owner. The job account_delete does the rest.
-func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string, error) {
+func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, markAccountDeleted, id)
-	var keycloak_id string
-	err := row.Scan(&keycloak_id)
-	return keycloak_id, err
-}
-
-const releaseEmailOfOthers = `-- name: ReleaseEmailOfOthers :exec
-update accounts
-set email      = '',
-    version    = version + 1,
-    updated_at = now()
-where lower(email) = lower($1::text collate "pg_c_utf8")
-  and email <> ''
-  and deleted_at is null
-  and keycloak_id <> $2
-`
-
-type ReleaseEmailOfOthersParams struct {
-	Email      string
-	KeycloakID string
-}
-
-// Keycloak has confirmed the address for the person behind keycloak_id: another account whose copy still carries it,
-// one whose person changed the address at Keycloak or was deleted there, gives it up and carries none until Keycloak
-// tells it its own (specification 5.3). Only while Keycloak runs.
-func (q *Queries) ReleaseEmailOfOthers(ctx context.Context, arg ReleaseEmailOfOthersParams) error {
-	_, err := q.db.Exec(ctx, releaseEmailOfOthers, arg.Email, arg.KeycloakID)
-	return err
-}
-
-const updateAccountEmail = `-- name: UpdateAccountEmail :exec
-update accounts
-set email      = $1,
-    version    = version + 1,
-    updated_at = now()
-where id = $2
-  and email is distinct from $1
-`
-
-type UpdateAccountEmailParams struct {
-	Email string
-	ID    uuid.UUID
-}
-
-// The copy of the address follows Keycloak. Before, ReleaseEmailOfOthers takes it from another account whose copy
-// still carries it: an address belongs to one account (accounts_email_key).
-func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmailParams) error {
-	_, err := q.db.Exec(ctx, updateAccountEmail, arg.Email, arg.ID)
-	return err
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
 }
 
 const updateAccountProfile = `-- name: UpdateAccountProfile :one
@@ -376,41 +343,4 @@ func (q *Queries) UpdateAccountProfile(ctx context.Context, arg UpdateAccountPro
 		&i.ColorScheme,
 	)
 	return i, err
-}
-
-const upsertAccount = `-- name: UpsertAccount :one
-insert into accounts (id, keycloak_id, email, name)
-values ($1, $2, $3, $4)
-on conflict (keycloak_id) do update
-    set email      = excluded.email,
-        name       = case when accounts.name = '' then excluded.name else accounts.name end,
-        version    = accounts.version
-            + case when accounts.email is distinct from excluded.email
-                       or (accounts.name = '' and excluded.name <> '') then 1 else 0 end,
-        updated_at = case when accounts.email is distinct from excluded.email
-                              or (accounts.name = '' and excluded.name <> '') then now() else accounts.updated_at end
-    where accounts.deleted_at is null
-returning id
-`
-
-type UpsertAccountParams struct {
-	ID         uuid.UUID
-	KeycloakID string
-	Email      string
-	Name       string
-}
-
-// The first sign-in creates the account; every later one reconciles the address. Only an account that has no
-// name yet takes the name from the ID token. An account whose deletion has begun returns no row: it no longer
-// signs in.
-func (q *Queries) UpsertAccount(ctx context.Context, arg UpsertAccountParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, upsertAccount,
-		arg.ID,
-		arg.KeycloakID,
-		arg.Email,
-		arg.Name,
-	)
-	var id uuid.UUID
-	err := row.Scan(&id)
-	return id, err
 }

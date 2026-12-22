@@ -1,7 +1,6 @@
 // Package installation holds what differs from one installation to the next: who may register, who may create
 // Spaces and who the platform admins are (docs/specification.md 3.17, 5.3). The code has no separate paths for the
-// hosted service; it reads these settings. Keycloak enforces registration itself where it runs; the application
-// only stops offering what would fail there.
+// hosted service; it reads these settings.
 package installation
 
 import (
@@ -35,8 +34,8 @@ const (
 	RegistrationOpen RegistrationMode = "open"
 	// RegistrationDomains lets only addresses of the listed email domains register.
 	RegistrationDomains RegistrationMode = "domains"
-	// RegistrationOff lets nobody register: whoever runs the installation creates accounts in Keycloak, and
-	// invitations reach only existing accounts.
+	// RegistrationOff lets nobody register: whoever runs the installation creates accounts (nacho account create),
+	// and invitations reach only existing accounts.
 	RegistrationOff RegistrationMode = "off"
 )
 
@@ -74,7 +73,7 @@ const (
 	// sign-in takes no other (docs/specification.md 3.2).
 	SpaceCreationEveryone SpaceCreation = "everyone"
 	// SpaceCreationPlatformAdmins lets only platform admins create Spaces: accounts whose address is in
-	// PlatformAdmins, and until Keycloak goes, people with its realm role platform-admin (docs/specification.md 5.4).
+	// PlatformAdmins (docs/specification.md 5.4).
 	SpaceCreationPlatformAdmins SpaceCreation = "platform-admins"
 )
 

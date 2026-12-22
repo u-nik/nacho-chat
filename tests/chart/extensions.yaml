@@ -57,23 +57,6 @@ api:
   serviceAnnotations: { example.com/service: api }
 realtime:
   serviceAnnotations: { example.com/service: realtime }
-keycloak:
-  priorityClassName: auth-critical
-  extraEnv:
-    - { name: KC_LOG_LEVEL, value: INFO }
-  extraInitContainers:
-    - name: wait-for-database
-      image: registry.example.com/wait-for:1.0.0
-      args: [auth-db.example.com:5432]
-  extraVolumes:
-    - { name: audit-logs, emptyDir: {} }
-  extraVolumeMounts:
-    - { name: audit-logs, mountPath: /var/log/keycloak }
-  extraContainers:
-    - name: log-shipper
-      image: registry.example.com/log-shipper:1.0.0
-      volumeMounts: [{ name: audit-logs, mountPath: /var/log/keycloak, readOnly: true }]
-  serviceAnnotations: { example.com/service: keycloak }
 clamav:
   nodeSelector: { node.example.com/pool: scan }
 calls:

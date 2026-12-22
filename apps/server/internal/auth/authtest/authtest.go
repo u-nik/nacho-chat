@@ -12,7 +12,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
-// IdentityProvider stands in for Keycloak. The zero value signs nobody in; set the fields a test needs.
+// IdentityProvider stands in for an identity provider. The zero value signs nobody in; set the fields a test needs.
 type IdentityProvider struct {
 	mu sync.Mutex
 
@@ -46,9 +46,6 @@ func (p *IdentityProvider) AuthCodeURL(_ context.Context, request auth.AuthReque
 	}
 	p.lastAuth = request
 	query := url.Values{"state": {request.State}}
-	if request.Register {
-		query.Set("prompt", "create")
-	}
 	if request.LoginHint != "" {
 		query.Set("login_hint", request.LoginHint)
 	}
@@ -159,75 +156,15 @@ func (p *IdentityProvider) LoggedOut() []string {
 	return append([]string(nil), p.loggedOut...)
 }
 
-// Tokens returns an answer as Keycloak gives it for a verified account that is no platform admin.
+// Tokens returns an answer as a provider gives it for a confirmed address.
 func Tokens(subject, email, refreshToken string) auth.Tokens {
 	now := time.Now()
-	platformAdmin := false
 	return auth.Tokens{
 		Subject:       subject,
 		Email:         email,
 		EmailVerified: true,
-		PlatformAdmin: &platformAdmin,
 		RefreshToken:  refreshToken,
 		AccessExpiry:  now.Add(5 * time.Minute),
 		RefreshExpiry: now.Add(30 * 24 * time.Hour),
 	}
-}
-
-// Directory stands in for the admin API of Keycloak: the users it knows by their ID, which were deleted,
-// and a switch for Keycloak not answering.
-type Directory struct {
-	mu      sync.Mutex
-	users   map[string]auth.DirectoryUser
-	deleted []string
-	fail    bool
-}
-
-func NewDirectory() *Directory {
-	return &Directory{users: map[string]auth.DirectoryUser{}}
-}
-
-func (d *Directory) User(_ context.Context, keycloakID string) (auth.DirectoryUser, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.fail {
-		return auth.DirectoryUser{}, errUnreachable
-	}
-	user, ok := d.users[keycloakID]
-	if !ok {
-		return auth.DirectoryUser{}, auth.ErrUnknownUser
-	}
-	return user, nil
-}
-
-func (d *Directory) DeleteUser(_ context.Context, keycloakID string) error {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.fail {
-		return errUnreachable
-	}
-	delete(d.users, keycloakID)
-	d.deleted = append(d.deleted, keycloakID)
-	return nil
-}
-
-// SetUser puts a user in place or changes what Keycloak knows of them.
-func (d *Directory) SetUser(keycloakID string, user auth.DirectoryUser) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.users[keycloakID] = user
-}
-
-// SetFail makes every call fail the way an unreachable Keycloak does.
-func (d *Directory) SetFail(fail bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.fail = fail
-}
-
-// Deleted returns the IDs of the users deleted so far, in order.
-func (d *Directory) Deleted() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]string(nil), d.deleted...)
 }

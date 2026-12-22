@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
 func acceptance(token string) string {
@@ -616,8 +618,8 @@ func TestASpaceSendsAtMost200InvitationsADay(t *testing.T) {
 	}
 }
 
-// Whoever follows the link of an invitation by e-mail without being signed in gets the form with the invited
-// address, as registration if nobody has an account with it yet.
+// Whoever follows the link of an invitation by e-mail without being signed in gets the page of the sign-in with the
+// invited address, the registration if nobody has an account with it yet; a provider gets the address as a hint.
 func TestSignInThroughAnInvitationStartsWithTheInvitedAddress(t *testing.T) {
 	a := newApp(t)
 	a.startWorker(t)
@@ -626,11 +628,11 @@ func TestSignInThroughAnInvitationStartsWithTheInvitedAddress(t *testing.T) {
 	begin := func(path string) (hint string, register bool) {
 		t.Helper()
 		started := a.do(t, a.browser(t), http.MethodGet, path, nil)
-		if started.status != http.StatusSeeOther || !strings.HasPrefix(started.header.Get("Location"), a.idp.AuthURL) {
+		target, err := url.Parse(started.header.Get("Location"))
+		if started.status != http.StatusSeeOther || err != nil {
 			t.Fatalf("%s: status %d, Location %q", path, started.status, started.header.Get("Location"))
 		}
-		request := a.idp.LastAuth()
-		return request.LoginHint, request.Register
+		return target.Query().Get("email"), target.Path == "/register"
 	}
 
 	a.invite(t, ada, acme, "New@Example.com")
@@ -666,18 +668,18 @@ func TestSignInThroughAnInvitationStartsWithTheInvitedAddress(t *testing.T) {
 		t.Errorf("revoked invitation: login hint %q, registration %t", hint, register)
 	}
 
-	// After signing in, the person lands on the invitation they came for.
+	// After signing in at a provider, the person lands on the invitation they came for.
 	newcomer := a.browser(t)
-	started := a.do(t, newcomer, http.MethodGet, "/auth/login?returnTo=/invitations/"+forNew, nil)
-	if started.status != http.StatusSeeOther {
-		t.Fatalf("/auth/login: status %d", started.status)
+	started := a.do(t, newcomer, http.MethodGet, auth.ProviderLoginPath+testProvider+"?returnTo=/invitations/"+forNew, nil)
+	if started.status != http.StatusSeeOther || a.idp.LastAuth().LoginHint != "New@Example.com" {
+		t.Fatalf("sign-in at the provider: status %d, login hint %q", started.status, a.idp.LastAuth().LoginHint)
 	}
 	a.idp.AddCode("code-new", authTokens("kc-new", "new@example.com"))
-	finished := a.do(t, newcomer, http.MethodGet, "/auth/callback?code=code-new&state="+a.idp.LastAuth().State, nil)
+	finished := a.do(t, newcomer, http.MethodGet, auth.ProviderCallbackPath+testProvider+"?code=code-new&state="+a.idp.LastAuth().State, nil)
 	if finished.status != http.StatusSeeOther || finished.header.Get("Location") != "/invitations/"+forNew {
-		t.Fatalf("/auth/callback: status %d, Location %q", finished.status, finished.header.Get("Location"))
+		t.Fatalf("callback of the provider: status %d, Location %q", finished.status, finished.header.Get("Location"))
 	}
-	// Keycloak knew no name for them, and nobody gets into a space without one: the web client asks for it
+	// The provider knew no name for them, and nobody gets into a space without one: the web client asks for it
 	// before anything else, and the API holds the line.
 	fresh := &person{client: newcomer}
 	if got := a.call(t, fresh, http.MethodPut, acceptance(forNew), nil); !got.failed(t, http.StatusConflict, "name_required") {

@@ -1,4 +1,4 @@
-# Local mailbox (Mailpit): accepts every email from Keycloak and worker and shows it in the browser under
+# Local mailbox (Mailpit): accepts every email from worker and shows it in the browser under
 # https://mail.nacho.localhost:8443. For the local kind cluster only; elsewhere, smtp names an SMTP provider.
 # `task deploy` applies it before the chart.
 apiVersion: apps/v1
@@ -87,8 +87,7 @@ spec:
                 name: nacho-mailpit
                 port: { name: http }
 ---
-# The chart's default deny covers every pod of the namespace: worker and Keycloak send, the browser reads through
-# Traefik.
+# The chart's default deny covers every pod of the namespace: worker sends, the browser reads through Traefik.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -107,11 +106,6 @@ spec:
               app.kubernetes.io/name: nacho
               app.kubernetes.io/instance: nacho
               app.kubernetes.io/component: worker
-        - podSelector:
-            matchLabels:
-              app.kubernetes.io/name: nacho
-              app.kubernetes.io/instance: nacho
-              app.kubernetes.io/component: keycloak
       ports:
         - port: smtp
     - from:

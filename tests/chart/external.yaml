@@ -1,15 +1,12 @@
 # Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): every
-# data store outside the chart, the bundled Keycloak on the external PostgreSQL, the backup of the files to an external
-# storage and offsite. Whatever contains `example` is a placeholder.
+# data store outside the chart, the backup of the files to an external storage and offsite. Whatever contains `example`
+# is a placeholder.
 smtp:
   host: smtp.mail.example
 postgres:
   enabled: false
   external:
     host: postgres.db.example
-keycloak:
-  database:
-    url: jdbc:postgresql://postgres.db.example:5432/keycloak?sslmode=require
 objectStore:
   enabled: false
   external:

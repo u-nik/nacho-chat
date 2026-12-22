@@ -13,14 +13,12 @@
 # Traefik, cert-manager and the Barman Cloud plugin of CloudNativePG (docs/operations.md). Locally and in CI,
 # `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
 
-# Two pods per role and for Keycloak: draining or losing a node interrupts nobody.
+# Two pods per role: draining or losing a node interrupts nobody.
 api:
   replicas: 2
 realtime:
   replicas: 2
 worker:
-  replicas: 2
-keycloak:
   replicas: 2
 
 # A standby on another node takes over within seconds if the primary fails.

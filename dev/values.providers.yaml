@@ -1,7 +1,8 @@
-# The identity provider of the built-in sign-in for the browser tests, only in the local cluster (task deploy adds this
-# file there, with dev/scripts/provider-keycloak.sh): a Keycloak in the namespace sso with the realm e2e, named twice:
-# trusted and following the session, like a company's Keycloak, and not trusted, like Microsoft. Both share its client;
-# the secret is in nacho-identity-providers (dev/manifests/secrets.yaml).
+# The identity provider of the browser tests next to the password, only in the local cluster (PROVIDER_VALUES in
+# Taskfile.yml: task deploy adds this file there and brings the provider up with dev/scripts/provider-keycloak.sh): a
+# Keycloak in the namespace sso with the realm e2e, named twice: trusted and following the session, like a company's
+# Keycloak, and not trusted, like Microsoft. Both share its client; the secret is in nacho-identity-providers
+# (dev/manifests/secrets.yaml).
 signIn:
   providers:
     - id: keycloak

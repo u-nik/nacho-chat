@@ -64,8 +64,8 @@ func Server(ctx context.Context, addr string, registry *prometheus.Registry, poo
 		w.WriteHeader(http.StatusNoContent)
 	})
 	mux.Handle("GET /metrics", promhttp.HandlerFor(registry, promhttp.HandlerOpts{}))
-	// Callers are the kubelet, Prometheus and Keycloak, all inside the cluster. The limits still keep a
-	// connection that hangs from staying open for good.
+	// Callers are the kubelet, Prometheus and identity providers that report ended sessions, all inside the
+	// cluster. The limits still keep a connection that hangs from staying open for good.
 	return &http.Server{
 		Addr:              addr,
 		Handler:           mux,

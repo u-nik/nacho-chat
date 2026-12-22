@@ -404,7 +404,7 @@ func (q *Queries) GetNotification(ctx context.Context, arg GetNotificationParams
 }
 
 const getNotificationRecipient = `-- name: GetNotificationRecipient :one
-select a.id, a.email, a.locale, a.notify_email, a.keycloak_id
+select a.id, a.email, a.locale, a.notify_email
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -423,7 +423,6 @@ type GetNotificationRecipientRow struct {
 	Email       string
 	Locale      string
 	NotifyEmail bool
-	KeycloakID  string
 }
 
 // Where the email about unread messages would go, and whether the account wants it. An account that is
@@ -436,7 +435,6 @@ func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificat
 		&i.Email,
 		&i.Locale,
 		&i.NotifyEmail,
-		&i.KeycloakID,
 	)
 	return i, err
 }

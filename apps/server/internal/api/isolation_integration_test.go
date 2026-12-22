@@ -124,7 +124,7 @@ func (w world) bodies() map[string]struct {
 	}
 	return map[string]request{
 		"updateAccount": {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
-		// The built-in sign-in, which an installation with Keycloak does not have (not_found).
+		// The sign-in, before a session.
 		"createRegistration":         {body: object{"email": "nobody@example.com", "captcha": ""}},
 		"createSignIn":               {body: object{"email": "nobody@example.com", "password": "not a password"}},
 		"createSignInCode":           {body: object{"code": "123456"}},
@@ -134,7 +134,7 @@ func (w world) bodies() map[string]struct {
 		"createIdentityConfirmation": {body: object{"token": "not a link"}},
 		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
 		"deleteAccountIdentity":      {body: object{"password": "not a password"}},
-		// The account's security in the built-in sign-in: not_found with Keycloak.
+		// The account's security in the settings of the sign-in.
 		"putAccountPassword":  {body: object{"currentPassword": "not a password", "newPassword": "not a password either"}},
 		"createEmailChange":   {body: object{"email": "nobody@example.com", "password": "not a password"}},
 		"putOneTimeCodes":     {body: object{"setupToken": "not a proposal", "code": "123456", "password": "not a password"}},
@@ -521,15 +521,13 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 	before := a.fingerprint(t)
 
 	for _, op := range operations {
+		// The routes of the sign-in are open too; what they answer without a session, and what they write, is the
+		// business of sign_in_integration_test.go.
+		if op.Public && slices.Contains(api.SignInPaths, op.Method+" "+op.Path) {
+			continue
+		}
 		got := a.send(t, anonymous, w, op, w.space.Id, w.member, a.writing())
 		if op.Public {
-			// The routes of the built-in sign-in are open too, and where Keycloak signs people in, not there.
-			if slices.Contains(api.SignInPaths, op.Method+" "+op.Path) {
-				if !got.failed(t, http.StatusNotFound, "not_found") {
-					t.Errorf("%s of the built-in sign-in, with Keycloak: status %d, body %q", op.ID, got.status, got.body)
-				}
-				continue
-			}
 			if got.status != http.StatusOK {
 				t.Errorf("%s is open, but answers without a session with status %d", op.ID, got.status)
 			}

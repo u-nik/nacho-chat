@@ -35,7 +35,7 @@ export interface paths {
          * A challenge of the captcha
          * @description A new challenge of ALTCHA for the registration (specification 5.3), as the widget `altcha` reads it: a key
          *     derivation and the start of the key that one counter gives, signed, valid for a quarter of an hour. Only
-         *     where the installation signs people in itself and has the captcha switched on; otherwise `not_found`.
+         *     where people sign in with passwords of Nacho's own and the captcha is switched on; otherwise `not_found`.
          */
         get: operations["getCaptchaChallenge"];
         put?: never;
@@ -62,8 +62,8 @@ export interface paths {
          *     that says so. At most five emails of the sign-in go to an address in an hour; more are not sent, and the
          *     answer does not say so. `forbidden` where nobody registers (`registration.mode: off`), `invalid_request` with
          *     `not_allowed` on `email` for an address outside `registration.domains`, `captcha_failed` for a solution that
-         *     is missing, wrong, expired or used. The language of the email is that of `Accept-Language`. Only where the
-         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     is missing, wrong, expired or used. The language of the email is that of `Accept-Language`. Only where people
+         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createRegistration"];
         delete?: never;
@@ -86,8 +86,8 @@ export interface paths {
          * @description Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
          *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
          *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
-         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where the
-         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where people
+         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -110,8 +110,8 @@ export interface paths {
          * @description Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
          *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
          *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
-         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where the
-         *     installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where people
+         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignInCode"];
         delete?: never;
@@ -133,8 +133,8 @@ export interface paths {
          * Ask for a link to a new password
          * @description Sends the link to set a new password to the address, if it belongs to an account (specification 5.3). The
          *     answer is `202` either way, and at most five emails of the sign-in go to an address in an hour. The language
-         *     of the email is the account's, or that of `Accept-Language`. Only where the installation signs people in
-         *     itself, with passwords of its own; otherwise `not_found`.
+         *     of the email is the account's, or that of `Accept-Language`. Only where people sign in with passwords
+         *     of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createPasswordReset"];
         delete?: never;
@@ -160,7 +160,7 @@ export interface paths {
          *     session of the account, sends a notice to the address and signs nobody in. The password is checked before the
          *     link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
          *     address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
-         *     for something else. Only where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     for something else. Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createPassword"];
         delete?: never;
@@ -183,8 +183,7 @@ export interface paths {
          * @description Makes the address a link from `createEmailChange` went to the account's address, with the secret of the link
          *     (specification 5.3). The old address gets a notice, and the other links of the account hold no more.
          *     `link_invalid` for a link that is unknown, used, expired or meant for something else, and when another account
-         *     took the address meanwhile. Needs no session, so that the link works in any browser. Only where the
-         *     installation signs people in itself; otherwise `not_found`.
+         *     took the address meanwhile. Needs no session, so that the link works in any browser.
          */
         post: operations["createEmailConfirmation"];
         delete?: never;
@@ -209,7 +208,7 @@ export interface paths {
         head?: never;
         /**
          * Change the profile
-         * @description Changes the given fields of the profile. The person changes the email address at Keycloak.
+         * @description Changes the given fields of the profile. The email address changes in the settings of the sign-in (`createEmailChange`).
          */
         patch: operations["updateAccount"];
         trace?: never;
@@ -230,8 +229,7 @@ export interface paths {
          *     identity, and signs the browser in (`signedIn`). An account that existed signs in through the provider next,
          *     so that a link alone signs nobody in to it. `link_invalid` for a link that is unknown, used, expired or meant
          *     for something else, and when the identity or the address went to another account meanwhile; `forbidden` where
-         *     the provider creates accounts only for addresses the registration allows. Needs no session. Only where the
-         *     installation signs people in itself; otherwise `not_found`.
+         *     the provider creates accounts only for addresses the registration allows. Needs no session.
          */
         post: operations["createIdentityConfirmation"];
         delete?: never;
@@ -251,7 +249,7 @@ export interface paths {
          * The sign-in of the account
          * @description What the settings show of the sign-in of the account (specification 5.3): when the address was confirmed,
          *     whether it has a password and since when, one-time codes and how many recovery codes are left, and the linked
-         *     identity providers. No secret. Only where the installation signs people in itself; otherwise `not_found`.
+         *     identity providers. No secret.
          */
         get: operations["getAccountSecurity"];
         put?: never;
@@ -276,8 +274,8 @@ export interface paths {
          *     (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
          *     address. An account without a password (one that only a provider signs in) sets one without
          *     `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
-         *     `invalid_request` on `newPassword` as for `createPassword`. Only where the installation signs people in
-         *     itself, with passwords of its own; otherwise `not_found`.
+         *     `invalid_request` on `newPassword` as for `createPassword`. Only where people sign in with passwords
+         *     of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         put: operations["putAccountPassword"];
         post?: never;
@@ -301,8 +299,7 @@ export interface paths {
          * @description Sends a link to the new address after checking the password; the address changes once the link is used
          *     (`createEmailConfirmation`), and the old one gets a notice. The answer is `202` whether another account carries
          *     the address or not: then no link goes. `invalid_request` on `email` with `invalid` for an address the sign-in
-         *     cannot confirm, `not_allowed` for one outside `registration.domains`, `reserved` for the current one. Only where
-         *     the installation signs people in itself; otherwise `not_found`.
+         *     cannot confirm, `not_allowed` for one outside `registration.domains`, `reserved` for the current one.
          */
         post: operations["createEmailChange"];
         delete?: never;
@@ -324,7 +321,7 @@ export interface paths {
          * Propose a secret for one-time codes
          * @description A new secret for an authenticator app, as text and as an `otpauth:` address for the QR code, and the sealed
          *     proposal that `putOneTimeCodes` takes back within ten minutes with a code of the app. Nothing is stored. Only
-         *     where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createOneTimeCodeSetup"];
         delete?: never;
@@ -346,15 +343,14 @@ export interface paths {
          * @description Stores the proposed secret once a code of the app proves it holds it and the password confirms the change;
          *     one-time codes set up before give way. The answer carries ten new recovery codes, shown this once. A notice
          *     goes to the address. `invalid_request` on `setupToken` for a proposal that ran out or is another account's, on
-         *     `code` for a code that does not fit it. Only where the installation signs people in itself, with passwords of its own; otherwise
-         *     `not_found`.
+         *     `code` for a code that does not fit it. Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         put: operations["putOneTimeCodes"];
         post?: never;
         /**
          * Remove one-time codes
          * @description Removes the one-time codes and the recovery codes after checking the password; a notice goes to the address.
-         *     Only where the installation signs people in itself, with passwords of its own; otherwise `not_found`.
+         *     Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         delete: operations["deleteOneTimeCodes"];
         options?: never;
@@ -376,8 +372,7 @@ export interface paths {
          * @description Prepares linking a provider of the built-in sign-in after checking the password, or a fresh sign-in where the
          *     account has none or people sign in with no password (specification 5.3). The answer sets the cookie `__Host-nacho-link` for ten minutes; the
          *     browser then goes to `/auth/login/{provider}`, and the identity the provider reports is linked to this account.
-         *     `invalid_request` on `provider` for one the installation does not have. Only where the installation signs
-         *     people in itself; otherwise `not_found`.
+         *     `invalid_request` on `provider` for one the installation does not have.
          */
         post: operations["createIdentityLink"];
         delete?: never;
@@ -446,8 +441,8 @@ export interface paths {
         /**
          * Delete the account
          * @description The email address in the body confirms that this account is meant. Afterwards all sessions end, and
-         *     the account can no longer sign in. Shortly after, `worker` removes the login at Keycloak and takes the
-         *     person out of every Space: what they wrote remains, with "Deleted user" as the author. This cannot be
+         *     the account can no longer sign in. Shortly after, `worker` takes the person out of every Space and removes
+         *     the account with its password and its links to identity providers: what they wrote remains, with "Deleted user" as the author. This cannot be
          *     undone. `last_owner` as long as a Space would be left without an active owner (`getAccountDeletion`).
          */
         put: operations["putAccountDeletion"];
@@ -474,8 +469,8 @@ export interface paths {
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
          *     conversations are missing. What others wrote is in the
-         *     export of the Space (`getSpaceExport`). Keycloak holds the password, second factors and sign-ins
-         *     through Google or Microsoft; its account page shows what is stored there.
+         *     export of the Space (`getSpaceExport`). What Nacho holds of the sign-in is in it without any secret
+         *     (`ExportedSignIn`).
          *
          *     The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
          *     yet. If the server aborts while writing, the connection ends before the file is complete.
@@ -702,8 +697,8 @@ export interface paths {
         post?: never;
         /**
          * Sign out
-         * @description Ends the session of this browser and the associated session at Keycloak. All tabs and WebSocket
-         *     connections of the session end.
+         * @description Ends the session of this browser and, where an identity provider follows it, the associated session
+         *     there. All tabs and WebSocket connections of the session end.
          */
         delete: operations["deleteSession"];
         options?: never;
@@ -4000,7 +3995,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             etag: components["schemas"]["ETag"];
-            /** @description Copy of the email address confirmed at Keycloak. */
+            /** @description The confirmed email address of the account. */
             email: string;
             /** @description Empty until the person has entered it at the first login. */
             name: string;
@@ -4015,7 +4010,7 @@ export interface components {
             createdAt: string;
             /**
              * @description Whether this session may create Spaces (`createSpace`): always where the installation lets every
-             *     account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
+             *     account create them, otherwise only for platform admins, whom the installation names. It
              *     belongs to the session, not to the profile, and has no part in its version. Missing in the answers
              *     of a pod of an earlier release; a client then takes it as true.
              */
@@ -4324,7 +4319,7 @@ export interface components {
         ExportedAccount: {
             /** Format: uuid */
             id: string;
-            /** @description The copy of the address that Keycloak confirmed. */
+            /** @description The confirmed address of the account. */
             email: string;
             name: string;
             locale: components["schemas"]["Locale"];
@@ -4360,8 +4355,7 @@ export interface components {
         /**
          * @description What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
          *     was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-         *     are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
-         *     second factor: the file then names neither.
+         *     are left, the linked identity providers.
          */
         ExportedSignIn: {
             /** Format: date-time */

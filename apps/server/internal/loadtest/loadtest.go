@@ -5,8 +5,8 @@
 // with @channel now and then; then it counts how long it takes until every other member hears of the
 // notification.
 //
-// The members sign in without Keycloak: seed writes their accounts and sessions into the database, as api
-// does after a login. Everything else goes through the ingress like a browser.
+// The members sign in without the pages of the sign-in: seed writes their accounts and sessions into the database,
+// the sessions as api does after a sign-in with a password. Everything else goes through the ingress like a browser.
 package loadtest
 
 import (

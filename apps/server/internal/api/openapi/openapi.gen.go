@@ -2162,7 +2162,7 @@ type Account struct {
 	AvatarUrl *string `json:"avatarUrl"`
 
 	// CanCreateSpaces Whether this session may create Spaces (`createSpace`): always where the installation lets every
-	// account create them, otherwise only for platform admins, whom Keycloak names by a realm role. It
+	// account create them, otherwise only for platform admins, whom the installation names. It
 	// belongs to the session, not to the profile, and has no part in its version. Missing in the answers
 	// of a pod of an earlier release; a client then takes it as true.
 	CanCreateSpaces *bool `json:"canCreateSpaces,omitempty"`
@@ -2173,7 +2173,7 @@ type Account struct {
 	ColorScheme *ColorScheme `json:"colorScheme,omitempty"`
 	CreatedAt   time.Time    `json:"createdAt"`
 
-	// Email Copy of the email address confirmed at Keycloak.
+	// Email The confirmed email address of the account.
 	Email string `json:"email"`
 
 	// EmojiSkinTone The skin tone in which the emoji picker and the completion after `:` offer emoji that have one, on
@@ -2223,8 +2223,7 @@ type AccountExport struct {
 
 	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-	// are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
-	// second factor: the file then names neither.
+	// are left, the linked identity providers.
 	SignIn *ExportedSignIn `json:"signIn,omitempty"`
 
 	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
@@ -3543,7 +3542,7 @@ type ExportedAccount struct {
 	ColorScheme ColorScheme `json:"colorScheme"`
 	CreatedAt   time.Time   `json:"createdAt"`
 
-	// Email The copy of the address that Keycloak confirmed.
+	// Email The confirmed address of the account.
 	Email string `json:"email"`
 
 	// EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
@@ -3884,8 +3883,7 @@ type ExportedSession struct {
 
 // ExportedSignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 // was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-// are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
-// second factor: the file then names neither.
+// are left, the linked identity providers.
 type ExportedSignIn struct {
 	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
 

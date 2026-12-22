@@ -1,11 +1,5 @@
--- name: CreateSession :exec
-insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                      identity_provider, keycloak_session_id, platform_admin)
-values (@id, @token_hash, @account_id, @refresh_token, @token_expires_at, @expires_at,
-        @identity_provider, @keycloak_session_id, @platform_admin);
-
 -- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email,
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, a.email,
        s.identity_provider
 from sessions s
 join accounts a on a.id = s.account_id
@@ -13,13 +7,11 @@ where s.token_hash = @token_hash
   and s.expires_at > now();
 
 -- name: UpdateSessionTokens :exec
--- A renewal without an ID token says nothing about the role (null): the session keeps what it knew. One that became a
--- session of Nacho's own meanwhile, by unlinking its provider, stays one.
+-- A session that became one of Nacho's own meanwhile, by unlinking its provider, stays one.
 update sessions
 set refresh_token    = @refresh_token,
     token_expires_at = @token_expires_at,
-    expires_at       = @expires_at,
-    platform_admin   = coalesce(sqlc.narg(platform_admin)::boolean, platform_admin)
+    expires_at       = @expires_at
 where id = @id
   and octet_length(refresh_token) > 0;
 
@@ -58,9 +50,9 @@ order by s.id
 for update of s;
 
 -- name: DeleteSessionWithCopies :many
--- A sign-out: the session, and with it those on the same sign-in at Keycloak, the desktop app's copy among them
--- (specification 5.3). Keycloak's report through the back channel would end them a moment later; here they end at
--- once. `own` marks the row of the session itself, whose refresh token ends the sign-in at Keycloak.
+-- A sign-out: the session, and with it those on the same sign-in, the desktop app's copy among them (specification
+-- 5.3). A provider's report through the back channel would end them a moment later; here they end at once. `own` marks
+-- the row of the session itself, whose refresh token ends the sign-in at a provider that follows it.
 delete from sessions s
 where s.id = @id
    or s.keycloak_session_id = (select signed_out.keycloak_session_id
@@ -87,28 +79,11 @@ order by id
 for update;
 
 -- name: DeleteSessionsOfProviderSession :many
--- Keycloak has ended its session; all sessions that depend on it end with it.
+-- A provider has ended its session; all sessions that depend on it end with it.
 delete from sessions
 where keycloak_session_id = @keycloak_session_id
   and keycloak_session_id <> ''
 returning id;
-
--- name: LockSessionsOfAccountByProviderID :many
--- Before DeleteSessionsOfAccountByProviderID, in its transaction, as LockSessionsOfProviderSession.
-select s.id
-from sessions s
-join accounts a on a.id = s.account_id
-where a.keycloak_id = @keycloak_id
-order by s.id
-for update of s;
-
--- name: DeleteSessionsOfAccountByProviderID :many
--- Keycloak has ended all sessions of a person.
-delete from sessions s
-using accounts a
-where a.id = s.account_id
-  and a.keycloak_id = @keycloak_id
-returning s.id;
 
 -- name: DeleteSessionsOfAccount :many
 -- All sessions of an account whose deletion begins.
@@ -134,21 +109,21 @@ where code_hash = @code_hash
 returning session_id, challenge, expires_at;
 
 -- name: CreateSessionFrom :one
--- The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
--- there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+-- The app's session of its own, on the same sign-in as the session whose code it presented: signing out there ends
+-- both (specification 5.3). Nothing if that session has ended or its account is being deleted.
 -- It keeps the start of the session it copies: a session of Nacho's own ends 90 days after the sign-in, however
 -- often it is copied (specification 5.3).
 insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                                 identity_provider, keycloak_session_id, platform_admin, created_at)
+                                 identity_provider, keycloak_session_id, created_at)
 select @id, @token_hash, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
-       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin, origin.created_at
+       origin.identity_provider, origin.keycloak_session_id, origin.created_at
 from sessions origin
 join accounts account on account.id = origin.account_id
 where origin.id = @from_id
   and origin.expires_at > now()
   and account.deleted_at is null
 -- Waits for a deletion of the account that is under way, which then ends this session with the others, and for
--- an end of the session at Keycloak (EndByProvider), after which there is nothing left to copy. One that begins
+-- an end of the session at its provider (EndByIdentityProvider), after which there is nothing left to copy. One that begins
 -- later waits for this copy and ends it too. The account first, then the session: the order in which the
 -- deletion of an account locks them.
 for share of account, origin
@@ -185,7 +160,7 @@ returning id, refresh_token, identity_provider;
 -- name: CreateOwnSession :one
 -- A session of Nacho's own, without a refresh token (specification 5.3): token_expires_at equals expires_at, so that no
 -- pod renews it. keycloak_session_id names the sign-in, nacho:<uuid>, so that its copy for the desktop app ends with it
--- as copies of a sign-in at Keycloak do. Nothing if the account's deletion has begun; one that begins later waits for
+-- as copies of a provider's sign-in do. Nothing if the account's deletion has begun; one that begins later waits for
 -- this and ends it too.
 insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id,
                       identity_provider)

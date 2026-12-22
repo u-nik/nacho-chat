@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
 // noticesDone waits until every hint to owners queued so far has run.
@@ -19,10 +18,9 @@ func (a *app) noticesDone(t *testing.T) {
 	})
 }
 
-// E-mail to an account goes to the address Keycloak holds for the person now, not to the one Nacho saw
-// last (docs/specification.md 5.3); a person Keycloak no longer knows, or whose address there is not
-// verified, gets none.
-func TestEmailsToAnAccountGoToTheAddressKeycloakHoldsNow(t *testing.T) {
+// E-mail to an account goes to the address it holds now (docs/specification.md 5.3), such as one changed since the
+// person last signed in; an account without an address gets none.
+func TestEmailsToAnAccountGoToTheAddressItHoldsNow(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -38,8 +36,8 @@ func TestEmailsToAnAccountGoToTheAddressKeycloakHoldsNow(t *testing.T) {
 	}
 	const newAddress = "ada.new@example.com"
 
-	// Ada has changed her address at Keycloak and not opened Nacho since.
-	a.directory.SetUser("kc-ada", auth.DirectoryUser{Email: newAddress, EmailVerified: true})
+	// Ada's address has changed, as a confirmed change in the settings changes it.
+	a.sql(t, "update accounts set email = $2 where id = $1", ada.id, newAddress)
 	setRole("owner")
 	if got := len(a.mails(t, newAddress, 1)); got != 1 {
 		t.Errorf("%d hints at Ada's new address, want 1", got)
@@ -50,37 +48,23 @@ func TestEmailsToAnAccountGoToTheAddressKeycloakHoldsNow(t *testing.T) {
 	if got := a.outbox.To(ada.email); len(got) != 0 {
 		t.Errorf("%d hints at Ada's old address", len(got))
 	}
-	// The copy follows, as when a token is renewed.
 	if account := into[openapi.Account](t, a.call(t, ada, http.MethodGet, "/api/v1/account", nil), http.StatusOK); account.Email != newAddress {
-		t.Errorf("the copy of Ada's address is %q, want %q", account.Email, newAddress)
+		t.Errorf("Ada's address is %q, want %q", account.Email, newAddress)
 	}
 
-	// Keycloak no longer knows Bob: the hint about him goes to Ada alone.
-	if err := a.directory.DeleteUser(t.Context(), "kc-bob"); err != nil {
-		t.Fatal(err)
-	}
+	// Bob carries no address: the hint about him goes to Ada alone.
+	a.sql(t, "update accounts set email = '' where id = $1", bob.id)
 	setRole("member")
 	if got := len(a.mails(t, newAddress, 2)); got != 2 {
 		t.Errorf("%d hints at Ada's new address, want 2", got)
 	}
 	if got := a.outbox.To(bob.email); len(got) != 1 {
-		t.Errorf("%d hints to Bob, whom Keycloak no longer knows, want still 1", len(got))
-	}
-
-	// An address Keycloak has not verified takes nothing, and the old one does not stand in for it.
-	a.directory.SetUser("kc-ada", auth.DirectoryUser{Email: "ada.unverified@example.com"})
-	setRole("owner")
-	if got := a.outbox.To("ada.unverified@example.com"); len(got) != 0 {
-		t.Errorf("%d hints at an address Keycloak has not verified", len(got))
-	}
-	if got := a.outbox.To(newAddress); len(got) != 2 {
-		t.Errorf("%d hints at Ada's earlier address, want still 2", len(got))
+		t.Errorf("%d hints to Bob, who carries no address, want still 1", len(got))
 	}
 }
 
-// The e-mail about what is unread asks Keycloak for the address as well. If Keycloak does not answer, the
-// job fails and tries again later; what waits stays unsaid until then.
-func TestTheEmailAboutWhatIsUnreadGoesToTheAddressKeycloakHoldsNow(t *testing.T) {
+// The e-mail about what is unread goes to the address the account holds when it is sent.
+func TestTheEmailAboutWhatIsUnreadGoesToTheAddressTheAccountHoldsNow(t *testing.T) {
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -91,17 +75,8 @@ func TestTheEmailAboutWhatIsUnreadGoesToTheAddressKeycloakHoldsNow(t *testing.T)
 	a.told(t)
 	a.age(t, acme, "16 minutes")
 	const newAddress = "bob.new@example.com"
-	a.directory.SetUser("kc-bob", auth.DirectoryUser{Email: newAddress, EmailVerified: true})
+	a.sql(t, "update accounts set email = $2 where id = $1", bob.id, newAddress)
 
-	a.directory.SetFail(true)
-	if err := a.digest(t, acme, bobMember.Id); err == nil {
-		t.Fatal("the job ran without an error while Keycloak did not answer")
-	}
-	if got := len(a.outbox.To(newAddress)) + len(a.outbox.To(bob.email)); got != 0 {
-		t.Fatalf("%d e-mails while Keycloak did not answer", got)
-	}
-
-	a.directory.SetFail(false)
 	if err := a.digest(t, acme, bobMember.Id); err != nil {
 		t.Fatal(err)
 	}

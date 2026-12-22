@@ -1,7 +1,7 @@
 import { countReads, createSpace, expectShell, memberRow, openProfile, openView, signUp } from "./support/app.ts";
 import { messageAt, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { builtInSignIn, newPerson } from "./support/sign-in.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 test("the language in the profile switches the interface immediately", async ({ page }) => {
   const person = newPerson();
@@ -183,21 +183,4 @@ test("unsaved input in the profile: switching the page asks for confirmation", a
   await expect(page.getByTestId("space-name")).toHaveText(space.name);
   await openView(page, "members");
   await expect(memberRow(page, person)).toBeVisible();
-});
-
-test("for address and password, the profile links to the Keycloak account pages", async ({ page }) => {
-  const person = newPerson();
-  await signUp(page, person);
-  await page.goto("/account");
-
-  const link = page.getByTestId("account-console-link");
-  if (builtInSignIn) {
-    // Without Keycloak there are no such pages; the profile shows the address and no link.
-    await expect(page.getByTestId("profile-email")).toHaveText(person.email);
-    await expect(link).toHaveCount(0);
-    return;
-  }
-  await expect(link).toHaveAttribute("href", /\/realms\/nacho\/account/);
-  await expect(link).toHaveAttribute("target", "_blank");
-  await expect(link).toHaveAttribute("rel", /noopener/);
 });

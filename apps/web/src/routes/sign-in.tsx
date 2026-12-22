@@ -2,7 +2,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ProviderButtons } from "@/components/sign-in/provider-buttons";
 import { ProviderLinking } from "@/components/sign-in/provider-linking";
-import { ProviderSignIn } from "@/components/sign-in/provider-sign-in";
 import { SignInForm } from "@/components/sign-in/sign-in-form";
 import { publicConfig } from "@/lib/public-config";
 import * as z from "@/lib/schema";
@@ -26,29 +25,23 @@ export const Route = createFileRoute("/sign-in")({
   component: SignIn,
 });
 
-// The sign-in of an installation that signs people in itself (docs/specification.md 5.3).
+// The sign-in (docs/specification.md 5.3): the password, and the identity providers of the installation.
 function SignIn() {
   const texts = useMessages().signIn;
   const { returnTo, email, done, provider, linking } = Route.useSearch();
   const target = localReturnTo(returnTo);
   return (
     <CenteredPage title={texts.title} testId="sign-in">
-      {publicConfig.builtInSignIn ? (
-        <>
-          {done === "reset" && (
-            <p role="status" data-testid="sign-in-password-set">
-              {texts.passwordSet}
-            </p>
-          )}
-          {provider !== undefined && linking !== undefined && (
-            <ProviderLinking provider={provider} linking={linking} email={email ?? ""} />
-          )}
-          {publicConfig.passwordSignIn && <SignInForm email={email ?? ""} returnTo={target} />}
-          <ProviderButtons returnTo={target} divided={publicConfig.passwordSignIn} />
-        </>
-      ) : (
-        <ProviderSignIn returnTo={target} />
+      {done === "reset" && (
+        <p role="status" data-testid="sign-in-password-set">
+          {texts.passwordSet}
+        </p>
       )}
+      {provider !== undefined && linking !== undefined && (
+        <ProviderLinking provider={provider} linking={linking} email={email ?? ""} />
+      )}
+      {publicConfig.passwordSignIn && <SignInForm email={email ?? ""} returnTo={target} />}
+      <ProviderButtons returnTo={target} divided={publicConfig.passwordSignIn} />
     </CenteredPage>
   );
 }

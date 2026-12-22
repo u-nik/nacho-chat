@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# Brings up the identity provider of the built-in sign-in in the local cluster (docs/specification.md 5.3, phase 4): the
-# Keycloak of dev/install/keycloak.yaml, without JARs, with the realm `e2e` of dev/install/provider-realm.json, in a
-# namespace of its own. dev/values.providers.yaml names it twice, trusted and not, and the browser tests
-# (tests/e2e/broker.spec.ts) create its people through its admin API, whose account is that of the Secret
-# nacho-keycloak-admin in the application's namespace (dev/manifests/secrets.yaml).
+# Brings up the identity provider of the browser tests (docs/specification.md 5.3): the Keycloak of
+# dev/install/keycloak.yaml with the realm `e2e` of dev/install/provider-realm.json, in a namespace of its own. In the
+# local cluster dev/values.providers.yaml names it twice, trusted and not; for task test:install:keycloak
+# tests/chart/install/keycloak-provider.yaml names it as the only way to sign in. The browser tests create its people
+# through its admin API, whose account is that of the Secret nacho-keycloak-admin in the application's namespace
+# (dev/manifests/secrets.yaml).
 # Usage: provider-keycloak.sh <kubeconfig> <context> <namespace of Keycloak> <namespace of the application>
 set -euo pipefail
 
@@ -14,7 +15,6 @@ context=$2
 keycloak=$3
 app=$4
 kubectl=(kubectl --kubeconfig "$kubeconfig" --context "$context")
-image=$(dev/scripts/keycloak-version.sh image bundled)
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -38,7 +38,7 @@ done
 realms=$("${kubectl[@]}" --namespace "$keycloak" create configmap keycloak-realms \
   --from-file e2e.json=dev/install/provider-realm.json --dry-run=client -o yaml | "${kubectl[@]}" apply -f -)
 
-sed "s|KEYCLOAK_IMAGE|$image|" dev/install/keycloak.yaml | "${kubectl[@]}" --namespace "$keycloak" apply -f -
+"${kubectl[@]}" --namespace "$keycloak" apply -f dev/install/keycloak.yaml
 # The realm is imported at the start: a changed one needs a new pod.
 if [[ $realms == *configured* ]]; then
   "${kubectl[@]}" --namespace "$keycloak" rollout restart deployment/keycloak

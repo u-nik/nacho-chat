@@ -18,6 +18,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -54,7 +55,7 @@ func (a *app) finishDeletion(t *testing.T, who *person) error {
 	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
 	service := spaces.NewService(tenants, jobs, a.box, a.public, chat.NewService(tenants, jobs, a.public, a.store), a.installation)
-	return spaces.NewAccountDeleteWorker(tenants, service, a.directory, a.store).Work(context.Background(), &river.Job[spaces.AccountDeleteArgs]{
+	return spaces.NewAccountDeleteWorker(tenants, service, a.store).Work(context.Background(), &river.Job[spaces.AccountDeleteArgs]{
 		JobRow: &rivertype.JobRow{ID: 1}, Args: spaces.AccountDeleteArgs{AccountID: who.id},
 	})
 }
@@ -142,9 +143,6 @@ func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
 	if n := a.count(t, "select count(*) from accounts where id = $1", kim.id); n != 0 {
 		t.Error("the account of Kim is still there")
 	}
-	if got := a.directory.Deleted(); !slices.Equal(got, []string{"kc-mia", "kc-kim"}) {
-		t.Errorf("deleted at Keycloak: %v, want [kc-mia kc-kim]", got)
-	}
 	if n := a.count(t, "select count(*) from memberships where space_id = $1 and account_id is not null", solo.Id); n != 0 {
 		t.Errorf("%d members with an account left in the space of Kim", n)
 	}
@@ -186,11 +184,11 @@ func TestTheLastOwnerOfASpaceCannotDeleteTheAccount(t *testing.T) {
 		t.Errorf("Mia leaves Acme: status %d, body %q", left.status, left.body)
 	}
 
-	// Until Keycloak has forgotten Ada as well, a sign-in there still succeeds; here it does not.
+	// The provider still knows Ada and signs her in there; here the account that is being deleted signs in no more.
 	tokens := authtest.Tokens("kc-ada", ada.email, "refresh-ada-again")
 	a.idp.AddCode("code-ada-again", tokens)
-	a.do(t, ada.client, http.MethodGet, "/auth/login", nil)
-	finished := a.do(t, ada.client, http.MethodGet, "/auth/callback?code=code-ada-again&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
+	a.do(t, ada.client, http.MethodGet, auth.ProviderLoginPath+testProvider, nil)
+	finished := a.do(t, ada.client, http.MethodGet, auth.ProviderCallbackPath+testProvider+"?code=code-ada-again&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
 	if location := finished.header.Get("Location"); finished.status != http.StatusSeeOther || location != "/login-failed?reason=deleted" {
 		t.Errorf("sign-in of the deleted account: status %d, Location %q", finished.status, location)
 	}
@@ -266,7 +264,7 @@ func jsonHeader(header map[string]string) map[string]string {
 	return header
 }
 
-// The job removes the person at Keycloak first, then from every space: what they wrote stays with a
+// The job removes the person from every space: what they wrote stays with a
 // nameless author, what only they saw goes, a private channel of theirs alone is deleted, and an invitation
 // they sent no longer names them. Last goes the account. A second run finds nothing to do.
 func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
@@ -295,8 +293,8 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 	if err := a.finishDeletion(t, mia); err != nil {
 		t.Errorf("second run: %v", err)
 	}
-	if got := a.directory.Deleted(); !slices.Equal(got, []string{"kc-mia"}) {
-		t.Errorf("deleted at Keycloak: %v, want [kc-mia]", got)
+	if n := a.count(t, "select count(*) from account_identities where account_id = $1", mia.id); n != 0 {
+		t.Errorf("%d links to identity providers of Mia remain", n)
 	}
 
 	for _, member := range a.members(t, ada, acme) {
@@ -329,9 +327,8 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 	}
 }
 
-// While Keycloak does not answer, nothing is taken from the spaces: the login would outlive the account.
-// The next run does it all.
-func TestTheDeletionOfAnAccountWaitsForKeycloak(t *testing.T) {
+// The owners who stay hear that an owner whose account was deleted is no longer one.
+func TestTheOwnersWhoStayHearOfADeletedOwner(t *testing.T) {
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -339,14 +336,6 @@ func TestTheDeletionOfAnAccountWaitsForKeycloak(t *testing.T) {
 	if deleted := a.deleteAccount(t, mia, mia.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
 	}
-	a.directory.SetFail(true)
-	if err := a.finishDeletion(t, mia); err == nil {
-		t.Fatal("the deletion finished without Keycloak")
-	}
-	if n := a.count(t, "select count(*) from memberships where account_id = $1", mia.id); n != 1 {
-		t.Errorf("%d memberships of Mia left while Keycloak did not answer, want 1", n)
-	}
-	a.directory.SetFail(false)
 	if err := a.finishDeletion(t, mia); err != nil {
 		t.Fatalf("finish deletion: %v", err)
 	}

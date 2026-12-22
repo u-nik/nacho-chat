@@ -169,15 +169,8 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 - In Nacho's own theme the navigation tokens take the values of the content (`nav` is `background`, `nav-sunken` is
   `sunken`, `nav-selected` is `surface`, `nav-selected-foreground` is `foreground` and so on), so it matches the
   content. `contrast.test.mjs` checks both utilities.
-- Keycloak serves the login pages and cannot load `globals.css`. Their theme
-  (`../keycloak/themes/nacho/login/resources/css/nacho.css`) repeats `background`, `surface`, `surface-raised`,
-  `foreground`, `muted`, `border`, `control`, `accent`, `accent-hover`, `accent-foreground`, `danger`, `focus`,
-  `tint-amber`, `avatar-1` and `avatar-2` as fixed values, once for light and once for dark, each with a comment naming
-  its source, plus `font-sans`, `font-mono`, `radius-control`, `radius-surface` and `shadow-raised`. If one of them
-  changes here, the theme follows; `keycloak-theme.test.mjs` fails until it does. The pages are dark when the system
-  is: they have no setting of their own. The logo above the card is `public/favicon.svg`, copied into the theme.
 - The first-run screen of the desktop app (`../desktop/src/start.css`) is a page of the app and cannot load
-  `globals.css` either. It repeats `background`, `surface`, `surface-raised`, `foreground`, `muted`, `border`,
+  `globals.css`. It repeats `background`, `surface`, `surface-raised`, `foreground`, `muted`, `border`,
   `control`, `accent`, `accent-hover`, `accent-foreground`, `danger` and `focus` in light and dark, plus `font-sans`,
   `radius-control`, `radius-surface`, `shadow-raised`, `dur-1`, `ease-out` and the sizes, line heights, weights and
   letter spacing of the text styles, each with a comment naming its source. `desktop-start.test.mjs` holds them to this

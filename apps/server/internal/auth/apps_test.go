@@ -1,10 +1,9 @@
 package auth_test
 
 import (
-	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,28 +37,6 @@ func post(handler http.Handler, target string, form url.Values) *http.Response {
 	recorder := httptest.NewRecorder()
 	handler.ServeHTTP(recorder, request)
 	return recorder.Result()
-}
-
-// openLoginState reads the login cookie with the key of newHandlersWith.
-func openLoginState(t *testing.T, value string) map[string]any {
-	t.Helper()
-	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{7}, 32)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sealed, err := base64.RawURLEncoding.DecodeString(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := box.Open("login-state", sealed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var state map[string]any
-	if err := json.Unmarshal(payload, &state); err != nil {
-		t.Fatal(err)
-	}
-	return state
 }
 
 // The redirect for a request without anything is how the desktop app tells a release with its sign-in from an earlier
@@ -126,55 +103,43 @@ func TestAppConfirmationRefusesWhatNoPageSends(t *testing.T) {
 	}
 }
 
-// Without a session the browser signs in at Keycloak first; the encrypted cookie remembers what the app asked for, so
-// that the callback leads to the confirmation.
+// confirmationPage is the page where the person confirms the app that sent challenge and state.
+func confirmationPage(challenge, state string) string {
+	return "/app-sign-in?" + url.Values{"challenge": {challenge}, "state": {state}}.Encode()
+}
+
+// Without a session the browser signs in first, on the page of the sign-in, which then leads to the confirmation of
+// the app; no sign-in at a provider starts yet.
 func TestAppSignInWithoutSessionSignsInFirstAndRemembersTheApp(t *testing.T) {
-	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 	challenge := appChallenge(appVerifier)
-	response := get(newHandlers(t, idp), appBeginTarget(challenge, appState))
+	response := get(newHandlers(t, &authtest.IdentityProvider{}), appBeginTarget(challenge, appState))
 
 	target := location(t, response)
-	if !strings.HasPrefix(target.String(), idp.AuthURL+"?") {
-		t.Fatalf("Location = %q, want the sign-in page of the provider", target)
+	if target.Path != "/sign-in" || target.Query().Get("returnTo") != confirmationPage(challenge, appState) {
+		t.Fatalf("Location = %q, want the sign-in leading to the confirmation", target)
 	}
-	if idp.LastAuth().Register {
-		t.Error("the registration form opened although the app did not ask for it")
-	}
-	cookie := cookieNamed(response, loginCookie)
-	if cookie == nil {
-		t.Fatal("no login cookie")
-	}
-	if strings.Contains(cookie.Value, challenge) || strings.Contains(cookie.Value, appState) {
-		t.Error("the login cookie carries what the app sent unencrypted")
-	}
-	state := openLoginState(t, cookie.Value)
-	app, ok := state["a"].(map[string]any)
-	if !ok || app["c"] != challenge || app["s"] != appState {
-		t.Errorf("login state = %v, want the app's challenge and state", state)
-	}
-	if state["r"] != "/" {
-		t.Errorf("return address = %v, want /", state["r"])
+	if cookieNamed(response, loginCookie) != nil {
+		t.Error("a sign-in at a provider was started")
 	}
 }
 
-// The page that wanted the sign-in in the app goes along, as on the web: an invitation there presets the form. Anything
-// that is not a page of the application is dropped.
+// The page that wanted the sign-in in the app only presets the form, as on the web: an invitation there fills in its
+// address. Where the sign-in leads afterwards is the confirmation of the app, whatever the app sent.
 func TestAppSignInKeepsTheReturnAddressForTheSignIn(t *testing.T) {
-	for returnTo, want := range map[string]string{
-		"/invitations/abc":              "/invitations/abc",
-		"https://evil.example/":         "/",
-		"//evil.example/":               "/",
-		"/api/v1/account":               "/",
-		"/" + strings.Repeat("a", 2000): "/",
+	invitation := "/invitations/" + strings.Repeat("A", 43)
+	invited := func(_ context.Context, token string) (string, bool, bool, error) {
+		return "ada@example.com", true, token == strings.Repeat("A", 43), nil
+	}
+	handler := newHandlersWith(t, &authtest.IdentityProvider{}, invited, installation.Registration{})
+	for returnTo, email := range map[string]string{
+		invitation:                      "ada@example.com",
+		"https://evil.example/":         "",
+		"//evil.example/":               "",
+		"/" + strings.Repeat("a", 2000): "",
 	} {
-		idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-		response := get(newHandlers(t, idp), appBeginTarget(appChallenge(appVerifier), appState)+"&"+url.Values{"returnTo": {returnTo}}.Encode())
-		cookie := cookieNamed(response, loginCookie)
-		if cookie == nil {
-			t.Fatalf("returnTo %q: no login cookie", returnTo)
-		}
-		if got := openLoginState(t, cookie.Value)["r"]; got != want {
-			t.Errorf("returnTo %q: return address %v, want %q", returnTo, got, want)
+		target := location(t, get(handler, appBeginTarget(appChallenge(appVerifier), appState)+"&"+url.Values{"returnTo": {returnTo}}.Encode()))
+		if target.Query().Get("returnTo") != confirmationPage(appChallenge(appVerifier), appState) || target.Query().Get("email") != email {
+			t.Errorf("returnTo %q: %s, want the confirmation and the address %q", returnTo, target, email)
 		}
 	}
 }
@@ -183,26 +148,11 @@ func TestAppSignInOpensTheRegistrationOnlyWhereItIsOffered(t *testing.T) {
 	for mode, register := range map[installation.RegistrationMode]bool{
 		installation.RegistrationOpen: true, installation.RegistrationDomains: true, installation.RegistrationOff: false,
 	} {
-		idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 		registration := installation.Registration{Mode: mode, Domains: []string{"example.com"}}
-		response := get(newHandlersWith(t, idp, nil, registration), appBeginTarget(appChallenge(appVerifier), appState)+"&register=1")
-
-		location(t, response)
-		if idp.LastAuth().Register != register {
-			t.Errorf("%s: registration form %t, want %t", mode, idp.LastAuth().Register, register)
+		target := location(t, get(newHandlersWith(t, &authtest.IdentityProvider{}, nil, registration), appBeginTarget(appChallenge(appVerifier), appState)+"&register=1"))
+		if got := target.Path == "/register"; got != register {
+			t.Errorf("%s: %s, registration %t, want %t", mode, target, got, register)
 		}
-	}
-}
-
-func TestLoginStateOfABrowserSignInNamesNoApp(t *testing.T) {
-	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-	response := get(newHandlers(t, idp), "/auth/login?returnTo=/s/acme")
-	cookie := cookieNamed(response, loginCookie)
-	if cookie == nil {
-		t.Fatal("no login cookie")
-	}
-	if state := openLoginState(t, cookie.Value); state["a"] != nil {
-		t.Errorf("login state = %v, want no app", state)
 	}
 }
 

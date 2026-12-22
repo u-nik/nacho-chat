@@ -6,8 +6,8 @@ name the resources nacho-…; for another prefix the chart puts that one in.
 {{- $fullname := include "nacho.fullname" . }}
 {{- $o := .Values.observability }}
 {{- if $o.podMonitors }}
-# The three roles, the bundled Keycloak and the chart's media server of calls. The label component names the role;
-# the alert rules need it on `up`.
+# The three roles and the chart's media server of calls. The label component names the role; the alert rules need it on
+# `up`.
 apiVersion: monitoring.coreos.com/v1
 kind: PodMonitor
 metadata:
@@ -25,13 +25,10 @@ spec:
     matchExpressions:
       - key: app.kubernetes.io/component
         operator: In
-        values: [api, realtime, worker{{ if .Values.keycloak.enabled }}, keycloak{{ end }}{{ if .Values.calls.enabled }}, livekit{{ end }}]
+        values: [api, realtime, worker{{ if .Values.calls.enabled }}, livekit{{ end }}]
   podMetricsEndpoints:
-    {{- /*
-    A pod without the port yields no target: api, realtime and worker have internal, Keycloak has management, LiveKit
-    has metrics.
-    */}}
-    {{- range $port := list "internal" "management" "metrics" }}
+    {{- /* A pod without the port yields no target: api, realtime and worker have internal, LiveKit has metrics. */}}
+    {{- range $port := list "internal" "metrics" }}
     - port: {{ $port }}
       path: /metrics
       relabelings:

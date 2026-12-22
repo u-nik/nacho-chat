@@ -19,6 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -373,6 +374,11 @@ func TestTheLockoutAfterTenFailures(t *testing.T) {
 	}
 	if wait := time.Until(lockedUntil); wait < 14*time.Minute || wait > 15*time.Minute+5*time.Second {
 		t.Errorf("locked for %v, want 15 minutes", wait)
+	}
+	// Every refusal counts for the alert on failed sign-ins, the unknown address and the lockout as well; the sign-in
+	// that went through does not.
+	if got := testutil.ToFloat64(f.signIn); got != 22 {
+		t.Errorf("%v refused sign-ins counted, want 22", got)
 	}
 }
 

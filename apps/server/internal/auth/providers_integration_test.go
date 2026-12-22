@@ -5,6 +5,7 @@ package auth_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"testing"
 
@@ -30,8 +31,7 @@ func newProviders(t *testing.T, registration installation.Registration) *provide
 	f.untrusted = &auth.Provider{ID: "partner", Name: "Partner", Accounts: "all", IDP: f.idp}
 	f.forSignUp = &auth.Provider{ID: "school", Name: "School", EmailTrusted: true, Accounts: auth.ProvidersOnlyForRegistration, IDP: f.idp}
 	providers := auth.NewProviders([]*auth.Provider{f.trusted, f.untrusted, f.forSignUp})
-	// Where the installation signs people in itself, no Keycloak renews sessions: the providers do.
-	f.manager = auth.NewManager(f.db.Pool, nil, f.box, f.conn, f.jobs).WithProviders(providers)
+	f.manager = auth.NewManager(f.db.Pool, f.box, f.conn, f.jobs).WithProviders(providers)
 	passwords, err := auth.NewPasswords(testParams)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +58,6 @@ func (f *providerFixture) identityLink(t *testing.T, address string) string {
 
 func providerTokens(subject, email, sid string) auth.Tokens {
 	tokens := authtest.Tokens(subject, email, "refresh-"+subject)
-	tokens.PlatformAdmin = nil
 	tokens.Name = "Grace Hopper"
 	tokens.SessionID = sid
 	return tokens
@@ -397,6 +396,32 @@ func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
 	}
 }
 
+// Where a renewal changes the address, the request that caused it already goes by the new one: an account that leaves
+// the list of the platform admins is none any more, and one that comes onto it is one (docs/specification.md 5.3).
+func TestARenewalDecidesAnewWhoIsAPlatformAdmin(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	f.manager.WithPlatformAdmins(installation.PlatformAdmins{"admin@example.com"})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-p", "admin@example.com", "sid-p"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountID := f.accountOf(t, result.SessionToken)
+	for _, step := range []struct {
+		address string
+		admin   bool
+	}{{"admin@example.com", true}, {"former@example.com", false}, {"admin@example.com", true}} {
+		f.idp.OnRefresh = func(string) (auth.Tokens, error) { return providerTokens("sub-p", step.address, "sid-p"), nil }
+		if _, err := f.db.Pool.Exec(ctx, "update sessions set token_expires_at = now() - interval '1 second' where account_id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+		if err != nil || identity.AccountID != accountID || identity.PlatformAdmin != step.admin {
+			t.Errorf("the request whose renewal brought %s: %+v, %v; want platform admin %t", step.address, identity, err, step.admin)
+		}
+	}
+}
+
 // One-time codes turned on after a link went make the link hold no more: the email alone must not pass over them.
 func TestALinkHoldsNoMoreOnceOneTimeCodesAreOn(t *testing.T) {
 	f := newProviders(t, installation.Registration{})
@@ -479,5 +504,51 @@ func TestAnAccountBeingDeletedSaysSoAtItsProvider(t *testing.T) {
 	}
 	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-del", "del@example.com", ""), "en"); !errors.Is(err, auth.ErrAccountDeleted) {
 		t.Errorf("SignInThrough: %v", err)
+	}
+}
+
+// A session with a refresh token renews only through the provider that follows it. One whose provider is no longer
+// configured, one whose provider does not follow sessions, and one of Keycloak's from a release before (no provider,
+// a sign-in name without a colon) end at their next renewal, without asking anybody (docs/specification.md 5.3, phase
+// 5; review of #164).
+func TestASessionNoConfiguredProviderFollowsEndsAtItsRenewal(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	ctx := context.Background()
+	n := 0
+	for name, change := range map[string]string{
+		"a provider that is gone":             "update sessions set identity_provider = 'gone', keycloak_session_id = 'gone:sid' where id = $1",
+		"a provider that only signs in":       "update sessions set identity_provider = 'partner', keycloak_session_id = 'partner:sid' where id = $1",
+		"Keycloak's, from a release before":   "update sessions set identity_provider = '', keycloak_session_id = '0b6c7f1e-5d0f-4b8e-9c55-7a1f2d1c9e3a' where id = $1",
+		"Keycloak's, brokered to google then": "update sessions set identity_provider = 'google', keycloak_session_id = '' where id = $1",
+	} {
+		n++
+		address := fmt.Sprintf("renewed-%d@example.com", n)
+		t.Run(name, func(t *testing.T) {
+			result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-"+address, address, "sid"), "en")
+			if err != nil || result.SessionToken == "" {
+				t.Fatalf("SignInThrough: %+v, %v", result, err)
+			}
+			identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Pool.Exec(ctx, change, identity.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.Pool.Exec(ctx, "update sessions set token_expires_at = now() - interval '1 second' where id = $1", identity.SessionID); err != nil {
+				t.Fatal(err)
+			}
+			renewals := len(f.idp.Refreshed())
+			if _, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken)); !errors.Is(err, auth.ErrNoSession) {
+				t.Errorf("the renewal: %v, want the session ended", err)
+			}
+			if n := len(f.idp.Refreshed()); n != renewals {
+				t.Errorf("%d renewals asked of a provider, want none", n-renewals)
+			}
+			var left int
+			if err := f.db.Pool.QueryRow(ctx, "select count(*) from sessions where id = $1", identity.SessionID).Scan(&left); err != nil || left != 0 {
+				t.Errorf("%d sessions left, %v", left, err)
+			}
+		})
 	}
 }

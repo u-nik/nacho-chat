@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -606,12 +605,11 @@ type DigestWorker struct {
 	service  *Service
 	presence Presence
 	sender   mail.Sender
-	mailbox  *auth.Mailbox
 	warned   ops.Seldom
 }
 
-func NewDigestWorker(service *Service, presence Presence, sender mail.Sender, mailbox *auth.Mailbox) *DigestWorker {
-	return &DigestWorker{service: service, presence: presence, sender: sender, mailbox: mailbox}
+func NewDigestWorker(service *Service, presence Presence, sender mail.Sender) *DigestWorker {
+	return &DigestWorker{service: service, presence: presence, sender: sender}
 }
 
 func (w *DigestWorker) Timeout(*river.Job[DigestArgs]) time.Duration {
@@ -763,21 +761,17 @@ func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) err
 	return w.settle(ctx, job.ID, args)
 }
 
-// send delivers the e-mail of a run to the address Keycloak holds now. Outside of the transaction: a slow
-// mail server or Keycloak must not hold a connection to the database. Sent before it is settled: a failure
-// in between sends the e-mail twice rather than never.
+// send delivers the e-mail of a run to the account's address (docs/specification.md 5.3). Outside of the transaction:
+// a slow mail server must not hold a connection to the database. Sent before it is settled: a failure in between sends
+// the e-mail twice rather than never.
 func (w *DigestWorker) send(ctx context.Context, args DigestArgs, found digest) error {
 	recipient := found.recipient
-	address, ok, err := w.mailbox.Address(ctx, recipient.ID, recipient.KeycloakID, recipient.Email)
-	if err != nil {
-		return fmt.Errorf("address of the recipient: %w", err)
-	}
-	if !ok {
+	if recipient.Email == "" {
 		// Nowhere to write to: what waits is settled without an e-mail, as when the member wants none.
 		return nil
 	}
 	message := *found.message
-	message.To = address
+	message.To = recipient.Email
 	if err := w.sender.Send(ctx, message); err != nil {
 		if !mail.Permanent(err) {
 			return err

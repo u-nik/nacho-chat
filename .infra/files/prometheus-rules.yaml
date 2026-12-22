@@ -1,7 +1,7 @@
 # Nacho's alert rules (docs/specification.md 4.4). templates/observability.yaml creates them as a PrometheusRule;
 # `task chart:rules` checks them with promtool and runs through the cases in prometheus-rules.test.yaml.
 #
-# The metrics of the roles, of Keycloak and of PostgreSQL come in through the chart's PodMonitors, those of
+# The metrics of the roles and of PostgreSQL come in through the chart's PodMonitors, those of
 # Deployments, Jobs and CronJobs through kube-state-metrics from the observability stack. Every rule computes per
 # namespace; two installations bring the same rules twice, and Alertmanager merges the identical alerts.
 #
@@ -12,7 +12,7 @@ groups:
       - alert: NachoDeploymentUnavailable
         expr: |
           max by (namespace, deployment) (
-            kube_deployment_status_replicas_available{deployment=~"nacho-(api|realtime|worker|keycloak|clamd|livekit)"}
+            kube_deployment_status_replicas_available{deployment=~"nacho-(api|realtime|worker|clamd|livekit)"}
           ) == 0
         for: 5m
         labels:
@@ -70,7 +70,7 @@ groups:
             keeps reading and writing but does not survive another failure; the pod catches up on what it missed as soon
             as it is back.
       - alert: NachoMetricsMissing
-        expr: up{component=~"api|realtime|worker|keycloak|postgres|livekit"} == 0
+        expr: up{component=~"api|realtime|worker|postgres|livekit"} == 0
         for: 10m
         labels:
           severity: warning
@@ -347,16 +347,18 @@ groups:
             For a quarter of an hour {{ $labels.pod }} has been failing to write WAL to the backup. While this lasts,
             the database cannot be restored to a point in time after its start, and the WAL fills the volume (7.4).
 
-  - name: nacho.keycloak
+  - name: nacho.sign-in
     rules:
       - alert: NachoSignInErrors
-        # Failed sign-ins as a number, without address or person (5.3).
-        expr: sum by (namespace) (rate(keycloak_user_events_total{event="login", error!=""}[15m])) * 60 > 30
+        # Sign-ins api refused for a wrong address, password or one-time code, an unknown address and a locked account
+        # included, as a number without address or person (5.3).
+        expr: sum by (namespace) (rate(nacho_sign_in_failures_total[15m])) * 60 > 30
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "Unusually many sign-ins fail"
           description: >-
-            For a quarter of an hour more than 30 sign-ins per minute have failed: someone is guessing passwords, or
-            sign-in is disrupted. Who was affected is recorded for 30 days in the realm's events (5.3).
+            For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
+            one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
+            names no person, and Nacho keeps no history of sign-ins (5.3).

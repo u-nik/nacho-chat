@@ -70,7 +70,7 @@ test("if two Owners delete their accounts shortly after each other, only one goe
   await expect(bensPage.getByTestId("delete-account-confirmation")).toHaveCount(0);
 });
 
-test("a deleted account leaves its Spaces, what it wrote stays without a name, and it can no longer sign in", { tag: "@keycloak" }, async ({
+test("a deleted account leaves its Spaces, what it wrote stays without a name, and it can no longer sign in", async ({
   page,
   newSession,
   guard,
@@ -109,7 +109,7 @@ test("a deleted account leaves its Spaces, what it wrote stays without a name, a
   await expect(ownMemberRow(page)).toBeVisible();
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 
-  // Ben signs in no more; where Keycloak runs, he is deleted there too, along with his session.
+  // Ben signs in no more: his password went with the account.
   guard.allowStatus(401, "/auth/sign-ins");
   await bensPage.goto("/");
   await expectSignInPage(bensPage);

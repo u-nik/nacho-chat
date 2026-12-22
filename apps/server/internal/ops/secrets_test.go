@@ -99,8 +99,7 @@ const testPlan = `{
   "labels": {"app.kubernetes.io/name": "nacho", "app.kubernetes.io/component": "generated-secret"},
   "secrets": [
     {"name": "nacho-app", "type": "Opaque", "fields": {
-      "NACHO_SECRET_KEYS": {"generate": "key"},
-      "NACHO_OIDC_CLIENT_SECRET": {"generate": "chars", "length": 40}}},
+      "NACHO_SECRET_KEYS": {"generate": "key"}}},
     {"name": "nacho-db-app", "type": "kubernetes.io/basic-auth", "fields": {
       "username": {"value": "nacho_app"},
       "password": {"generate": "chars", "length": 40}}},
@@ -118,7 +117,7 @@ func mustPlan(t *testing.T, raw string) SecretPlan {
 }
 
 // A missing Secret is created in the job's namespace with its type, the labels and a value of the right shape in every
-// field: what the roles, CloudNativePG and Keycloak read from it at their start.
+// field: what the roles and CloudNativePG read from it at their start.
 func TestEnsureSecretsCreatesWhatIsMissing(t *testing.T) {
 	api, cluster := newFakeAPI(t)
 	var out bytes.Buffer
@@ -148,13 +147,10 @@ func TestEnsureSecretsCreatesWhatIsMissing(t *testing.T) {
 	if key, err := base64.StdEncoding.DecodeString(string(app.Data["NACHO_SECRET_KEYS"])); err != nil || len(key) != 32 {
 		t.Errorf("NACHO_SECRET_KEYS: %d bytes, %v; want 32 in base64", len(key), err)
 	}
-	if client := app.Data["NACHO_OIDC_CLIENT_SECRET"]; !regexp.MustCompile(`^[A-Za-z0-9]{40}$`).Match(client) {
-		t.Errorf("NACHO_OIDC_CLIENT_SECRET: want 40 letters and digits, got %d bytes", len(client))
-	}
 
 	db := api.created["nacho-db-app"]
 	user, password := string(db.Data["username"]), db.Data["password"]
-	if db.Type != "kubernetes.io/basic-auth" || user != "nacho_app" || len(password) != 40 {
+	if db.Type != "kubernetes.io/basic-auth" || user != "nacho_app" || !regexp.MustCompile(`^[A-Za-z0-9]{40}$`).Match(password) {
 		t.Errorf("nacho-db-app: type %s, username %q, password of %d bytes", db.Type, user, len(password))
 	}
 

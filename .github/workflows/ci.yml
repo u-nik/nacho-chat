@@ -134,7 +134,7 @@ jobs:
           export KUBECONFIG=dev/.local/kubeconfig
           kubectl --namespace nacho get events --sort-by=.lastTimestamp | tail -n 40 || true
           kubectl --namespace nacho get backups.postgresql.cnpg.io,clusters.postgresql.cnpg.io,jobs || true
-          for component in api realtime worker keycloak; do
+          for component in api realtime worker; do
             echo "::group::Logs $component"
             kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true
             echo "::endgroup::"

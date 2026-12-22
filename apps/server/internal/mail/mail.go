@@ -1,5 +1,5 @@
 // Package mail sends the e-mails of the application: invitations, the notices owners of a space get and
-// what somebody has not read. Keycloak sends its own (verification, password reset). What a message says
+// what somebody has not read; the sign-in's own go through auth (mails.go). What a message says
 // is decided next to the feature that sends it, as a Letter; this package turns it into plain text and
 // HTML and loads nothing from elsewhere into either.
 package mail

@@ -62,12 +62,12 @@ func idClaims(issuer string) map[string]any {
 	now := time.Now()
 	return map[string]any{
 		"iss": issuer, "aud": "nacho", "sub": "subject-1", "nonce": "nonce", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(),
-		"email": "ada@example.com", "email_verified": true, "name": "Ada", "nacho_roles": []string{"platform-admin"},
+		"email": "ada@example.com", "email_verified": true, "name": "Ada",
 	}
 }
 
-// A provider that only signs in needs no end of session and gives no refresh token; its claims make nobody a platform
-// admin. One that follows the session needs both.
+// A provider that only signs in needs no end of session and gives no refresh token. One that follows the session needs
+// both.
 func TestAProviderThatOnlySignsInNeedsNoEndOfSession(t *testing.T) {
 	fake := newProvider(t, "", func(url string) string { return url })
 	fake.claims = idClaims(fake.issuer)
@@ -78,9 +78,6 @@ func TestAProviderThatOnlySignsInNeedsNoEndOfSession(t *testing.T) {
 	}
 	if tokens.Subject != "subject-1" || tokens.Email != "ada@example.com" || !tokens.EmailVerified || tokens.RefreshToken != "" {
 		t.Errorf("tokens: %+v", tokens)
-	}
-	if tokens.PlatformAdmin != nil || tokens.IdentityProvider != "" {
-		t.Errorf("a provider's claims count for roles: %+v", tokens)
 	}
 	if err := signInOnly.Logout(context.Background(), "refresh"); err != nil {
 		t.Errorf("Logout without an end of session: %v", err)

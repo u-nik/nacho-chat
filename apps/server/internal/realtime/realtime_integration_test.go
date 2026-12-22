@@ -13,10 +13,10 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
@@ -39,7 +39,7 @@ func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	manager := auth.NewManager(database.Pool, &authtest.IdentityProvider{}, box, testenv.NATS(t), jobs)
+	manager := auth.NewManager(database.Pool, box, testenv.NATS(t), jobs)
 
 	base, err := url.Parse(origin)
 	if err != nil {
@@ -82,7 +82,11 @@ func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
 	}
 	start := func(subject string) (string, auth.Identity) {
 		t.Helper()
-		token, err := manager.Start(ctx, authtest.Tokens(subject, subject+"@example.com", "refresh-"+subject))
+		accountID := uuid.New()
+		if _, err := database.Pool.Exec(ctx, "insert into accounts (id, email, name) values ($1, $2, $3)", accountID, subject+"@example.com", subject); err != nil {
+			t.Fatal(err)
+		}
+		token, err := manager.StartOwn(ctx, accountID)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -72,21 +72,12 @@ func ProviderSecretVariable(id string) string {
 	return "NACHO_SIGN_IN_PROVIDER_SECRET_" + strings.ToUpper(strings.ReplaceAll(id, "-", "_"))
 }
 
-// signIn reads how the built-in sign-in lets people in. Where Keycloak signs people in (builtIn false), it
-// configures its providers itself, and neither variable may be set.
-func (r *reader) signIn(builtIn bool) SignIn {
+// signIn reads how the built-in sign-in lets people in: with a password, through identity providers, or both.
+func (r *reader) signIn() SignIn {
 	const (
 		passwordName  = "NACHO_SIGN_IN_PASSWORD"
 		providersName = "NACHO_SIGN_IN_PROVIDERS"
 	)
-	if !builtIn {
-		for _, name := range []string{passwordName, providersName} {
-			if r.optional(name, "") != "" {
-				r.fail(name, "set only where the installation signs people in itself (without NACHO_OIDC_ISSUER_URL)")
-			}
-		}
-		return SignIn{Password: true}
-	}
 	signIn := SignIn{Password: r.switchOn(passwordName)}
 	raw := r.optional(providersName, "")
 	if raw == "" {

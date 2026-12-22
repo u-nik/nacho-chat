@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Locator, type Page } from "@playwright/test";
 import { addMember, createSpace, type SpaceSeed, signUp } from "./app.ts";
-import { newPerson, type Person } from "./keycloak.ts";
+import { newPerson, type Person } from "./person.ts";
 import { expectField } from "./composer.ts";
 
 const APP_ORIGIN = new URL(process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443").origin;

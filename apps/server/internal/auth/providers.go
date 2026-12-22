@@ -156,7 +156,7 @@ func (m *Manager) endThroughTx(ctx context.Context, tx pgx.Tx, accountID uuid.UU
 		if ownSession(row.RefreshToken) {
 			continue
 		}
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: m.logoutProvider(row.IdentityProvider)}, nil); err != nil {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: row.IdentityProvider}, nil); err != nil {
 			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}

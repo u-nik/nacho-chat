@@ -1,7 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ProviderButtons } from "@/components/sign-in/provider-buttons";
-import { ProviderSignIn } from "@/components/sign-in/provider-sign-in";
 import { RegistrationForm } from "@/components/sign-in/registration-form";
 import { publicConfig } from "@/lib/public-config";
 import * as z from "@/lib/schema";
@@ -19,21 +18,15 @@ export const Route = createFileRoute("/register")({
   component: Register,
 });
 
-// The registration of an installation that signs people in itself (docs/specification.md 5.3).
+// The registration (docs/specification.md 5.3): with a password, or through an identity provider of the installation.
 function Register() {
   const texts = useMessages().signIn.registration;
   const { returnTo, email } = Route.useSearch();
   const target = localReturnTo(returnTo);
   return (
     <CenteredPage title={texts.title} testId="register">
-      {publicConfig.builtInSignIn ? (
-        <>
-          {publicConfig.passwordSignIn && <RegistrationForm email={email ?? ""} returnTo={target} />}
-          <ProviderButtons returnTo={target} divided={publicConfig.passwordSignIn} />
-        </>
-      ) : (
-        <ProviderSignIn returnTo={target} intent="register" />
-      )}
+      {publicConfig.passwordSignIn && <RegistrationForm email={email ?? ""} returnTo={target} />}
+      <ProviderButtons returnTo={target} divided={publicConfig.passwordSignIn} />
     </CenteredPage>
   );
 }

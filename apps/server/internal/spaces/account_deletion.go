@@ -16,7 +16,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
@@ -27,8 +26,8 @@ import (
 // Deleting an account (docs/specification.md 3.1, 5.3). api begins it in one transaction: it makes sure no
 // space is left without an active owner, marks the account, ends its sessions and queues account_delete.
 // From then on the account signs in no more and counts nowhere as owner. The job leaves a mark in the object
-// store that outlives a rebuild of the database (deletion_marks.go), removes the person at Keycloak and then
-// takes them out of every space; last goes the row of the account.
+// store that outlives a rebuild of the database (deletion_marks.go) and takes the person out of every space; last
+// goes the row of the account.
 
 // AccountDeletionCheck names the spaces in which the account is the last active owner: while there are
 // any, it cannot be deleted.
@@ -99,7 +98,7 @@ func (s *Service) redoAccountDeletion(ctx context.Context, accountID uuid.UUID) 
 }
 
 // endAndQueue ends every session of an account whose deletion has begun and queues account_delete: Every
-// browser of the person is signed out at once; Keycloak forgets its sessions with the person.
+// browser of the person is signed out at once.
 func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, accountID uuid.UUID) error {
 	ended, err := work.Queries.DeleteSessionsOfAccount(ctx, accountID)
 	if err != nil {
@@ -161,28 +160,29 @@ const accountDeleteTimeout = 5 * time.Minute
 
 type AccountDeleteWorker struct {
 	river.WorkerDefaults[AccountDeleteArgs]
-	tenants   *tenant.Tenants
-	spaces    *Service
-	directory auth.Directory
-	marks     MarkStore
+	tenants *tenant.Tenants
+	spaces  *Service
+	marks   MarkStore
 }
 
-func NewAccountDeleteWorker(tenants *tenant.Tenants, spaces *Service, directory auth.Directory, marks MarkStore) *AccountDeleteWorker {
-	return &AccountDeleteWorker{tenants: tenants, spaces: spaces, directory: directory, marks: marks}
+func NewAccountDeleteWorker(tenants *tenant.Tenants, spaces *Service, marks MarkStore) *AccountDeleteWorker {
+	return &AccountDeleteWorker{tenants: tenants, spaces: spaces, marks: marks}
 }
 
 func (w *AccountDeleteWorker) Timeout(*river.Job[AccountDeleteArgs]) time.Duration {
 	return accountDeleteTimeout
 }
 
-// Work leaves the mark of the deletion, removes the person at Keycloak, then from every space, then the
-// account. Each step can be done again: a run that breaks off starts over and skips what is done.
+// Work leaves the mark of the deletion, removes the person from every space, then the account, and with it its
+// password and its links to identity providers. Each step can be done again: a run that breaks off starts over and
+// skips what is done. A deletion that a release with Keycloak began finishes without deleting the user there
+// (docs/specification.md 5.3).
 func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDeleteArgs]) error {
 	accountID := job.Args.AccountID
-	var account dbgen.GetAccountBeingDeletedRow
+	var deletedAt *time.Time
 	err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
 		var err error
-		account, err = queries.GetAccountBeingDeleted(ctx, accountID)
+		deletedAt, err = queries.GetAccountBeingDeleted(ctx, accountID)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -191,19 +191,12 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	if err != nil {
 		return fmt.Errorf("load account: %w", err)
 	}
-	if account.DeletedAt == nil {
+	if deletedAt == nil {
 		return river.JobCancel(errors.New("the account is not being deleted"))
 	}
 	// The mark first: Whatever the job does after it, a rebuild of the database cannot take back.
-	if err := markDeletion(ctx, w.marks, accountID, *account.DeletedAt); err != nil {
+	if err := markDeletion(ctx, w.marks, accountID, *deletedAt); err != nil {
 		return fmt.Errorf("mark deletion: %w", err)
-	}
-	// Keycloak first: while the login exists, the person could still sign in there, if not here. Without Keycloak the
-	// login is the account's own and goes with its row.
-	if w.directory != nil {
-		if err := w.directory.DeleteUser(ctx, account.KeycloakID); err != nil {
-			return fmt.Errorf("delete user at keycloak: %w", err)
-		}
 	}
 	var memberships []dbgen.ListAllOwnMembershipsRow
 	err = w.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {

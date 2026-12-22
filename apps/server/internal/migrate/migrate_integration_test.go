@@ -376,3 +376,56 @@ func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
 		t.Errorf("%d of 3 accounts count as confirmed", confirmed)
 	}
 }
+
+// Keycloak is gone (docs/specification.md 5.3, phase 5): its sessions end with the migration, the desktop app's copies
+// of them too, and the sessions of Nacho's own and those a provider follows stay.
+func TestKeycloaksSessionsEndWithTheMigration(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 53); err != nil {
+		t.Fatalf("down to 53: %v", err)
+	}
+	account := uuid.New()
+	if _, err := conn.ExecContext(ctx, "insert into accounts (id, email) values ($1, 'ada@example.org')", account); err != nil {
+		t.Fatal(err)
+	}
+	// The sign-in of each session, by the name the column gives it.
+	sessions := map[string]bool{
+		"0b6c7f1e-5d0f-4b8e-9c55-7a1f2d1c9e3a": false, // Keycloak's
+		"":                                     false, // Keycloak's, without a session ID in its token
+		"nacho:9f0d7c1a-31b8-4f5e-8f8e-2c4a6b1d7e90": true,
+		"company:sid-1": true,
+	}
+	for name := range sessions {
+		for range 2 { // the browser's session and the desktop app's copy
+			_, err := conn.ExecContext(ctx, `insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at,
+				expires_at, keycloak_session_id) values ($1, $2, $3, '\x01', now() + interval '5 minutes', now() + interval '1 day', $4)`,
+				uuid.New(), []byte(uuid.NewString()), account, name)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	for name, stays := range sessions {
+		var n int
+		if err := conn.QueryRowContext(ctx, "select count(*) from sessions where keycloak_session_id = $1", name).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		if want := map[bool]int{true: 2, false: 0}[stays]; n != want {
+			t.Errorf("sign-in %q: %d sessions left, want %d", name, n, want)
+		}
+	}
+}

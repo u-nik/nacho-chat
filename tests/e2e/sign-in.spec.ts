@@ -9,11 +9,10 @@ import {
   setPassword,
   submitRegistration,
 } from "./support/nacho-sign-in.ts";
-import { builtInSignIn, expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
+import { expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
 
-// The pages of the built-in sign-in (docs/specification.md 5.3): registering through a link to the address, signing in
-// and out, a new password through a link. Where Keycloak signs people in, auth.spec.ts goes through its pages.
-test.skip(!builtInSignIn, "the installation signs in at Keycloak");
+// The pages of the sign-in (docs/specification.md 5.3): registering through a link to the address, signing in and out,
+// a new password through a link.
 
 test("registering: the address, the link from the email, the password, and into the application", async ({
   page,

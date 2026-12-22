@@ -1,19 +1,25 @@
 import { expect, type Page } from "@playwright/test";
-import type { Person } from "./keycloak.ts";
-import { builtInSignIn } from "./sign-in.ts";
+import type { Person } from "./person.ts";
 
-// The identity provider of the built-in sign-in in the local cluster (dev/scripts/provider-keycloak.sh): a Keycloak with
-// the realm e2e, which dev/values.providers.yaml names twice, trusted ("keycloak") and not ("keycloak-untrusted"). Its pages
-// carry Keycloak's fixed IDs; the tests create its people through its admin API.
+// The identity provider of the browser tests (dev/scripts/provider-keycloak.sh): a Keycloak with the realm e2e. The local
+// cluster names it twice, trusted ("keycloak") and not ("keycloak-untrusted", dev/values.providers.yaml); the
+// installation of task test:install:keycloak names it once, as its only way in
+// (tests/chart/install/keycloak-provider.yaml). Its pages carry Keycloak's fixed IDs; the tests create its people
+// through its admin API.
 const PROVIDER_ORIGIN = "https://auth.nacho.localhost:8443/auth";
 const REALM = "e2e";
 const TOKEN_MAX_AGE_MS = 30_000;
 const username = process.env.NACHO_E2E_KEYCLOAK_ADMIN_USERNAME ?? "";
 const password = process.env.NACHO_E2E_KEYCLOAK_ADMIN_PASSWORD ?? "";
 
-/** Whether the tests reach the provider's admin API: only in the local cluster, which runs it (task test:e2e). */
-export const providerAccess =
-  builtInSignIn && process.env.NACHO_E2E_PROVIDER === "keycloak" && username !== "" && password !== "";
+/** Whether the installation names the provider (task test:e2e passes it on). */
+export const providerRuns = process.env.NACHO_E2E_PROVIDER === "keycloak";
+
+/** Whether only the provider signs people in, without a password of Nacho's own (task test:install:keycloak). */
+export const onlyProvider = process.env.NACHO_E2E_SIGN_IN === "provider";
+
+/** Whether the tests reach the provider's admin API, where it runs (task test:e2e). */
+export const providerAccess = providerRuns && username !== "" && password !== "";
 
 /** The provider's IDs in the values, and the names of its buttons. */
 export const TRUSTED = { id: "keycloak", name: "Keycloak" };

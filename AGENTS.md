@@ -16,8 +16,9 @@ is defined in `docs/specification.md`; it is binding. If a change deviates from 
 same commit.
 
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
-persistent, NATS for distributing events, Keycloak for sign-in, S3 object storage for files. The same Helm chart runs
-on Kubernetes locally, in the hosted service, and in self-hosted installations (specification 7.6).
+persistent, NATS for distributing events, a sign-in of its own with identity providers over OpenID Connect, S3 object
+storage for files. The same Helm chart runs on Kubernetes locally, in the hosted service, and in self-hosted
+installations (specification 7.6).
 
 Rules for the web client are in `apps/web/AGENTS.md` and are binding for every change there.
 
@@ -26,14 +27,15 @@ Rules for the web client are in `apps/web/AGENTS.md` and are binding for every c
 The root holds only these folders and the files that operate from there (`Taskfile.yml`, README, LICENSE,
 AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
-- `apps/`: everything that ships: `server`, `web`, `keycloak`, and `desktop`, the desktop client (Tauri, Rust), which
-  shows an installation's own web client in a window of its own.
+- `apps/`: everything that ships: `server`, `web`, and `desktop`, the desktop client (Tauri, Rust), which shows an
+  installation's own web client in a window of its own.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
   secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
   `dev/.local/` holds what this produces (kubeconfig, certificates) and is not committed.
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
-  chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/`.
+  chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
+  `keycloak-provider.yaml`, the sign-in of an installation of its own).
 - `docs/`: specification, domain documentation and the changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI, the release workflows and release-please's configuration.
@@ -45,9 +47,10 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Each role reads its configuration in exactly one place and checks it at startup.
 - One image serves every environment; differences live in values files and runtime configuration, never in the build.
 - The chart serves installations nobody here knows: every data store can be switched off and replaced by an external
-  service, and so can Keycloak; every value is described in `values.yaml` and in `values.schema.json`, and nothing in
-  the chart assumes the hosted service. Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every
-  pod gets the cluster settings through the helpers in `_helpers.tpl` (specification 7.1, 7.6).
+  service, and an installation's own identity provider signs people in next to the password or in its place; every value
+  is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
+  Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
+  helpers in `_helpers.tpl` (specification 7.1, 7.6).
 
 ## Development and verification
 
@@ -56,11 +59,13 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
-  Whoever changes how the chart uses an external data store or an existing Keycloak runs `task test:install:external`
-  or `task test:install:keycloak`; CI runs them, and the bundled installation on the oldest Kubernetes, on every build
-  of `main`. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built
-  files runs `task test:rollout`; CI does not run it. Whoever changes `apps/desktop` runs `task desktop:check` (needs
-  Rust; not part of `task check`, specification 7.5), and whoever changes how the app and the web client talk to each
+  Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
+  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
+  bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
+  cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
+  runs `task test:rollout`; CI does not run it.
+  Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
+  and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
   apps do not update with the server, and an installation meets apps of any earlier release. What they rely on stays
   as it is: the bridge (version 1), `/auth/login` and `/auth/register`, `/auth/app` with its parameters and its
@@ -236,14 +241,12 @@ findings:
   their browser reloads; whoever leaves no longer hears anything of what their departure triggers. Who hears an event
   is stated in the API description at the event's schema and in the specification (5.8).
 - Nacho signs people in itself (decision 3, specification 5.3, built in the phases of #155): it holds email address,
-  password hash and second factors in PostgreSQL. Until phase 5 removes it, an installation with the bundled or an
-  existing Keycloak signs in there instead, and there Keycloak holds address, password and second factors, and the
-  application only the copy of the address. Keycloak gets no User Storage SPI and no custom Java code. Third-party
-  extensions in the image only with a decision in the specification, with a fixed version and checksum in the
-  Dockerfile. The theme sets colors, font, texts and the layout of the card; it copies a Keycloak template only if the
-  specification names it (5.3: `register.ftl` and `login-otp.ftl`). Realm changes belong in the chart and are applied
-  by keycloak-config-cli. Whatever the application needs from Keycloak also works with an existing Keycloak of the
-  versions in specification 5.3.
+  password hash and second factors in PostgreSQL. Identity providers connect over OpenID Connect next to the password
+  or in its place (`signIn`), Google, Microsoft and an organization's own Keycloak among them. What the application
+  needs of a provider is OpenID Connect and nothing particular to one product: Keycloak is a provider like any other,
+  and the chart brings no Keycloak and applies no realm, theme or extension to one. The identity provider of the
+  browser tests is a Keycloak in the namespace `sso` of the local cluster (`dev/install/keycloak.yaml`,
+  `dev/scripts/provider-keycloak.sh`), outside the chart.
 - Exactly one function in the server determines a request's Space, exactly one function builds URLs for emails and
   notifications, exactly one function returns the allowed origins. No code assembles hostnames or `/s/<slug>` by
   hand. The session cookie applies to exactly one hostname, never to a domain (specification 5.13).
@@ -288,8 +291,8 @@ findings:
   remove none. An event about a message is built for everybody in the conversation,
   never from what a guest gets back (specification 3.3, 5.4, 5.8).
 - Errors leave the backend only in the uniform format (`code`, `error`, `requestId`, `fields`). The codes per
-  operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or
-  Keycloak appear only in the log under the `requestId`, never in a response.
+  operation are listed as `x-error-codes` in the API description. Internal messages from the database, NATS, or an
+  identity provider appear only in the log under the `requestId`, never in a response.
 - Lists paginate via cursors; there are no unbounded result sets.
 - Forms that save an entire record (Space, channel, and profile settings) send the version they read as `If-Match`;
   the server rejects outdated versions.

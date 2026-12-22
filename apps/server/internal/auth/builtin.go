@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -71,7 +72,10 @@ type BuiltIn struct {
 	// providers are the identity providers next to the password; passwordOff: only they sign in (WithProviders).
 	providers   *Providers
 	passwordOff bool
-	now         func() time.Time
+	// failures counts the sign-ins refused for a wrong address, password or code, without address or person
+	// (docs/specification.md 4.4): the alert NachoSignInErrors watches it.
+	failures prometheus.Counter
+	now      func() time.Time
 }
 
 // NewBuiltIn returns the built-in sign-in. captcha is nil where the installation switched the captcha off.
@@ -79,6 +83,22 @@ func NewBuiltIn(pool *pgxpool.Pool, sessions *Manager, passwords *Passwords, cap
 	return &BuiltIn{
 		pool: pool, queries: dbgen.New(pool), sessions: sessions, passwords: passwords, captcha: captcha, box: box,
 		jobs: jobs, registration: registration, now: time.Now,
+		failures: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "nacho_sign_in_failures_total",
+			Help: "Sign-ins refused for a wrong address, password or one-time code.",
+		}),
+	}
+}
+
+// Describe and Collect make the count of refused sign-ins a metric of api.
+func (b *BuiltIn) Describe(ch chan<- *prometheus.Desc) { b.failures.Describe(ch) }
+
+func (b *BuiltIn) Collect(ch chan<- prometheus.Metric) { b.failures.Collect(ch) }
+
+// countRefusal counts a sign-in or a second step that ended with *err as refused, if it did.
+func (b *BuiltIn) countRefusal(err *error) {
+	if errors.Is(*err, ErrInvalidCredentials) {
+		b.failures.Inc()
 	}
 }
 
@@ -235,7 +255,8 @@ type secondStep struct {
 // lockout; a sign-in that goes through ends the count. One that leads to the one-time code takes back only its own
 // attempt, with a lockout that attempt set: the password alone does not reset the count for whoever guesses codes, and
 // does not lock out its own code.
-func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (SignInResult, error) {
+func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInResult, err error) {
+	defer b.countRefusal(&err)
 	email = strings.TrimSpace(email)
 	if len(email) > 255 || len(password) > MaxPasswordBytes {
 		return SignInResult{}, b.refuse(ctx, password)
@@ -337,7 +358,8 @@ func (b *BuiltIn) sealSecondStep(accountID uuid.UUID, changed time.Time) (string
 // SecondStep checks the one-time code, or a recovery code, of the sign-in that sealed carries
 // (docs/specification.md 5.3). Each attempt counts toward the lockout before it is checked, in the transaction that
 // holds the one-time codes of the account, so that codes tried at once take their turns and see the count.
-func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (string, error) {
+func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ string, err error) {
+	defer b.countRefusal(&err)
 	opened, ok := openSealed(b.box, purposeSecondStep, sealed)
 	if !ok {
 		return "", ErrSecondStepExpired
@@ -348,7 +370,7 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (string, 
 	}
 	var token string
 	var refused error
-	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
 		// codes up and removing them lock.

@@ -55,7 +55,6 @@ for name in 'ingressClassName: "123"' 'serviceAccountName: "456"' 'name: "456"';
 done
 # priorityClassName: the component's replaces the one for every pod.
 expect 1 "api's priority class" 'priorityClassName: "api-critical"' server.yaml
-expect 1 "Keycloak's priority class" 'priorityClassName: "auth-critical"' keycloak.yaml
 # Labels: the chart's win over the component's, the component's over those for every pod.
 expect 0 "a label of the chart cannot be overridden" "app.kubernetes.io/component: overridden"
 expect 1 "api's own pod label" "example.com/tier: api" server.yaml
@@ -95,22 +94,16 @@ expect 1 "api's variables from a ConfigMap in the pod of helm test" "name: api-e
 expect 1 "api's reference to its own resources" "containerName: api" server.yaml
 expect 1 "api's resource reference in the pod of helm test" "resource: limits.memory" tests/probe.yaml
 expect 0 "no container api in the pod of helm test" "containerName: api" tests/probe.yaml
-expect 1 "Keycloak's init container" "image: registry.example.com/wait-for:1.0.0" keycloak.yaml
-expect 1 "Keycloak's sidecar" "image: registry.example.com/log-shipper:1.0.0" keycloak.yaml
-expect 1 "Keycloak's variable" "name: KC_LOG_LEVEL" keycloak.yaml
-expect 3 "Keycloak's volume, the main container's mount and the sidecar's" "name: audit-logs" keycloak.yaml
 # Services.
 expect 1 "api's Service annotation" "example.com/service: api" server.yaml
 expect 1 "realtime's Service annotation" "example.com/service: realtime" server.yaml
-expect 1 "Keycloak's Service annotation" "example.com/service: keycloak" keycloak.yaml
-# Ingresses: annotations for every one, per host name, and before sign-in, which gets routes of its own without
-# Traefik's limit; what api and worker fetch from Keycloak stays without them.
-expect 5 "the annotation for every Ingress, except where the host name's wins" "example.com/ingress: every" routes.yaml
+# Ingresses: annotations for every one, per host name, and before sign-in, which gets a route of its own without
+# Traefik's limit.
+expect 3 "the annotation for every Ingress, except where the host name's wins" "example.com/ingress: every" routes.yaml
 expect 1 "the annotation of the host name files" "example.com/ingress: files" routes.yaml
 expect 1 "the request size of the host name files" "example.com/body-size: 101m" routes.yaml
-expect 2 "the limit before sign-in, on /auth/ and /hooks/ and on Keycloak's pages" "example.com/limit-rps" routes.yaml
+expect 1 "the limit before sign-in, on /auth/ and /hooks/" "example.com/limit-rps" routes.yaml
 expect 1 "the route before sign-in on the application's host name" "name: nacho-app-sign-in" routes.yaml
-expect 1 "the back channel without the limit" "name: nacho-auth-backchannel" routes.yaml
 expect 0 "no Traefik middleware without signInRateLimit" "router.middlewares"
 expect 0 "no route of Traefik for TURN with calls.turn.route none" "kind: IngressRouteTCP"
 # Labels on every resource of the chart (NATS' own carry its chart), digests, further manifests through tpl.

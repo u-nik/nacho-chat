@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
@@ -35,7 +34,7 @@ func (f *fixture) ownSession(t *testing.T, accountID uuid.UUID, start, end time.
 	return token, sessionID
 }
 
-// account writes an account as the built-in sign-in will: without a user at Keycloak.
+// account writes an account as the built-in sign-in does.
 func (f *fixture) account(t *testing.T, email string) uuid.UUID {
 	t.Helper()
 	id := uuid.New()
@@ -131,7 +130,7 @@ func TestSigningOutASessionOfNachosOwnEndsNothingAtAProvider(t *testing.T) {
 }
 
 // The platform admins are the addresses in the values (docs/specification.md 5.3): decided with every request, in any
-// case, and next to Keycloak's realm role as long as Keycloak runs.
+// case.
 func TestPlatformAdminsAreTheAddressesInTheValues(t *testing.T) {
 	f := newFixture(t)
 	f.manager.WithPlatformAdmins(installation.PlatformAdmins{"admin@example.com"})
@@ -159,14 +158,6 @@ func TestPlatformAdminsAreTheAddressesInTheValues(t *testing.T) {
 	if identity, err := f.manager.Authenticate(ctx, requestWith(admin)); err != nil || identity.PlatformAdmin {
 		t.Errorf("after the address changed: %+v, %v", identity, err)
 	}
-
-	// Keycloak's role still counts while it runs, without the address in the list.
-	tokens := authtest.Tokens("kc-role", "role@example.com", "refresh-role")
-	role := true
-	tokens.PlatformAdmin = &role
-	if _, identity := f.start(t, tokens); !identity.PlatformAdmin {
-		t.Error("the realm role no longer counts")
-	}
 }
 
 // An address belongs to one account, without regard to case, among those not deleted (docs/specification.md 5.3).
@@ -188,46 +179,14 @@ func TestAnAddressBelongsToOneAccount(t *testing.T) {
 		t.Errorf("an account with the address of a deleted one: %v", err)
 	}
 
-	// An account the built-in sign-in creates names no user at Keycloak.
+	// An account the built-in sign-in creates names no user at Keycloak: keycloak_id holds a placeholder until the
+	// release after the one that removed Keycloak drops the column.
 	var keycloakID string
 	if err := f.db.Pool.QueryRow(ctx, "select keycloak_id from accounts where id = $1", first).Scan(&keycloakID); err != nil {
 		t.Fatal(err)
 	}
 	if len(keycloakID) < len("built-in:")+36 || keycloakID[:len("built-in:")] != "built-in:" {
 		t.Errorf("keycloak_id of an account without a user at Keycloak: %q", keycloakID)
-	}
-}
-
-// The copy of the address follows Keycloak. An account whose copy still carries an address that Keycloak now confirms
-// for somebody else gives it up and carries none until Keycloak tells it its own: at a sign-in, at a renewal.
-func TestAnAddressGoesToTheAccountKeycloakConfirmsItFor(t *testing.T) {
-	f := newFixture(t)
-	ctx := context.Background()
-	_, stale := f.start(t, authtest.Tokens("kc-stale", "moved@example.com", "refresh-stale"))
-
-	// Somebody else has the address at Keycloak now and signs in for the first time.
-	_, newcomer := f.start(t, authtest.Tokens("kc-new", "Moved@example.com", "refresh-new"))
-	if email := f.email(t, newcomer.AccountID); email != "Moved@example.com" {
-		t.Errorf("the newcomer's address %q", email)
-	}
-	if email := f.email(t, stale.AccountID); email != "" {
-		t.Errorf("the stale copy still carries %q", email)
-	}
-
-	// The same at a renewal: the newcomer's copy moves on, a third account takes the old address.
-	_, third := f.start(t, authtest.Tokens("kc-third", "third@example.com", "refresh-third"))
-	token, renewed := f.start(t, expired("kc-renew", "renew@example.com", "refresh-renew"))
-	f.idp.SetOnRefresh(func(string) (auth.Tokens, error) {
-		return authtest.Tokens("kc-renew", "THIRD@example.com", "refresh-renew-2"), nil
-	})
-	if _, err := f.manager.Authenticate(ctx, requestWith(token)); err != nil {
-		t.Fatalf("renewal onto another account's address: %v", err)
-	}
-	if email := f.email(t, renewed.AccountID); email != "THIRD@example.com" {
-		t.Errorf("renewed copy %q", email)
-	}
-	if email := f.email(t, third.AccountID); email != "" {
-		t.Errorf("the third account still carries %q", email)
 	}
 }
 

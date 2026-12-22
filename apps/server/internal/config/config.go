@@ -12,7 +12,6 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
-	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -54,24 +53,6 @@ type Traces struct {
 	SampleRatio float64
 }
 
-// IdentityProvider is the OIDC client of the application at Keycloak.
-type IdentityProvider struct {
-	IssuerURL    string
-	ClientID     string
-	ClientSecret string
-}
-
-// Directory is the client of worker at the admin API of Keycloak: it may view and delete users of the realm
-// and nothing else (docs/specification.md 5.3). URL is how worker reaches Keycloak inside the cluster, with the
-// path prefix an existing Keycloak may be served under; the ingress does not lead to the admin API. Realm is the
-// realm of the application, taken from the issuer.
-type Directory struct {
-	URL          *url.URL
-	Realm        string
-	ClientID     string
-	ClientSecret string
-}
-
 // ObjectStore is the S3 service the files lie in. Endpoint is how the roles reach it, PublicURL how
 // browsers do; both address the bucket by path.
 type ObjectStore struct {
@@ -103,9 +84,7 @@ type API struct {
 	HTTPAddr  string
 	PublicURL *url.URL
 	NATSURL   string
-	// OIDC is the client at Keycloak; empty where the installation signs people in itself (BuiltIn).
-	OIDC IdentityProvider
-	// Captcha guards the built-in registration; empty without a key.
+	// Captcha guards the registration; empty without a key.
 	Captcha Captcha
 	// SignIn is how the built-in sign-in lets people in: the password and the providers.
 	SignIn      SignIn
@@ -159,17 +138,14 @@ type Mail struct {
 	FromName string
 }
 
-// Worker ends sessions at Keycloak, so it needs the client and the keys that open stored refresh tokens.
-// It also sends the e-mails of the application; their links start at the public address. It reads
+// Worker ends sessions at the identity providers that follow them, so it needs the keys that open stored refresh
+// tokens. It also sends the e-mails of the application; their links start at the public address. It reads
 // uploaded files from the object store and tells browsers over NATS what became of them. It sends Web
-// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd. It
-// deletes accounts at Keycloak and asks there for the address before it sends an e-mail.
+// Push, signed with the same key api hands to browsers. It checks every uploaded file with clamd.
 type Worker struct {
 	Common
 	PublicURL *url.URL
 	NATSURL   string
-	OIDC      IdentityProvider
-	Directory Directory
 	// SignIn names the providers of the built-in sign-in, whose sessions worker ends at them.
 	SignIn      SignIn
 	SecretKeys  [][]byte
@@ -351,29 +327,6 @@ func (r *reader) publicURL() *url.URL {
 	return u
 }
 
-// identityProvider reads the client of the application at Keycloak. Without NACHO_OIDC_ISSUER_URL there is none: the
-// installation signs people in itself (docs/specification.md 5.3), and neither the client nor its secret may be set.
-func (r *reader) identityProvider() IdentityProvider {
-	if r.optional("NACHO_OIDC_ISSUER_URL", "") == "" {
-		for _, name := range []string{"NACHO_OIDC_CLIENT_ID", "NACHO_OIDC_CLIENT_SECRET"} {
-			if r.optional(name, "") != "" {
-				r.fail(name, "set only together with NACHO_OIDC_ISSUER_URL")
-			}
-		}
-		return IdentityProvider{}
-	}
-	return IdentityProvider{
-		IssuerURL:    r.required("NACHO_OIDC_ISSUER_URL"),
-		ClientID:     r.required("NACHO_OIDC_CLIENT_ID"),
-		ClientSecret: r.required("NACHO_OIDC_CLIENT_SECRET"),
-	}
-}
-
-// BuiltIn reports whether the installation signs people in itself: no Keycloak names an issuer.
-func (p IdentityProvider) BuiltIn() bool {
-	return p.IssuerURL == ""
-}
-
 // Captcha is the captcha of the built-in registration (docs/specification.md 5.3): the key that signs its challenges,
 // the highest counter a challenge needs and how long one holds. Without a key there is none.
 type Captcha struct {
@@ -382,7 +335,7 @@ type Captcha struct {
 	Lifetime   time.Duration
 }
 
-// captcha reads the captcha of the built-in sign-in; only there is it read.
+// captcha reads the captcha of the registration.
 func (r *reader) captcha() Captcha {
 	const keyName, complexityName, lifetimeName = "NACHO_CAPTCHA_KEY", "NACHO_CAPTCHA_COMPLEXITY", "NACHO_CAPTCHA_EXPIRE_SECONDS"
 	key := r.optional(keyName, "")
@@ -406,33 +359,6 @@ func (r *reader) captcha() Captcha {
 		r.fail(lifetimeName, "expected a whole number of seconds from 60 to 3600")
 	}
 	return Captcha{Key: []byte(key), Complexity: complexity, Lifetime: time.Duration(seconds) * time.Second}
-}
-
-// directory reads the client at the admin API of Keycloak. The realm is the last part of the issuer,
-// …/realms/<name>, as Keycloak builds it. Without an issuer there is no Keycloak, and nothing is read.
-func (r *reader) directory() Directory {
-	if r.optional("NACHO_OIDC_ISSUER_URL", "") == "" {
-		for _, name := range []string{"NACHO_KEYCLOAK_ADMIN_URL", "NACHO_KEYCLOAK_ADMIN_CLIENT_ID", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"} {
-			if r.optional(name, "") != "" {
-				r.fail(name, "set only together with NACHO_OIDC_ISSUER_URL")
-			}
-		}
-		return Directory{}
-	}
-	cfg := Directory{
-		URL:          r.keycloak("NACHO_KEYCLOAK_ADMIN_URL"),
-		ClientID:     r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_ID"),
-		ClientSecret: r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"),
-	}
-	if issuer, err := url.Parse(r.optional("NACHO_OIDC_ISSUER_URL", "")); err == nil {
-		parent, realm := path.Split(strings.TrimSuffix(issuer.EscapedPath(), "/"))
-		if path.Base(parent) == "realms" && realm != "" {
-			cfg.Realm = realm
-			return cfg
-		}
-	}
-	r.fail("NACHO_OIDC_ISSUER_URL", "expected the issuer of a Keycloak realm, …/realms/<name>")
-	return cfg
 }
 
 // secretKeys reads the keys that encrypt refresh tokens and the login cookie. The first key encrypts, all
@@ -543,28 +469,6 @@ func (r *reader) endpoint(name string, schemes ...string) *url.URL {
 	return u
 }
 
-// keycloak reads where Keycloak is reached: scheme and host, and the path prefix it may be served under
-// (keycloak.external.url, for example https://example.com/auth), without the trailing slash. Its own paths
-// such as /admin and /realms lie below it.
-func (r *reader) keycloak(name string) *url.URL {
-	raw := r.required(name)
-	if raw == "" {
-		return nil
-	}
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" || u.Opaque != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || u.User != nil {
-		r.fail(name, "expected scheme, host and an optional path prefix, e.g. http://keycloak:8080/auth")
-		return nil
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		r.fail(name, "expected the scheme http or https")
-		return nil
-	}
-	u.Path = strings.TrimSuffix(u.Path, "/")
-	u.RawPath = ""
-	return u
-}
-
 func (r *reader) objectStore() ObjectStore {
 	cfg := ObjectStore{
 		Endpoint: r.endpoint("NACHO_S3_ENDPOINT", "http", "https"),
@@ -665,7 +569,6 @@ func LoadAPI() (API, error) {
 		HTTPAddr:    r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL:   r.publicURL(),
 		NATSURL:     r.required("NACHO_NATS_URL"),
-		OIDC:        r.identityProvider(),
 		SecretKeys:  r.secretKeys(),
 		WebDir:      r.required("NACHO_WEB_DIR"),
 		ObjectStore: r.objectStore(),
@@ -673,10 +576,8 @@ func LoadAPI() (API, error) {
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	cfg.Installation = r.installation()
-	if cfg.OIDC.BuiltIn() {
-		cfg.Captcha = r.captcha()
-	}
-	cfg.SignIn = r.signIn(cfg.OIDC.BuiltIn())
+	cfg.Captcha = r.captcha()
+	cfg.SignIn = r.signIn()
 	cfg.AppName = r.appName()
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
@@ -766,8 +667,6 @@ func LoadWorker() (Worker, error) {
 		Common:       r.common(),
 		PublicURL:    r.publicURL(),
 		NATSURL:      r.required("NACHO_NATS_URL"),
-		OIDC:         r.identityProvider(),
-		Directory:    r.directory(),
 		SecretKeys:   r.secretKeys(),
 		Mail:         r.mail(),
 		ObjectStore:  r.objectStore(),
@@ -778,7 +677,7 @@ func LoadWorker() (Worker, error) {
 		Outbound:     r.outbound(),
 	}
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
-	cfg.SignIn = r.signIn(cfg.OIDC.BuiltIn())
+	cfg.SignIn = r.signIn()
 	cfg.Calls = r.calls()
 	return cfg, r.err()
 }
@@ -797,7 +696,7 @@ func (r *reader) installation() installation.Settings {
 const maxPlatformAdmins = 100
 
 // platformAdmins reads the addresses of the platform admins, separated by commas, in lower case
-// (docs/specification.md 5.3). Empty: nobody, except whoever Keycloak gives the realm role while it runs.
+// (docs/specification.md 5.3). Empty: nobody.
 func (r *reader) platformAdmins() installation.PlatformAdmins {
 	const name = "NACHO_PLATFORM_ADMINS"
 	raw := r.optional(name, "")
@@ -828,8 +727,7 @@ func (r *reader) platformAdmins() installation.PlatformAdmins {
 // (.infra/values.schema.json): one @, nothing around the address, a domain of labels separated by dots.
 var adminAddress = regexp.MustCompile(`^[^\s@,<>"]+@[^\s@,<>".]+(\.[^\s@,<>".]+)+$`)
 
-// registration reads who may register. Keycloak enforces it with the same values from the chart; the
-// application uses them only to stop offering what would fail there.
+// registration reads who may register (docs/specification.md 3.17).
 func (r *reader) registration() installation.Registration {
 	const modeName, domainsName = "NACHO_REGISTRATION", "NACHO_REGISTRATION_DOMAINS"
 	cfg := installation.Registration{

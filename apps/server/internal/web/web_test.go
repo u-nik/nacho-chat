@@ -74,7 +74,7 @@ func newSiteFrom(t *testing.T, replaced map[string]string, registration installa
 	if err != nil {
 		t.Fatal(err)
 	}
-	return NewSite(dir, urls.New(origin), "https://auth.nacho.example/realms/nacho/account", "https://files.nacho.example", registration, appName, Features{LinkPreviews: true, OutboundIntegrations: true}, nil)
+	return NewSite(dir, urls.New(origin), "https://files.nacho.example", registration, appName, Features{LinkPreviews: true, OutboundIntegrations: true}, nil)
 }
 
 func serve(site *Site, method, target string) *httptest.ResponseRecorder {
@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","accountConsoleUrl":"https://auth.nacho.example/realms/nacho/account","builtInSignIn":false,"registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -206,7 +206,7 @@ func TestPublicConfigSaysWhetherAnybodyRegisters(t *testing.T) {
 		if !strings.Contains(body, want) {
 			t.Errorf("%s: public configuration lacks %s: %s", mode, want, body)
 		}
-		// Which domains may register is Keycloak's business; the page does not list them.
+		// The page does not list which domains may register.
 		if strings.Contains(body, "example.com") {
 			t.Errorf("%s: the page names the domains: %s", mode, body)
 		}
@@ -345,25 +345,6 @@ func TestThePagesOfLinksLoadNothingFromElsewhere(t *testing.T) {
 	}
 }
 
-// Without Keycloak the document names no account console and says that the installation signs people in itself.
-func TestTheBuiltInSignInIsInThePublicConfig(t *testing.T) {
-	dir := t.TempDir()
-	for name, content := range map[string]string{"index.html": document, manifestFile: manifest} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	origin, _ := url.Parse("https://app.nacho.example")
-	site, err := NewSite(dir, urls.New(origin), "", "https://files.nacho.example", installation.Registration{}, "", Features{}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := serve(site, http.MethodGet, "/").Body.String()
-	if strings.Contains(body, "accountConsoleUrl") || !strings.Contains(body, `"builtInSignIn":true`) {
-		t.Errorf("public configuration: %s", body)
-	}
-}
-
 // Where the installation has calls, the page reaches the media server and may use camera, microphone and screen; it
 // alone, nothing it embeds. Without calls, nobody may.
 func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
@@ -387,7 +368,7 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := &url.URL{Scheme: "https", Host: "calls.nacho.example"}
-	site, err = NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "", "https://files.nacho.example",
+	site, err = NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "https://files.nacho.example",
 		installation.Registration{}, "", Features{Calls: calls}, nil)
 	if err != nil {
 		t.Fatal(err)

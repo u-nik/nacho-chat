@@ -16,7 +16,8 @@ import (
 
 // The operations of the built-in sign-in (docs/specification.md 5.3), under /auth/ so that the limit per IP address at
 // the Ingress covers them. They need no session and set cookies, which the guard writes once the operation has
-// answered (setCookie). Where Keycloak or another provider signs people in, they do not exist: not_found.
+// answered (setCookie). Where only identity providers sign people in, what needs a password does not exist: not_found
+// (passwordSignIn).
 
 // SignInPaths are the routes of the operations of the tag sign-in; Register mounts them next to /api/.
 var SignInPaths = []string{

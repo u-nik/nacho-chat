@@ -19,7 +19,7 @@ import (
 
 // Deletions of accounts outlive a rebuild of the database (docs/specification.md 7.4). Rebuilt on a point in
 // time, the database has forgotten every deletion after it, and the person would be back with all they held,
-// at Keycloak too. So account_delete first leaves a mark in the object store, which a rebuild does not take
+// their password too. So account_delete first leaves a mark in the object store, which a rebuild does not take
 // back: an empty object under deleted-accounts/<day the deletion began>/<ID of the account>.
 // account_deletions_redo reads the marks and begins every deletion again whose account is there and not being
 // deleted. A mark goes when no restore reaches back to its day.

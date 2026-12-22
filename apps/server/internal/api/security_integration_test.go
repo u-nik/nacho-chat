@@ -191,27 +191,3 @@ func TestAccountSecurityThroughHTTP(t *testing.T) {
 	// The link, and notices of the password, of one-time codes on, new recovery codes, off, and of the new address.
 	a.mails(t, "grace@example.com", 6)
 }
-
-// Where Keycloak signs people in, the settings of the sign-in are Keycloak's.
-func TestAccountSecurityIsNotThereWithKeycloak(t *testing.T) {
-	a := newApp(t)
-	ada := a.person(t, "ada")
-	if answer := a.do(t, ada.client, http.MethodGet, "/api/v1/account/security", nil); !answer.failed(t, http.StatusNotFound, "not_found") {
-		t.Errorf("GET /api/v1/account/security: %d %s", answer.status, answer.body)
-	}
-	for _, call := range []struct{ method, path string }{
-		{http.MethodPut, "/api/v1/account/password"},
-		{http.MethodPost, "/api/v1/account/email-changes"},
-		{http.MethodPost, "/api/v1/account/one-time-code-setups"},
-		{http.MethodPut, "/api/v1/account/one-time-codes"},
-		{http.MethodDelete, "/api/v1/account/one-time-codes"},
-		{http.MethodPost, "/api/v1/account/recovery-codes"},
-		{http.MethodPost, "/api/v1/account/identity-links"},
-		{http.MethodDelete, "/api/v1/account/identities/company"},
-	} {
-		body := map[string]string{"currentPassword": "x", "newPassword": "correct horse battery", "email": "new@example.com", "setupToken": "x", "code": "123456", "password": "x"}
-		if answer := a.sendJSON(t, ada.client, call.method, call.path, body); !answer.failed(t, http.StatusNotFound, "not_found") {
-			t.Errorf("%s %s: %d %s", call.method, call.path, answer.status, answer.body)
-		}
-	}
-}

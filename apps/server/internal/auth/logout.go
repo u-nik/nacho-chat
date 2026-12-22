@@ -10,13 +10,13 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
 
-// ProviderLogoutArgs ends a session at Keycloak, or at a provider of the built-in sign-in that follows it, after it
-// has ended here. api inserts the job in the transaction that deletes the session; worker repeats it until the
-// provider has answered.
+// ProviderLogoutArgs ends a session at the provider of the built-in sign-in that follows it, after it has ended here.
+// api inserts the job in the transaction that deletes the session; worker repeats it until the provider has answered.
 type ProviderLogoutArgs struct {
 	// RefreshToken is sealed exactly as it was in the sessions table.
 	RefreshToken []byte `json:"refreshToken"`
-	// Provider is the provider of the built-in sign-in; empty for Keycloak, and in a job of the previous release.
+	// Provider is the provider of the built-in sign-in. A job of a release before has none: it was for Keycloak,
+	// which is gone (docs/specification.md 5.3).
 	Provider string `json:"provider,omitempty"`
 }
 
@@ -24,13 +24,12 @@ func (ProviderLogoutArgs) Kind() string { return "identity_provider_logout" }
 
 type ProviderLogoutWorker struct {
 	river.WorkerDefaults[ProviderLogoutArgs]
-	idp       IdentityProvider
 	providers *Providers
 	box       *secret.Box
 }
 
-func NewProviderLogoutWorker(idp IdentityProvider, box *secret.Box) *ProviderLogoutWorker {
-	return &ProviderLogoutWorker{idp: idp, box: box}
+func NewProviderLogoutWorker(box *secret.Box) *ProviderLogoutWorker {
+	return &ProviderLogoutWorker{box: box}
 }
 
 // WithProviders sets the providers of the built-in sign-in and returns w.
@@ -49,15 +48,12 @@ func (w *ProviderLogoutWorker) Work(ctx context.Context, job *river.Job[Provider
 	if ownSession(job.Args.RefreshToken) {
 		return nil
 	}
-	idp := w.idp
-	if job.Args.Provider != "" {
-		idp = nil
-		if provider, ok := w.providers.Get(job.Args.Provider); ok && provider.FollowSession {
-			idp = provider.IDP
-		}
+	var idp IdentityProvider
+	if provider, ok := w.providers.Get(job.Args.Provider); ok && provider.FollowSession {
+		idp = provider.IDP
 	}
 	if idp == nil {
-		// No provider is configured any more: there is nobody to end the sign-in at.
+		// No provider is configured any more, or the job is one for Keycloak: there is nobody to end the sign-in at.
 		return river.JobCancel(errors.New("no identity provider to end the session at"))
 	}
 	refreshToken, err := w.box.Open(purposeRefreshToken, job.Args.RefreshToken)

@@ -34,7 +34,7 @@ type CreateOwnSessionParams struct {
 
 // A session of Nacho's own, without a refresh token (specification 5.3): token_expires_at equals expires_at, so that no
 // pod renews it. keycloak_session_id names the sign-in, nacho:<uuid>, so that its copy for the desktop app ends with it
-// as copies of a sign-in at Keycloak do. Nothing if the account's deletion has begun; one that begins later waits for
+// as copies of a provider's sign-in do. Nothing if the account's deletion has begun; one that begins later waits for
 // this and ends it too.
 func (q *Queries) CreateOwnSession(ctx context.Context, arg CreateOwnSessionParams) (uuid.UUID, error) {
 	row := q.db.QueryRow(ctx, createOwnSession,
@@ -91,45 +91,11 @@ func (q *Queries) CreateProviderSession(ctx context.Context, arg CreateProviderS
 	return id, err
 }
 
-const createSession = `-- name: CreateSession :exec
-insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                      identity_provider, keycloak_session_id, platform_admin)
-values ($1, $2, $3, $4, $5, $6,
-        $7, $8, $9)
-`
-
-type CreateSessionParams struct {
-	ID                uuid.UUID
-	TokenHash         []byte
-	AccountID         uuid.UUID
-	RefreshToken      []byte
-	TokenExpiresAt    time.Time
-	ExpiresAt         time.Time
-	IdentityProvider  string
-	KeycloakSessionID string
-	PlatformAdmin     bool
-}
-
-func (q *Queries) CreateSession(ctx context.Context, arg CreateSessionParams) error {
-	_, err := q.db.Exec(ctx, createSession,
-		arg.ID,
-		arg.TokenHash,
-		arg.AccountID,
-		arg.RefreshToken,
-		arg.TokenExpiresAt,
-		arg.ExpiresAt,
-		arg.IdentityProvider,
-		arg.KeycloakSessionID,
-		arg.PlatformAdmin,
-	)
-	return err
-}
-
 const createSessionFrom = `-- name: CreateSessionFrom :one
 insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                                 identity_provider, keycloak_session_id, platform_admin, created_at)
+                                 identity_provider, keycloak_session_id, created_at)
 select $1, $2, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
-       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin, origin.created_at
+       origin.identity_provider, origin.keycloak_session_id, origin.created_at
 from sessions origin
 join accounts account on account.id = origin.account_id
 where origin.id = $3
@@ -145,12 +111,12 @@ type CreateSessionFromParams struct {
 	FromID    uuid.UUID
 }
 
-// The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
-// there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+// The app's session of its own, on the same sign-in as the session whose code it presented: signing out there ends
+// both (specification 5.3). Nothing if that session has ended or its account is being deleted.
 // It keeps the start of the session it copies: a session of Nacho's own ends 90 days after the sign-in, however
 // often it is copied (specification 5.3).
 // Waits for a deletion of the account that is under way, which then ends this session with the others, and for
-// an end of the session at Keycloak (EndByProvider), after which there is nothing left to copy. One that begins
+// an end of the session at its provider (EndByIdentityProvider), after which there is nothing left to copy. One that begins
 // later waits for this copy and ends it too. The account first, then the session: the order in which the
 // deletion of an account locks them.
 func (q *Queries) CreateSessionFrom(ctx context.Context, arg CreateSessionFromParams) (uuid.UUID, error) {
@@ -230,9 +196,9 @@ type DeleteSessionWithCopiesRow struct {
 	Own              bool
 }
 
-// A sign-out: the session, and with it those on the same sign-in at Keycloak, the desktop app's copy among them
-// (specification 5.3). Keycloak's report through the back channel would end them a moment later; here they end at
-// once. `own` marks the row of the session itself, whose refresh token ends the sign-in at Keycloak.
+// A sign-out: the session, and with it those on the same sign-in, the desktop app's copy among them (specification
+// 5.3). A provider's report through the back channel would end them a moment later; here they end at once. `own` marks
+// the row of the session itself, whose refresh token ends the sign-in at a provider that follows it.
 func (q *Queries) DeleteSessionWithCopies(ctx context.Context, id uuid.UUID) ([]DeleteSessionWithCopiesRow, error) {
 	rows, err := q.db.Query(ctx, deleteSessionWithCopies, id)
 	if err != nil {
@@ -267,35 +233,6 @@ returning id
 // All sessions of an account whose deletion begins.
 func (q *Queries) DeleteSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, deleteSessionsOfAccount, accountID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const deleteSessionsOfAccountByProviderID = `-- name: DeleteSessionsOfAccountByProviderID :many
-delete from sessions s
-using accounts a
-where a.id = s.account_id
-  and a.keycloak_id = $1
-returning s.id
-`
-
-// Keycloak has ended all sessions of a person.
-func (q *Queries) DeleteSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, deleteSessionsOfAccountByProviderID, keycloakID)
 	if err != nil {
 		return nil, err
 	}
@@ -439,7 +376,7 @@ where keycloak_session_id = $1
 returning id
 `
 
-// Keycloak has ended its session; all sessions that depend on it end with it.
+// A provider has ended its session; all sessions that depend on it end with it.
 func (q *Queries) DeleteSessionsOfProviderSession(ctx context.Context, keycloakSessionID string) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, deleteSessionsOfProviderSession, keycloakSessionID)
 	if err != nil {
@@ -482,7 +419,7 @@ func (q *Queries) ExtendOwnSession(ctx context.Context, arg ExtendOwnSessionPara
 }
 
 const getSessionByTokenHash = `-- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email,
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, a.email,
        s.identity_provider
 from sessions s
 join accounts a on a.id = s.account_id
@@ -497,7 +434,6 @@ type GetSessionByTokenHashRow struct {
 	TokenExpiresAt   time.Time
 	ExpiresAt        time.Time
 	CreatedAt        time.Time
-	PlatformAdmin    bool
 	Email            string
 	IdentityProvider string
 }
@@ -512,7 +448,6 @@ func (q *Queries) GetSessionByTokenHash(ctx context.Context, tokenHash []byte) (
 		&i.TokenExpiresAt,
 		&i.ExpiresAt,
 		&i.CreatedAt,
-		&i.PlatformAdmin,
 		&i.Email,
 		&i.IdentityProvider,
 	)
@@ -573,36 +508,6 @@ type LockSessionsOfAccountParams struct {
 // session that stays, or the nil UUID.
 func (q *Queries) LockSessionsOfAccount(ctx context.Context, arg LockSessionsOfAccountParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, lockSessionsOfAccount, arg.AccountID, arg.Keep)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []uuid.UUID
-	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		items = append(items, id)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
-}
-
-const lockSessionsOfAccountByProviderID = `-- name: LockSessionsOfAccountByProviderID :many
-select s.id
-from sessions s
-join accounts a on a.id = s.account_id
-where a.keycloak_id = $1
-order by s.id
-for update of s
-`
-
-// Before DeleteSessionsOfAccountByProviderID, in its transaction, as LockSessionsOfProviderSession.
-func (q *Queries) LockSessionsOfAccountByProviderID(ctx context.Context, keycloakID string) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockSessionsOfAccountByProviderID, keycloakID)
 	if err != nil {
 		return nil, err
 	}
@@ -808,9 +713,8 @@ const updateSessionTokens = `-- name: UpdateSessionTokens :exec
 update sessions
 set refresh_token    = $1,
     token_expires_at = $2,
-    expires_at       = $3,
-    platform_admin   = coalesce($4::boolean, platform_admin)
-where id = $5
+    expires_at       = $3
+where id = $4
   and octet_length(refresh_token) > 0
 `
 
@@ -818,18 +722,15 @@ type UpdateSessionTokensParams struct {
 	RefreshToken   []byte
 	TokenExpiresAt time.Time
 	ExpiresAt      time.Time
-	PlatformAdmin  *bool
 	ID             uuid.UUID
 }
 
-// A renewal without an ID token says nothing about the role (null): the session keeps what it knew. One that became a
-// session of Nacho's own meanwhile, by unlinking its provider, stays one.
+// A session that became one of Nacho's own meanwhile, by unlinking its provider, stays one.
 func (q *Queries) UpdateSessionTokens(ctx context.Context, arg UpdateSessionTokensParams) error {
 	_, err := q.db.Exec(ctx, updateSessionTokens,
 		arg.RefreshToken,
 		arg.TokenExpiresAt,
 		arg.ExpiresAt,
-		arg.PlatformAdmin,
 		arg.ID,
 	)
 	return err

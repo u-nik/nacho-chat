@@ -2,7 +2,6 @@ package loadtest
 
 import (
 	"context"
-	"crypto/rand"
 	"fmt"
 	"time"
 
@@ -21,12 +20,12 @@ type person struct {
 	token     string
 }
 
-// seed signs in count accounts without Keycloak: it writes accounts and sessions as api does after a
-// login, with the same queries. The first is the owner of the run and new each time, because an account
-// creates at most five spaces a day; the others are the same in every run (load-0001, load-0002, …), and
-// the spaces of earlier runs are deleted and count for none of them. The sessions are new. A session whose
-// token is valid for the whole run never asks Keycloak to renew it. Its refresh token is random bytes: were
-// it ever opened, the session would end, and nothing else.
+// seed signs in count accounts without the pages of the sign-in: it writes accounts and sessions of Nacho's own
+// as api does after a sign-in with a password. The first is the owner of the run and new each time, because an
+// account creates at most five spaces a day; the others are the same in every run (load-0001, load-0002, …), and
+// the spaces of earlier runs are deleted and count for none of them. The sessions are new, Nacho's own: each use moves
+// their end forward as for a browser (auth.Manager), and unseed ends them after the run; one never used ends after
+// validFor.
 func seed(ctx context.Context, pool *pgxpool.Pool, count, concurrency int, validFor time.Duration, run int64) ([]*person, error) {
 	queries := dbgen.New(pool)
 	people := make([]*person, count)
@@ -51,11 +50,10 @@ func seedOne(ctx context.Context, queries *dbgen.Queries, name string, validFor 
 	if err != nil {
 		return nil, err
 	}
-	accountID, err := queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
-		ID:         id,
-		KeycloakID: name,
-		Email:      name + "@example.com",
-		Name:       name,
+	accountID, err := queries.EnsureAccount(ctx, dbgen.EnsureAccountParams{
+		ID:    id,
+		Email: name + "@example.com",
+		Name:  name,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("account %s: %w", name, err)
@@ -65,16 +63,12 @@ func seedOne(ctx context.Context, queries *dbgen.Queries, name string, validFor 
 		return nil, err
 	}
 	token, hash := secret.NewToken()
-	refresh := make([]byte, 32)
-	_, _ = rand.Read(refresh)
-	now := time.Now()
-	err = queries.CreateSession(ctx, dbgen.CreateSessionParams{
-		ID:             sessionID,
-		TokenHash:      hash,
-		AccountID:      accountID,
-		RefreshToken:   refresh,
-		TokenExpiresAt: now.Add(validFor),
-		ExpiresAt:      now.Add(validFor),
+	_, err = queries.CreateOwnSession(ctx, dbgen.CreateOwnSessionParams{
+		ID:                sessionID,
+		TokenHash:         hash,
+		AccountID:         accountID,
+		ExpiresAt:         time.Now().Add(validFor),
+		KeycloakSessionID: "nacho:" + uuid.NewString(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("session of %s: %w", name, err)

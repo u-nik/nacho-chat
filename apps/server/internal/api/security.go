@@ -9,8 +9,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
-// Account security in the settings (docs/specification.md 5.3, phase 3): only a signed-in person, only where the
-// installation signs people in itself.
+// Account security in the settings (docs/specification.md 5.3, phase 3): only a signed-in person.
 
 // signedIn returns the session of the request and the built-in sign-in.
 func (s *Server) signedIn(ctx context.Context) (auth.Identity, *auth.BuiltIn, error) {

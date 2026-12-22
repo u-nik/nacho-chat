@@ -21,7 +21,7 @@ func (a *app) account(t *testing.T, who *person) (openapi.Account, answer) {
 	return into[openapi.Account](t, got, http.StatusOK), got
 }
 
-// Google and Microsoft know the name of a person, Keycloak passes it on, and the profile starts with it.
+// A provider such as Google or Microsoft knows the name of a person, and the profile starts with it.
 // After that the name belongs to the profile: a later sign-in does not overwrite what the person chose.
 func TestFirstSignInTakesTheNameOfTheProviderOnce(t *testing.T) {
 	a := newApp(t)
@@ -219,42 +219,42 @@ func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 	if token != "" {
 		form.Set("logout_token", token)
 	}
-	request := httptest.NewRequest(http.MethodPost, auth.BackchannelLogoutPath, strings.NewReader(form.Encode()))
+	request := httptest.NewRequest(http.MethodPost, auth.ProviderBackchannelLogoutPath+testProvider, strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	recorder := httptest.NewRecorder()
 	a.internal.ServeHTTP(recorder, request)
 	return recorder
 }
 
-// An admin ends a session in Keycloak, or the person signs out in the account console: Keycloak tells the
-// application, and the session here ends with it (docs/specification.md 5.3).
-func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
+// An admin ends a session at a provider that the sessions follow, or the person signs out there: the provider tells
+// the application, and the session here ends with it (docs/specification.md 5.3).
+func TestAProviderEndsSessionsOverTheBackChannel(t *testing.T) {
 	a := newApp(t)
-	signIn := func(subject, refresh, sid, provider string) *person {
+	signIn := func(subject, refresh, sid string) *person {
 		t.Helper()
 		who := &person{client: a.browser(t)}
 		tokens := authtest.Tokens(subject, subject+"@example.com", refresh)
-		tokens.SessionID, tokens.IdentityProvider = sid, provider
+		tokens.SessionID = sid
 		a.signInWith(t, who.client, tokens)
 		return who
 	}
-	laptop := signIn("kc-ada", "refresh-1", "sid-laptop", "google")
-	phone := signIn("kc-ada", "refresh-2", "sid-phone", "")
-	grace := signIn("kc-grace", "refresh-3", "sid-grace", "")
+	laptop := signIn("kc-ada", "refresh-1", "sid-laptop")
+	phone := signIn("kc-ada", "refresh-2", "sid-phone")
+	grace := signIn("kc-grace", "refresh-3", "sid-grace")
 	signedIn := func(who *person) bool {
 		t.Helper()
 		return a.call(t, who, http.MethodGet, "/api/v1/account", nil).status == http.StatusOK
 	}
 
-	if n := a.count(t, "select count(*) from sessions where identity_provider = 'google' and keycloak_session_id = 'sid-laptop'"); n != 1 {
-		t.Errorf("%d sessions remember that the sign-in went through google, want 1", n)
+	if n := a.count(t, "select count(*) from sessions where identity_provider = 'test' and keycloak_session_id = 'test:sid-laptop'"); n != 1 {
+		t.Errorf("%d sessions remember the sign-in at the provider, want 1", n)
 	}
 
 	a.idp.LogoutTokens = map[string]auth.LogoutToken{
 		"session-token": {Subject: "kc-ada", SessionID: "sid-laptop"},
 		"person-token":  {Subject: "kc-ada"},
 	}
-	// Anything Keycloak did not sign ends nothing.
+	// Anything the provider did not sign ends nothing.
 	for name, token := range map[string]string{"no token": "", "a token of somebody else": "forged"} {
 		if response := a.backchannelLogout(token); response.Code != http.StatusBadRequest {
 			t.Errorf("%s: status %d, want 400", name, response.Code)
@@ -268,12 +268,12 @@ func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
 		t.Fatalf("logout of one session: status %d, Cache-Control %q", response.Code, response.Header().Get("Cache-Control"))
 	}
 	if signedIn(laptop) {
-		t.Error("the session Keycloak ended is still valid")
+		t.Error("the session the provider ended is still valid")
 	}
 	if !signedIn(phone) || !signedIn(grace) {
-		t.Error("ending one session at Keycloak ended others")
+		t.Error("ending one session at the provider ended others")
 	}
-	// Keycloak has ended it itself; nothing goes back there.
+	// The provider has ended it itself; nothing goes back there.
 	if n := a.count(t, "select count(*) from river.river_job where kind = $1", auth.ProviderLogoutArgs{}.Kind()); n != 0 {
 		t.Errorf("%d sign-outs queued for the provider after it reported the end itself", n)
 	}
@@ -282,7 +282,7 @@ func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
 		t.Fatalf("logout of a person: status %d", response.Code)
 	}
 	if signedIn(phone) {
-		t.Error("a session of the person Keycloak signed out everywhere is still valid")
+		t.Error("a session of the person the provider signed out everywhere is still valid")
 	}
 	if !signedIn(grace) {
 		t.Error("signing one person out ended the session of another")
@@ -293,7 +293,7 @@ func TestKeycloakEndsSessionsOverTheBackChannel(t *testing.T) {
 	}
 
 	// The route exists on the internal port only.
-	public := a.request(t, a.browser(t), http.MethodPost, auth.BackchannelLogoutPath,
+	public := a.request(t, a.browser(t), http.MethodPost, auth.ProviderBackchannelLogoutPath+testProvider,
 		map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, strings.NewReader("logout_token=person-token"))
 	if public.status == http.StatusOK {
 		t.Error("the back channel answers on the public port")

@@ -88,9 +88,9 @@ func (m *Manager) IssueAppCode(ctx context.Context, sessionID uuid.UUID, challen
 }
 
 // StartFromAppCode opens the app's session for a code and the verifier of its challenge and returns the token for the
-// cookie. The session belongs to the same sign-in at Keycloak as the one the code came from: it renews itself with the
-// same refresh token, and when that sign-in ends there, both end (EndByProvider). The code is used up with the first
-// attempt, whatever the attempt brings.
+// cookie. The session belongs to the same sign-in as the one the code came from: where a provider follows it, it renews
+// itself with the same refresh token, and when that sign-in ends there, both end (EndByIdentityProvider). The code is
+// used up with the first attempt, whatever the attempt brings.
 func (m *Manager) StartFromAppCode(ctx context.Context, code, verifier string) (string, error) {
 	codeHash, ok := secret.HashToken(code)
 	if !ok || !verifierPattern.MatchString(verifier) {

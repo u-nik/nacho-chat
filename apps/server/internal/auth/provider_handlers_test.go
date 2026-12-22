@@ -28,9 +28,9 @@ func newProviderHandlers(t *testing.T, password bool, providers ...*auth.Provide
 		t.Fatal(err)
 	}
 	registry := auth.NewProviders(providers)
-	manager := auth.NewManager(nil, nil, box, nil, nil).WithProviders(registry)
+	manager := auth.NewManager(nil, box, nil, nil).WithProviders(registry)
 	builtIn := auth.NewBuiltIn(nil, manager, nil, nil, box, nil, installation.Registration{}).WithProviders(registry, password)
-	handlers := auth.NewHandlers(manager, nil, box, urls.New(origin), nil, installation.Registration{}).WithProviders(registry, builtIn)
+	handlers := auth.NewHandlers(manager, box, urls.New(origin), nil, installation.Registration{}).WithProviders(registry, builtIn)
 	mux := http.NewServeMux()
 	handlers.Register(mux)
 	mux.Handle("POST "+auth.ProviderBackchannelLogoutPath+"{provider}", handlers.ProviderBackchannelLogout())

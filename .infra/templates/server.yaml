@@ -1,8 +1,8 @@
 {{- /*
 The three roles of the server. They share image, database login and structure and differ in the first
-argument and in their ports. api and worker know Keycloak and the keys: api signs in and renews tokens, worker
-ends signed-out sessions at Keycloak. Only worker talks to Keycloak's admin API, with a client of its own. worker
-also sends the application's emails. api and worker also know the object storage: api issues the addresses for
+argument and in their ports. api and worker know the keys and the identity providers of the sign-in: api signs people
+in, worker ends the sessions that follow a provider at it (docs/specification.md 5.3). worker also sends the
+application's emails. api and worker also know the object storage: api issues the addresses for
 upload and download and keeps the web client's files there for pods of other builds (specification 5.12), worker
 scans files, renders thumbnails and cleans up.
 */}}
@@ -142,17 +142,7 @@ spec:
               value: {{ $.Values.realtime.maxConnections | quote }}
             {{- end }}
             {{- if ne $role "realtime" }}
-            {{- if include "nacho.keycloak" $ }}
-            # api signs in and holds sessions; worker ends signed-out sessions at Keycloak. Without Keycloak the
-            # installation signs people in itself (docs/specification.md 5.3).
-            - name: NACHO_OIDC_ISSUER_URL
-              value: {{ include "nacho.issuer" $ | quote }}
-            - name: NACHO_OIDC_CLIENT_ID
-              value: {{ $.Values.keycloak.clientId | quote }}
-            - name: NACHO_OIDC_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_OIDC_CLIENT_SECRET }
-            {{- else if and (eq $role "api") $.Values.signIn.captcha.enabled }}
+            {{- if and (eq $role "api") $.Values.signIn.captcha.enabled }}
             # The captcha of the registration, which api issues and checks itself (docs/specification.md 5.3).
             - name: NACHO_CAPTCHA_KEY
               valueFrom:
@@ -162,10 +152,9 @@ spec:
             - name: NACHO_CAPTCHA_EXPIRE_SECONDS
               value: {{ $.Values.signIn.captcha.expireSeconds | quote }}
             {{- end }}
-            {{- if not (include "nacho.keycloak" $) }}
             {{- $providers := include "nacho.signInProviders" $ | fromJsonArray }}
-            # How the built-in sign-in lets people in: the password, and identity providers over OpenID Connect; worker
-            # ends the sessions they follow at them (docs/specification.md 5.3).
+            # How the sign-in lets people in: the password, and identity providers over OpenID Connect; worker ends the
+            # sessions they follow at them (docs/specification.md 5.3).
             - name: NACHO_SIGN_IN_PASSWORD
               value: {{ $.Values.signIn.password.enabled | quote }}
             {{- if $providers }}
@@ -179,7 +168,6 @@ spec:
             - name: NACHO_SIGN_IN_PROVIDER_SECRET_{{ .id | upper | replace "-" "_" }}
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "identityProviders" | quote }}, key: {{ .secretKey | quote }} }
-            {{- end }}
             {{- end }}
             {{- end }}
             - name: NACHO_SECRET_KEYS
@@ -215,9 +203,8 @@ spec:
             {{- end }}
             {{- end }}
             {{- if ne $role "realtime" }}
-            # Who may register and who may create Spaces (docs/specification.md 3.17). Keycloak enforces
-            # registration with the same values (templates/keycloak-realm.yaml); api stops offering what would
-            # fail there, worker words invitations accordingly.
+            # Who may register and who may create Spaces (docs/specification.md 3.17): api enforces both, worker
+            # words invitations accordingly.
             - name: NACHO_REGISTRATION
               value: {{ $.Values.registration.mode | quote }}
             {{- if eq $.Values.registration.mode "domains" }}
@@ -308,22 +295,16 @@ spec:
               value: {{ $.Values.api.rateLimitFactor | quote }}
             {{- end }}
             {{- if eq $role "worker" }}
-            {{- if include "nacho.keycloak" $ }}
-            # Keycloak's admin API (docs/specification.md 5.3): inside the cluster, past the Ingress.
-            - name: NACHO_KEYCLOAK_ADMIN_URL
-              value: {{ include "nacho.keycloakAdminURL" $ | quote }}
-            - name: NACHO_KEYCLOAK_ADMIN_CLIENT_ID
-              value: {{ $.Values.keycloak.adminClientId | quote }}
-            - name: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
-              valueFrom:
-                secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
-            {{- end }}
             {{- with include "nacho.clamdAddress" $ }}
             # The virus scan for uploaded files (templates/clamav.yaml).
             - name: NACHO_CLAMD_ADDRESS
               value: {{ . | quote }}
             {{- end }}
-            # The same SMTP server that Keycloak sends through as well, where it runs (templates/keycloak-realm.yaml).
+            {{- /* worker would refuse it at its start (apps/server/internal/config). */}}
+            {{- if and $.Values.smtp.auth (eq $.Values.smtp.security "none") }}
+            {{- fail "smtp.auth requires TLS: set smtp.security to starttls or tls" }}
+            {{- end }}
+            # The SMTP server of the application's emails: invitations, the links of the sign-in, notices.
             - name: NACHO_SMTP_HOST
               value: {{ required "smtp.host is missing" $.Values.smtp.host | quote }}
             - name: NACHO_SMTP_PORT
@@ -423,9 +404,9 @@ spec:
       port: 8080
       targetPort: http
     {{- if eq $role "api" }}
-    # For Keycloak, which reports the end of a session here (templates/keycloak-realm.yaml), and the media server
-    # of calls, which reports who joins and leaves (templates/calls.yaml). The Ingress only forwards to the port
-    # http.
+    # For the pod of helm test (templates/tests/probe.yaml), for identity providers that report the end of a session
+    # here (signIn.backchannelFrom) and for the media server of calls, which reports who joins and leaves
+    # (templates/calls.yaml). The Ingress only forwards to the port http.
     - name: internal
       port: 9090
       targetPort: internal
