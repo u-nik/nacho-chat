@@ -198,7 +198,7 @@ func TestAnAddressWithAnAccountLinksOnlyAfterItsLinkOrItsPassword(t *testing.T) 
 	before := len(f.outbox.To("guarded@example.com"))
 	result, err = f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-guarded", "guarded@example.com", ""), "en")
 	f.deliver(t)
-	if err != nil || !result.Existing || result.LinkSent || !result.PasswordOnly || len(f.outbox.To("guarded@example.com")) != before {
+	if err != nil || !result.Existing || result.LinkSent || result.Pending == "" || len(f.outbox.To("guarded@example.com")) != before {
 		t.Errorf("an account with one-time codes: %+v, %v", result, err)
 	}
 }
@@ -226,6 +226,19 @@ func TestAProviderForRegistrationCreatesNoAccountWhereNobodyRegisters(t *testing
 	result, err := f.signIn.SignInThrough(ctx, f.forSignUp, providerTokens("sub-existing", "existing@example.com", ""), "en")
 	if err != nil || !result.Existing || !result.LinkSent {
 		t.Fatalf("an address with an account: %+v, %v (account %v)", result, err, accountID)
+	}
+	// The link sent to the address links the account, which the provider then signs in: what the two browser cases of
+	// "without registration" tested at Keycloak (review of #164).
+	confirmed, err := f.signIn.ConfirmIdentity(ctx, f.identityLink(t, "existing@example.com"))
+	if err != nil || confirmed.SessionToken != "" {
+		t.Fatalf("ConfirmIdentity: %+v, %v", confirmed, err)
+	}
+	signedIn, err := f.signIn.SignInThrough(ctx, f.forSignUp, providerTokens("sub-existing", "existing@example.com", ""), "en")
+	if err != nil || signedIn.SessionToken == "" || f.accountOf(t, signedIn.SessionToken) != accountID {
+		t.Errorf("the provider after the link: %+v, %v", signedIn, err)
+	}
+	if err := f.db.Pool.QueryRow(ctx, "select count(*) from accounts where lower(email) = 'new@example.com' and id <> $1", accountID).Scan(&accounts); err != nil || accounts != 1 {
+		t.Errorf("%d accounts for the address the provider for all created, %v", accounts, err)
 	}
 }
 
@@ -363,6 +376,18 @@ func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
 	}
 	if notices != 1 {
 		t.Errorf("%d notices to the old address, want 1", notices)
+	}
+	// An account that carried no address takes the provider's without a notice, which would have nowhere to go.
+	if _, err := f.db.Pool.Exec(ctx, "update accounts set email = '' where id = $1", accountID); err != nil {
+		t.Fatal(err)
+	}
+	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
+		return providerTokens("sub-r", "found@example.com", "sid-r"), nil
+	}
+	expire()
+	f.accountOf(t, result.SessionToken)
+	if got := email(); got != "found@example.com" {
+		t.Errorf("the provider's address for an account that carried none: %q", got)
 	}
 	// The provider ended the sign-in: the session ends at its next renewal.
 	f.idp.OnRefresh = nil

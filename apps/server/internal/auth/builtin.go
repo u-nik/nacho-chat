@@ -463,7 +463,8 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 // PasswordResult is what setting a password through a link did.
 type PasswordResult struct {
 	// SessionToken is set when the link signed the person in: registering, or a password set for an account somebody
-	// else created. A reset signs nobody in, so that a second factor is not passed over.
+	// else created. A reset signs nobody in, so that a second factor is not passed over; nor does a password set for an
+	// account that got one-time codes meanwhile.
 	SessionToken string
 	// Reset reports a password reset: every session of the account ended.
 	Reset bool
@@ -495,6 +496,7 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	var accountID uuid.UUID
 	var result PasswordResult
 	var ended []uuid.UUID
+	var guarded bool
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if link.AccountID != nil {
@@ -535,6 +537,12 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 		if err := queries.SetPassword(ctx, dbgen.SetPasswordParams{AccountID: accountID, PasswordHash: passwordHash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
 		}
+		if taken.Purpose == LinkSetPassword {
+			// One-time codes set up since the link went: the email alone must not pass over them (as ConfirmIdentity).
+			if guarded, err = queries.AccountHasOneTimeCodes(ctx, accountID); err != nil {
+				return fmt.Errorf("look up one-time codes: %w", err)
+			}
+		}
 		if taken.Purpose != LinkResetPassword {
 			return nil
 		}
@@ -553,6 +561,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	}
 	if result.Reset {
 		b.sessions.announceEnded(ctx, ended)
+		return result, nil
+	}
+	if guarded {
 		return result, nil
 	}
 	result.SessionToken, err = b.sessions.StartOwn(ctx, accountID)

@@ -366,6 +366,10 @@ func (m *Manager) followProviderAddress(ctx context.Context, accountID uuid.UUID
 		if err := queries.DeleteAccountLinks(ctx, &accountID); err != nil {
 			return fmt.Errorf("remove links: %w", err)
 		}
+		if previous == "" {
+			// An account that carried no address has nowhere to send the notice.
+			return nil
+		}
 		id, err := uuid.NewV7()
 		if err != nil {
 			return err

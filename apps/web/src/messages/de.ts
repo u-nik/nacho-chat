@@ -247,11 +247,9 @@ export const de = {
       continueWith: (name: string) => `Weiter mit ${name}`,
       linking: {
         account: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben, oder melde dich hier mit deinem Passwort an.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode, falls du einen nutzt. Ohne Einmalcodes verbindet ihn auch der Link, den wir an diese Adresse geschickt haben.`,
         accountLinkOnly: (name: string, email: string) =>
           `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben.`,
-        password: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort und deinem Einmalcode an.`,
         confirm: (name: string, email: string) =>
           `Wir haben einen Link an ${email} geschickt. Öffne ihn, um die Anmeldung mit ${name} abzuschließen.`,
       },

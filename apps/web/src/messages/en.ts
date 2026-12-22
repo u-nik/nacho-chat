@@ -211,12 +211,11 @@ export const en: Messages = {
       or: "Or sign in through a provider:",
       continueWith: (name: string) => `Continue with ${name}`,
       linking: {
+        // The same text with one-time codes or without: it tells nobody whether the account has them.
         account: (name: string, email: string) =>
-          `${email} has an account already. To link ${name} to it, open the link we sent to that address, or sign in with your password here.`,
+          `${email} has an account already. To link ${name} to it, sign in here with your password, and your one-time code if you use one. Without one-time codes, the link we sent to that address links it too.`,
         accountLinkOnly: (name: string, email: string) =>
           `${email} has an account already. To link ${name} to it, open the link we sent to that address.`,
-        password: (name: string, email: string) =>
-          `${email} has an account already. To link ${name} to it, sign in with your password and your one-time code here.`,
         confirm: (name: string, email: string) =>
           `We sent a link to ${email}. Open it to finish signing in with ${name}.`,
       },

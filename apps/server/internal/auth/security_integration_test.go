@@ -336,6 +336,28 @@ func TestTheOperatorsCommands(t *testing.T) {
 	}
 }
 
+// A link to set the password of an account made by the operator signs nobody in once the account has one-time codes:
+// the email alone must not pass over them (review of #164). The password is set all the same.
+func TestASetPasswordLinkPassesNoOneTimeCodes(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{Mode: installation.RegistrationOff}, nil)
+	ctx := context.Background()
+	accountID, err := f.signIn.CreateAccount(ctx, "guarded@example.com", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	link := f.link(t, "guarded@example.com")
+	if _, err := f.db.Pool.Exec(ctx, "insert into account_totp (account_id, secret) values ($1, $2)", accountID, f.box.Seal(auth.PurposeTOTPSecret, []byte("12345678901234567890"))); err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.signIn.SetPassword(ctx, link, "correct horse battery")
+	if err != nil || result.SessionToken != "" || result.Reset {
+		t.Fatalf("SetPassword: %+v, %v", result, err)
+	}
+	if signed, err := f.signIn.SignIn(ctx, "guarded@example.com", "correct horse battery"); err != nil || signed.SecondStep == "" {
+		t.Errorf("the password, then the code: %+v, %v", signed, err)
+	}
+}
+
 // A link of the sign-in holds only for its own purpose, and only until it runs out (review of #164): the link to a new
 // address sets no password, a link to set or reset a password confirms no address, and an expired link to a new
 // address or to set a password changes nothing. An account that carried no address takes a new one without a notice.
