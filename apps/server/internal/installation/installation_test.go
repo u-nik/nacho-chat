@@ -56,3 +56,22 @@ func TestSpaceCreationAllows(t *testing.T) {
 		}
 	}
 }
+
+func TestPlatformAdminsIncludes(t *testing.T) {
+	admins := PlatformAdmins{"ada@example.com", "jörg@example.org"}
+	for email, want := range map[string]bool{
+		"ada@example.com":  true,
+		"Ada@Example.COM":  true,
+		"JÖRG@example.org": true,
+		"bob@example.com":  false,
+		"":                 false,
+		"ada@example.co":   false,
+	} {
+		if got := admins.Includes(email); got != want {
+			t.Errorf("Includes(%q) = %t, want %t", email, got, want)
+		}
+	}
+	if (PlatformAdmins{}).Includes("ada@example.com") {
+		t.Error("an empty list names nobody")
+	}
+}

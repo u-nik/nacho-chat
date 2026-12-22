@@ -20,6 +20,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
 
@@ -37,6 +38,13 @@ const (
 	storeTimeout = 10 * time.Second
 	// refreshRetryDelay is how long a session goes on without renewal after Keycloak failed to answer.
 	refreshRetryDelay = 30 * time.Second
+
+	// A session of Nacho's own, which no provider renews (docs/specification.md 5.3), ends after ownSessionIdle
+	// without activity and ownSessionMax after it began, the realm's values. Its end moves forward at most once per
+	// ownSessionStep.
+	ownSessionIdle = 30 * 24 * time.Hour
+	ownSessionMax  = 90 * 24 * time.Hour
+	ownSessionStep = time.Hour
 )
 
 // ErrNoSession means the request carries no session that is still valid.
@@ -47,7 +55,9 @@ var ErrNoSession = errors.New("auth: no valid session")
 type Identity struct {
 	SessionID uuid.UUID
 	AccountID uuid.UUID
-	// PlatformAdmin is what the session last heard from Keycloak about the realm role PlatformAdminRole.
+	// PlatformAdmin says whether the account is a platform admin: its address is in the list of the installation
+	// (installation.PlatformAdmins), or the session last heard from Keycloak that it has the realm role
+	// PlatformAdminRole.
 	PlatformAdmin bool
 	// Token is set, and the fields above are empty, when a bot's token authenticated the request.
 	Token *Token
@@ -118,6 +128,7 @@ type Jobs interface {
 
 type Manager struct {
 	*Store
+	admins     installation.PlatformAdmins
 	pool       *pgxpool.Pool
 	idp        IdentityProvider
 	box        *secret.Box
@@ -141,14 +152,35 @@ func NewManager(pool *pgxpool.Pool, idp IdentityProvider, box *secret.Box, publi
 	}
 }
 
+// WithPlatformAdmins sets the addresses of the platform admins (docs/specification.md 5.3) and returns m.
+func (m *Manager) WithPlatformAdmins(admins installation.PlatformAdmins) *Manager {
+	m.admins = admins
+	return m
+}
+
+// Lookup returns the identity behind the session cookie without renewing anything.
+func (m *Manager) Lookup(ctx context.Context, r *http.Request) (Identity, error) {
+	row, _, err := m.find(ctx, r)
+	if err != nil {
+		return Identity{}, err
+	}
+	return Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin || m.admins.Includes(row.Email)}, nil
+}
+
 // Authenticate returns the identity behind the session cookie. When the token of the session has run
-// out, it is renewed at Keycloak first; that is also the moment the session ends if Keycloak says so.
+// out, it is renewed at Keycloak first; that is also the moment the session ends if Keycloak says so. A session of
+// Nacho's own is never renewed: its end without activity moves forward instead.
 func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, error) {
 	row, hash, err := m.find(ctx, r)
 	if err != nil {
 		return Identity{}, err
 	}
-	identity := Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin}
+	listed := m.admins.Includes(row.Email)
+	identity := Identity{SessionID: row.ID, AccountID: row.AccountID, PlatformAdmin: row.PlatformAdmin || listed}
+	if ownSession(row.RefreshToken) {
+		m.extend(ctx, row)
+		return identity, nil
+	}
 	if m.now().Before(row.TokenExpiresAt) {
 		return identity, nil
 	}
@@ -161,8 +193,36 @@ func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, 
 		return Identity{}, err
 	}
 	// The renewal may have brought news about the role; the request already goes by it.
-	identity.PlatformAdmin = renewed.(bool)
+	identity.PlatformAdmin = renewed.(bool) || listed
 	return identity, nil
+}
+
+// ownSession reports whether a session is Nacho's own: no provider renews it, so it keeps no refresh token
+// (docs/specification.md 5.3).
+func ownSession(refreshToken []byte) bool {
+	return len(refreshToken) == 0
+}
+
+// ownSessionEnd returns when a session of Nacho's own that began at start ends if it is used at now.
+func ownSessionEnd(start, now time.Time) time.Time {
+	idle, latest := now.Add(ownSessionIdle), start.Add(ownSessionMax)
+	if idle.Before(latest) {
+		return idle
+	}
+	return latest
+}
+
+// extend moves the end of a session of Nacho's own forward, at most once per ownSessionStep. A failed write only costs
+// the extension: the request goes on, and the next one tries again.
+func (m *Manager) extend(ctx context.Context, row dbgen.GetSessionByTokenHashRow) {
+	end := ownSessionEnd(row.CreatedAt, m.now())
+	if end.Sub(row.ExpiresAt) < ownSessionStep {
+		return
+	}
+	err := m.queries.ExtendOwnSession(ctx, dbgen.ExtendOwnSessionParams{ID: row.ID, ExpiresAt: end})
+	if err != nil {
+		slog.WarnContext(ctx, "extend session", "sessionId", row.ID, "error", err)
+	}
 }
 
 // refresh renews the token of a session and returns whether the session belongs to a platform admin
@@ -235,8 +295,13 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("store renewed session: %w", err)
 	}
-	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified.
+	// The copy of the e-mail address follows Keycloak, but only an address Keycloak has verified. Another account
+	// whose copy still carries it gives it up first: an address belongs to one account.
 	if tokens.Email != "" && tokens.EmailVerified && tokens.Email != row.Email {
+		err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
+		if err != nil {
+			return false, fmt.Errorf("release e-mail address: %w", err)
+		}
 		err = queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: row.AccountID, Email: tokens.Email})
 		if err != nil {
 			return false, fmt.Errorf("store e-mail address: %w", err)
@@ -272,6 +337,11 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	queries := m.queries.WithTx(tx)
+	// Keycloak has confirmed the address for this person: an account whose copy still carries it gives it up.
+	err = queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: tokens.Email, KeycloakID: tokens.Subject})
+	if err != nil {
+		return "", fmt.Errorf("release e-mail address: %w", err)
+	}
 	// UpsertAccount returns the id of the account that existed already, if one did, and none for an
 	// account that is being deleted.
 	accountID, err = queries.UpsertAccount(ctx, dbgen.UpsertAccountParams{
@@ -387,8 +457,11 @@ func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 	if own < 0 {
 		return nil
 	}
-	if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken}, nil); err != nil {
-		return fmt.Errorf("queue sign-out at identity provider: %w", err)
+	// A session of Nacho's own has no sign-in at a provider to end.
+	if !ownSession(ended[own].RefreshToken) {
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken}, nil); err != nil {
+			return fmt.Errorf("queue sign-out at identity provider: %w", err)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("end session: %w", err)

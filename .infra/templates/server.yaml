@@ -195,6 +195,11 @@ spec:
             - name: NACHO_SPACE_CREATION
               value: {{ $.Values.spaces.creation | quote }}
             {{- end }}
+            {{- if and (eq $role "api") $.Values.platformAdmins }}
+            # The addresses of the platform admins (docs/specification.md 5.3); api decides with every request.
+            - name: NACHO_PLATFORM_ADMINS
+              value: {{ join "," $.Values.platformAdmins | quote }}
+            {{- end }}
             {{- if and (eq $role "api") $.Values.appName }}
             # The name under which browsers install the app; api writes it into the manifest.
             - name: NACHO_APP_NAME

@@ -38,7 +38,11 @@ func (m *Mailbox) Address(ctx context.Context, accountID uuid.UUID, keycloakID, 
 		return "", false, nil
 	}
 	if user.Email != stored {
-		err := m.queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: accountID, Email: user.Email})
+		err := m.queries.ReleaseEmailOfOthers(ctx, dbgen.ReleaseEmailOfOthersParams{Email: user.Email, KeycloakID: keycloakID})
+		if err != nil {
+			return "", false, fmt.Errorf("release e-mail address: %w", err)
+		}
+		err = m.queries.UpdateAccountEmail(ctx, dbgen.UpdateAccountEmailParams{ID: accountID, Email: user.Email})
 		if err != nil {
 			return "", false, fmt.Errorf("store e-mail address: %w", err)
 		}

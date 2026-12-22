@@ -253,6 +253,30 @@ func (q *Queries) MarkAccountDeleted(ctx context.Context, id uuid.UUID) (string,
 	return keycloak_id, err
 }
 
+const releaseEmailOfOthers = `-- name: ReleaseEmailOfOthers :exec
+update accounts
+set email      = '',
+    version    = version + 1,
+    updated_at = now()
+where lower(email) = lower($1::text collate "pg_c_utf8")
+  and email <> ''
+  and deleted_at is null
+  and keycloak_id <> $2
+`
+
+type ReleaseEmailOfOthersParams struct {
+	Email      string
+	KeycloakID string
+}
+
+// Keycloak has confirmed the address for the person behind keycloak_id: another account whose copy still carries it,
+// one whose person changed the address at Keycloak or was deleted there, gives it up and carries none until Keycloak
+// tells it its own (specification 5.3). Only while Keycloak runs.
+func (q *Queries) ReleaseEmailOfOthers(ctx context.Context, arg ReleaseEmailOfOthersParams) error {
+	_, err := q.db.Exec(ctx, releaseEmailOfOthers, arg.Email, arg.KeycloakID)
+	return err
+}
+
 const updateAccountEmail = `-- name: UpdateAccountEmail :exec
 update accounts
 set email      = $1,
@@ -267,6 +291,8 @@ type UpdateAccountEmailParams struct {
 	ID    uuid.UUID
 }
 
+// The copy of the address follows Keycloak. Before, ReleaseEmailOfOthers takes it from another account whose copy
+// still carries it: an address belongs to one account (accounts_email_key).
 func (q *Queries) UpdateAccountEmail(ctx context.Context, arg UpdateAccountEmailParams) error {
 	_, err := q.db.Exec(ctx, updateAccountEmail, arg.Email, arg.ID)
 	return err

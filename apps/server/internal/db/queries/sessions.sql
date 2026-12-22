@@ -5,7 +5,7 @@ values (@id, @token_hash, @account_id, @refresh_token, @token_expires_at, @expir
         @identity_provider, @keycloak_session_id, @platform_admin);
 
 -- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.platform_admin, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = @token_hash
@@ -19,6 +19,16 @@ set refresh_token    = @refresh_token,
     expires_at       = @expires_at,
     platform_admin   = coalesce(sqlc.narg(platform_admin)::boolean, platform_admin)
 where id = @id;
+
+-- name: ExtendOwnSession :exec
+-- A session of Nacho's own, without a refresh token (specification 5.3): its end without activity moves forward, and
+-- token_expires_at with it, so that a pod of the previous release never tries to renew it. Never backwards.
+update sessions
+set expires_at       = @expires_at,
+    token_expires_at = @expires_at
+where id = @id
+  and octet_length(refresh_token) = 0
+  and expires_at < @expires_at;
 
 -- name: PostponeSessionRefresh :exec
 update sessions
@@ -123,10 +133,12 @@ returning session_id, challenge, expires_at;
 -- name: CreateSessionFrom :one
 -- The app's session of its own, on the same sign-in at Keycloak as the session whose code it presented: signing out
 -- there ends both (specification 5.3). Nothing if that session has ended or its account is being deleted.
+-- It keeps the start of the session it copies: a session of Nacho's own ends 90 days after the sign-in, however
+-- often it is copied (specification 5.3).
 insert into sessions as created (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
-                                 identity_provider, keycloak_session_id, platform_admin)
+                                 identity_provider, keycloak_session_id, platform_admin, created_at)
 select @id, @token_hash, origin.account_id, origin.refresh_token, origin.token_expires_at, origin.expires_at,
-       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin
+       origin.identity_provider, origin.keycloak_session_id, origin.platform_admin, origin.created_at
 from sessions origin
 join accounts account on account.id = origin.account_id
 where origin.id = @from_id
@@ -141,4 +153,9 @@ returning created.id;
 
 -- name: DeleteExpiredAppSignInCodes :execrows
 delete from app_sign_in_codes
+where expires_at <= now();
+
+-- name: DeleteExpiredEmailLinks :execrows
+-- The links in emails that nobody used in time (specification 5.3).
+delete from email_links
 where expires_at <= now();

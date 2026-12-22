@@ -1308,6 +1308,17 @@
         "creation"
       ]
     },
+    "platformAdmins": {
+      "description": "Addresses of the platform admins, compared without regard to case (docs/specification.md 5.3)",
+      "type": "array",
+      "items": {
+        "type": "string",
+        "maxLength": 255,
+        "pattern": "^[^\\s@,<>\"]+@[^\\s@,<>\".]+(\\.[^\\s@,<>\".]+)+$"
+      },
+      "uniqueItems": true,
+      "maxItems": 100
+    },
     "appName": {
       "type": "string",
       "maxLength": 40,
@@ -2216,27 +2227,55 @@
     "smtp",
     "secrets"
   ],
-  "if": {
-    "properties": {
-      "ingress": {
+  "allOf": [
+    {
+      "if": {
         "properties": {
-          "enabled": {
-            "const": true
+          "ingress": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "gateway": {
+            "properties": {
+              "enabled": {
+                "const": false,
+                "description": "ingress.enabled and gateway.enabled exclude each other"
+              }
+            }
           }
         }
       }
-    }
-  },
-  "then": {
-    "properties": {
-      "gateway": {
+    },
+    {
+      "if": {
         "properties": {
-          "enabled": {
-            "const": false,
-            "description": "ingress.enabled and gateway.enabled exclude each other"
+          "spaces": {
+            "properties": {
+              "creation": {
+                "const": "platform-admins"
+              }
+            }
           }
         }
+      },
+      "then": {
+        "properties": {
+          "platformAdmins": {
+            "minItems": 1,
+            "description": "spaces.creation=platform-admins with no platform admins would let nobody create a Space"
+          }
+        },
+        "required": [
+          "platformAdmins"
+        ]
       }
     }
-  }
+  ]
 }

@@ -11,22 +11,23 @@ import (
 )
 
 type Account struct {
-	ID            uuid.UUID
-	KeycloakID    string
-	Email         string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Name          string
-	Locale        string
-	Version       int32
-	NotifyBrowser bool
-	NotifyPush    bool
-	NotifyEmail   bool
-	AvatarID      *uuid.UUID
-	DeletedAt     *time.Time
-	EmojiSkinTone string
-	NotifySound   bool
-	ColorScheme   string
+	ID               uuid.UUID
+	KeycloakID       string
+	Email            string
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+	Name             string
+	Locale           string
+	Version          int32
+	NotifyBrowser    bool
+	NotifyPush       bool
+	NotifyEmail      bool
+	AvatarID         *uuid.UUID
+	DeletedAt        *time.Time
+	EmojiSkinTone    string
+	NotifySound      bool
+	ColorScheme      string
+	EmailConfirmedAt time.Time
 }
 
 type AccountAvatar struct {
@@ -34,6 +35,21 @@ type AccountAvatar struct {
 	ID        uuid.UUID
 	MediaType string
 	Data      []byte
+	CreatedAt time.Time
+}
+
+type AccountCredential struct {
+	AccountID      uuid.UUID
+	PasswordHash   string
+	FailedAttempts int32
+	LockedUntil    *time.Time
+	ChangedAt      time.Time
+}
+
+type AccountIdentity struct {
+	AccountID uuid.UUID
+	Provider  string
+	Subject   string
 	CreatedAt time.Time
 }
 
@@ -208,6 +224,17 @@ type CustomEmojiUse struct {
 	SpaceID   uuid.UUID
 	EmojiID   uuid.UUID
 	MessageID uuid.UUID
+}
+
+type EmailLink struct {
+	ID        uuid.UUID
+	TokenHash []byte
+	Purpose   string
+	AccountID *uuid.UUID
+	Email     string
+	Locale    string
+	ExpiresAt time.Time
+	CreatedAt time.Time
 }
 
 type EventDelivery struct {

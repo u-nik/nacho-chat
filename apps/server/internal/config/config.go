@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -712,10 +713,50 @@ func LoadWorker() (Worker, error) {
 	return cfg, r.err()
 }
 
-// installation reads who may register and who may create Spaces (docs/specification.md 3.17).
+// installation reads who may register, who may create Spaces and who the platform admins are
+// (docs/specification.md 3.17, 5.3).
 func (r *reader) installation() installation.Settings {
-	return installation.Settings{Registration: r.registration(), SpaceCreation: r.spaceCreation()}
+	return installation.Settings{
+		Registration:   r.registration(),
+		SpaceCreation:  r.spaceCreation(),
+		PlatformAdmins: r.platformAdmins(),
+	}
 }
+
+// maxPlatformAdmins bounds the list; it is compared with every request.
+const maxPlatformAdmins = 100
+
+// platformAdmins reads the addresses of the platform admins, separated by commas, in lower case
+// (docs/specification.md 5.3). Empty: nobody, except whoever Keycloak gives the realm role while it runs.
+func (r *reader) platformAdmins() installation.PlatformAdmins {
+	const name = "NACHO_PLATFORM_ADMINS"
+	raw := r.optional(name, "")
+	if raw == "" {
+		return nil
+	}
+	entries := strings.Split(raw, ",")
+	if len(entries) > maxPlatformAdmins {
+		r.fail(name, fmt.Sprintf("expected at most %d addresses", maxPlatformAdmins))
+		return nil
+	}
+	var admins installation.PlatformAdmins
+	for i, entry := range entries {
+		address := strings.ToLower(strings.TrimSpace(entry))
+		switch {
+		case !adminAddress.MatchString(address):
+			r.fail(name, fmt.Sprintf("entry %d is not an email address such as person@example.com", i+1))
+		// The chart's schema compares the entries with their case: one that repeats another in another case is the
+		// same address and counts once.
+		case !slices.Contains(admins, address):
+			admins = append(admins, address)
+		}
+	}
+	return admins
+}
+
+// adminAddress is the shape of an entry of platformAdmins, the same pattern as in the chart's values schema
+// (.infra/values.schema.json): one @, nothing around the address, a domain of labels separated by dots.
+var adminAddress = regexp.MustCompile(`^[^\s@,<>"]+@[^\s@,<>".]+(\.[^\s@,<>".]+)+$`)
 
 // registration reads who may register. Keycloak enforces it with the same values from the chart; the
 // application uses them only to stop offering what would fail there.
