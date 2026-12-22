@@ -13,11 +13,14 @@ everything below.
 - `api`, `realtime` and `worker`: the three roles of the server, from one image. `api` also serves the web client.
 - Keycloak with the realm of the installation, applied by keycloak-config-cli.
 - PostgreSQL through CloudNativePG, NATS, object storage (RustFS) and the virus scan (ClamAV).
+- Optionally the media server of audio and video calls with screen sharing (LiveKit, `calls.enabled`), with TURN over
+  TLS on port 443 for browsers behind a firewall that lets only HTTPS through.
 - Backup of database and files with a weekly rehearsed restore, NetworkPolicies, and optionally PodMonitors, alert
   rules and a Grafana dashboard.
 
 Each data store and Keycloak can be switched off and replaced by a service outside the chart: an external
-PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak.
+PostgreSQL, an S3 service, a NATS, a `clamd` or an existing Keycloak. Calls can use a LiveKit that already runs
+(`calls.external`) instead of the chart's.
 
 ## Minimal defaults and the production profile
 
@@ -31,6 +34,7 @@ off.
 Keycloak, two PostgreSQL instances, three NATS nodes, ClamAV, the backup, the limit before sign-in through Traefik and
 the NetworkPolicies. It needs at least four nodes and assumes Traefik; the environment's own values go on top, among
 them the file storage as a distributed setup (`objectStore.replicas`), which is decided at the first installation.
+Neither switches on calls: their media server needs two host names of its own and a load balancer that passes UDP.
 
 ## Prerequisites
 
@@ -38,7 +42,8 @@ A Kubernetes minor version that is still maintained upstream; the chart refuses 
 tests (`kubeVersion` in `Chart.yaml`). The chart creates only the application and its data stores. The minimal defaults
 need an Ingress controller with a default IngressClass and CloudNativePG. Depending on what the values switch on, the
 cluster also provides a Gateway instead, the Barman Cloud plugin of CloudNativePG and cert-manager for the backup,
-Traefik for the limit before sign-in, a network plugin that enforces NetworkPolicies, and the Prometheus operator. SMTP
+Traefik for the limit before sign-in and for TURN of calls, a load balancer that passes UDP for the media of calls, a
+network plugin that enforces NetworkPolicies, and the Prometheus operator. SMTP
 is always external. Before it installs anything, the
 chart checks that the cluster offers the APIs it needs and names what is missing.
 
@@ -83,6 +88,7 @@ environment over the profile is in
 | Addresses | `hosts`, `publicPort` |
 | Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik |
 | Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound` |
+| Calls | `calls`: the chart's media server (`calls.enabled`) or an existing one (`calls.external`) |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |
 | Data stores | `postgres`, `objectStore`, `nats` / `externalNats`, `clamav`, each with its way outside the chart |
 | Keycloak | `keycloak`, bundled or an existing one (`keycloak.enabled=false`) |
@@ -95,8 +101,8 @@ environment over the profile is in
 
 - For every pod: `nodeSelector`, `tolerations`, `priorityClassName`, `podAnnotations`, `podLabels`,
   `imagePullSecrets`, `serviceAccount`; `commonLabels` on every resource.
-- Per component (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`, `backup.store`, `postgres`): the
-  same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
+- Per component (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`, `backup.store`, `postgres`,
+  `calls`): the same pod settings plus `affinity` and `topologySpreadConstraints`, on top of those for every pod.
 - `api`, `realtime`, `worker` and `keycloak` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`,
   `extraVolumeMounts`, `extraContainers` and `extraInitContainers`; `api`, `realtime` and `keycloak`
   `serviceAnnotations`.

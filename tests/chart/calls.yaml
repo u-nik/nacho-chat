@@ -1,0 +1,40 @@
+# Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): the
+# chart's media server of calls as in a cloud, behind a load balancer with a reserved address that passes UDP, with
+# certificates of its own for both host names, pod settings of its own, metrics and alert rules. Whatever contains
+# `example` is a placeholder, 203.0.113.0/24 is an address range for documentation.
+smtp:
+  host: smtp.mail.example
+hosts:
+  calls: calls.chat.example
+  turn: turn.chat.example
+ingress:
+  hostAnnotations:
+    calls: { example.com/ingress: calls }
+  tlsSecrets:
+    calls: calls-tls
+calls:
+  enabled: true
+  maxParticipants: 100
+  resources:
+    requests: { cpu: "2", memory: 1Gi }
+    limits: { memory: 4Gi }
+  media:
+    nodeIP: 203.0.113.10
+    useExternalIP: false
+    service:
+      annotations: { lb.example.com/reserved-address: nacho-media }
+      loadBalancerClass: lb.example.com/network
+      externalTrafficPolicy: Cluster
+  turn:
+    entryPoints: [websecure, websecure-alt]
+    tlsSecret: turn-tls
+  nodeSelector: { node.example.com/pool: media }
+  tolerations:
+    - { key: node.example.com/media, operator: Exists, effect: NoSchedule }
+  priorityClassName: media-critical
+  podAnnotations: { example.com/scrape: "true" }
+  podLabels: { example.com/tier: media }
+observability:
+  podMonitors: true
+  alertRules: true
+  dashboard: true

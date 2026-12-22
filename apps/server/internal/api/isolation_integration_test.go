@@ -61,6 +61,8 @@ type world struct {
 	run      uuid.UUID
 	// emoji is an emoji of the space that the owner added.
 	emoji uuid.UUID
+	// call runs in the main channel, started by the owner.
+	call uuid.UUID
 }
 
 func (a *app) world(t *testing.T) world {
@@ -95,6 +97,7 @@ func (a *app) world(t *testing.T) world {
 	workflow := a.running(t, ada, acme, channel.Id, "Standup", object{"botId": bot.Id})
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
+	call := a.startCall(t, ada, acme, channel.Id)
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -102,7 +105,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id, emoji: emoji.Id,
+		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id,
 	}
 }
 
@@ -213,6 +216,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{section}", "channels",
 		"{workflowId}", w.workflow.Id.String(),
 		"{runId}", w.run.String(),
+		"{callId}", w.call.String(),
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
@@ -271,6 +275,8 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'message ' || t::text from messages t
 			union all select 'reaction ' || t::text from reactions t
 			union all select 'pin ' || t::text from pinned_messages t
+			union all select 'call ' || t::text from calls t
+			union all select 'call participant ' || t::text from call_participants t
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t

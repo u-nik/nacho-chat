@@ -77,6 +77,15 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			need(id)
 		}
 	}
+	calls, err := callsOfMessages(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
+	for _, call := range calls {
+		for _, id := range call.present {
+			need(id)
+		}
+	}
 	rows, err := scope.Queries.ListMemberRefs(ctx, dbgen.ListMemberRefsParams{SpaceID: scope.Space.ID, Ids: memberIDs})
 	if err != nil {
 		return nil, fmt.Errorf("load members of messages: %w", err)
@@ -189,6 +198,11 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			if view.Actions, err = actionsView(shown, members, s.now()); err != nil {
 				return nil, err
 			}
+		}
+		// A deleted entry shows no call either.
+		if call, ok := calls[message.ID]; ok && message.DeletedAt == nil {
+			shown := callView(call, members)
+			view.Call = &shown
 		}
 		shown := []openapi.LinkPreview{}
 		if own := previews[message.ID]; own != nil {
@@ -875,7 +889,8 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if message.DeletedAt != nil {
 			return apierror.NotFound()
 		}
-		if !scope.Member.CanEditMessage(message.AuthorID) {
+		// The entry of a call is written by the server and has no text to edit (docs/specification.md 3.29).
+		if !scope.Member.CanEditMessage(message.AuthorID) || message.Kind == string(openapi.CallEntry) {
 			return apierror.Forbidden()
 		}
 		if conversation.ArchivedAt != nil {

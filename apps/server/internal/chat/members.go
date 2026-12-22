@@ -236,6 +236,10 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
 			return err
 		}
+		// Whoever leaves a conversation leaves its call (docs/specification.md 3.29).
+		if err := s.leaveCalls(ctx, scope.Tx, scope.Queries, spaceID, &conversationID, memberID); err != nil {
+			return err
+		}
 		if err := countMembers(ctx, scope.Queries, &conversation, -1); err != nil {
 			return err
 		}

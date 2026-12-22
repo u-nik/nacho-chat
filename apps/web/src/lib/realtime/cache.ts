@@ -102,6 +102,19 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   }
 }
 
+// Somebody joined or left a call, or it started or ended (3.29). All members of the conversation hear it at the same
+// moment: the reloads are spread out. Whoever is in the call learns the rest from the media server.
+function callChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
+  const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
+  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
+  if (listed || viewed) {
+    spread(() => {
+      reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+    });
+  }
+}
+
 // What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all
 // would ask at once.
 function spread(reload: () => void): void {
@@ -428,6 +441,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "workflows.changed":
       workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, spread);
+      return;
+    case "call.changed":
+      callChanged(queryClient, event.spaceId, event.conversationId);
       return;
   }
 }

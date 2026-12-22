@@ -4376,7 +4376,7 @@ paths:
       tags: [messages]
       summary: Edit one's own message
       description: |
-        Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
+        Only whoever wrote the message, and not the entry of a call (`forbidden`). Afterwards it carries `editedAt`. The same text again is no edit:
         `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
         (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
         (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
@@ -4924,6 +4924,92 @@ paths:
       responses:
         "204":
           description: The message is not pinned.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    post:
+      operationId: startCall
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [conversations]
+      summary: Start a call
+      description: |
+        Every member of the conversation starts an audio and video call there (specification 3.29); whoever is in it
+        joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
+        with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
+        name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
+        archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+        at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
+        `message.created`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - channel_shared
+        - calls_off
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: The call that runs already
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Call"
+        "201":
+          description: The new call
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Call"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/CallId"
+    post:
+      operationId: createCallToken
+      x-token: forbidden
+      security:
+        - session: []
+      x-stability: internal
+      tags: [conversations]
+      summary: Join a call
+      description: |
+        What the browser joins the media server with: its address and a token for the room of this call alone, valid
+        for two minutes, with microphone, camera and screen. Only for active members of the conversation (`forbidden`
+        for others); not for an ended call (`call_ended`), nor for a full one (`call_full`: as many people as the
+        installation allows at once), nor in an archived conversation (`conversation_archived`). Every join asks anew. The media
+        server reports who joins and leaves; the conversation hears `call.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - call_ended
+        - call_full
+        - calls_off
+        - rate_limited
+        - internal
+      responses:
+        "200":
+          description: Address and token for the media server
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CallToken"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}:
@@ -6228,6 +6314,13 @@ components:
       schema:
         type: string
         format: uuid
+    CallId:
+      name: callId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     ConversationId:
       name: conversationId
       in: path
@@ -6768,6 +6861,13 @@ components:
           format: uuid
           nullable: true
           description: For a reply, the message that starts its thread, whose read state then applies.
+        callId:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            For the entry of a call that still runs, the call: the notification offers to join it. `null` otherwise.
+            Missing in the answers of a pod of an earlier release.
         createdAt:
           type: string
           format: date-time
@@ -10434,12 +10534,66 @@ components:
           description: |
             The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
             the answers of a pod of an earlier release.
+        call:
+          allOf:
+            - $ref: "#/components/schemas/Call"
+          nullable: true
+          description: |
+            The call that runs in the conversation, for its members; `null` without one and for whoever does not belong
+            to the conversation. Missing in the answers of a pod of an earlier release.
         createdAt:
           type: string
           format: date-time
           description: |
             When the conversation was created; for the copy of a shared channel, when this Space accepted the
             invitation. Clients show it with `createdBy` at the start of a channel.
+    Call:
+      type: object
+      description: |
+        An audio and video call in a conversation (specification 3.29). It runs from its start until the last person
+        has left; the media server carries what is said and shown, and nothing of it is stored.
+      required: [id, conversationId, messageId, startedAt, endedAt, people, present]
+      properties:
+        id:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+          description: The entry of the call in the history.
+        startedAt:
+          type: string
+          format: date-time
+        endedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the last person left; `null` while the call runs.
+        people:
+          type: integer
+          description: How many people took part so far, each counted once.
+        present:
+          type: array
+          description: Who is in the call now, in the order they joined; empty once it ended.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+    CallToken:
+      type: object
+      description: What a browser joins a call with at the media server.
+      required: [url, token, expiresAt]
+      properties:
+        url:
+          type: string
+          description: The address of the media server, `wss://`.
+        token:
+          type: string
+          description: Lets the member join the room of this call alone, as themselves, until `expiresAt`.
+        expiresAt:
+          type: string
+          format: date-time
     ConversationShare:
       type: object
       description: |
@@ -10894,8 +11048,13 @@ components:
           format: int64
     MessageKind:
       type: string
-      enum: [text, action]
-      description: "`action` is a message in the form of `/me`: the text stands as an action after the name."
+      enum: [text, action, call]
+      x-enum-varnames: [Text, Action, CallEntry]
+      description: |
+        `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+        a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+        who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+        text.
     Reaction:
       type: object
       required: [emoji, count]
@@ -11084,6 +11243,14 @@ components:
             The buttons the message carries, with who may choose and the outcome; `null` for a message without
             buttons and for a deleted one. The same for every reader: the events carry it unchanged. Missing in the
             answers and events of a pod of an earlier release; a client that does not know the field shows the text.
+        call:
+          allOf:
+            - $ref: "#/components/schemas/Call"
+          nullable: true
+          description: |
+            For a message of the kind `call`, the call it stands for: while it runs, who is in it; once it ended, how
+            long it took and how many people took part. `null` for every other message. Missing in the answers and
+            events of a pod of an earlier release.
     MessageActions:
       type: object
       description: |
@@ -12441,6 +12608,26 @@ components:
           type: string
           format: uuid
         conversationId:
+          type: string
+          format: uuid
+    CallChangedEvent:
+      type: object
+      description: |
+        Somebody joined or left the call of a conversation, or it started or ended; the client reloads the
+        conversation (`Conversation.call`). Goes to the members of the conversation. The end changes the entry of the
+        call in the history as well (`message.updated`).
+      required: [type, spaceId, conversationId, callId]
+      properties:
+        type:
+          type: string
+          enum: [call.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        callId:
           type: string
           format: uuid
     ConversationsChangedEvent:

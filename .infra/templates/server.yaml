@@ -264,6 +264,23 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- if and (ne $role "realtime") (include "nacho.calls" $) }}
+            # Calls (docs/specification.md 5.15): api hands browsers a token for the media server and takes what it
+            # reports on the internal port, worker compares the calls with its rooms; both sign with the key pair
+            # they share with it.
+            - name: NACHO_CALLS_PUBLIC_URL
+              value: {{ include "nacho.callsPublicURL" $ | quote }}
+            - name: NACHO_CALLS_API_URL
+              value: {{ include "nacho.callsAPIURL" $ | quote }}
+            - name: NACHO_CALLS_API_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "calls" | quote }}, key: apiKey }
+            - name: NACHO_CALLS_API_SECRET
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "calls" | quote }}, key: apiSecret }
+            - name: NACHO_CALLS_MAX_PARTICIPANTS
+              value: {{ $.Values.calls.maxParticipants | quote }}
+            {{- end }}
             {{- if and (eq $role "api") (ne (int $.Values.api.rateLimitFactor) 1) }}
             # More headroom for frequent actions than in production, for example for browser tests
             # (docs/specification.md 5.7).
@@ -386,8 +403,9 @@ spec:
       port: 8080
       targetPort: http
     {{- if eq $role "api" }}
-    # For Keycloak, which reports the end of a session here (templates/keycloak-realm.yaml). The Ingress
-    # only forwards to the port http.
+    # For Keycloak, which reports the end of a session here (templates/keycloak-realm.yaml), and the media server
+    # of calls, which reports who joins and leaves (templates/calls.yaml). The Ingress only forwards to the port
+    # http.
     - name: internal
       port: 9090
       targetPort: internal
