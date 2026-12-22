@@ -53,6 +53,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"connect an application, the space is open", authz.ConnectApps, everything, true, true, true, false},
 		// Closed is closed for everybody: the provider of the application would read along.
 		{"connect an application, the space is closed", authz.ConnectApps, open, false, false, false, false},
+		{"open the space to applications", authz.OpenToApps, everything, true, false, false, false},
 		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {

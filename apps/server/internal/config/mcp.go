@@ -40,8 +40,8 @@ var mcpClientID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$`)
 // mcpHost is a host as the page that asks shows it: no address in brackets.
 var mcpHost = regexp.MustCompile(`^[A-Za-z0-9.-]+$`)
 
-// mcp reads the connected applications. Until all of it is there (docs/specification.md 3.30, phase 3) they are off
-// unless the installation says otherwise.
+// mcp reads the connected applications. The chart switches them on by default (docs/specification.md 3.30, 7.1); without
+// a word from it they are off.
 func (r *reader) mcp() MCP {
 	const enabledName, applicationsName = "NACHO_MCP_ENABLED", "NACHO_MCP_APPLICATIONS"
 	var cfg MCP

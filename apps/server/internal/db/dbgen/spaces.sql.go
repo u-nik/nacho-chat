@@ -431,13 +431,14 @@ set name                        = coalesce($1, name),
     members_may_manage_bots     = coalesce($7, members_may_manage_bots),
     members_may_manage_groups   = coalesce($8, members_may_manage_groups),
     members_may_add_emoji       = coalesce($9, members_may_add_emoji),
-    invitation_links_enabled    = coalesce($10, invitation_links_enabled),
-    link_previews               = coalesce($11, link_previews),
-    search_language             = coalesce($12, search_language),
+    members_may_connect_apps    = coalesce($10, members_may_connect_apps),
+    invitation_links_enabled    = coalesce($11, invitation_links_enabled),
+    link_previews               = coalesce($12, link_previews),
+    search_language             = coalesce($13, search_language),
     version                     = version + 1,
     updated_at                  = now()
-where id = $13
-  and version = $14
+where id = $14
+  and version = $15
 returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps
 `
 
@@ -451,6 +452,7 @@ type UpdateSpaceParams struct {
 	MembersMayManageBots     *bool
 	MembersMayManageGroups   *bool
 	MembersMayAddEmoji       *bool
+	MembersMayConnectApps    *bool
 	InvitationLinksEnabled   *bool
 	LinkPreviews             *bool
 	SearchLanguage           *string
@@ -470,6 +472,7 @@ func (q *Queries) UpdateSpace(ctx context.Context, arg UpdateSpaceParams) (Space
 		arg.MembersMayManageBots,
 		arg.MembersMayManageGroups,
 		arg.MembersMayAddEmoji,
+		arg.MembersMayConnectApps,
 		arg.InvitationLinksEnabled,
 		arg.LinkPreviews,
 		arg.SearchLanguage,

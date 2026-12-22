@@ -90,6 +90,9 @@ const (
 	// ConnectApps lets an application act in the space as the member (docs/specification.md 3.30). The provider of the
 	// application reads what it fetches, so the space decides it for everybody, whoever manages it included.
 	ConnectApps
+	// OpenToApps opens the space to connected applications or closes it (docs/specification.md 3.30). What everybody
+	// writes then goes to providers that members choose, and the space answers for it: owners only.
+	OpenToApps
 )
 
 func (m Member) manages() bool {
@@ -101,7 +104,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

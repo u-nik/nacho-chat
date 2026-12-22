@@ -79,3 +79,11 @@ export function missing(
 ): { spaces: boolean; password: boolean } {
   return { spaces: chosen.length === 0, password: confirmation === "password" && password === "" };
 }
+
+// The connected applications without one that just ended.
+export function removeConnection(
+  list: components["schemas"]["ConnectedApplicationList"] | undefined,
+  id: string,
+): components["schemas"]["ConnectedApplicationList"] | undefined {
+  return list === undefined ? undefined : { ...list, items: list.items.filter((application) => application.id !== id) };
+}

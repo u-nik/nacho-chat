@@ -380,6 +380,13 @@ tasks:
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
         | grep -c -F -e 'value: "example.com,example.org"')" = 2
+      # Connected applications are on by default, in api alone, and mcp.enabled=false leaves nothing of them (3.30).
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        | grep -c -F -e 'name: NACHO_MCP_ENABLED')" = 1
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set mcp.enabled=false | grep -c -F -e 'NACHO_MCP')" = 0
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example

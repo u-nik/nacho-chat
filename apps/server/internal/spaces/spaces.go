@@ -202,8 +202,11 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 	return view, err
 }
 
-// searchLanguageSetting is the name of the setting in the spelling of the API.
-const searchLanguageSetting = "settings.searchLanguage"
+// The settings whose change means more than the setting itself, in the spelling of the API.
+const (
+	searchLanguageSetting = "settings.searchLanguage"
+	connectAppsSetting    = "settings.membersMayConnectApps"
+)
 
 // changedFields names what an update would change, in the spelling of the API.
 func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
@@ -229,6 +232,7 @@ func changedFields(space dbgen.Space, update dbgen.UpdateSpaceParams) []string {
 		{"settings.membersMayManageBots", update.MembersMayManageBots, space.MembersMayManageBots},
 		{"settings.membersMayManageGroups", update.MembersMayManageGroups, space.MembersMayManageGroups},
 		{"settings.membersMayAddEmoji", update.MembersMayAddEmoji, space.MembersMayAddEmoji},
+		{connectAppsSetting, update.MembersMayConnectApps, space.MembersMayConnectApps},
 		{"settings.invitationLinksEnabled", update.InvitationLinksEnabled, space.InvitationLinksEnabled},
 		{"settings.linkPreviews", update.LinkPreviews, space.LinkPreviews},
 	} {
@@ -259,6 +263,7 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		update.MembersMayManageBots = body.Settings.MembersMayManageBots
 		update.MembersMayManageGroups = body.Settings.MembersMayManageGroups
 		update.MembersMayAddEmoji = body.Settings.MembersMayAddEmoji
+		update.MembersMayConnectApps = body.Settings.MembersMayConnectApps
 		update.InvitationLinksEnabled = body.Settings.InvitationLinksEnabled
 		update.LinkPreviews = body.Settings.LinkPreviews
 		if language := body.Settings.SearchLanguage; language != nil {
@@ -292,6 +297,10 @@ func (s *Service) Update(ctx context.Context, actor Actor, spaceID uuid.UUID, if
 		if len(changed) == 0 {
 			view = scopeView(scope)
 			return nil
+		}
+		// Whoever changes settings does not decide this one along with them.
+		if slices.Contains(changed, connectAppsSetting) && !scope.Member.Can(authz.OpenToApps, scope.Settings()) {
+			return apierror.Forbidden()
 		}
 		// The version is part of the condition again, as the second line behind the lock.
 		space, err := scope.Queries.UpdateSpace(ctx, update)

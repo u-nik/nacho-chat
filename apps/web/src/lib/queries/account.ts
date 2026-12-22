@@ -12,6 +12,14 @@ export const accountQueries = {
   deletion: () => queryOptions({ ...$api.queryOptions("get", "/api/v1/account/deletion"), staleTime: 0, gcTime: 0 }),
   // The sign-in of the account where Nacho signs people in itself (docs/specification.md 5.3).
   security: () => queryOptions($api.queryOptions("get", "/api/v1/account/security")),
+  // The applications the person connected (docs/specification.md 3.30). They change without this page and without an
+  // event: whoever has just connected one comes back to this tab from the page that asked, so that it loads again then.
+  connectedApplications: () =>
+    queryOptions({
+      ...$api.queryOptions("get", "/api/v1/account/connected-applications"),
+      staleTime: 0,
+      refetchOnWindowFocus: true,
+    }),
   // What an application asks for on the page that connects it. Which Spaces are open to it and how the person confirms
   // may have changed since: every opening asks again.
   applicationRequest: (request: string) =>

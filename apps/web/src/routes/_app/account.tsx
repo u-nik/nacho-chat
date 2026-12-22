@@ -3,6 +3,7 @@ import { useEffect } from "react";
 import { toast } from "sonner";
 import { AccountDeletion } from "@/components/account/account-deletion";
 import { AppearanceSection } from "@/components/account/appearance-section";
+import { ConnectedApplications } from "@/components/account/connected-applications";
 import { ProfileForm } from "@/components/account/profile-form";
 import { ProfilePicture } from "@/components/account/profile-picture";
 import { SignInSecurity } from "@/components/account/sign-in-security";
@@ -70,6 +71,15 @@ function Profile() {
       >
         <SignInSecurity />
       </Section>
+      {publicConfig.connectedApplications && (
+        <Section
+          title={messages.profile.applications.title}
+          description={messages.profile.applications.text}
+          testId="connected-applications"
+        >
+          <ConnectedApplications />
+        </Section>
+      )}
       <Section title={messages.profile.export.title} description={messages.profile.export.text} testId="account-export">
         <ExportButton
           target={{ kind: "account" }}

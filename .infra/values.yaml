@@ -451,10 +451,10 @@ outbound:
   proxy: ""
 
 # Connected applications (docs/specification.md 3.30): people let an application they use, such as an AI assistant, act
-# in Nacho as them, over the Model Context Protocol at <publicUrl>/mcp. Off until all of it is there; then on by
-# default. Even where it is on, each Space decides whether its members may.
+# in Nacho as them, over the Model Context Protocol at <publicUrl>/mcp. Even where it is on, a Space stays closed to
+# applications until one of its owners opens it. How people connect one: docs/operations.md, Connected applications.
 mcp:
-  enabled: false
+  enabled: true
   # An application introduces itself with the address of a document about itself, which api reads (outbound above
   # applies). Applications without one, and every one where api has no way out, are named here instead:
   #   - clientId: intranet-assistant        # letters, digits, dots, underscores and hyphens

@@ -1,8 +1,17 @@
 import { createHash, randomBytes } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Page } from "@playwright/test";
-import { createSpace, signUp } from "./support/app.ts";
+import { type APIResponse, type Page, request as playwrightRequest } from "@playwright/test";
+import {
+  addMember,
+  confirmAlert,
+  createSpace,
+  memberRow,
+  openProfile,
+  openView,
+  roleOption,
+  signUp,
+} from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { expectSignInPage, newPerson, signIn } from "./support/sign-in.ts";
 
@@ -62,6 +71,56 @@ class Application {
       ...changed,
     })}`;
   }
+
+  /** Exchanges the code of the last answer for the token that opens /mcp. */
+  async exchange(origin: string): Promise<string> {
+    const client = await playwrightRequest.newContext({ baseURL: origin });
+    const response = await client.post("/auth/token", {
+      form: {
+        grant_type: "authorization_code",
+        client_id: APPLICATION,
+        code: this.answers.at(-1)?.get("code") ?? "",
+        code_verifier: this.verifier,
+        redirect_uri: this.back,
+        resource: `${origin}/mcp`,
+      },
+    });
+    expect(response.status()).toBe(200);
+    const { access_token: token } = (await response.json()) as { access_token: string };
+    await client.dispose();
+    return token;
+  }
+}
+
+/** Calls a tool as an application does: without a cookie, with nothing but the token. */
+async function callTool(origin: string, token: string, name: string): Promise<{ status: number; answer: unknown }> {
+  const client = await playwrightRequest.newContext({ baseURL: origin });
+  const response: APIResponse = await client.post("/mcp", {
+    headers: {
+      Accept: "application/json, text/event-stream",
+      Authorization: `Bearer ${token}`,
+      "MCP-Protocol-Version": "2025-11-25",
+    },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } },
+  });
+  const status = response.status();
+  const body = (await response.json()) as { result?: { structuredContent?: unknown } };
+  await client.dispose();
+  return { status, answer: body.result?.structuredContent };
+}
+
+/** Opens the space the page is in to applications, as its owner does in the settings. */
+async function openToApplications(page: Page): Promise<void> {
+  await openView(page, "settings");
+  const open = page.getByTestId("setting-membersMayConnectApps");
+  await expect(open).toHaveAttribute("aria-checked", "false");
+  await open.click();
+  // The version tells when it is saved: with two Spaces in a row, two messages say so at once.
+  const form = page.getByTestId("space-settings-form");
+  const before = (await form.getAttribute("data-etag")) ?? "";
+  await page.getByTestId("settings-save").click();
+  await expect(form).not.toHaveAttribute("data-etag", before);
+  await expect(open).toHaveAttribute("aria-checked", "true");
 }
 
 const applicationTest = test.extend<{ application: Application }>({
@@ -134,3 +193,145 @@ applicationTest(
     expect(application.answers).toEqual([]);
   },
 );
+
+applicationTest(
+  "after a no from the server the page still has what was chosen, and an address cannot choose for the person",
+  async ({ page, application, baseURL }) => {
+    const origin = baseURL ?? "";
+    await signUp(page, newPerson());
+    const chosen = await createSpace(page);
+    await openToApplications(page);
+    const other = await createSpace(page);
+    await openToApplications(page);
+    await page.goto(application.asks(origin));
+    const write = page.getByTestId("connect-application-write");
+    await expect(write).toHaveAttribute("data-state", "unchecked");
+
+    // A link to the page with the right to write switched on: it does not count.
+    const again = new URL(page.url());
+    again.searchParams.set("problem", "limit");
+    const link = new URL(again);
+    link.searchParams.set("write", "true");
+    await page.goto(link.href);
+    await expect(page.getByTestId("connect-application-problem")).toHaveAttribute("data-code", "limit");
+    await expect(write).toHaveAttribute("data-state", "unchecked");
+    await expect(space(page, chosen.name).getByRole("checkbox")).not.toBeChecked();
+
+    // The server leads back here after a decision it does not take. Fifty connections would be a long way to that, so
+    // the test answers in its place.
+    await page.route("**/auth/authorize/confirm", (route) =>
+      route.fulfill({ status: 303, headers: { Location: again.href } }),
+    );
+    await space(page, chosen.name).getByRole("checkbox").click();
+    await write.click();
+    await page.getByTestId("connect-application-allow").click();
+    await expect(page).toHaveURL(again.href);
+    await expect(page.getByTestId("connect-application-problem")).toHaveAttribute("data-code", "limit");
+    await expect(write).toHaveAttribute("data-state", "checked");
+    await expect(space(page, chosen.name).getByRole("checkbox")).toBeChecked();
+    await expect(space(page, other.name).getByRole("checkbox")).not.toBeChecked();
+
+    // Neither is it lost by way of another sign-in, which comes back without the reason.
+    again.searchParams.delete("problem");
+    await page.goto(again.href);
+    await expect(write).toHaveAttribute("data-state", "checked");
+    await expect(space(page, chosen.name).getByRole("checkbox")).toBeChecked();
+    expect(application.answers).toEqual([]);
+  },
+);
+
+applicationTest(
+  "an application reaches the space it was allowed in, shows in the profile, and is out once it is disconnected",
+  async ({ page, application, baseURL }) => {
+    const origin = baseURL ?? "";
+    await signUp(page, newPerson());
+    const chosen = await createSpace(page);
+    await openToApplications(page);
+    const other = await createSpace(page);
+    await openToApplications(page);
+
+    // The profile names the address to enter in the application, before there is any.
+    await openProfile(page);
+    await expect(page.getByTestId("applications-endpoint")).toHaveValue(`${origin}/mcp`);
+    await expect(page.getByTestId("connected-applications-empty")).toBeVisible();
+
+    // The application opens Nacho in a tab of its own; the profile stays open in this one.
+    const asked = await page.context().newPage();
+    await asked.goto(application.asks(origin));
+    await space(asked, chosen.name).getByRole("checkbox").click();
+    await expect(space(asked, other.name).getByRole("checkbox")).not.toBeChecked();
+    // Nobody asks for the password: the sign-in is only minutes old.
+    await expect(asked.getByTestId("connect-application-password")).toHaveCount(0);
+    await asked.getByTestId("connect-application-allow").click();
+    await expect(asked).toHaveTitle("Test assistant");
+    const token = await application.exchange(origin);
+    await asked.close();
+
+    // It sees the one space, although the person is in two that are open.
+    const reached = await callTool(origin, token, "list_spaces");
+    expect(reached.status).toBe(200);
+    expect(reached.answer).toMatchObject({ spaces: [{ name: chosen.name }] });
+
+    // Back in the tab with the profile, the application is there. A browser without a window tells no tab that it is
+    // looked at again, so the test says it.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    const row = page.getByTestId("connected-application");
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText("Test assistant");
+    await expect(row).toHaveAttribute("data-write", "false");
+    await expect(row).toHaveAttribute("data-used", "true");
+    await expect(row.getByTestId("connected-application-space")).toHaveText([new RegExp(chosen.name)]);
+    await expect(row.getByTestId("connected-application-space")).toHaveAttribute("data-access", "open");
+
+    await row.getByTestId("connected-application-disconnect").click();
+    await confirmAlert(page);
+    await expect(page.getByTestId("toast-application-disconnected")).toBeVisible();
+    await expect(page.getByTestId("connected-applications-empty")).toBeVisible();
+    expect((await callTool(origin, token, "list_spaces")).status).toBe(401);
+  },
+);
+
+applicationTest(
+  "a new password ends the connected applications, and the profile no longer shows them",
+  async ({ page, application, baseURL }) => {
+    const origin = baseURL ?? "";
+    const person = newPerson();
+    await signUp(page, person);
+    await createSpace(page);
+    await openToApplications(page);
+    await page.goto(application.asks(origin));
+    await page.getByTestId("connect-application-allow").click();
+    await expect(page).toHaveTitle("Test assistant");
+    const token = await application.exchange(origin);
+
+    await page.goto("/");
+    await openProfile(page);
+    await expect(page.getByTestId("connected-application")).toHaveCount(1);
+    await page.getByTestId("password-change").click();
+    await page.getByTestId("password-change-current").fill(person.password);
+    await page.getByTestId("password-change-new").fill(`${person.password}-new`);
+    await page.getByTestId("password-change-submit").click();
+    await expect(page.getByTestId("toast-password-changed")).toBeVisible();
+    await expect(page.getByTestId("connected-applications-empty")).toBeVisible();
+    expect((await callTool(origin, token, "list_spaces")).status).toBe(401);
+  },
+);
+
+test("only an owner opens a space to applications: an admin sees the switch locked", async ({ page, newSession }) => {
+  const ben = newPerson();
+  await signUp(page, newPerson());
+  const main = await createSpace(page);
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await addMember(page, bensPage, main);
+  await openView(page, "members");
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "admin").click();
+  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+
+  await bensPage.reload();
+  await openView(bensPage, "settings");
+  await expect(bensPage.getByTestId("setting-membersMayConnectApps")).toBeDisabled();
+  await expect(bensPage.getByTestId("setting-membersMayConnectApps-lock")).toHaveAttribute("data-lock", "owner");
+  await expect(bensPage.getByTestId("setting-membersMayInvite")).toBeEnabled();
+});

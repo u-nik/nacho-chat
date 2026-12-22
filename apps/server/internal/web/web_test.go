@@ -100,7 +100,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false,"connectedApplications":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -369,7 +369,7 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	}
 	calls := &url.URL{Scheme: "https", Host: "calls.nacho.example"}
 	site, err = NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "https://files.nacho.example",
-		installation.Registration{}, "", Features{Calls: calls}, nil)
+		installation.Registration{}, "", Features{Calls: calls, ConnectedApplications: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -381,8 +381,8 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, want) {
 		t.Errorf("with calls: policy %q lacks %q", policy, want)
 	}
-	if body := response.Body.String(); !strings.Contains(body, `"calls":true}`) {
-		t.Errorf("with calls: public configuration %s", body)
+	if body := response.Body.String(); !strings.Contains(body, `"calls":true,"connectedApplications":true}`) {
+		t.Errorf("with calls and connected applications: public configuration %s", body)
 	}
 	// The pages that take a link from an email reach the media server as little as the object store.
 	for _, page := range linkPages {

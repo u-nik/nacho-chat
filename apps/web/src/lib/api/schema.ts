@@ -429,6 +429,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/connected-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The applications the person connected
+         * @description For the settings of the account (specification 3.30): every connection that has not ended, the newest first, at
+         *     most 50, with the address to enter in an application. No secret. `not_found` where the installation has no
+         *     connected applications.
+         */
+        get: operations["listConnectedApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/connected-applications/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an application
+         * @description Ends the connection (specification 3.30): from the next request on, the application gets nothing any more. The
+         *     audit log of every Space it reached says so. `not_found` for a connection that is not the account's or has ended
+         *     already, and where the installation has no connected applications.
+         */
+        delete: operations["deleteConnectedApplication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/recovery-codes": {
         parameters: {
             query?: never;
@@ -488,8 +532,8 @@ export interface paths {
         /**
          * Export of what is stored about the account
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-         *     sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
-         *     with the account, and for each Space in which the
+         *     sessions, the connected applications and the Web Push registrations without tokens and addresses, the settings
+         *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -3978,6 +4022,7 @@ export interface components {
              */
             host: string | null;
         };
+        /** @description A Space of the person, and whether an application may act there as them at the moment. */
         ApplicationRequestSpace: {
             /** Format: uuid */
             id: string;
@@ -3992,6 +4037,47 @@ export interface components {
              * @enum {string}
              */
             access: "open" | "closed" | "guest";
+        };
+        ConnectedApplicationList: {
+            /** @description The address of the installation for applications, which a person enters in the one they connect. */
+            endpoint: string;
+            items: components["schemas"]["ConnectedApplication"][];
+        };
+        /** @description An application that acts in Nacho as the person who allowed it (specification 3.30). */
+        ConnectedApplication: {
+            /**
+             * Format: uuid
+             * @description The connection; connecting an application again makes another one.
+             */
+            id: string;
+            /** @description The name the application gives itself; it proves nothing. */
+            name: string;
+            /** @description As in `RequestingApplication`. */
+            host: string | null;
+            /** @description Whether it may write as well as read. */
+            write: boolean;
+            /**
+             * @description The Spaces the person allowed it in and still belongs to, by name. It reaches those that are `open`; the
+             *     others keep it out for as long as they are not.
+             */
+            spaces: components["schemas"]["ApplicationRequestSpace"][];
+            /** Format: date-time */
+            connectedAt: string;
+            /**
+             * Format: date-time
+             * @description The hour of the last use; `null` until the first.
+             */
+            lastUsedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the connection ends if it is not used any more.
+             */
+            expiresAt: string;
+            /**
+             * @description Whether a use moves `expiresAt` on. `false` once it has reached the longest a connection holds; then it ends
+             *     there in any case.
+             */
+            renews: boolean;
         };
         AccountSecurity: {
             /** Format: date-time */
@@ -4289,6 +4375,14 @@ export interface components {
              *     earlier release; a client then takes it as on.
              */
             membersMayAddEmoji: boolean;
+            /**
+             * @description The Space is open to connected applications (specification 3.30): owners, admins and members may let one act
+             *     in it as them, and its provider then receives what it reads. Off by default; only owners change it. While it
+             *     is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as off. Where the installation has no connected applications
+             *     (`connectedApplications` in the public configuration), the setting has no effect.
+             */
+            membersMayConnectApps: boolean;
             /** @description Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on. */
             guestsMayMentionChannel: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
@@ -4309,6 +4403,8 @@ export interface components {
             membersMayManageBots?: boolean;
             membersMayManageGroups?: boolean;
             membersMayAddEmoji?: boolean;
+            /** @description Only an owner changes it; anybody else gets `forbidden`. */
+            membersMayConnectApps?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
@@ -4375,6 +4471,7 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             signIn?: components["schemas"]["ExportedSignIn"];
             sessions: components["schemas"]["ExportedSession"][];
+            connectedApplications?: components["schemas"]["ExportedConnectedApplication"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
             /** @description What the web client keeps with the account (`putClientSetting`), by key. */
             clientSettings: components["schemas"]["ExportedClientSetting"][];
@@ -4446,6 +4543,33 @@ export interface components {
             provider: string;
             /** Format: date-time */
             since: string;
+        };
+        /**
+         * @description An application the person connected (specification 3.30), without its tokens. `clientId` is how it introduces
+         *     itself, `identityProvider` as in the sessions the provider of the sign-in it was allowed in.
+         */
+        ExportedConnectedApplication: {
+            clientId: string;
+            name: string;
+            host: string | null;
+            scopes: string[];
+            /** @description The Spaces it was allowed in and the person still belongs to, by name. */
+            spaces: components["schemas"]["ExportedSpaceReference"][];
+            identityProvider: string;
+            /** Format: date-time */
+            connectedAt: string;
+            /**
+             * Format: date-time
+             * @description To the hour.
+             */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ExportedSpaceReference: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /**
          * @description A browser that gets Web Push. The address at the push service is a key with which anyone can send
@@ -8877,6 +9001,48 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ApplicationRequest"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConnectedApplications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connected applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedApplicationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConnectedApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
