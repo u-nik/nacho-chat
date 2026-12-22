@@ -194,7 +194,10 @@ func (c *Captcha) Verify(payload string) (signature []byte, expires time.Time, e
 	if err != nil {
 		return nil, time.Time{}, fmt.Errorf("sign captcha parameters: %w", err)
 	}
-	wantBytes, _ := hex.DecodeString(want)
+	wantBytes, err := hex.DecodeString(want)
+	if err != nil {
+		return nil, time.Time{}, fmt.Errorf("decode captcha signature: %w", err)
+	}
 	if !hmac.Equal(signature, wantBytes) {
 		return nil, time.Time{}, ErrCaptcha
 	}

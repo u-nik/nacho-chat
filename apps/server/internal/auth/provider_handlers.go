@@ -43,10 +43,9 @@ const (
 
 // The outcomes the sign-in page explains after a provider (urls.SignInPath, query "linking").
 const (
-	// linkingAccount: the address has an account; a link went there, or the account's password sign-in links.
+	// linkingAccount: the address has an account; its password sign-in links, or a link that went there. The same
+	// whether the account has one-time codes (then no link goes) or not: the answer tells no one which.
 	linkingAccount = "account"
-	// linkingPassword: the address has an account, and only its password sign-in (with its code) links.
-	linkingPassword = "password"
 	// linkingConfirm: a new address; the link sent to it creates the account.
 	linkingConfirm = "confirm"
 )
@@ -211,11 +210,8 @@ func (h *Handlers) providerCallback(w http.ResponseWriter, r *http.Request) {
 	linking := linkingConfirm
 	if result.Existing {
 		http.SetCookie(w, h.providerCookie(PendingIdentityCookie, result.Pending, int(PendingIdentityLifetime.Seconds())))
-		// The same answer whether the email went or the limit kept it back.
+		// The same answer whether the email went, the limit kept it back, or one-time codes leave it out.
 		linking = linkingAccount
-		if result.PasswordOnly {
-			linking = linkingPassword
-		}
 	} else if state.ReturnTo != "/" {
 		// The page of the link leads there for a new account, in this browser.
 		http.SetCookie(w, h.providerCookie(ReturnCookie, SealReturn(h.box, state.ReturnTo, h.now()), int(ReturnLifetime.Seconds())))

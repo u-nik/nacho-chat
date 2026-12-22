@@ -252,8 +252,9 @@ type secondStep struct {
 // SignIn checks address and password (docs/specification.md 5.3). An unknown address, an account without a password, a
 // locked account and a wrong password answer alike with ErrInvalidCredentials, after a hash computed all the same.
 // The attempt counts before the hash is checked (ClaimSignInAttempt), so that attempts at once cannot outrun the
-// lockout; a sign-in that goes through ends the count, one that leads to the one-time code does not, so that the
-// password alone does not reset it for whoever guesses codes.
+// lockout; a sign-in that goes through ends the count. One that leads to the one-time code takes back only its own
+// attempt, with a lockout that attempt set: the password alone does not reset the count for whoever guesses codes, and
+// does not lock out its own code.
 func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
 	email = strings.TrimSpace(email)
@@ -298,6 +299,10 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 	var result SignInResult
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		// The account before its password, as a reset and the settings lock them.
+		if err := queries.ShareAccountForSignIn(ctx, account.ID); err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
 		// A reset since the hash was read has changed it: this sign-in opens no session the reset would not end.
 		current, err := queries.LockCredentials(ctx, account.ID)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.PasswordHash != claimed.PasswordHash) {
@@ -313,6 +318,12 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 			}
 		}
 		if account.HasTotp {
+			// The right password is no failure, and must not lock out the code that follows; the failures before it
+			// stay counted until the code ends them.
+			err := queries.ReleaseSignInAttempt(ctx, dbgen.ReleaseSignInAttemptParams{AccountID: account.ID, Counted: claimed.FailedAttempts})
+			if err != nil {
+				return fmt.Errorf("release sign-in attempt: %w", err)
+			}
 			result.SecondStep, err = b.sealSecondStep(account.ID, current.ChangedAt)
 			return err
 		}
@@ -361,7 +372,11 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ string
 	var refused error
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
-		// The one-time codes first, then the password's row: the order in which setting them up and removing them lock.
+		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
+		// codes up and removing them lock.
+		if err := queries.ShareAccountForSignIn(ctx, step.AccountID); err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
 		factor, err := queries.LockSecondFactor(ctx, step.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Removed meanwhile, or the account is gone: the sign-in starts again.
@@ -470,7 +485,8 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 // PasswordResult is what setting a password through a link did.
 type PasswordResult struct {
 	// SessionToken is set when the link signed the person in: registering, or a password set for an account somebody
-	// else created. A reset signs nobody in, so that a second factor is not passed over.
+	// else created. A reset signs nobody in, so that a second factor is not passed over; nor does a password set for an
+	// account that got one-time codes meanwhile.
 	SessionToken string
 	// Reset reports a password reset: every session of the account ended.
 	Reset bool
@@ -502,6 +518,7 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	var accountID uuid.UUID
 	var result PasswordResult
 	var ended []uuid.UUID
+	var guarded bool
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if link.AccountID != nil {
@@ -542,6 +559,12 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 		if err := queries.SetPassword(ctx, dbgen.SetPasswordParams{AccountID: accountID, PasswordHash: passwordHash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
 		}
+		if taken.Purpose == LinkSetPassword {
+			// One-time codes set up since the link went: the email alone must not pass over them (as ConfirmIdentity).
+			if guarded, err = queries.AccountHasOneTimeCodes(ctx, accountID); err != nil {
+				return fmt.Errorf("look up one-time codes: %w", err)
+			}
+		}
 		if taken.Purpose != LinkResetPassword {
 			return nil
 		}
@@ -560,6 +583,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	}
 	if result.Reset {
 		b.sessions.announceEnded(ctx, ended)
+		return result, nil
+	}
+	if guarded {
 		return result, nil
 	}
 	result.SessionToken, err = b.sessions.StartOwn(ctx, accountID)

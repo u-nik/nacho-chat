@@ -73,10 +73,10 @@ type ProviderSignIn struct {
 	// in this browser; LinkSent says whether a link went to the address as well.
 	Existing bool
 	Pending  string
-	// LinkSent: a link went to the address, to link the identity or to confirm the address of a new account.
+	// LinkSent: a link went to the address, to link the identity or to confirm the address of a new account. An account
+	// with one-time codes gets none: only its password sign-in links the identity. The answer to the browser does not
+	// say which (review of #164).
 	LinkSent bool
-	// PasswordOnly: the account has one-time codes, so only its password sign-in links the identity, never a link.
-	PasswordOnly bool
 	// Email is the address the provider reported.
 	Email string
 }
@@ -161,7 +161,6 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, subject
 	result := ProviderSignIn{Existing: true, Pending: encodeSealed(b.box.Seal(purposePendingIdentity, payload)), Email: email}
 	// Where people sign in with no password, no one-time codes guard anything a link could pass over.
 	if account.HasTotp && b.PasswordSignIn() {
-		result.PasswordOnly = true
 		return result, nil
 	}
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
@@ -321,8 +320,10 @@ func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string) (IdentityCo
 				return fmt.Errorf("lock links: %w", err)
 			}
 		}
-		if _, err := queries.TakeEmailLink(ctx, hash); err != nil {
+		if _, err := queries.TakeEmailLink(ctx, hash); errors.Is(err, pgx.ErrNoRows) {
 			return ErrLinkInvalid
+		} else if err != nil {
+			return fmt.Errorf("take link: %w", err)
 		}
 		result.Provider = provider.ID
 		var accountID uuid.UUID

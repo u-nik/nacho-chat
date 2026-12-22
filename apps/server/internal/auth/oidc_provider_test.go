@@ -20,6 +20,8 @@ type provider struct {
 	issuer  string
 	claims  map[string]any
 	refresh bool
+	// noIDToken leaves the ID token out of the token endpoint's answer.
+	noIDToken bool
 }
 
 func newProvider(t *testing.T, path string, documentIssuer func(url string) string) *provider {
@@ -40,7 +42,10 @@ func newProvider(t *testing.T, path string, documentIssuer func(url string) stri
 		_, _ = io.WriteString(w, fake.signer.keySet())
 	})
 	mux.HandleFunc("POST /token", func(w http.ResponseWriter, _ *http.Request) {
-		body := `{"access_token":"access","token_type":"Bearer","expires_in":300,"id_token":"` + fake.signer.sign(t, fake.claims) + `"`
+		body := `{"access_token":"access","token_type":"Bearer","expires_in":300`
+		if !fake.noIDToken {
+			body += `,"id_token":"` + fake.signer.sign(t, fake.claims) + `"`
+		}
 		if fake.refresh {
 			body += `,"refresh_token":"refresh"`
 		}
@@ -109,5 +114,38 @@ func TestMicrosoftTokensCarryTheIssuerOfTheirTenant(t *testing.T) {
 				t.Errorf("Exchange: %v, want ok %v", err, tc.ok)
 			}
 		})
+	}
+}
+
+// A sign-in at a provider takes only an ID token that belongs to it: one with the nonce of another sign-in, or an answer
+// without an ID token, signs nobody in (review of #164).
+func TestATokenThatDoesNotFitTheSignInSignsNobodyIn(t *testing.T) {
+	fake := newProvider(t, "", func(url string) string { return url })
+	idp := auth.NewProviderOIDC(fake.issuer, "nacho", "secret", "https://app.nacho.example/auth/callback/company", auth.ProviderOptions{})
+	fake.claims = idClaims(fake.issuer)
+	if _, err := idp.Exchange(context.Background(), "code", "verifier", "nonce"); err != nil {
+		t.Fatalf("the token of this sign-in: %v", err)
+	}
+	if _, err := idp.Exchange(context.Background(), "code", "verifier", "the nonce of another sign-in"); err == nil || !strings.Contains(err.Error(), "nonce") {
+		t.Errorf("a token with another nonce: %v", err)
+	}
+	fake.noIDToken = true
+	if _, err := idp.Exchange(context.Background(), "code", "verifier", "nonce"); err == nil || !strings.Contains(err.Error(), "id token") {
+		t.Errorf("an answer without an ID token: %v", err)
+	}
+}
+
+// A Microsoft provider set to one tenant by its ID takes only tokens of that tenant: go-oidc's check of the issuer is
+// off for Microsoft, so this is the only guard of an installation restricted to its organization (review of #164).
+func TestAMicrosoftProviderOfOneTenantRefusesAnother(t *testing.T) {
+	const own, other = "2f4a7c1e-0d3b-4c5a-9e6f-1a2b3c4d5e6f", "8b9c0d1e-2f3a-4b5c-6d7e-8f9a0b1c2d3e"
+	fake := newProvider(t, "/"+own+"/v2.0", func(string) string { return "https://login.microsoftonline.com/" + own + "/v2.0" })
+	idp := auth.NewProviderOIDC(fake.issuer, "nacho", "secret", "https://app.nacho.example/auth/callback/microsoft", auth.ProviderOptions{Microsoft: true})
+	for tenant, ok := range map[string]bool{own: true, strings.ToUpper(own): true, other: false} {
+		fake.claims = idClaims("https://login.microsoftonline.com/" + tenant + "/v2.0")
+		fake.claims["tid"] = tenant
+		if _, err := idp.Exchange(context.Background(), "code", "verifier", "nonce"); (err == nil) != ok {
+			t.Errorf("a token of the tenant %s: %v, want ok %v", tenant, err, ok)
+		}
 	}
 }

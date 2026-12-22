@@ -52,7 +52,7 @@ export function localReturnTo(value: string | undefined): string | undefined {
 }
 
 // What a sign-in at a provider came to when it did not sign in (apps/server/internal/auth/provider_handlers.go).
-export const PROVIDER_LINKINGS = ["account", "password", "confirm"] as const;
+export const PROVIDER_LINKINGS = ["account", "confirm"] as const;
 export type ProviderLinking = (typeof PROVIDER_LINKINGS)[number];
 
 // The name of a provider of the installation, or its ID where it has none any more.

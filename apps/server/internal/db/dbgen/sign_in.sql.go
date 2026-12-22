@@ -71,30 +71,34 @@ func (q *Queries) ChangeAccountEmail(ctx context.Context, arg ChangeAccountEmail
 
 const claimSignInAttempt = `-- name: ClaimSignInAttempt :one
 update account_credentials
-set failed_attempts = failed_attempts + 1,
+set failed_attempts = case when last_failed_at > now() - interval '12 hours' then failed_attempts else 0 end + 1,
     locked_until    = case
-                          when failed_attempts + 1 >= 10
-                              then now() + least(failed_attempts + 1 - 9, 15) * interval '1 minute'
+                          when case when last_failed_at > now() - interval '12 hours' then failed_attempts else 0 end + 1 >= 10
+                              then now() + least(case when last_failed_at > now() - interval '12 hours' then failed_attempts else 0 end + 1 - 9, 15) * interval '1 minute'
                           else locked_until
-                      end
+                      end,
+    last_failed_at  = now()
 where account_id = $1
   and (locked_until is null or locked_until <= now())
-returning password_hash, changed_at
+returning password_hash, changed_at, failed_attempts
 `
 
 type ClaimSignInAttemptRow struct {
-	PasswordHash string
-	ChangedAt    time.Time
+	PasswordHash   string
+	ChangedAt      time.Time
+	FailedAttempts int32
 }
 
-// An attempt with the password or the code counts before it is checked, as a failure until NoteSignedIn says
-// otherwise: so a burst of attempts at once cannot outrun the lockout. From the tenth in a row on, the account is
-// locked for a minute, and for a minute more with every further one, 15 at most (specification 5.3). No row while it is
-// locked, or for an account without a password; the hash and when it changed are those the attempt is checked against.
+// An attempt with the password or the code counts before it is checked, as a failure until NoteSignedIn or
+// ReleaseSignInAttempt says otherwise: so a burst of attempts at once cannot outrun the lockout. From the tenth in a row
+// on, the account is locked for a minute, and for a minute more with every further one, 15 at most; failures more than
+// twelve hours after the last one start the count over (specification 5.3). No row while it is locked, or for an account
+// without a password; the hash and when it changed are those the attempt is checked against, failed_attempts the count
+// with this attempt.
 func (q *Queries) ClaimSignInAttempt(ctx context.Context, accountID uuid.UUID) (ClaimSignInAttemptRow, error) {
 	row := q.db.QueryRow(ctx, claimSignInAttempt, accountID)
 	var i ClaimSignInAttemptRow
-	err := row.Scan(&i.PasswordHash, &i.ChangedAt)
+	err := row.Scan(&i.PasswordHash, &i.ChangedAt, &i.FailedAttempts)
 	return i, err
 }
 
@@ -738,6 +742,28 @@ func (q *Queries) RehashPassword(ctx context.Context, arg RehashPasswordParams) 
 	return err
 }
 
+const releaseSignInAttempt = `-- name: ReleaseSignInAttempt :exec
+update account_credentials
+set failed_attempts = greatest(failed_attempts - 1, 0),
+    locked_until    = case when failed_attempts = $1 then null else locked_until end
+where account_id = $2
+  and failed_attempts > 0
+`
+
+type ReleaseSignInAttemptParams struct {
+	Counted   int32
+	AccountID uuid.UUID
+}
+
+// The right password of an account with one-time codes: the attempt that ClaimSignInAttempt counted (failed_attempts
+// after it) is no failure, and a lockout it set goes with it, so that the step for the code, which counts on its own,
+// is not refused by its own password (specification 5.3). The failures before it stay: the password alone resets
+// nothing for whoever guesses codes. An attempt counted since keeps its lockout.
+func (q *Queries) ReleaseSignInAttempt(ctx context.Context, arg ReleaseSignInAttemptParams) error {
+	_, err := q.db.Exec(ctx, releaseSignInAttempt, arg.Counted, arg.AccountID)
+	return err
+}
+
 const rememberCaptchaSolution = `-- name: RememberCaptchaSolution :execrows
 insert into captcha_solutions (signature, expires_at)
 values ($1, $2)
@@ -935,6 +961,20 @@ type SetPasswordParams struct {
 // A password set or reset: the count of failures and a lockout end with it.
 func (q *Queries) SetPassword(ctx context.Context, arg SetPasswordParams) error {
 	_, err := q.db.Exec(ctx, setPassword, arg.AccountID, arg.PasswordHash)
+	return err
+}
+
+const shareAccountForSignIn = `-- name: ShareAccountForSignIn :exec
+select id
+from accounts
+where id = $1
+for share
+`
+
+// The account of a sign-in that ends, locked before its password and its one-time codes, in the order every change of
+// the sign-in locks them (AGENTS.md): a reset or a change in the settings waits for the sign-in, or it for them.
+func (q *Queries) ShareAccountForSignIn(ctx context.Context, accountID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, shareAccountForSignIn, accountID)
 	return err
 }
 

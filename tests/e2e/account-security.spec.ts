@@ -74,6 +74,8 @@ test("one-time codes: set up with a code of the app, asked for at the sign-in, a
       await expectShell(third, person);
     } else {
       await expect(third.getByTestId("sign-in-code-error")).toHaveAttribute("data-code", "invalid_credentials");
+      // The password was right: the note is about the code.
+      await expect(third.getByTestId("sign-in-code-error")).toContainText("Der Code stimmt nicht");
     }
   }
   await page.reload();
@@ -172,10 +174,20 @@ test("a new address: the link to it confirms it in any browser, the old one gets
   // The secret is in the fragment; the page takes it and confirms only with the button.
   const elsewhere = await newSession();
   const link = linkIn(await mailWithLinkTo(moved.email, CONFIRM_EMAIL_LINK), CONFIRM_EMAIL_LINK);
-  await elsewhere.goto(link);
+  const linkPage = await elsewhere.goto(link);
   await expect(elsewhere).toHaveURL(/\/confirm-email$/);
   await elsewhere.getByTestId("confirm-email-submit").click();
   await expect(elsewhere.getByTestId("confirm-email-done")).toBeVisible();
+  // "Open Nacho" loads the application anew, so that the strict policy of the link's page stays behind with it (it
+  // leaves out the object store of images and uploads).
+  guard.allowSignedOut();
+  const [opened] = await Promise.all([
+    elsewhere.waitForResponse(
+      (response) => response.request().resourceType() === "document" && new URL(response.url()).pathname === "/",
+    ),
+    elsewhere.getByTestId("confirm-email-open").click(),
+  ]);
+  expect(opened.headers()["content-security-policy"]).not.toBe(linkPage?.headers()["content-security-policy"]);
   await expect
     .poll(async () => (await mailsWithLinkTo(person.email, "https://", 2)).map((mail) => mail.Subject), {
       timeout: 15_000,
