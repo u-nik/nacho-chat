@@ -566,7 +566,7 @@ read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 */}}
 {{- define "nacho.secrets" -}}
 {{- $prefix := include "nacho.fullname" . -}}
-{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "dbKeycloak" "db-keycloak" "keycloakAdmin" "keycloak-admin" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" -}}
+{{- $suffixes := dict "app" "app" "dbApp" "db-app" "dbMigrate" "db-migrate" "dbKeycloak" "db-keycloak" "keycloakAdmin" "keycloak-admin" "objectStore" "object-store" "backupStore" "backup-store" "backupOffsite" "backup-offsite" "smtp" "smtp" "push" "push" "captcha" "captcha" "identityProviders" "identity-providers" "calls" "calls" -}}
 {{- range $key, $suffix := $suffixes }}
 {{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
 {{- end }}
@@ -591,6 +591,37 @@ list (templates/keycloak-realm.yaml).
 {{- end -}}
 {{- /* The same domain in another spelling counts once. */ -}}
 {{- join "," (uniq $domains) -}}
+{{- end }}
+
+{{- /*
+Whether the installation has calls: the chart's media server (calls.enabled) or an existing one
+(calls.external.publicURL), never both (docs/specification.md 5.15). "true" or empty.
+*/}}
+{{- define "nacho.calls" -}}
+{{- if and .Values.calls.enabled .Values.calls.external.publicURL -}}
+{{- fail "calls.enabled and calls.external.publicURL: the media server is either the chart's or an existing one" -}}
+{{- end -}}
+{{- if or .Values.calls.enabled .Values.calls.external.publicURL -}}
+true
+{{- end -}}
+{{- end }}
+
+{{- /* Where browsers reach the media server of calls: scheme and host, its signalling under /rtc. */}}
+{{- define "nacho.callsPublicURL" -}}
+{{- if .Values.calls.enabled -}}
+{{ include "nacho.origin" (dict "root" . "host" .Values.hosts.calls) }}
+{{- else -}}
+{{ .Values.calls.external.publicURL | trimSuffix "/" }}
+{{- end -}}
+{{- end }}
+
+{{- /* How api and worker reach the API of the media server: inside the cluster, past the Ingress. */}}
+{{- define "nacho.callsAPIURL" -}}
+{{- if .Values.calls.enabled -}}
+http://{{ include "nacho.fullname" . }}-livekit:7880
+{{- else -}}
+{{ .Values.calls.external.apiURL | default .Values.calls.external.publicURL | trimSuffix "/" }}
+{{- end -}}
 {{- end }}
 
 {{- /* The cluster's folder in the database bucket (backup.serverName), and that of a lost cluster (postgres.recovery). */}}

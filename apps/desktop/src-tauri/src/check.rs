@@ -13,6 +13,8 @@ use crate::policy::file_origin_from_csp;
 use crate::signin::{APP_PATH, Exchange};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
+/// With the version of the packages (build.rs), not Cargo's.
+const USER_AGENT: &str = concat!("Nacho-Desktop/", env!("NACHO_DESKTOP_VERSION"));
 /// The answer of `/api/version` is a few dozen bytes; a larger one is no installation's.
 const MAX_VERSION_BYTES: usize = 16 << 10;
 /// The answer of the exchange holds one cookie.
@@ -122,7 +124,7 @@ fn client() -> Option<reqwest::Client> {
         .timeout(TIMEOUT)
         // An installation answers itself; a redirect leads somewhere the person did not type.
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(concat!("Nacho-Desktop/", env!("CARGO_PKG_VERSION")))
+        .user_agent(USER_AGENT)
         .build()
         .ok()
 }
@@ -278,5 +280,32 @@ mod tests {
         ] {
             assert!(!is_version(body), "{}", String::from_utf8_lossy(body));
         }
+    }
+
+    /// The installation learns the version of the packages, which a release takes from its tag, not Cargo's 0.0.0.
+    #[test]
+    fn the_app_names_the_version_of_its_packages() {
+        let package: serde_json::Value = serde_json::from_str(include_str!("../../package.json")).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = Url::parse(&format!("http://{}", listener.local_addr().unwrap())).unwrap();
+        let (sent, received) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let mut agent = None;
+            while reader.read_line(&mut line).is_ok_and(|read| read > 0) && line != "\r\n" {
+                if let Some((name, value)) = line.split_once(':')
+                    && name.eq_ignore_ascii_case("user-agent")
+                {
+                    agent = Some(value.trim().to_owned());
+                }
+                line.clear();
+            }
+            let _ = stream.write_all(answer("404 Not Found", "", "").as_bytes());
+            sent.send(agent).unwrap();
+        });
+        assert_eq!(tauri::async_runtime::block_on(check(&origin)), Err(CheckError::NotNacho));
+        assert_eq!(received.recv().unwrap(), Some(format!("Nacho-Desktop/{}", package["version"].as_str().unwrap())));
     }
 }

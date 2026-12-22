@@ -10,6 +10,9 @@ Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in th
 
   Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
   Sign-in      {{ if include "nacho.keycloak" . }}{{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}{{ else }}built into Nacho, on its own pages{{ end }}
+{{- if include "nacho.calls" . }}
+  Calls        {{ include "nacho.callsPublicURL" . }}{{ if not .Values.calls.enabled }} (existing media server){{ end }}
+{{- end }}
 
 Once every pod is ready, check the installation from inside the cluster:
 
@@ -24,7 +27,39 @@ Secrets: the job {{ $fullname }}-secrets created those that were missing and nee
 
 No routing: ingress and gateway are both off. Route {{ .Values.hosts.app }} to the Service {{ $fullname }}-api
 (the path /ws to {{ $fullname }}-realtime){{ if .Values.keycloak.enabled }}, {{ .Values.hosts.auth }} to {{ $fullname }}-keycloak{{ end }}{{ if .Values.objectStore.enabled }} and {{ .Values.hosts.files }} to
-{{ $fullname }}-object-store{{ end }} yourself.
+{{ $fullname }}-object-store{{ end }} yourself{{ if .Values.calls.enabled }}, and the path /rtc of {{ .Values.hosts.calls }} to
+{{ $fullname }}-livekit{{ end }}.
+{{- end }}
+{{- if .Values.calls.enabled }}
+{{- $media := .Values.calls.media }}
+{{- if eq $media.service.type "LoadBalancer" }}
+
+Calls: browsers send media to UDP 7882 and TCP 7881 of the load balancer of the Service {{ $fullname }}-livekit-media.
+{{- if $media.nodeIP }}
+The media server names {{ $media.nodeIP }} for it (calls.media.nodeIP); the load balancer must have that address:
+{{- else if $media.useExternalIP }}
+The media server names the address under which its pod reaches the internet (calls.media.useExternalIP); if the load
+balancer has another one, set it as calls.media.nodeIP:
+{{- else }}
+The media server names only the pod's address: set the load balancer's as calls.media.nodeIP:
+{{- end }}
+
+  kubectl --namespace {{ .Release.Namespace }} get service {{ $fullname }}-livekit-media
+{{- else }}
+
+Calls: the media ports stay inside the cluster (calls.media.service.type ClusterIP); browsers send media only through
+TURN over TLS on {{ .Values.hosts.turn }}:443.
+{{- end }}
+{{- if eq .Values.calls.turn.route "traefik" }}
+
+TURN over TLS on {{ .Values.hosts.turn }}:443, for browsers behind a firewall that allows only HTTPS, goes through
+Traefik's entry points {{ join ", " .Values.calls.turn.entryPoints }}.
+{{- else }}
+
+calls.turn.route is none: route TLS for {{ .Values.hosts.turn }} on port 443 to port 5349 of the Service
+{{ $fullname }}-livekit yourself, with TLS terminated in front of it; otherwise browsers behind a firewall that allows
+only HTTPS cannot call.
+{{- end }}
 {{- end }}
 {{- if .Values.networkPolicies.enabled }}
 

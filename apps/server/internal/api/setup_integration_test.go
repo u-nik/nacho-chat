@@ -40,6 +40,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/media"
+	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
@@ -93,6 +95,8 @@ type app struct {
 	// limits brakes frequent actions once a test puts rules in place; until then nothing is braked, as
 	// many tests send long histories in a moment.
 	limits *testLimits
+	// chats is the service of conversations and calls, as api runs it.
+	chats *chat.Service
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
@@ -105,7 +109,13 @@ type app struct {
 	integrations bool
 	// thumbnails is the process worker decodes the images in whose header does not bound decoding.
 	thumbnails *countingSandbox
+	// livekit stands in for the media server of calls, media is how api and worker reach it.
+	livekit *mediatest.LiveKit
+	media   *media.Server
 }
+
+// testCallPeople is how many people may be in one call in a test: few, so that a test fills a call.
+const testCallPeople = 3
 
 // countingSandbox is worker's sandbox as cmd/nacho wires it, and counts the images it gets.
 type countingSandbox struct {
@@ -342,6 +352,12 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, builtI
 	chatService := chat.NewService(tenants, jobs, public, store)
 	// As in every installation that does not switch them off.
 	chatService.LinkPreviews(nil)
+	livekit := mediatest.New(t)
+	mediaServer := media.New(media.Config{
+		PublicURL: &url.URL{Scheme: "https", Host: "calls.nacho.example"}, APIURL: livekit.URL,
+		Key: mediatest.Key, Secret: mediatest.Secret,
+	})
+	chatService.UseMedia(mediaServer, testCallPeople)
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, settings)
 	calls := newCommandCalls()
 	spaceService.CustomCommands(calls, integrations, commands.Builtin)
@@ -377,12 +393,13 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, builtI
 
 	internal := http.NewServeMux()
 	internal.Handle("POST "+auth.BackchannelLogoutPath, httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic))
+	internal.Handle("POST "+api.CallEventsPath, httpx.Wrap(api.CallEvents(mediaServer, chatService), metrics, onPanic))
 	return &app{
 		origin: server.URL, idp: idp, database: database, server: server, internal: internal,
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, builtIn: builtIn,
+		integrations: integrations, builtIn: builtIn, livekit: livekit, media: mediaServer, chats: chatService,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},
@@ -403,7 +420,7 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 		IdentityProvider: a.idp, Directory: a.directory, Box: a.box, Public: a.public, Mail: a.outbox,
 		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
 		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
-		Sandbox: a.thumbnails,
+		Sandbox: a.thumbnails, Calls: a.media, CallPeople: testCallPeople,
 	}
 	if a.integrations {
 		deps.Integrations = a.commands

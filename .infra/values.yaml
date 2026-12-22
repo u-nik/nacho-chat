@@ -24,6 +24,11 @@ hosts:
   auth: auth.nacho.example
   # Browsers reach the chart's object storage under this name (objectStore.enabled).
   files: files.nacho.example
+  # Browsers reach the chart's media server of calls under these two names (calls.enabled): its signalling over
+  # WebSocket under calls, and TURN over TLS on port 443 under turn, for browsers that reach neither its UDP nor its
+  # TCP port (docs/specification.md 5.15).
+  calls: calls.nacho.example
+  turn: turn.nacho.example
 # Set only if the Ingress is not reachable on 443 (locally). The value goes into every public URL.
 publicPort: ""
 
@@ -72,6 +77,11 @@ image:
     repository: docker.io/alpine/kubectl
     tag: 1.36.4
     digest: ""
+  # The media server of calls (calls.enabled).
+  livekit:
+    repository: docker.io/livekit/livekit-server
+    tag: v1.13.11
+    digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
 # check); NATS lists them as nats.global.image.pullSecretNames.
@@ -98,8 +108,8 @@ podLabels: {}
 # applications by: the Secrets of secrets.generate carry these labels too, and ArgoCD would prune them.
 commonLabels: {}
 
-# The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store and
-# postgres) also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
+# The components that run all the time (api, realtime, worker, keycloak, clamav, objectStore, backup.store, postgres
+# and calls) also take settings for their own pods, on top of those for every pod above. Jobs get only the latter.
 #   nodeSelector               wins key by key over the one for every pod.
 #   tolerations                in addition to those for every pod.
 #   affinity                   Kubernetes' affinity of the pod. A key (nodeAffinity, podAffinity, podAntiAffinity)
@@ -255,15 +265,18 @@ ingress:
     app: {}
     auth: {}
     files: {}
+    calls: {}
   # In addition on the Ingresses of what is reachable before sign-in: the application's /auth/ and /hooks/ and the
   # pages of the bundled Keycloak, not what api and worker fetch from Keycloak themselves. The place for the limit per
   # IP address of a controller other than Traefik (signInRateLimit.enabled=false). Wins over hostAnnotations.
   signInAnnotations: {}
-  # Secret with the certificate per host name. Empty: the ingress controller's default certificate.
+  # Secret with the certificate per host name. Empty: the ingress controller's default certificate. That of
+  # hosts.turn is calls.turn.tlsSecret: no Ingress carries TURN.
   tlsSecrets:
     app: ""
     auth: ""
     files: ""
+    calls: ""
 
 # Routing with Gateway API: HTTPRoutes attached to a Gateway that already exists. Certificates and timeouts are
 # set on the Gateway; it must accept routes from this namespace.
@@ -530,6 +543,75 @@ outbound:
   # proxy, it resolves names and connects: then it must refuse addresses inside the network itself.
   proxy: ""
 
+# Audio and video calls with screen sharing (docs/specification.md 3.29, 5.15) through LiveKit as the media server:
+# the chart's own (enabled) or one that runs already (external.publicURL), never both; with neither, conversations
+# offer no calls. Off by default: the chart's media server needs two host names (hosts.calls, hosts.turn) and a load
+# balancer that passes UDP (media.service). api hands browsers a token for it, and it reports who joins and leaves
+# to api's internal port; both sign with the key pair in the Secret secrets.calls.
+calls:
+  enabled: false
+  # How many people may be in one call at once, from 2 to 1000: api refuses whoever would be one too many, and the
+  # chart's media server bounds its rooms by the same number.
+  maxParticipants: 50
+  # The chart's media server runs as exactly one pod, which carries every call of the installation: a second one
+  # needs Redis between them, a later step. A new version or setting of it breaks off the calls that run; people join
+  # again (docs/operations.md, Calls).
+  resources:
+    requests: { cpu: 500m, memory: 512Mi }
+    limits: { memory: 2Gi }
+  # Media: UDP on port 7882 for all calls, ICE over TCP on 7881 where UDP does not get through. Both go through the
+  # Service <prefix>-livekit-media to the pod, on the same port numbers, and the media server names one address for
+  # both to the browsers.
+  media:
+    # That address: the public address of the load balancer, best reserved as a static one. Empty: LiveKit asks
+    # public STUN servers under which address the pod reaches the internet (useExternalIP), which is right only where
+    # the load balancer has the same, as on a single node whose load balancer is the node itself; otherwise media
+    # goes only through TURN. Only with useExternalIP false.
+    nodeIP: ""
+    useExternalIP: true
+    service:
+      # LoadBalancer: one load balancer for UDP 7882 and TCP 7881 (a Service with both protocols); it must pass
+      # UDP. ClusterIP: nothing outside the cluster reaches the ports, and browsers send media only through TURN
+      # over TLS (the local cluster).
+      type: LoadBalancer
+      # For example the static address or the kind of load balancer of the cloud provider.
+      annotations: {}
+      loadBalancerClass: ""
+      # Local keeps the browsers' addresses and leads only to the node of the pod; Cluster hides the addresses, and
+      # ICE finds the way all the same.
+      externalTrafficPolicy: Local
+  # TURN over TLS on port 443, for browsers behind a firewall that lets only HTTPS through: the ingress controller
+  # recognizes hosts.turn by the name in the TLS handshake (SNI), terminates TLS and passes the stream to the media
+  # server's TURN port, 5349. traefik: an IngressRouteTCP on the entry points below, with Gateway API too, as long
+  # as Traefik runs. none: whoever runs the installation routes it, for example with a load balancer that terminates
+  # TLS on 443 (docs/operations.md, Calls). LiveKit names TURN to the browsers always on port 443.
+  turn:
+    route: traefik
+    entryPoints: [websecure]
+    # Secret with the certificate for hosts.turn. Empty: Traefik's default certificate.
+    tlsSecret: ""
+  # Pod settings (above).
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  priorityClassName: ""
+  podAnnotations: {}
+  podLabels: {}
+  # A LiveKit outside the chart, in the same cluster: it reports joins and leaves to
+  # http://<prefix>-api.<namespace>.svc:9090/calls/events with the key of secrets.calls as webhook.api_key, and
+  # bounds its rooms at maxParticipants itself (docs/operations.md, Calls). Every key it knows can sign tokens for
+  # Nacho's rooms: it should know only this installation's.
+  external:
+    # How browsers reach it, https only, for example https://calls.example.com. Set, the installation has calls.
+    publicURL: ""
+    # How api and worker reach its API inside the cluster, for example http://livekit.media.svc:7880. Empty:
+    # publicURL.
+    apiURL: ""
+    # Where it runs, for the NetworkPolicies: it reports to api's internal port.
+    namespaceSelector: {}
+    podSelector: {}
+
 # Object storage for files (S3 interface, docs/specification.md 5.10). When enabled, the chart brings
 # RustFS, reachable for browsers under hosts.files; api creates the bucket and registers from which
 # origins browsers may upload. For this, the ingress controller must let requests of up to 100 MB through and
@@ -790,6 +872,9 @@ backup:
 #   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled, or signIn.captcha.enabled
 #                  without Keycloak; generated)
 #   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
+#   calls:         apiKey, apiSecret: the key pair api shares with the media server, letters and digits, apiSecret
+#                  at least 32 of them (only with calls; generated with calls.enabled). With calls.external, those of
+#                  the existing LiveKit.
 secrets:
   # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
   # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
@@ -814,6 +899,7 @@ secrets:
   push: ""
   captcha: ""
   identityProviders: ""
+  calls: ""
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with
@@ -848,7 +934,7 @@ extraObjects: []
 # For the existing observability stack with Prometheus Operator, kube-state-metrics and Grafana
 # (specification 4.4). None of it runs locally; that is why everything is off.
 observability:
-  # PodMonitors for api, realtime, worker, Keycloak and PostgreSQL.
+  # PodMonitors for api, realtime, worker, Keycloak, PostgreSQL and the chart's media server.
   podMonitors: false
   # Alert rules as a PrometheusRule (files/prometheus-rules.yaml). They need the PodMonitors and
   # kube-state-metrics; their deadlines for the backup follow the schedules under backup.

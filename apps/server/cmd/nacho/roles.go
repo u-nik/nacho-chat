@@ -27,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
@@ -212,7 +213,8 @@ func runAPI(ctx context.Context) error {
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
 	site, err := web.NewSite(cfg.WebDir, public, accountConsole, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
-		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations, Captcha: builtIn != nil && builtIn.Captcha() != nil,
+		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
+		Captcha: builtIn != nil && builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
 		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
 	}, assets)
 	if err != nil {
@@ -229,6 +231,16 @@ func runAPI(ctx context.Context) error {
 	if cfg.LinkPreviews {
 		// api notes which links wait for their preview; worker fetches them.
 		chatService.LinkPreviews(nil)
+	}
+	// api hands out the tokens of calls and takes what the media server reports, on its internal port
+	// (docs/specification.md 3.29).
+	routes := []ops.Route{}
+	mediaServer := mediaServerOf(cfg.Calls)
+	if mediaServer != nil {
+		registry.MustRegister(mediaServer)
+		chatService.UseMedia(mediaServer, cfg.Calls.MaxParticipants)
+	} else {
+		slog.Info("calls switched off: no media server")
 	}
 	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
 	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
@@ -284,22 +296,28 @@ func runAPI(ctx context.Context) error {
 	}
 	// Keycloak, and providers the sessions follow, report ended sessions from inside the cluster; the routes are not
 	// on the public port.
-	var internalRoutes []ops.Route
 	if idp != nil {
-		internalRoutes = append(internalRoutes, ops.Route{
+		routes = append(routes, ops.Route{
 			Pattern: "POST " + auth.BackchannelLogoutPath,
 			Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
 		})
 	}
 	if len(providers.List()) > 0 {
-		internalRoutes = append(internalRoutes, ops.Route{
+		routes = append(routes, ops.Route{
 			Pattern: "POST " + auth.ProviderBackchannelLogoutPath + "{provider}",
 			Handler: httpx.Wrap(signIn.ProviderBackchannelLogout(), metrics, onPanic),
 		})
 	}
+	// So does the media server who joins and leaves the rooms of calls.
+	if mediaServer != nil {
+		routes = append(routes, ops.Route{
+			Pattern: "POST " + api.CallEventsPath,
+			Handler: httpx.Wrap(api.CallEvents(mediaServer, chatService), metrics, onPanic),
+		})
+	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin(), "builtInSignIn", builtIn != nil)
 	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, internalRoutes...))
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, routes...))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -454,6 +472,13 @@ func runWorker(ctx context.Context) error {
 	if !cfg.OutboundIntegrations {
 		slog.Info("outbound integrations switched off")
 	}
+	// worker watches the rooms of running calls and takes out who may no longer be there.
+	mediaServer := mediaServerOf(cfg.Calls)
+	var calls chat.Media
+	if mediaServer != nil {
+		registry.MustRegister(mediaServer)
+		calls = mediaServer
+	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Directory:        directory,
@@ -472,6 +497,8 @@ func runWorker(ctx context.Context) error {
 		Installation: cfg.Installation,
 		Previews:     previews,
 		Integrations: integrations,
+		Calls:        calls,
+		CallPeople:   cfg.Calls.MaxParticipants,
 		Metrics:      registry,
 		Mail: mail.NewSMTP(mail.Config{
 			Host:     cfg.Mail.Host,
@@ -496,6 +523,14 @@ func runWorker(ctx context.Context) error {
 	group.Go(func() error { return httpx.Serve(groupCtx, internal, shutdownGrace) })
 	group.Go(func() error { return worker.Run(groupCtx, client) })
 	return group.Wait()
+}
+
+// mediaServerOf is the media server of calls, nil where the installation has none.
+func mediaServerOf(cfg config.Calls) *media.Server {
+	if !cfg.Enabled() {
+		return nil
+	}
+	return media.New(media.Config{PublicURL: cfg.PublicURL, APIURL: cfg.APIURL, Key: cfg.APIKey, Secret: cfg.APISecret})
 }
 
 // outboundClient is how a role calls addresses from users: worker the pages of links and the event subscriptions of

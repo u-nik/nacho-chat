@@ -35,6 +35,9 @@ const schema = z.object({
       }),
     )
     .default([]),
+  // Whether the installation runs a media server for calls (3.29); without, no conversation offers one. A pod of the
+  // previous release does not name it and has none.
+  calls: z.boolean().default(false),
 });
 
 export type PublicConfig = z.infer<typeof schema>;

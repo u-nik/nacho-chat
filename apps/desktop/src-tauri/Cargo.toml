@@ -1,5 +1,6 @@
 [package]
 name = "nacho-desktop"
+# The app's version is that of ../package.json (tauri.conf.json, build.rs); this one stays 0.0.0.
 version = "0.0.0"
 description = "The desktop client of Nacho"
 edition = "2024"
@@ -10,6 +11,8 @@ publish = false
 # Dependencies and their reasons: docs/specification.md section 6. Versions are pinned; Cargo.lock holds the rest.
 [build-dependencies]
 tauri-build = { version = "=2.8.1", features = [] }
+# The version from package.json (build.rs).
+serde_json = "1"
 
 [dependencies]
 tauri = { version = "=2.13.1", features = ["tray-icon", "image-png"] }
