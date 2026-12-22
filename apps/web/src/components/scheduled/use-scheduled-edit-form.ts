@@ -6,8 +6,8 @@ import { type RecordForm, useRecordForm } from "@/components/form/use-record-for
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
 import { bodyProblem, remainingNearLimit } from "@/lib/composer";
-import { trackMentions } from "@/lib/mentions";
-import { editedBody, type MessageEdit, startedEdit } from "@/lib/message-edit";
+import type { FieldMentions, MentionRange } from "@/lib/mentions";
+import { editedBody, editedMentions, type MessageEdit, startedEdit } from "@/lib/message-edit";
 import { cachedChannelName } from "@/lib/queries/conversations";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { scheduledQueries } from "@/lib/queries/scheduled";
@@ -24,9 +24,11 @@ interface TextDraft extends Record<string, unknown> {
 
 interface ScheduledEditForm {
   form: RecordForm<ScheduledMessage, TextDraft>;
+  // Where the field names people and channels.
+  mentions: FieldMentions;
   // `caret` is where the caret is after the change: the names in the field keep their IDs while the text around them
-  // changes.
-  setText: (text: string, caret: number | null) => void;
+  // changes. The rich-text field reports where its names are (`ranges`): it knows whom each means.
+  setText: (text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
   conflict: boolean;
@@ -114,9 +116,10 @@ export function useScheduledEditForm(
         form.rebase();
       },
     },
-    setText: (next, caret) => {
+    mentions,
+    setText: (next, caret, ranges) => {
       clearError();
-      setMentions((current) => trackMentions(current, text, next, caret));
+      setMentions((current) => editedMentions(current, text, next, caret, ranges));
       form.setField("text", next);
     },
     submit: (event) => {

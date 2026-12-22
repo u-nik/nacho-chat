@@ -51,7 +51,21 @@
                 "importNames": ["z"],
                 "message": "Always `import * as z from \"@/lib/schema\"`."
               }
-            }
+            },
+            "patterns": [
+              {
+                "group": [
+                  "lexical",
+                  "@lexical/*",
+                  "@/lib/rich-text/*",
+                  "**/rich-text/*",
+                  "!@/lib/rich-text/view",
+                  "!**/rich-text/view",
+                  "!**/rich-text/view.ts"
+                ],
+                "message": "The editor is loaded on demand: only `use-rich-field.ts` imports `@/lib/rich-text/controller`, everything else `@/lib/rich-text/view` (apps/web/AGENTS.md)."
+              }
+            ]
           }
         }
       }
@@ -79,11 +93,44 @@
       }
     },
     {
+      "includes": ["src/lib/rich-text/**", "src/components/composer/use-rich-field.ts", "tests/unit/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "paths": {
+                  "zod": {
+                    "message": "Always `import * as z from \"@/lib/schema\"`: the module sets zod up for the CSP."
+                  },
+                  "@/lib/schema": {
+                    "importNames": ["z"],
+                    "message": "Always `import * as z from \"@/lib/schema\"`."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/components/composer/command-reply.tsx"],
       "linter": {
         "rules": {
           "a11y": {
             "noNoninteractiveTabindex": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/components/composer/rich-text-field.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useSemanticElements": "off"
           }
         }
       }

@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { history } from "./chat.ts";
+import { expectField } from "./composer.ts";
 
 /** The column with the open thread. */
 export function thread(page: Page): Locator {
@@ -46,7 +47,7 @@ export async function replyInThread(page: Page, text: string): Promise<Locator> 
   const before = Number(await thread(page).getByTestId("thread-scroller").getAttribute("data-last-seq"));
   await threadInput(page).fill(text);
   await threadInput(page).press("Enter");
-  await expect(threadInput(page)).toHaveValue("");
+  await expectField(threadInput(page)).toHaveValue("");
   const reply = replyAt(page, before + 1);
   await expect(reply).toHaveAttribute("data-own", "true");
   await expect(thread(page).getByTestId("outgoing-message")).toHaveCount(0);

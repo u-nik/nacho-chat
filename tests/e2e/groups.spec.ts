@@ -17,6 +17,7 @@ import {
   spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
+import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupOption, groupRow, notifiedMessages, removeFromGroup } from "./support/groups.ts";
 import { openThread, suggestion, thread } from "./support/interaction.ts";
@@ -147,7 +148,7 @@ test("the Groups page: create, fill, change and delete a group; the @ list offer
     suggestion(page, `group:${groupId}`).getByTestId("suggestion-detail").locator('[aria-hidden="true"]'),
   ).toHaveText("·");
   await suggestion(page, `group:${groupId}`).click();
-  await expect(input).toHaveValue("@design-team ");
+  await expectField(input).toHaveValue("@design-team ");
   await input.pressSequentially("bitte schauen");
   await input.press("Enter");
   const mention = bodyAt(page, 1).getByTestId("mention");

@@ -49,7 +49,7 @@ export const SYNTAX_PLUGINS = [remarkGfm, restrictSyntax];
 const parser = unified().use(remarkParse).use(SYNTAX_PLUGINS);
 
 // A node of the parsed text (mdast); all that matters here is what is code and where it is.
-interface SyntaxNode {
+export interface SyntaxNode {
   type: string;
   position?: { start: { offset?: number | undefined }; end: { offset?: number | undefined } } | undefined;
   children?: SyntaxNode[];
@@ -98,6 +98,37 @@ function read(text: string): Reading {
     }
   }
   return { markdown: true, code: code.sort((left, right) => left[0] - right[0]) };
+}
+
+// The tree the parser reads from a text, for the rich-text composer (src/lib/rich-text/): null where the rendering
+// would show the text as typed (parseReading). Like readMarkdown only for the person's own texts. Its offsets count in
+// the text as given, a skipped mark of the byte order included (read).
+export function syntaxTree(text: string): SyntaxNode | null {
+  if (text.length > MARKDOWN_LENGTH_MAX) {
+    return null;
+  }
+  let root: SyntaxNode;
+  try {
+    root = parser.parse(text);
+  } catch {
+    return null;
+  }
+  const skipped = text.charCodeAt(0) === 0xfeff ? 1 : 0;
+  const open: { node: SyntaxNode; depth: number }[] = [{ node: root, depth: 0 }];
+  for (let next = open.pop(); next !== undefined; next = open.pop()) {
+    if (next.depth > MARKDOWN_DEPTH_MAX) {
+      return null;
+    }
+    const position = next.node.position;
+    if (skipped > 0 && position !== undefined) {
+      position.start.offset = position.start.offset === undefined ? undefined : position.start.offset + skipped;
+      position.end.offset = position.end.offset === undefined ? undefined : position.end.offset + skipped;
+    }
+    for (const child of next.node.children ?? []) {
+      open.push({ node: child, depth: next.depth + 1 });
+    }
+  }
+  return root;
 }
 
 // What the page last read itself (src/lib/markdown-reader.ts remembers what the worker says): the history draws the

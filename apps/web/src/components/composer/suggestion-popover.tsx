@@ -1,4 +1,4 @@
-import { type ReactNode, type RefObject, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 import { Popover, PopoverContent } from "@/components/ui/popover";
 import { SuggestionList } from "./suggestion-list";
 import { useRoomAbove } from "./use-room-above";
@@ -6,13 +6,14 @@ import type { OpenSuggestions } from "./use-suggestion-field";
 
 interface SuggestionPopoverProps {
   suggestions: OpenSuggestions | null;
-  inputRef: RefObject<HTMLTextAreaElement | null>;
+  // The field the list belongs to, the text area or the rich-text field.
+  fieldElement: () => HTMLElement | null;
   onIds: (list: string | null, active: string | null) => void;
   side: "top" | "bottom";
   // In a narrow window the list rises from the field as a sheet over what is above it, the width of the field's
   // positioned container; otherwise it is a popover at the field.
   sheet?: boolean;
-  // The field, with its text area inside a `PopoverAnchor`.
+  // The field, with its text area or rich-text field inside a `PopoverAnchor`.
   children: ReactNode;
 }
 
@@ -20,7 +21,7 @@ interface SuggestionPopoverProps {
 // keyboard shortcuts keep working: the list only runs alongside.
 export function SuggestionPopover({
   suggestions,
-  inputRef,
+  fieldElement,
   onIds,
   side,
   sheet = false,
@@ -74,7 +75,7 @@ export function SuggestionPopover({
             onEscapeKeyDown={(event) => event.preventDefault()}
             onMouseDown={(event) => event.preventDefault()}
             onInteractOutside={(event) => {
-              if (event.target instanceof Node && inputRef.current?.contains(event.target)) {
+              if (event.target instanceof Node && fieldElement()?.contains(event.target)) {
                 event.preventDefault();
               }
             }}

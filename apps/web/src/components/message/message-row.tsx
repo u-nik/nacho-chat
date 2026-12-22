@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
-import { type MentionRange, NO_MENTIONS } from "@/lib/mentions";
+import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
 import type { MessageRow as MessageRowData } from "@/lib/messages";
 import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
@@ -48,8 +48,8 @@ interface MessageRowProps {
   unreadReplies: number;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
-  // The names in it that stand for someone.
-  editRanges: readonly MentionRange[] | null;
+  // The names in it that stand for someone, and whom it has named so far.
+  editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
   saving: boolean;
@@ -98,7 +98,7 @@ export const MessageRow = memo(function MessageRow({
   highlighted,
   unreadReplies,
   editText,
-  editRanges,
+  editMentions,
   editBody,
   saving,
   editError,
@@ -235,7 +235,8 @@ export const MessageRow = memo(function MessageRow({
             space={space}
             conversation={conversation}
             text={editText}
-            ranges={editRanges ?? NO_MENTIONS.ranges}
+            ranges={(editMentions ?? NO_MENTIONS).ranges}
+            known={(editMentions ?? NO_MENTIONS).known}
             body={editBody ?? editText}
             canBeEmpty={message.attachments.length > 0}
             attachments={message.attachments}
@@ -243,7 +244,7 @@ export const MessageRow = memo(function MessageRow({
             saving={saving}
             error={editError}
             takeFocus={() => handlers.takeEditFocus(message)}
-            onChange={(text, caret) => handlers.changeEdit(message, text, caret)}
+            onChange={(text, caret, ranges) => handlers.changeEdit(message, text, caret, ranges)}
             onInsert={(range, inserted, pick) => handlers.insertEdit(message, range, inserted, pick)}
             onCopy={(start, end) => handlers.copyEdit(message, start, end)}
             onSave={(text) => handlers.saveEdit(message, text)}

@@ -6,6 +6,9 @@ import {
   type FieldMentions,
   insertMention,
   type MentionPick,
+  type MentionRange,
+  NO_MENTIONS,
+  replacedMentions,
   splitMentions,
   type Trigger,
   trackMentions,
@@ -86,16 +89,32 @@ export function startedEdit(
   return { messageId: message.id, text: decoded.text, mentions: decodedMentions(decoded), emoji: shown };
 }
 
-// Input applies only to the edit that is open; `caret` is where the caret is after it. The names keep their IDs while
-// the text around them changes.
+// The names of an edit field after its text changed from `before` to `text`; `caret` is where the caret is after it. The
+// names keep their IDs while the text around them changes. The rich-text field reports where its names are (`ranges`):
+// it knows whom each means.
+export function editedMentions(
+  mentions: FieldMentions,
+  before: string,
+  text: string,
+  caret: number | null,
+  ranges?: readonly MentionRange[],
+): FieldMentions {
+  if (ranges === undefined) {
+    return trackMentions(mentions, before, text, caret);
+  }
+  return text === "" ? NO_MENTIONS : replacedMentions(mentions, ranges);
+}
+
+// Input applies only to the edit that is open.
 export function typedEdit(
   edit: MessageEdit | null,
   messageId: string,
   text: string,
   caret: number | null,
+  ranges?: readonly MentionRange[],
 ): MessageEdit | null {
   return edit !== null && edit.messageId === messageId
-    ? { ...edit, text, mentions: trackMentions(edit.mentions, edit.text, text, caret) }
+    ? { ...edit, text, mentions: editedMentions(edit.mentions, edit.text, text, caret, ranges) }
     : edit;
 }
 

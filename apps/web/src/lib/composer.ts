@@ -59,3 +59,14 @@ export function revealsKeyboard(event: { key: string; altKey: boolean; ctrlKey: 
     event.key === "Meta"
   );
 }
+
+// Which field the composer and the edit field show (specification 3.7): the rich-text field, unless the account keeps
+// `"markdown"` under the client setting `composer` for the text field with Markdown. Nothing stored, or anything else:
+// rich text.
+export const COMPOSER_SETTING = "composer";
+
+export type ComposerMode = "rich" | "markdown";
+
+export function composerModeOf(value: unknown): ComposerMode {
+  return value === "markdown" ? "markdown" : "rich";
+}

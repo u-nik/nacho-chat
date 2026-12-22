@@ -15,6 +15,7 @@ import {
   submitSpace,
 } from "./support/app.ts";
 import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
+import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/keycloak.ts";
@@ -47,11 +48,19 @@ async function expectConnected(page: Page, person: Person): Promise<void> {
   await expectLayersClosed(page);
 }
 
-/** Registers the person on the phone; afterwards they are on the start page, still without a Space. */
+/**
+ * Registers the person on the phone; afterwards they are on the start page, still without a Space. In a project of the
+ * text field with Markdown, the account chooses it first (support/composer.ts).
+ */
 async function signUpOnPhone(page: Page, person: Person): Promise<void> {
   await register(page, person);
   await answerName(page, person);
   await expect(page.getByTestId("start")).toBeVisible();
+  if (projectComposer() === "markdown") {
+    await chooseComposer(page, "markdown");
+    await page.reload();
+    await expect(page.getByTestId("start")).toBeVisible();
+  }
   await expectConnected(page, person);
 }
 
@@ -78,7 +87,7 @@ async function sendByButton(page: Page, text: string): Promise<Locator> {
   const before = Number(await history(page).getAttribute("data-last-seq"));
   await mainInput(page).fill(text);
   await mainComposer(page).getByTestId("composer-send").tap();
-  await expect(mainInput(page)).toHaveValue("");
+  await expectField(mainInput(page)).toHaveValue("");
   const message = history(page).locator(`[data-testid="message"][data-seq="${before + 1}"]`);
   await expect(message).toHaveAttribute("data-own", "true");
   await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
@@ -188,14 +197,14 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   // On the on-screen keyboard, Enter starts a new line; the button sends.
   await mainInput(page).fill("Frage");
   await mainInput(page).press("Enter");
-  await expect(mainInput(page)).toHaveValue("Frage\n");
+  await expectField(mainInput(page)).toHaveValue("Frage\n");
   await expect(history(page).getByTestId("message")).toHaveCount(0);
   const question = await sendByButton(page, "Frage");
   await expect(question.getByTestId("message-body")).toHaveText("Frage");
   await expectZoomable(question.getByTestId("message-body"));
   await expectZoomable(mainInput(page));
   // The field is too narrow for the conversation's name: its placeholder is short.
-  await expect(mainInput(page)).toHaveAttribute("placeholder", "Nachricht schreiben");
+  await expectField(mainInput(page)).toHavePlaceholder("Nachricht schreiben");
 
   // A message right after one's own joins its row without a time; without hover, the time shows only while focus is
   // in the row (or its menu is open).
@@ -228,7 +237,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   const emoji = first?.replace(/^emoji:/, "") ?? "";
   await suggestion(page, first ?? "").tap();
   await expect(sheet).toHaveCount(0);
-  await expect.poll(() => mainInput(page).inputValue()).toContain(emoji);
+  await expect.poll(() => fieldText(mainInput(page))).toContain(emoji);
   await expect(mainInput(page)).toBeFocused();
   await mainInput(page).fill("");
   if (size !== null) {
@@ -264,7 +273,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   );
   await threadInput(page).fill("Antwort");
   await thread(page).getByTestId("composer-send").tap();
-  await expect(threadInput(page)).toHaveValue("");
+  await expectField(threadInput(page)).toHaveValue("");
   await expect(replyAt(page, 1)).toHaveAttribute("data-own", "true");
   await expect(replyAt(page, 1).getByTestId("message-body")).toHaveText("Antwort");
   await expectZoomable(replyAt(page, 1).getByTestId("message-body"));
@@ -276,7 +285,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expectConversation(page, mainName);
   await expect(history(page)).toHaveAttribute("data-probe", "stayed");
   await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
-  await expect(mainInput(page)).toHaveValue("Entwurf");
+  await expectField(mainInput(page)).toHaveValue("Entwurf");
   await expect(question.getByTestId("thread-summary")).toBeVisible();
   // The summary stays on one line: without the time of the last reply.
   await expect(question.getByTestId("thread-participants")).toBeVisible();
@@ -321,7 +330,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   const editor = question.getByTestId("message-editor-input");
   await editor.fill("Frage, genauer");
   await editor.press("Enter");
-  await expect(editor).toHaveValue("Frage, genauer\n");
+  await expectField(editor).toHaveValue("Frage, genauer\n");
   await question.getByTestId("message-editor-save").tap();
   await expect(question.getByTestId("message-editor")).toHaveCount(0);
   await expect(question.getByTestId("message-body")).toHaveText("Frage, genauer");

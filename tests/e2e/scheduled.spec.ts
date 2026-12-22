@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { confirmAlert } from "./support/app.ts";
 import { history, sendMessage, spaceWithTwo } from "./support/chat.ts";
+import { expectField, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput, openThread, thread, threadInput } from "./support/interaction.ts";
 import { unique } from "./support/unique.ts";
@@ -82,7 +83,7 @@ async function scheduleSuggested(
   await expect(menu).toBeVisible();
   await menu.locator(`[data-testid="send-later-option"][data-kind="${kind}"]`).click();
   await expect(page.getByTestId("toast-scheduled").last()).toBeVisible();
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   // Work goes on in the field, not at the disabled menu button.
   await expect(input).toBeFocused();
 }
@@ -104,14 +105,14 @@ test("a message scheduled for a picked time reaches the others at that time", as
   await pickTime(page, dialog, tooSoon);
   await expect(dialog.getByTestId("schedule-time-error")).toHaveAttribute("data-code", "too_soon");
   await expect(dialog).toBeVisible();
-  await expect(mainInput(page)).toHaveValue(text);
+  await expectField(mainInput(page)).toHaveValue(text);
 
   // A little more than a minute ahead, to the full minute.
   const due = await fieldsAt(page, { ahead: 65_000 });
   await pickTime(page, dialog, due);
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("toast-scheduled")).toBeVisible();
-  await expect(mainInput(page)).toHaveValue("");
+  await expectField(mainInput(page)).toHaveValue("");
   await expect(mainInput(page)).toBeFocused();
   await expect(page.getByTestId("composer-scheduled")).toHaveAttribute("data-count", "1");
   await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "1");
@@ -154,12 +155,12 @@ test("scheduling again after the answer got lost stores the message once", async
   await input.fill(text);
   await scheduleInOneHour();
   await expect(composer.getByTestId("composer-schedule-error")).toBeVisible();
-  await expect(input).toHaveValue(text);
+  await expectField(input).toHaveValue(text);
 
   // Asked again, the server knows the message by its client ID and keeps one.
   await scheduleInOneHour();
   await expect(page.getByTestId("toast-scheduled").last()).toBeVisible();
-  await expect(input).toHaveValue("");
+  await expectField(input).toHaveValue("");
   await page.getByTestId("nav-scheduled").click();
   await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "1");
   await expect(scheduledRow(page, text)).toHaveCount(1);
@@ -177,7 +178,7 @@ test("the scheduled view edits the text, changes the time, sends now and deletes
   const root = await sendMessage(page, `Wurzel ${unique()}`);
   await openThread(page, root);
   await scheduleSuggested(page, thread(page).getByTestId("composer"), reply, "tomorrow");
-  await expect(threadInput(page)).toHaveValue("");
+  await expectField(threadInput(page)).toHaveValue("");
   await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "2");
   // The conversation's notice counts the replies in its threads too.
   await expect(conversationComposer.getByTestId("composer-scheduled")).toHaveAttribute("data-count", "2");
@@ -194,13 +195,27 @@ test("the scheduled view edits the text, changes the time, sends now and deletes
   await scheduledRow(page, first).getByTestId("scheduled-edit").click();
   const editDialog = page.getByTestId("scheduled-edit-dialog");
   await expect(editDialog).toBeVisible();
-  await expect(editDialog.getByTestId("scheduled-edit-input")).toHaveValue(first);
-  await editDialog.getByTestId("scheduled-edit-input").fill(edited);
+  const editInput = editDialog.getByTestId("scheduled-edit-input");
+  await expectField(editInput).toHaveValue(first);
+  await expect(editInput).toBeFocused();
+  await editInput.fill(edited);
+  const rich = projectComposer() === "rich";
+  if (rich) {
+    // The field is the composer's: a format comes from its toolbar, without a Markdown character.
+    await editInput.press("ControlOrMeta+a");
+    await editDialog
+      .getByTestId("scheduled-edit-toolbar")
+      .locator('[data-testid="format-button"][data-format="format.bold"]')
+      .click();
+  }
   await editDialog.getByTestId("scheduled-edit-save").click();
   await expect(editDialog).toBeHidden();
   await expect(page.getByTestId("toast-scheduled-saved")).toBeVisible();
   const editedRow = scheduledRow(page, edited);
   await expect(editedRow).toBeVisible();
+  if (rich) {
+    await expect(editedRow.locator("strong")).toHaveText(edited);
+  }
   await expect(scheduledRow(page, first)).toHaveCount(0);
 
   // Change the time: the day after tomorrow, after the reply.

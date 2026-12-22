@@ -7,7 +7,7 @@ import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
-import { copiedMentions, type MentionPick, type Trigger } from "@/lib/mentions";
+import { copiedMentions, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
 import {
   closedEdit,
   editedBody,
@@ -59,8 +59,8 @@ export interface MessageActionHandlers {
   startEdit: (message: Message) => void;
   // Whether this message's field should take focus: once per edit that is started.
   takeEditFocus: (message: Message) => boolean;
-  // `caret` is where the caret is after the change.
-  changeEdit: (message: Message, text: string, caret: number | null) => void;
+  // `caret` is where the caret is after the change; the rich-text field reports where its names are instead.
+  changeEdit: (message: Message, text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
   // What was picked from a suggestion list replaces what was typed.
   insertEdit: (
     message: Message,
@@ -375,7 +375,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
         return due;
       },
-      changeEdit: (message, text, caret) => setEdit((current) => typedEdit(current, message.id, text, caret)),
+      changeEdit: (message, text, caret, ranges) =>
+        setEdit((current) => typedEdit(current, message.id, text, caret, ranges)),
       insertEdit: (message, range, inserted, pick) =>
         setEdit((current) => pickedEdit(current, message.id, range, inserted, pick)),
       copyEdit: (message, start, end) =>
