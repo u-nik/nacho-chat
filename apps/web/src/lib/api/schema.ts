@@ -2694,7 +2694,7 @@ export interface paths {
         head?: never;
         /**
          * Edit one's own message
-         * @description Only whoever wrote the message. Afterwards it carries `editedAt`. The same text again is no edit:
+         * @description Only whoever wrote the message, and not the entry of a call (`forbidden`). Afterwards it carries `editedAt`. The same text again is no edit:
          *     `editedAt` stays, and nobody hears of it. In an archived channel everything stays as it is
          *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
          *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
@@ -3022,6 +3022,63 @@ export interface paths {
          *     pinned is no error.
          */
         delete: operations["deletePin"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a call
+         * @description Every member of the conversation starts an audio and video call there (specification 3.29); whoever is in it
+         *     joins with `createCallToken`. A conversation runs one call at a time: while one runs, the answer is that call,
+         *     with `200`. A new one answers `201`: its entry in the history (`Message` of the kind `call`, written in the
+         *     name of who started it) tells the members as a message does, in a direct message as a call that rings. Not in an
+         *     archived conversation (`conversation_archived`), nor in one shared with another Space (`channel_shared`); not
+         *     at all where the installation has no media server (`calls_off`). The conversation hears `call.changed` and
+         *     `message.created`.
+         */
+        post: operations["startCall"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                callId: components["parameters"]["CallId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join a call
+         * @description What the browser joins the media server with: its address and a token for the room of this call alone, valid
+         *     for two minutes, with microphone, camera and screen. Only for active members of the conversation (`forbidden`
+         *     for others); not for an ended call (`call_ended`), nor for a full one (`call_full`: as many people as the
+         *     installation allows at once), nor in an archived conversation (`conversation_archived`). Every join asks anew. The media
+         *     server reports who joins and leaves; the conversation hears `call.changed`.
+         */
+        post: operations["createCallToken"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -4042,6 +4099,12 @@ export interface components {
              * @description For a reply, the message that starts its thread, whose read state then applies.
              */
             threadRootId: string | null;
+            /**
+             * Format: uuid
+             * @description For the entry of a call that still runs, the call: the notification offers to join it. `null` otherwise.
+             *     Missing in the answers of a pod of an earlier release.
+             */
+            callId?: string | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -6449,11 +6512,51 @@ export interface components {
              */
             shared?: components["schemas"]["ConversationShare"] | null;
             /**
+             * @description The call that runs in the conversation, for its members; `null` without one and for whoever does not belong
+             *     to the conversation. Missing in the answers of a pod of an earlier release.
+             */
+            call?: components["schemas"]["Call"] | null;
+            /**
              * Format: date-time
              * @description When the conversation was created; for the copy of a shared channel, when this Space accepted the
              *     invitation. Clients show it with `createdBy` at the start of a channel.
              */
             createdAt: string;
+        };
+        /**
+         * @description An audio and video call in a conversation (specification 3.29). It runs from its start until the last person
+         *     has left; the media server carries what is said and shown, and nothing of it is stored.
+         */
+        Call: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description The entry of the call in the history.
+             */
+            messageId: string;
+            /** Format: date-time */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description When the last person left; `null` while the call runs.
+             */
+            endedAt: string | null;
+            /** @description How many people took part so far, each counted once. */
+            people: number;
+            /** @description Who is in the call now, in the order they joined; empty once it ended. */
+            present: components["schemas"]["MemberRef"][];
+        };
+        /** @description What a browser joins a call with at the media server. */
+        CallToken: {
+            /** @description The address of the media server, `wss://`. */
+            url: string;
+            /** @description Lets the member join the room of this call alone, as themselves, until `expiresAt`. */
+            token: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /**
          * @description The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
@@ -6717,10 +6820,13 @@ export interface components {
             mentionCount: number;
         };
         /**
-         * @description `action` is a message in the form of `/me`: the text stands as an action after the name.
+         * @description `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+         *     a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+         *     who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+         *     text.
          * @enum {string}
          */
-        MessageKind: "text" | "action";
+        MessageKind: "text" | "action" | "call";
         Reaction: {
             /**
              * @description The spelling under which the first of them reacted (`putReaction`), or the token of an emoji of the Space
@@ -6848,6 +6954,12 @@ export interface components {
              *     answers and events of a pod of an earlier release; a client that does not know the field shows the text.
              */
             actions?: components["schemas"]["MessageActions"] | null;
+            /**
+             * @description For a message of the kind `call`, the call it stands for: while it runs, who is in it; once it ended, how
+             *     long it took and how many people took part. `null` for every other message. Missing in the answers and
+             *     events of a pod of an earlier release.
+             */
+            call?: components["schemas"]["Call"] | null;
         };
         /**
          * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
@@ -7738,6 +7850,21 @@ export interface components {
             conversationId: string;
         };
         /**
+         * @description Somebody joined or left the call of a conversation, or it started or ended; the client reloads the
+         *     conversation (`Conversation.call`). Goes to the members of the conversation. The end changes the entry of the
+         *     call in the history as well (`message.updated`).
+         */
+        CallChangedEvent: {
+            /** @enum {string} */
+            type: "call.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            callId: string;
+        };
+        /**
          * @description The member belongs to different conversations than before (joined, added, removed, new direct
          *     message); the client reloads its list and the history it shows in this Space, because it may have
          *     loaded that before the connection followed the member. Goes to this member on all devices; if all
@@ -8071,6 +8198,7 @@ export interface components {
         WebhookId: string;
         WorkflowId: string;
         RunId: string;
+        CallId: string;
         ConversationId: string;
         GroupId: string;
         CustomEmojiId: string;
@@ -12347,6 +12475,64 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    startCall: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The call that runs already */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Call"];
+                };
+            };
+            /** @description The new call */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Call"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createCallToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                callId: components["parameters"]["CallId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Address and token for the media server */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CallToken"];
+                };
             };
             default: components["responses"]["Error"];
         };

@@ -158,13 +158,23 @@
         "files": {
           "type": "string",
           "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
+        },
+        "calls": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
+        },
+        "turn": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?(\\.[a-zA-Z0-9]([-a-zA-Z0-9]*[a-zA-Z0-9])?)+$"
         }
       },
       "additionalProperties": false,
       "required": [
         "app",
         "auth",
-        "files"
+        "files",
+        "calls",
+        "turn"
       ]
     },
     "publicPort": {
@@ -322,6 +332,27 @@
           ]
         },
         "kubectl": {
+          "type": "object",
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "$ref": "#/definitions/digest"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "repository",
+            "tag"
+          ]
+        },
+        "livekit": {
           "type": "object",
           "properties": {
             "repository": {
@@ -778,6 +809,9 @@
             },
             "files": {
               "$ref": "#/definitions/stringMap"
+            },
+            "calls": {
+              "$ref": "#/definitions/stringMap"
             }
           },
           "additionalProperties": false
@@ -799,6 +833,9 @@
               "type": "string"
             },
             "files": {
+              "type": "string"
+            },
+            "calls": {
               "type": "string"
             }
           },
@@ -1430,6 +1467,217 @@
       },
       "additionalProperties": false
     },
+    "calls": {
+      "type": "object",
+      "description": "Audio and video calls through LiveKit: the chart's (enabled) or an existing one (external.publicURL), never both.",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "maxParticipants": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 1000
+        },
+        "resources": {
+          "type": "object",
+          "description": "Kubernetes resources: requests and limits."
+        },
+        "media": {
+          "type": "object",
+          "properties": {
+            "nodeIP": {
+              "type": "string",
+              "description": "The public address of the load balancer of UDP 7882 and TCP 7881; empty with useExternalIP.",
+              "pattern": "^([0-9]{1,3}(\\.[0-9]{1,3}){3}|[0-9a-fA-F:]*:[0-9a-fA-F:]*)?$"
+            },
+            "useExternalIP": {
+              "type": "boolean"
+            },
+            "service": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "enum": [
+                    "LoadBalancer",
+                    "ClusterIP"
+                  ],
+                  "description": "The media server names the ports 7882 and 7881 to browsers: a NodePort, on other port numbers, would not fit."
+                },
+                "annotations": {
+                  "$ref": "#/definitions/stringMap"
+                },
+                "loadBalancerClass": {
+                  "type": "string"
+                },
+                "externalTrafficPolicy": {
+                  "enum": [
+                    "Local",
+                    "Cluster"
+                  ]
+                }
+              },
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "externalTrafficPolicy"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "useExternalIP",
+            "service"
+          ],
+          "if": {
+            "properties": {
+              "nodeIP": {
+                "minLength": 1
+              }
+            },
+            "required": [
+              "nodeIP"
+            ]
+          },
+          "then": {
+            "properties": {
+              "useExternalIP": {
+                "const": false,
+                "description": "calls.media.nodeIP needs useExternalIP false: LiveKit would replace the address with the one STUN finds"
+              }
+            }
+          }
+        },
+        "turn": {
+          "type": "object",
+          "properties": {
+            "route": {
+              "enum": [
+                "traefik",
+                "none"
+              ]
+            },
+            "entryPoints": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "tlsSecret": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "route"
+          ],
+          "if": {
+            "properties": {
+              "route": {
+                "const": "traefik"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "entryPoints"
+            ],
+            "properties": {
+              "entryPoints": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        "nodeSelector": {
+          "$ref": "#/definitions/nodeSelector"
+        },
+        "tolerations": {
+          "$ref": "#/definitions/tolerations"
+        },
+        "affinity": {
+          "$ref": "#/definitions/affinity"
+        },
+        "topologySpreadConstraints": {
+          "$ref": "#/definitions/topologySpreadConstraints"
+        },
+        "priorityClassName": {
+          "$ref": "#/definitions/priorityClassName"
+        },
+        "podAnnotations": {
+          "$ref": "#/definitions/podAnnotations"
+        },
+        "podLabels": {
+          "$ref": "#/definitions/podLabels"
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "publicURL": {
+              "type": "string",
+              "description": "Scheme and host only, as browsers send them: lower case, https, without the port 443.",
+              "pattern": "^(https://(\\[[0-9a-f:]+\\]|[a-z0-9]([-a-z0-9.]*[a-z0-9])?)(:[0-9]{1,5})?/?)?$",
+              "not": {
+                "pattern": ":443/?$"
+              }
+            },
+            "apiURL": {
+              "type": "string",
+              "description": "Scheme and host only: lower case, without the default port of the scheme.",
+              "pattern": "^(https?://(\\[[0-9a-f:]+\\]|[a-z0-9]([-a-z0-9.]*[a-z0-9])?)(:[0-9]{1,5})?/?)?$",
+              "not": {
+                "anyOf": [
+                  {
+                    "pattern": "^http://[^/]*:80/?$"
+                  },
+                  {
+                    "pattern": "^https://[^/]*:443/?$"
+                  }
+                ]
+              }
+            },
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled",
+        "maxParticipants"
+      ],
+      "if": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "media",
+          "turn"
+        ],
+        "properties": {
+          "external": {
+            "properties": {
+              "publicURL": {
+                "maxLength": 0,
+                "description": "calls.enabled and calls.external.publicURL exclude each other: the media server is either the chart's or an existing one"
+              }
+            }
+          }
+        }
+      }
+    },
     "objectStore": {
       "type": "object",
       "properties": {
@@ -1831,6 +2079,10 @@
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         },
         "identityProviders": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "calls": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }

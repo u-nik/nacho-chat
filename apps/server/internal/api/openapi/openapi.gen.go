@@ -316,6 +316,21 @@ func (e ButtonStyle) Valid() bool {
 	}
 }
 
+// Defines values for CallChangedEventType.
+const (
+	CallChanged CallChangedEventType = "call.changed"
+)
+
+// Valid indicates whether the value is a known member of the CallChangedEventType enum.
+func (e CallChangedEventType) Valid() bool {
+	switch e {
+	case CallChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for CaptchaChallengeParametersAlgorithm.
 const (
 	CaptchaPBKDF2SHA256 CaptchaChallengeParametersAlgorithm = "PBKDF2/SHA-256"
@@ -1056,14 +1071,17 @@ func (e MessageEventType) Valid() bool {
 
 // Defines values for MessageKind.
 const (
-	Action MessageKind = "action"
-	Text   MessageKind = "text"
+	Action    MessageKind = "action"
+	CallEntry MessageKind = "call"
+	Text      MessageKind = "text"
 )
 
 // Valid indicates whether the value is a known member of the MessageKind enum.
 func (e MessageKind) Valid() bool {
 	switch e {
 	case Action:
+		return true
+	case CallEntry:
 		return true
 	case Text:
 		return true
@@ -2509,6 +2527,50 @@ type BotUpdate struct {
 // ButtonStyle How a button looks; `plain` unless set.
 type ButtonStyle string
 
+// Call An audio and video call in a conversation (specification 3.29). It runs from its start until the last person
+// has left; the media server carries what is said and shown, and nothing of it is stored.
+type Call struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// EndedAt When the last person left; `null` while the call runs.
+	EndedAt *time.Time         `json:"endedAt"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// MessageId The entry of the call in the history.
+	MessageId openapi_types.UUID `json:"messageId"`
+
+	// People How many people took part so far, each counted once.
+	People int `json:"people"`
+
+	// Present Who is in the call now, in the order they joined; empty once it ended.
+	Present   []MemberRef `json:"present"`
+	StartedAt time.Time   `json:"startedAt"`
+}
+
+// CallChangedEvent Somebody joined or left the call of a conversation, or it started or ended; the client reloads the
+// conversation (`Conversation.call`). Goes to the members of the conversation. The end changes the entry of the
+// call in the history as well (`message.updated`).
+type CallChangedEvent struct {
+	CallId         openapi_types.UUID   `json:"callId"`
+	ConversationId openapi_types.UUID   `json:"conversationId"`
+	SpaceId        openapi_types.UUID   `json:"spaceId"`
+	Type           CallChangedEventType `json:"type"`
+}
+
+// CallChangedEventType defines model for CallChangedEvent.Type.
+type CallChangedEventType string
+
+// CallToken What a browser joins a call with at the media server.
+type CallToken struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Token Lets the member join the room of this call alone, as themselves, until `expiresAt`.
+	Token string `json:"token"`
+
+	// Url The address of the media server, `wss://`.
+	Url string `json:"url"`
+}
+
 // CaptchaChallenge A challenge of ALTCHA as its widget reads it (specification 5.3).
 type CaptchaChallenge struct {
 	Parameters struct {
@@ -2791,6 +2853,10 @@ type CommandRun struct {
 // Conversation defines model for Conversation.
 type Conversation struct {
 	ArchivedAt *time.Time `json:"archivedAt"`
+
+	// Call The call that runs in the conversation, for its members; `null` without one and for whoever does not belong
+	// to the conversation. Missing in the answers of a pod of an earlier release.
+	Call *Call `json:"call"`
 
 	// CreatedAt When the conversation was created; for the copy of a shared channel, when this Space accepted the
 	// invitation. Clients show it with `createdBy` at the start of a channel.
@@ -3713,7 +3779,10 @@ type ExportedMessage struct {
 	Files          []ExportedFile     `json:"files"`
 	Id             openapi_types.UUID `json:"id"`
 
-	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
 	Kind      MessageKind        `json:"kind"`
 	Reactions []ExportedReaction `json:"reactions"`
 
@@ -4543,6 +4612,11 @@ type Message struct {
 	// Space as `<:emoji-ID>`.
 	Body string `json:"body"`
 
+	// Call For a message of the kind `call`, the call it stands for: while it runs, who is in it; once it ended, how
+	// long it took and how many people took part. `null` for every other message. Missing in the answers and
+	// events of a pod of an earlier release.
+	Call *Call `json:"call"`
+
 	// ClientId The identifier the sending client assigned.
 	ClientId       openapi_types.UUID `json:"clientId"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -4561,7 +4635,10 @@ type Message struct {
 	GroupMentions []GroupRef         `json:"groupMentions"`
 	Id            openapi_types.UUID `json:"id"`
 
-	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name.
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
 	Kind MessageKind `json:"kind"`
 
 	// Label For a message posted through an incoming webhook with `username` or `iconEmoji`, and for every message
@@ -4722,7 +4799,10 @@ type MessageEvent struct {
 // MessageEventType defines model for MessageEvent.Type.
 type MessageEventType string
 
-// MessageKind `action` is a message in the form of `/me`: the text stands as an action after the name.
+// MessageKind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+// text.
 type MessageKind string
 
 // MessageLabel How a message posted through an incoming webhook or by a workflow labels itself, next to its author and
@@ -4759,9 +4839,13 @@ type Notification struct {
 
 	// Body The start of the message as text, at most 200 characters: mentions appear with names, markup stays
 	// as it was typed. For a message without text, the names of its files.
-	Body           string             `json:"body"`
-	ConversationId openapi_types.UUID `json:"conversationId"`
-	CreatedAt      time.Time          `json:"createdAt"`
+	Body string `json:"body"`
+
+	// CallId For the entry of a call that still runs, the call: the notification offers to join it. `null` otherwise.
+	// Missing in the answers of a pod of an earlier release.
+	CallId         *openapi_types.UUID `json:"callId"`
+	ConversationId openapi_types.UUID  `json:"conversationId"`
+	CreatedAt      time.Time           `json:"createdAt"`
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
 	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
@@ -6822,6 +6906,9 @@ type WorkflowsChangedEventType string
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID
 
+// CallId defines model for CallId.
+type CallId = openapi_types.UUID
+
 // ChannelGroupId defines model for ChannelGroupId.
 type ChannelGroupId = openapi_types.UUID
 
@@ -8292,6 +8379,12 @@ type ServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params UpdateConversationParams)
+	// StartCall Start a call
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls)
+	StartCall(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateCallToken Join a call
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens)
+	CreateCallToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, callId CallId)
 	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
 	ListChannelInvitationsOfConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -10955,6 +11048,85 @@ func (siw *ServerInterfaceWrapper) UpdateConversation(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateConversation(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// StartCall operation middleware
+func (siw *ServerInterfaceWrapper) StartCall(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.StartCall(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateCallToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateCallToken(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "callId" -------------
+	var callId CallId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "callId", r.PathValue("callId"), &callId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "callId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateCallToken(w, r, spaceId, conversationId, callId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16588,6 +16760,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls", wrapper.StartCall)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens", wrapper.CreateCallToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}", wrapper.DeleteLinkPreview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image", wrapper.GetLinkPreviewImage)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.CreateFile)
@@ -19615,6 +19789,101 @@ type UpdateConversationdefaultJSONResponse struct {
 }
 
 func (response UpdateConversationdefaultJSONResponse) VisitUpdateConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCallRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type StartCallResponseObject interface {
+	VisitStartCallResponse(w http.ResponseWriter) error
+}
+
+type StartCall200JSONResponse Call
+
+func (response StartCall200JSONResponse) VisitStartCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCall201JSONResponse Call
+
+func (response StartCall201JSONResponse) VisitStartCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type StartCalldefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response StartCalldefaultJSONResponse) VisitStartCallResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCallTokenRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	CallId         CallId         `json:"callId"`
+}
+
+type CreateCallTokenResponseObject interface {
+	VisitCreateCallTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateCallToken200JSONResponse CallToken
+
+func (response CreateCallToken200JSONResponse) VisitCreateCallTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateCallTokendefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateCallTokendefaultJSONResponse) VisitCreateCallTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25536,6 +25805,12 @@ type StrictServerInterface interface {
 	// UpdateConversation Change a channel
 	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId})
 	UpdateConversation(ctx context.Context, request UpdateConversationRequestObject) (UpdateConversationResponseObject, error)
+	// StartCall Start a call
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls)
+	StartCall(ctx context.Context, request StartCallRequestObject) (StartCallResponseObject, error)
+	// CreateCallToken Join a call
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens)
+	CreateCallToken(ctx context.Context, request CreateCallTokenRequestObject) (CreateCallTokenResponseObject, error)
 	// ListChannelInvitationsOfConversation The open invitation of another Space into a channel
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/channel-invitations)
 	ListChannelInvitationsOfConversation(ctx context.Context, request ListChannelInvitationsOfConversationRequestObject) (ListChannelInvitationsOfConversationResponseObject, error)
@@ -27837,6 +28112,61 @@ func (sh *strictHandler) UpdateConversation(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateConversationResponseObject); ok {
 		if err := validResponse.VisitUpdateConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// StartCall operation middleware
+func (sh *strictHandler) StartCall(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request StartCallRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.StartCall(ctx, request.(StartCallRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "StartCall")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(StartCallResponseObject); ok {
+		if err := validResponse.VisitStartCallResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateCallToken operation middleware
+func (sh *strictHandler) CreateCallToken(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, callId CallId) {
+	var request CreateCallTokenRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.CallId = callId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateCallToken(ctx, request.(CreateCallTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateCallToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateCallTokenResponseObject); ok {
+		if err := validResponse.VisitCreateCallTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

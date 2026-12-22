@@ -88,6 +88,8 @@ type event struct {
 	// the name comes with the file.
 	FileID uuid.UUID `json:"fileId"`
 	Name   string    `json:"name"`
+	// CallID belongs to call.changed.
+	CallID uuid.UUID `json:"callId"`
 }
 
 // tab is one browser tab of a person with its connection.

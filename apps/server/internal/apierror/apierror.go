@@ -19,6 +19,9 @@ type Code string
 
 const (
 	CodeActionClosed             Code = "action_closed"
+	CodeCallEnded                Code = "call_ended"
+	CodeCallFull                 Code = "call_full"
+	CodeCallsOff                 Code = "calls_off"
 	CodeCaptchaFailed            Code = "captcha_failed"
 	CodeChannelHasGuests         Code = "channel_has_guests"
 	CodeChannelHasMembers        Code = "channel_has_members"
@@ -68,7 +71,7 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
@@ -291,6 +294,21 @@ func IntegrationsOff() *Error {
 // EmojiNameTaken answers an emoji whose name another emoji of the space has that is not removed.
 func EmojiNameTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeEmojiNameTaken, Message: "the space has an emoji of this name"}
+}
+
+// CallsOff answers a call where the installation has no media server.
+func CallsOff() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeCallsOff, Message: "the installation has no calls"}
+}
+
+// CallEnded answers joining a call that has ended.
+func CallEnded() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeCallEnded, Message: "the call has ended"}
+}
+
+// CallFull answers joining a call with as many people in it as the installation allows.
+func CallFull() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeCallFull, Message: "the call is full"}
 }
 
 // CommandNameTaken answers a custom command whose name another one of the space has.

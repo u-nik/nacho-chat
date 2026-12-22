@@ -52,6 +52,8 @@ bundled="nacho-app nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate
 bundled="$bundled nacho-object-store nacho-push"
 with_backup="nacho-app nacho-backup-store nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate"
 with_backup="$with_backup nacho-keycloak-admin nacho-object-store nacho-push"
+with_calls="nacho-app nacho-backup-store nacho-calls nacho-captcha nacho-db-app nacho-db-keycloak nacho-db-migrate"
+with_calls="$with_calls nacho-keycloak-admin nacho-object-store nacho-push"
 existing_keycloak="chat-nacho-app chat-nacho-backup-store chat-nacho-captcha chat-nacho-db-app chat-nacho-db-migrate"
 existing_keycloak="$existing_keycloak chat-nacho-object-store chat-nacho-push"
 
@@ -59,6 +61,10 @@ expect "$bundled" "the defaults: everything bundled, without backup"
 expect "$with_backup" "the production profile: the backup storage as well" --values "$profile"
 expect "nacho-app nacho-captcha nacho-keycloak-admin nacho-push" \
   "every data store outside: none of their credentials" --values "$profile" --values tests/chart/external.yaml
+expect "$with_calls" "the chart's media server: its key pair as well" --values "$profile" \
+  --values tests/chart/calls.yaml
+expect "$with_backup" "an existing media server: not its key pair" --values "$profile" \
+  --values tests/chart/calls-external.yaml
 release=chat expect "$existing_keycloak" \
   "an existing Keycloak: neither its admin nor its database; the captcha key goes into its realm" \
   --values "$profile" --values tests/chart/existing-keycloak.yaml --set externalSecrets.enabled=false
@@ -109,8 +115,9 @@ expect_no_job "External Secrets creates every Secret" --values "$profile" --set 
 expect_no_job "secrets.generate off" --set secrets.generate=false
 
 # The server reads the plan as the job does and then stops at the missing cluster: without the variables of a pod, also
-# where this runs in one, so that it never creates a Secret anywhere.
-plan_of_profile=$(plan --values "$profile")
+# where this runs in one, so that it never creates a Secret anywhere. With calls, whose key pair only the chart's media
+# server needs.
+plan_of_profile=$(plan --values "$profile" --set calls.enabled=true)
 if ! answer=$(cd apps/server && env -u KUBERNETES_SERVICE_HOST -u KUBERNETES_SERVICE_PORT \
   NACHO_SECRETS="$plan_of_profile" go run ./cmd/nacho secrets 2>&1); then
   if ! grep -q -F 'not in a pod' <<<"$answer"; then

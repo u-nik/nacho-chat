@@ -19,6 +19,12 @@ interface ErrorPolicy {
 export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   // Somebody chose first, or the buttons expired or closed: the message shows how they ended once it has reloaded.
   action_closed: { tone: "warning", retryable: false },
+  // The call ended before the person got in; the conversation offers a new one.
+  call_ended: { tone: "info", retryable: false },
+  // The call holds as many people as the installation allows; somebody has to leave first.
+  call_full: { tone: "warning", retryable: false },
+  // The installation runs no media server; the button is not offered then, an old page may still have it.
+  calls_off: { tone: "warning", retryable: false },
   channel_has_guests: { tone: "warning", retryable: false },
   channel_has_members: { tone: "warning", retryable: false },
   // The captcha of the registration is missing, wrong, expired or used: the page solves a new one.

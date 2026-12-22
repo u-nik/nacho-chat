@@ -346,6 +346,35 @@ tests:
                 worker is running but has not reported for ten minutes how many jobs are waiting. Without that number
                 the autoscaler does not scale (7.1); usually worker cannot reach the database.
 
+  - name: Calls
+    interval: 1m
+    input_series:
+      # The media server does not answer: every question about the people in a call fails.
+      - series: nacho_media_requests_total{namespace="nacho", operation="participants", result="error", pod="nacho-worker-1"}
+        values: 0+1x30
+      - series: nacho_media_requests_total{namespace="nacho", operation="participants", result="ok", pod="nacho-worker-1"}
+        values: 0x30
+      # Some reports fail, others arrive: no alert.
+      - series: nacho_media_requests_total{namespace="nacho", operation="event", result="error", pod="nacho-api-1"}
+        values: 0+1x30
+      - series: nacho_media_requests_total{namespace="nacho", operation="event", result="ok", pod="nacho-api-1"}
+        values: 0+2x30
+    alert_rule_test:
+      - eval_time: 14m
+        alertname: NachoMediaRequestsFailing
+      - eval_time: 17m
+        alertname: NachoMediaRequestsFailing
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, operation: participants }
+            exp_annotations:
+              summary: "Calls: participants with the media server fails every time"
+              description: >-
+                For a quarter of an hour every attempt of participants between api or worker and the media server
+                has failed. participants and remove: the media server does not answer, so calls everybody has left
+                stay open and people removed from a conversation stay in its call. close: people stay in the call of a
+                deleted channel. event: api rejects the media server's reports, usually because its key pair is not
+                the one in secrets.calls; conversations then no longer show who is in a call (5.15).
+
   - name: Failed backup runs
     interval: 1m
     input_series:

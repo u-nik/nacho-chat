@@ -1,7 +1,8 @@
 # Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): every
 # extension point for existing clusters, with everything bundled and routed through Ingresses of a controller other than
-# Traefik: settings per component on top of those for every pod, containers and volumes of their own, annotations per
-# host name and before sign-in, labels on every resource, image digests and further manifests.
+# Traefik (TURN of calls too, by whoever runs the installation): settings per component on top of those for every pod,
+# containers and volumes of their own, annotations per host name and before sign-in, labels on every resource, image
+# digests and further manifests.
 # dev/scripts/chart-extensions.sh checks what they render to. Whatever contains `example` is a placeholder.
 smtp:
   host: smtp.mail.example
@@ -75,6 +76,12 @@ keycloak:
   serviceAnnotations: { example.com/service: keycloak }
 clamav:
   nodeSelector: { node.example.com/pool: scan }
+calls:
+  enabled: true
+  nodeSelector: { node.example.com/pool: media }
+  podLabels: { example.com/tier: media }
+  turn:
+    route: none
 objectStore:
   replicas: 4
   affinity:
