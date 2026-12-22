@@ -28,6 +28,7 @@ function message(overrides = {}) {
     label: null,
     pinned: null,
     actions: null,
+    call: null,
     ...overrides,
   };
 }
@@ -81,7 +82,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons and emoji of the space may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons, emoji of the space and calls may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -97,6 +98,7 @@ test("what came with threads, reactions, mentions, groups, files, pins, link pre
     label,
     pinned,
     actions,
+    call,
     ...old
   } = message();
   const event = parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: old });
@@ -654,4 +656,53 @@ test("a message names the emoji of the space it shows; what cannot be read of th
       ?.message.customEmoji,
     [],
   );
+});
+
+const CALL = {
+  id: "k1",
+  conversationId: "c1",
+  messageId: "n1",
+  startedAt: "2030-03-05T12:00:00Z",
+  endedAt: null,
+  people: 2,
+  present: [{ id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false }],
+};
+
+test("the entry of a call carries the call: who is in it, or how long it took and how many took part", () => {
+  const entry = message({ kind: "call", body: "", call: CALL });
+  assert.deepEqual(
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: entry })?.message,
+    entry,
+  );
+  const ended = message({ kind: "call", body: "", call: { ...CALL, endedAt: "2030-03-05T12:12:00Z", present: [] } });
+  assert.deepEqual(
+    parse({ type: "message.updated", spaceId: "s1", conversationId: "c1", message: ended })?.message,
+    ended,
+  );
+  // A call that cannot be read leaves the entry without it; an unknown kind of message is shown as text.
+  for (const broken of [{ ...CALL, id: "" }, { ...CALL, people: -1 }, { ...CALL, startedAt: 5 }, "call"]) {
+    const event = parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ kind: "call", call: broken }),
+    });
+    assert.equal(event?.message.call, null);
+  }
+  const future = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({ kind: "poll" }),
+  });
+  assert.equal(future?.message.kind, "text");
+});
+
+test("call.changed names Space, conversation and call, nothing of who is in it", () => {
+  const event = { type: "call.changed", spaceId: "s1", conversationId: "c1", callId: "k1" };
+  assert.deepEqual(parse({ ...event, present: ["m1"] }), event);
+  for (const field of ["spaceId", "conversationId", "callId"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null);
+    assert.equal(parse({ ...event, [field]: "" }), null);
+  }
 });

@@ -14,7 +14,12 @@
   "packages": {
     ".": {
       "changelog-path": "docs/changelog.md",
-      "extra-files": [{ "type": "generic", "path": ".infra/Chart.yaml" }]
+      "extra-files": [
+        { "type": "generic", "path": ".infra/Chart.yaml" },
+        { "type": "json", "path": "apps/desktop/package.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/desktop/package-lock.json", "jsonpath": "$.version" },
+        { "type": "json", "path": "apps/desktop/package-lock.json", "jsonpath": "$.packages[''].version" }
+      ]
     }
   }
 }

@@ -246,6 +246,9 @@ export const en: Messages = {
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
+    call_ended: "This call has ended. Start a new one if you want to talk.",
+    call_full: "This call is full. Somebody has to leave before you can join.",
+    calls_off: "This installation offers no calls at the moment.",
     captcha_failed: "The check that you are a person did not go through. Please try again.",
     challenge_failed:
       "The address did not answer the challenge. It must answer in time with the value of the challenge.",
@@ -949,6 +952,57 @@ export const en: Messages = {
     unreadTotal: threadsWithReplies,
     failed: "The threads could not be loaded.",
   },
+  call: {
+    start: "Start a call",
+    join: "Join",
+    joinCall: "Join the call",
+    running: "Call in progress",
+    people: (count) => (plural.select(count) === "one" ? `${count} person` : `${count} people`),
+    started: "started a call",
+    summary: (minutes, people) =>
+      people === 0
+        ? "Call, nobody joined"
+        : `Call, ${minutes === 0 ? "under a minute" : plural.select(minutes) === "one" ? `${minutes} minute` : `${minutes} minutes`}, ${plural.select(people) === "one" ? `${people} person` : `${people} people`}`,
+    microphoneOn: "Turn the microphone off",
+    microphoneOff: "Turn the microphone on",
+    cameraOn: "Turn the camera off",
+    cameraOff: "Turn the camera on",
+    screenOn: "Stop sharing the screen",
+    screenOff: "Share the screen",
+    devices: "Choose devices",
+    device: {
+      audioinput: "Microphone",
+      videoinput: "Camera",
+      audiooutput: "Speaker",
+    },
+    defaultDevice: "Default",
+    leave: "Leave the call",
+    open: "Back to the call",
+    audio: "Turn on sound",
+    joining: "Connecting …",
+    reconnecting: "Reconnecting …",
+    you: (name) => `${name} (you)`,
+    muted: "Microphone off",
+    sharing: (name) => `${name} is sharing their screen`,
+    region: (name) => `Call in ${name}`,
+    ringing: (name) => `Call with ${name}`,
+    ringingText: "Somebody is calling you.",
+    dismiss: "Later",
+    startFailed: "The call was not started",
+    joinFailed: "You did not join the call",
+    problem: {
+      microphone: "The microphone cannot be turned on. Allow it in the browser.",
+      camera: "The camera cannot be turned on. Allow it in the browser.",
+      screen: "The screen cannot be shared.",
+      device: "This device cannot be used. It may be unplugged or in use by another app.",
+    },
+    screenTaken: (name) => `${name} is sharing their screen right now. Only one person shares at a time.`,
+    end: {
+      removed: "You are no longer in this call: the conversation is no longer yours.",
+      ended: "The call has ended.",
+      lost: "The connection to the call broke off.",
+    },
+  },
   pins: {
     title: "Pinned",
     button: (count) =>
@@ -1180,6 +1234,7 @@ export const en: Messages = {
       navigation: "Navigation",
       formatting: "Formatting",
       emoji: "Emoji",
+      calls: "Calls",
       help: "Help",
     },
     names: {
@@ -1192,6 +1247,7 @@ export const en: Messages = {
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",
       "pins.toggle": "Show or close pinned messages",
+      "call.microphone": "Turn the microphone on or off in a call",
       "shortcuts.show": "Show keyboard shortcuts",
       "format.bold": "Bold",
       "format.italic": "Italic",

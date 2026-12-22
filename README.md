@@ -117,12 +117,15 @@ their prompts.
 
 release-please prepares every release (specification 7.5): each push to `main` updates the pull request
 `chore(main): release X.Y.Z` with the next version from the Conventional Commits since the last release, the changelog
-in `docs/changelog.md` and the version in `.infra/Chart.yaml`. `feat` raises the minor version, `fix`, `perf` and
-`docs` the patch version, and below 1.0 a breaking change raises the minor version; commits of other types alone open
-no release pull request. Merging that pull request cuts the release: release-please creates the tag `vX.Y.Z` and a draft
-release with the changelog, and the tag starts `release.yml`, which publishes the image and the chart and attaches the
-chart's package with its checksum to the draft. The release notes are then written by hand (contract steps and the jobs
-they rely on; specification 7.6) before the draft is published.
+in `docs/changelog.md` and the version in `.infra/Chart.yaml` and in `apps/desktop/package.json` with its lock file.
+`feat` raises the minor version, `fix`, `perf` and `docs` the patch version, and below 1.0 a breaking change raises the
+minor version; commits of other types alone open no release pull request. Merging that pull request cuts the release:
+release-please creates the tag `vX.Y.Z` and a draft release with the changelog, and the tag starts `release.yml`, which
+publishes the image and the chart, builds the packages of the desktop client for macOS, Windows and Linux
+(`apps/desktop/README.md`) and attaches them, with their cosign signature bundles, the chart's package and one
+`SHA256SUMS`, to the draft. Its last job alone writes to the draft, and adds to its notes that the desktop packages are
+not signed for the systems yet (#148). The release notes are then written by hand (contract steps and the jobs they rely
+on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
   `release.yml`, follows the merge at once.

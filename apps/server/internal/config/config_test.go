@@ -40,6 +40,8 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "", "NACHO_PLATFORM_ADMINS": "",
 		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
 		"NACHO_SIGN_IN_PASSWORD": "", "NACHO_SIGN_IN_PROVIDERS": "",
+		"NACHO_CALLS_PUBLIC_URL": "", "NACHO_CALLS_API_URL": "", "NACHO_CALLS_API_KEY": "", "NACHO_CALLS_API_SECRET": "",
+		"NACHO_CALLS_MAX_PARTICIPANTS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -725,6 +727,54 @@ func TestTheCaptchaNeedsAKey(t *testing.T) {
 		setAPIEnv(t, env)
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s=%q: %v", name, value, err)
+		}
+	}
+}
+
+func TestCalls(t *testing.T) {
+	setAPIEnv(t, nil)
+	api, err := LoadAPI()
+	if err != nil || api.Calls.Enabled() {
+		t.Fatalf("by default: %+v, %v", api.Calls, err)
+	}
+
+	secret := strings.Repeat("s", 32)
+	on := map[string]string{
+		"NACHO_CALLS_PUBLIC_URL": "https://calls.nacho.example",
+		"NACHO_CALLS_API_URL":    "http://nacho-calls:7880",
+		"NACHO_CALLS_API_KEY":    "nacho",
+		"NACHO_CALLS_API_SECRET": secret,
+	}
+	setAPIEnv(t, on)
+	api, err = LoadAPI()
+	if err != nil || !api.Calls.Enabled() {
+		t.Fatalf("switched on: %+v, %v", api.Calls, err)
+	}
+	if c := api.Calls; c.PublicURL.String() != "https://calls.nacho.example" || c.APIURL.String() != "http://nacho-calls:7880" ||
+		c.APIKey != "nacho" || c.APISecret != secret || c.MaxParticipants != 50 {
+		t.Errorf("calls = %+v", c)
+	}
+	worker, err := LoadWorker()
+	if err != nil || worker.Calls.APIKey != "nacho" || worker.Calls.MaxParticipants != 50 {
+		t.Fatalf("worker: %+v, %v", worker.Calls, err)
+	}
+
+	for name, value := range map[string]string{
+		"NACHO_CALLS_PUBLIC_URL":       "http://calls.nacho.example",
+		"NACHO_CALLS_API_URL":          "",
+		"NACHO_CALLS_API_KEY":          "two words",
+		"NACHO_CALLS_API_SECRET":       "short",
+		"NACHO_CALLS_MAX_PARTICIPANTS": "1",
+	} {
+		env := map[string]string{name: value}
+		for key, value := range on {
+			if key != name {
+				env[key] = value
+			}
+		}
+		setAPIEnv(t, env)
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s=%q: err = %v", name, value, err)
 		}
 	}
 }

@@ -109,6 +109,9 @@ type API struct {
 	// 3.10, 3.26). Outbound is how api calls them.
 	OutboundIntegrations bool
 	Outbound             Outbound
+	// Calls is the media server of calls: api hands out the tokens for it and takes what it reports
+	// (docs/specification.md 3.29).
+	Calls Calls
 }
 
 type Realtime struct {
@@ -161,7 +164,28 @@ type Worker struct {
 	// the calls of event subscriptions only with it (docs/specification.md 3.26), through Outbound as well.
 	OutboundIntegrations bool
 	Outbound             Outbound
+	// Calls is the media server of calls: worker asks it who is in a call and removes who may no longer be there.
+	Calls Calls
 }
+
+// Calls is the media server of audio and video calls, LiveKit (docs/specification.md 3.29, 5.15). Without
+// PublicURL the installation has no calls, and nothing else of it is read.
+type Calls struct {
+	// PublicURL is where browsers reach the media server, scheme and host only; its signalling runs over
+	// WebSocket at the same host.
+	PublicURL *url.URL
+	// APIURL is how api and worker reach the API of the media server inside the cluster.
+	APIURL *url.URL
+	// APIKey and APISecret are the key pair api and the media server share: api signs the tokens of browsers
+	// with it, and the media server signs what it reports.
+	APIKey    string
+	APISecret string
+	// MaxParticipants is how many people may be in one call at once.
+	MaxParticipants int
+}
+
+// Enabled reports whether the installation has calls.
+func (c Calls) Enabled() bool { return c.PublicURL != nil }
 
 // Outbound is what the installation sets about calls to addresses from users (internal/outbound).
 type Outbound struct {
@@ -558,7 +582,42 @@ func LoadAPI() (API, error) {
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	cfg.Outbound = r.outbound()
+	cfg.Calls = r.calls()
 	return cfg, r.err()
+}
+
+// Limits of the media server's settings. LiveKit refuses a secret shorter than 32 characters.
+const (
+	callsSecretLength      = 32
+	callsDefaultPeople     = 50
+	callsMaxPeople         = 1000
+	callsParticipantsRange = "expected a whole number from 2 to 1000"
+)
+
+// calls reads the media server of calls; without its public address the installation has none.
+func (r *reader) calls() Calls {
+	const publicName, maxName = "NACHO_CALLS_PUBLIC_URL", "NACHO_CALLS_MAX_PARTICIPANTS"
+	if r.optional(publicName, "") == "" {
+		return Calls{}
+	}
+	cfg := Calls{
+		PublicURL: r.endpoint(publicName, "https"),
+		APIURL:    r.endpoint("NACHO_CALLS_API_URL", "http", "https"),
+		APIKey:    r.required("NACHO_CALLS_API_KEY"),
+		APISecret: r.required("NACHO_CALLS_API_SECRET"),
+	}
+	if cfg.APISecret != "" && len(cfg.APISecret) < callsSecretLength {
+		r.fail("NACHO_CALLS_API_SECRET", fmt.Sprintf("expected at least %d characters", callsSecretLength))
+	}
+	if strings.ContainsAny(cfg.APIKey, " \t\r\n:") {
+		r.fail("NACHO_CALLS_API_KEY", "expected one word")
+	}
+	people, err := strconv.Atoi(r.optional(maxName, strconv.Itoa(callsDefaultPeople)))
+	if err != nil || people < 2 || people > callsMaxPeople {
+		r.fail(maxName, callsParticipantsRange)
+	}
+	cfg.MaxParticipants = people
+	return cfg
 }
 
 // appNameLength is how many characters the name of the app may have: it stands under an icon and in the title
@@ -619,6 +678,7 @@ func LoadWorker() (Worker, error) {
 	}
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	cfg.SignIn = r.signIn()
+	cfg.Calls = r.calls()
 	return cfg, r.err()
 }
 

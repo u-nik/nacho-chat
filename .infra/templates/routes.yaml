@@ -8,7 +8,8 @@ the longer one wins with every controller and every Gateway. Traefik rate limits
 (the application's /auth/ and the addresses of incoming webhooks and of the later answers of custom commands under
 /hooks/) per IP address (docs/specification.md 3.10, 3.23, 5.7). The chart's object storage has a host name of its
 own: browsers upload and download files there, bypassing the application, and only with an address that api signed
-for exactly that file (docs/specification.md 5.10).
+for exactly that file (docs/specification.md 5.10). The chart's media server of calls has another, for its
+signalling, with a token that api signed for the room of one call (docs/specification.md 5.15).
 
 What is reachable before sign-in gets routes of its own (signIn) whenever something applies only to them: Traefik's
 limit (signInRateLimit) or, with Ingresses, ingress.signInAnnotations, for example the limit of another controller.
@@ -35,6 +36,16 @@ secret. The longer prefix wins.
 {{- $routes = append $routes (dict "name" "app-sign-in" "hostKey" "app" "signIn" true "paths" (list
   (dict "path" "/auth/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
   (dict "path" "/hooks/" "type" "Prefix" "service" "api" "port" 8080 "portName" "http")
+) ) }}
+{{- end }}
+{{- if .Values.calls.enabled }}
+{{- /*
+The chart's media server of calls: only its signalling, which browsers open as a WebSocket under /rtc; its API stays
+inside the cluster for api and worker. TURN over TLS under hosts.turn is no HTTP and takes a route of its own
+(templates/calls.yaml).
+*/}}
+{{- $routes = append $routes (dict "name" "calls" "hostKey" "calls" "paths" (list
+  (dict "path" "/rtc" "type" "Prefix" "service" "livekit" "port" 7880 "portName" "http")
 ) ) }}
 {{- end }}
 {{- if .Values.objectStore.enabled }}

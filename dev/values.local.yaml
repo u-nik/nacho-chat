@@ -6,6 +6,8 @@
 hosts:
   app: app.nacho.localhost
   files: files.nacho.localhost
+  calls: calls.nacho.localhost
+  turn: turn.nacho.localhost
 # Matching dev/kind-config.yaml and dev/traefik-values.yaml.
 publicPort: "8443"
 
@@ -68,6 +70,21 @@ nats:
   config:
     cluster:
       enabled: false
+
+# Calls with the chart's media server. kind passes only Traefik's port to the laptop: nothing reaches UDP 7882 or TCP
+# 7881, so the media goes only through TURN over TLS through Traefik, as behind a firewall that lets only HTTPS
+# through (docs/specification.md 5.15). LiveKit names TURN on port 443, not 8443: `task up` forwards the laptop's
+# port 443 to Traefik for it (dev/scripts/turn-port.sh). The pod's address is that of the cluster's network, without
+# STUN.
+calls:
+  enabled: true
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 1Gi }
+  media:
+    useExternalIP: false
+    service:
+      type: ClusterIP
 
 # All browser tests come from the same address, four at a time.
 signInRateLimit:
