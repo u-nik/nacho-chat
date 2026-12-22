@@ -47,7 +47,7 @@ import {
 } from "./support/chat.ts";
 import { expectField, writeMarkdown } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
 // The person's own conversations in a space.

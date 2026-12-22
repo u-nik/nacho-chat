@@ -4,7 +4,7 @@ import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, createSpace, holdResponses, openView, type SpaceSeed, signUp } from "./support/app.ts";
 import { type Conversation, call, createChannel, mainChannel, openConversation, postMessages } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Templates, copies, export and import of workflows (docs/specification.md 3.25): "New workflow" from a template, whose
 // gap the editor marks and focuses; "Duplicate" and "Export" in the editor's menu; and a file of one Space imported into

@@ -21,7 +21,7 @@ import {
   signUp,
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // A single Space, the list of Spaces, the deletion, and a Space's invitations and channels.
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;

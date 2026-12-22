@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Checks the NetworkPolicies in the local cluster (docs/specification.md 7.1): short-lived pods with the labels of a
-# role try to reach the components, and every result must match the expectation. A pod without a
-# role reaches nothing but the media ports of calls, which browsers reach from anywhere. The installation says what runs where: bundled (task up), external (every data store in the
-# namespace `stores`, task test:install:external) or existing-keycloak (Keycloak in the namespace `sso`, task
-# test:install:keycloak).
+# role try to reach the components, and every result must match the expectation. A pod without a role reaches nothing
+# but the media ports of calls, which browsers reach from anywhere. The installation says what runs where: bundled
+# (task up), external (every data store in the namespace `stores`, task test:install:external) or existing-keycloak
+# (Keycloak in the namespace `sso`, task test:install:keycloak). The first two sign people in without Keycloak
+# (dev/values.local.yaml, docs/specification.md 5.3): nothing of the chart lets a pod that calls itself Keycloak in,
+# not even to the internal port of api. The local mailbox still takes its mail (dev/manifests/mailpit.yaml), for the
+# bundled Keycloak of task test:install:minimal.
 # Usage: network-policies.sh <kubeconfig> <context> <namespace> [bundled|external|existing-keycloak]
 set -euo pipefail
 
@@ -26,18 +29,17 @@ case "$installation" in
     checks=$(
       cat <<EOF
 . probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed nacho-livekit:7880=closed nacho-livekit:5349=closed nacho-livekit-media:7881=open
-. probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-livekit:7880=open nacho-api:9090=closed nacho-backup-store:9000=closed
-. probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-livekit:7880=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-keycloak:8080=closed nacho-backup-store:9000=closed
+. probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-livekit:7880=open nacho-api:9090=closed nacho-backup-store:9000=closed
+. probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-livekit:7880=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
 . probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed nacho-livekit:7880=closed
 . probe-livekit $(role livekit) nacho-api:9090=open nacho-api:8080=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed
 . probe-calls-load $(role calls-load-test) nacho-livekit:7880=open nacho-livekit:5349=closed nacho-api:9090=closed
 traefik probe-ingress-calls $stranger nacho-livekit.$namespace:7880=open nacho-livekit.$namespace:5349=open nacho-livekit.$namespace:6789=closed
-. probe-keycloak $(role keycloak) nacho-api:9090=open nacho-postgres-rw:5432=open nacho-mailpit:1025=open nacho-nats:4222=closed
-. probe-config $(role keycloak-config) nacho-keycloak:8080=open nacho-postgres-rw:5432=closed
+. probe-keycloak $(role keycloak) nacho-api:9090=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed
 . probe-backup-files $(role backup-files) nacho-object-store:9000=open nacho-backup-store:9000=open nacho-postgres-rw:5432=closed
 . probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
 . probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
-. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-keycloak:8080=closed nacho-postgres-rw:5432=closed
+. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-postgres-rw:5432=closed
 EOF
     )
     ;;
@@ -46,17 +48,16 @@ EOF
   external)
     checks=$(
       cat <<EOF
-. probe-stranger $stranger nacho-api:9090=closed nacho-keycloak:8080=closed nacho-mailpit:1025=closed nacho-livekit:7880=closed
-. probe-worker $(role worker) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open clamd.stores:3310=open nacho-mailpit:1025=open nacho-keycloak:8080=open nacho-api:9090=closed
-. probe-api $(role api) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open nacho-livekit:7880=open nacho-mailpit:1025=closed nacho-keycloak:8080=closed
+. probe-stranger $stranger nacho-api:9090=closed nacho-mailpit:1025=closed nacho-livekit:7880=closed
+. probe-worker $(role worker) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open clamd.stores:3310=open nacho-mailpit:1025=open nacho-api:9090=closed
+. probe-api $(role api) postgres.stores:5432=open nats.stores:4222=open object-store.stores:9000=open nacho-livekit:7880=open nacho-mailpit:1025=closed
 . probe-livekit $(role livekit) nacho-api:9090=open nacho-api:8080=closed
-. probe-realtime $(role realtime) postgres.stores:5432=open nats.stores:4222=open nacho-keycloak:8080=closed
-. probe-keycloak $(role keycloak) nacho-api:9090=open postgres.stores:5432=open nacho-mailpit:1025=open
-. probe-config $(role keycloak-config) nacho-keycloak:8080=open nacho-api:9090=closed
-. probe-backup-files $(role backup-files) object-store.stores:9000=open backup-store.stores:9000=open nacho-keycloak:8080=closed
+. probe-realtime $(role realtime) postgres.stores:5432=open nats.stores:4222=open
+. probe-keycloak $(role keycloak) nacho-api:9090=closed
+. probe-backup-files $(role backup-files) object-store.stores:9000=open backup-store.stores:9000=open
 . probe-backup-offsite $(role backup-offsite) backup-store.stores:9000=open nacho-api:9090=closed
-. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-keycloak:8080=closed
-stores probe-store $stranger nacho-api.$namespace:9090=closed nacho-keycloak.$namespace:8080=closed nacho-mailpit.$namespace:1025=closed
+. probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed
+stores probe-store $stranger nacho-api.$namespace:9090=closed nacho-mailpit.$namespace:1025=closed
 EOF
     )
     ;;

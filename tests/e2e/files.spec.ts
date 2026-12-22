@@ -32,7 +32,7 @@ import {
 } from "./support/files.ts";
 import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
 // Where the browser announces a file to the server before uploading it.

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"image/color"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -122,18 +123,24 @@ func (w world) bodies() map[string]struct {
 		picture []byte
 	}
 	return map[string]request{
-		"updateAccount":      {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
-		"putAccountDeletion": {body: object{"email": "somebody@example.com"}},
-		"createSpace":        {body: object{"name": "Another", "slug": "another"}},
-		"updateSpace":        {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
-		"putSpaceDeletion":   {body: object{"slug": w.space.Slug}},
-		"updateMember":       {body: object{"role": "admin"}},
-		"createInvitation":   {body: object{"kind": "link"}},
-		"putSpaceIcon":       {picture: w.picture},
-		"createCustomEmoji":  {picture: w.picture},
-		"putMemberAvatar":    {picture: w.picture},
-		"createGroup":        {body: object{"handle": "planted", "name": "Planted"}},
-		"updateGroup":        {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
+		"updateAccount": {body: object{"name": "Somebody"}, header: ifMatch(`"1"`)},
+		// The built-in sign-in, which an installation with Keycloak does not have (not_found).
+		"createRegistration":  {body: object{"email": "nobody@example.com", "captcha": ""}},
+		"createSignIn":        {body: object{"email": "nobody@example.com", "password": "not a password"}},
+		"createSignInCode":    {body: object{"code": "123456"}},
+		"createPasswordReset": {body: object{"email": "nobody@example.com"}},
+		"createPassword":      {body: object{"token": "not a link", "password": "not a password"}},
+		"putAccountDeletion":  {body: object{"email": "somebody@example.com"}},
+		"createSpace":         {body: object{"name": "Another", "slug": "another"}},
+		"updateSpace":         {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
+		"putSpaceDeletion":    {body: object{"slug": w.space.Slug}},
+		"updateMember":        {body: object{"role": "admin"}},
+		"createInvitation":    {body: object{"kind": "link"}},
+		"putSpaceIcon":        {picture: w.picture},
+		"createCustomEmoji":   {picture: w.picture},
+		"putMemberAvatar":     {picture: w.picture},
+		"createGroup":         {body: object{"handle": "planted", "name": "Planted"}},
+		"updateGroup":         {body: object{"name": "Taken over"}, header: ifMatch(w.group.Etag)},
 
 		"createChannel":          {body: object{"name": "planted"}},
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
@@ -505,6 +512,13 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 	for _, op := range operations {
 		got := a.send(t, anonymous, w, op, w.space.Id, w.member, a.writing())
 		if op.Public {
+			// The routes of the built-in sign-in are open too, and where Keycloak signs people in, not there.
+			if slices.Contains(api.SignInPaths, op.Method+" "+op.Path) {
+				if !got.failed(t, http.StatusNotFound, "not_found") {
+					t.Errorf("%s of the built-in sign-in, with Keycloak: status %d, body %q", op.ID, got.status, got.body)
+				}
+				continue
+			}
 			if got.status != http.StatusOK {
 				t.Errorf("%s is open, but answers without a session with status %d", op.ID, got.status)
 			}

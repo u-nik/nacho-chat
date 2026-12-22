@@ -21,7 +21,7 @@ import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { addToGroup, createGroup, groupOption, groupRow, notifiedMessages, removeFromGroup } from "./support/groups.ts";
 import { openThread, suggestion, thread } from "./support/interaction.ts";
-import { newPerson, type Person } from "./support/keycloak.ts";
+import { newPerson, type Person } from "./support/sign-in.ts";
 import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 
 /** One more person joins the space whose view the owner is on; afterwards their page is in it. */

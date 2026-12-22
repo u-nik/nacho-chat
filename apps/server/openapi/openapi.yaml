@@ -9,9 +9,12 @@ info:
     Errors always have the shape of the schema `Error`. Which codes an operation can return is listed in
     `x-error-codes`; `internal` is possible for every operation.
 
-    Sign-in in the browser does not go through this API but through the routes `/auth/login`, `/auth/register`
-    and `/auth/callback` of the role `api`. They redirect the browser and set the session cookie. Writing
-    calls additionally need the header `X-Nacho-Csrf: 1` and an allowed `Origin`.
+    Sign-in in the browser starts at the routes `/auth/login` and `/auth/register` of the role `api`. Where the
+    installation signs people in itself (specification 5.3), they lead to the pages of the web client, which use
+    the operations of the tag `sign-in` under `/auth/`: they need no session and set the session cookie; a request
+    with a bot's token gets `forbidden` there. Where Keycloak or another identity provider signs people in, the routes redirect there and
+    `/auth/callback` sets the cookie, and the operations of the tag `sign-in` answer `not_found`. Writing calls
+    additionally need the header `X-Nacho-Csrf: 1` and an allowed `Origin`, those under `/auth/` as well.
 
     A script or a service uses the same API as a bot of one Space, with a token of that bot in the header
     `Authorization: Bearer nacho_bot_…` (security scheme `bot`; the operations closed to tokens name only the
@@ -315,6 +318,7 @@ security:
   - bot: []
 tags:
   - name: system
+  - name: sign-in
   - name: account
   - name: session
   - name: spaces
@@ -351,6 +355,193 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Version"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/captcha:
+    get:
+      operationId: getCaptchaChallenge
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: A challenge of the captcha
+      description: |
+        A new challenge of ALTCHA for the registration (specification 5.3), as the widget `altcha` reads it: a key
+        derivation and the start of the key that one counter gives, signed, valid for a quarter of an hour. Only
+        where the installation signs people in itself and has the captcha switched on; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [forbidden, not_found, internal]
+      responses:
+        "200":
+          description: The challenge
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CaptchaChallenge"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/registrations:
+    post:
+      operationId: createRegistration
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Ask for the link to register
+      description: |
+        Sends the link to set the password to the address, which confirms it (specification 5.3). The answer is
+        `202` whether the address has an account or not: one without gets the link, one with an account a notice
+        that says so. At most five emails of the sign-in go to an address in an hour; more are not sent, and the
+        answer does not say so. `forbidden` where nobody registers (`registration.mode: off`), `invalid_request` with
+        `not_allowed` on `email` for an address outside `registration.domains`, `captcha_failed` for a solution that
+        is missing, wrong, expired or used. The language of the email is that of `Accept-Language`. Only where the
+        installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, captcha_failed, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegistrationRequest"
+      responses:
+        "202":
+          description: The email is on its way, if one goes.
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/sign-ins:
+    post:
+      operationId: createSignIn
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Sign in with address and password
+      description: |
+        Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
+        answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
+        session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
+        `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where the
+        installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, invalid_credentials, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignInRequest"
+      responses:
+        "200":
+          description: How the sign-in goes on
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInOutcome"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/sign-in-codes:
+    post:
+      operationId: createSignInCode
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: The second step of a sign-in
+      description: |
+        Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
+        `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
+        and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
+        `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where the
+        installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, invalid_credentials, sign_in_expired, forbidden, not_found, internal]
+      parameters:
+        - name: __Host-nacho-sign-in
+          in: cookie
+          required: false
+          schema:
+            type: string
+            maxLength: 1024
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SignInCodeRequest"
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SignInOutcome"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/password-resets:
+    post:
+      operationId: createPasswordReset
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Ask for a link to a new password
+      description: |
+        Sends the link to set a new password to the address, if it belongs to an account (specification 5.3). The
+        answer is `202` either way, and at most five emails of the sign-in go to an address in an hour. The language
+        of the email is the account's, or that of `Accept-Language`. Only where the installation signs people in
+        itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, forbidden, not_found, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+      responses:
+        "202":
+          description: The email is on its way, if one goes.
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/passwords:
+    post:
+      operationId: createPassword
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Set a password through a link
+      description: |
+        Sets the password with the secret of a link from an email (specification 5.3): the first one when
+        registering, which creates the account with the confirmed address, or that of an account somebody else
+        created, both of which sign in and set the session cookie; or a new one after a reset, which ends every
+        session of the account, sends a notice to the address and signs nobody in. The password is checked before the
+        link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
+        address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
+        for something else. Only where the installation signs people in itself; otherwise `not_found`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, link_invalid, forbidden, not_found, internal]
+      parameters:
+        - name: __Host-nacho-return
+          in: cookie
+          required: false
+          schema:
+            type: string
+            maxLength: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordRequest"
+      responses:
+        "200":
+          description: The password is set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordSet"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/account:
@@ -6297,6 +6488,114 @@ components:
         build:
           type: string
           description: Identifier of the build, the same for the server and the web client of an image.
+    CaptchaChallenge:
+      type: object
+      description: A challenge of ALTCHA as its widget reads it (specification 5.3).
+      required: [parameters, signature]
+      properties:
+        parameters:
+          type: object
+          required: [algorithm, cost, expiresAt, keyLength, keyPrefix, keySignature, nonce, salt]
+          properties:
+            algorithm:
+              type: string
+              enum: [PBKDF2/SHA-256]
+              x-enum-varnames: [CaptchaPBKDF2SHA256]
+            cost:
+              type: integer
+              description: Rounds of PBKDF2 per attempt.
+            expiresAt:
+              type: integer
+              format: int64
+              description: Seconds since 1970.
+            keyLength:
+              type: integer
+            keyPrefix:
+              type: string
+              description: The start of the key, in hex, that the browser looks for.
+            keySignature:
+              type: string
+            nonce:
+              type: string
+            salt:
+              type: string
+        signature:
+          type: string
+    RegistrationRequest:
+      type: object
+      required: [email, captcha]
+      properties:
+        email:
+          type: string
+          maxLength: 255
+        captcha:
+          type: string
+          maxLength: 4096
+          description: What the widget of the captcha put into the form; empty where the installation has no captcha.
+        returnTo:
+          type: string
+          maxLength: 2000
+          description: |
+            The page of the application that wanted the registration, a path such as an invitation's. The answer keeps
+            it in the cookie `__Host-nacho-return` for an hour, and `createPassword` leads there once the link has
+            signed in, in the same browser.
+    SignInRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          maxLength: 320
+        password:
+          type: string
+          maxLength: 4096
+    SignInCodeRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          maxLength: 64
+          description: Six digits from the authenticator app, or a recovery code, with or without spaces and hyphens.
+    SignInOutcome:
+      type: object
+      required: [next]
+      properties:
+        next:
+          type: string
+          enum: [done, code]
+          x-enum-varnames: [SignInDone, SignInCode]
+          description: "`done`: signed in, the session cookie is set. `code`: the one-time code is asked next."
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          maxLength: 255
+    PasswordRequest:
+      type: object
+      required: [token, password]
+      properties:
+        token:
+          type: string
+          maxLength: 128
+          description: The secret from the fragment of the link.
+        password:
+          type: string
+          maxLength: 4096
+    PasswordSet:
+      type: object
+      required: [signedIn]
+      properties:
+        signedIn:
+          type: boolean
+          description: |
+            The link signed in and set the session cookie (registering, a password for an account somebody else
+            created). After a reset it is false: every session ended, and the person signs in anew.
+        returnTo:
+          type: string
+          description: Where to go once signed in, from the registration in this browser; missing without one.
     Account:
       type: object
       required: [id, etag, email, name, avatarUrl, locale, notifications, createdAt]

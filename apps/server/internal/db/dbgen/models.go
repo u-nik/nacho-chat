@@ -44,12 +44,27 @@ type AccountCredential struct {
 	FailedAttempts int32
 	LockedUntil    *time.Time
 	ChangedAt      time.Time
+	LastFailedAt   *time.Time
 }
 
 type AccountIdentity struct {
 	AccountID uuid.UUID
 	Provider  string
 	Subject   string
+	CreatedAt time.Time
+}
+
+type AccountRecoveryCode struct {
+	AccountID uuid.UUID
+	CodeHash  []byte
+	UsedAt    *time.Time
+	CreatedAt time.Time
+}
+
+type AccountTotp struct {
+	AccountID uuid.UUID
+	Secret    []byte
+	LastStep  int64
 	CreatedAt time.Time
 }
 
@@ -111,6 +126,11 @@ type CallParticipant struct {
 	Present   bool
 	JoinedAt  time.Time
 	ChangedAt time.Time
+}
+
+type CaptchaSolution struct {
+	Signature []byte
+	ExpiresAt time.Time
 }
 
 type ChannelGroup struct {
@@ -235,6 +255,12 @@ type EmailLink struct {
 	Locale    string
 	ExpiresAt time.Time
 	CreatedAt time.Time
+}
+
+type EmailSend struct {
+	AddressHash     []byte
+	WindowStartedAt time.Time
+	Sent            int32
 }
 
 type EventDelivery struct {

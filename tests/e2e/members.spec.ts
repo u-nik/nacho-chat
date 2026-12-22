@@ -20,7 +20,7 @@ import {
 } from "./support/app.ts";
 import { addToChannel, createChannel, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson, type Person } from "./support/keycloak.ts";
+import { newPerson, type Person } from "./support/sign-in.ts";
 import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
 
 // The calls on a single member, the member list of a Space, and the list of its conversations.

@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -99,10 +100,13 @@ type Push struct {
 
 type API struct {
 	Common
-	HTTPAddr    string
-	PublicURL   *url.URL
-	NATSURL     string
-	OIDC        IdentityProvider
+	HTTPAddr  string
+	PublicURL *url.URL
+	NATSURL   string
+	// OIDC is the client at Keycloak; empty where the installation signs people in itself (BuiltIn).
+	OIDC IdentityProvider
+	// Captcha guards the built-in registration; empty without a key.
+	Captcha     Captcha
 	SecretKeys  [][]byte
 	WebDir      string
 	ObjectStore ObjectStore
@@ -343,7 +347,17 @@ func (r *reader) publicURL() *url.URL {
 	return u
 }
 
+// identityProvider reads the client of the application at Keycloak. Without NACHO_OIDC_ISSUER_URL there is none: the
+// installation signs people in itself (docs/specification.md 5.3), and neither the client nor its secret may be set.
 func (r *reader) identityProvider() IdentityProvider {
+	if r.optional("NACHO_OIDC_ISSUER_URL", "") == "" {
+		for _, name := range []string{"NACHO_OIDC_CLIENT_ID", "NACHO_OIDC_CLIENT_SECRET"} {
+			if r.optional(name, "") != "" {
+				r.fail(name, "set only together with NACHO_OIDC_ISSUER_URL")
+			}
+		}
+		return IdentityProvider{}
+	}
 	return IdentityProvider{
 		IssuerURL:    r.required("NACHO_OIDC_ISSUER_URL"),
 		ClientID:     r.required("NACHO_OIDC_CLIENT_ID"),
@@ -351,9 +365,56 @@ func (r *reader) identityProvider() IdentityProvider {
 	}
 }
 
+// BuiltIn reports whether the installation signs people in itself: no Keycloak names an issuer.
+func (p IdentityProvider) BuiltIn() bool {
+	return p.IssuerURL == ""
+}
+
+// Captcha is the captcha of the built-in registration (docs/specification.md 5.3): the key that signs its challenges,
+// the highest counter a challenge needs and how long one holds. Without a key there is none.
+type Captcha struct {
+	Key        []byte
+	Complexity int64
+	Lifetime   time.Duration
+}
+
+// captcha reads the captcha of the built-in sign-in; only there is it read.
+func (r *reader) captcha() Captcha {
+	const keyName, complexityName, lifetimeName = "NACHO_CAPTCHA_KEY", "NACHO_CAPTCHA_COMPLEXITY", "NACHO_CAPTCHA_EXPIRE_SECONDS"
+	key := r.optional(keyName, "")
+	if key == "" {
+		for _, name := range []string{complexityName, lifetimeName} {
+			if r.optional(name, "") != "" {
+				r.fail(name, "set only together with "+keyName)
+			}
+		}
+		return Captcha{}
+	}
+	if len(key) < 16 {
+		r.fail(keyName, "expected at least 16 characters")
+	}
+	complexity, err := strconv.ParseInt(r.optional(complexityName, "3000"), 10, 64)
+	if err != nil || complexity < 3 || complexity > 1_000_000 {
+		r.fail(complexityName, "expected a whole number from 3 to 1000000")
+	}
+	seconds, err := strconv.Atoi(r.optional(lifetimeName, "900"))
+	if err != nil || seconds < 60 || seconds > 3600 {
+		r.fail(lifetimeName, "expected a whole number of seconds from 60 to 3600")
+	}
+	return Captcha{Key: []byte(key), Complexity: complexity, Lifetime: time.Duration(seconds) * time.Second}
+}
+
 // directory reads the client at the admin API of Keycloak. The realm is the last part of the issuer,
-// …/realms/<name>, as Keycloak builds it.
+// …/realms/<name>, as Keycloak builds it. Without an issuer there is no Keycloak, and nothing is read.
 func (r *reader) directory() Directory {
+	if r.optional("NACHO_OIDC_ISSUER_URL", "") == "" {
+		for _, name := range []string{"NACHO_KEYCLOAK_ADMIN_URL", "NACHO_KEYCLOAK_ADMIN_CLIENT_ID", "NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET"} {
+			if r.optional(name, "") != "" {
+				r.fail(name, "set only together with NACHO_OIDC_ISSUER_URL")
+			}
+		}
+		return Directory{}
+	}
 	cfg := Directory{
 		URL:          r.keycloak("NACHO_KEYCLOAK_ADMIN_URL"),
 		ClientID:     r.required("NACHO_KEYCLOAK_ADMIN_CLIENT_ID"),
@@ -608,6 +669,9 @@ func LoadAPI() (API, error) {
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
 	cfg.Installation = r.installation()
+	if cfg.OIDC.BuiltIn() {
+		cfg.Captcha = r.captcha()
+	}
 	cfg.AppName = r.appName()
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")

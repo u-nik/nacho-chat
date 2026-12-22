@@ -9,7 +9,7 @@
 Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
 
   Application  {{ include "nacho.origin" (dict "root" . "host" .Values.hosts.app) }}
-  Sign-in      {{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}
+  Sign-in      {{ if include "nacho.keycloak" . }}{{ include "nacho.keycloakURL" . }}{{ if not .Values.keycloak.enabled }} (existing Keycloak){{ end }}{{ else }}built into Nacho, on its own pages{{ end }}
 {{- if include "nacho.calls" . }}
   Calls        {{ include "nacho.callsPublicURL" . }}{{ if not .Values.calls.enabled }} (existing media server){{ end }}
 {{- end }}

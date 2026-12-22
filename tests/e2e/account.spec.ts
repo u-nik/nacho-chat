@@ -1,7 +1,7 @@
 import { memberRow, openProfile, openView, ownMemberRow, roleOption } from "./support/app.ts";
 import { expectConversation, messageAt, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { expectSignInPage, expectSignInRefused, signIn } from "./support/keycloak.ts";
+import { expectSignInPage, expectSignInRefused, signIn } from "./support/sign-in.ts";
 
 // Deleting one's own account.
 const ACCOUNT_DELETION_PATH = /^\/api\/v1\/account\/deletion$/;
@@ -109,7 +109,8 @@ test("a deleted account leaves its Spaces, what it wrote stays without a name, a
   await expect(ownMemberRow(page)).toBeVisible();
   await expect(page.getByTestId("member-row")).toHaveCount(1);
 
-  // Ben is deleted at Keycloak too, along with his session.
+  // Ben signs in no more; where Keycloak runs, he is deleted there too, along with his session.
+  guard.allowStatus(401, "/auth/sign-ins");
   await bensPage.goto("/");
   await expectSignInPage(bensPage);
   await signIn(bensPage, ben);

@@ -13,7 +13,7 @@ import {
 import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { suggestion } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 /** Signs a new person up into a Space of their own and opens its main channel; returns the channel. */
 async function ownChannel(page: Page) {

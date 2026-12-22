@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { test as base, expect } from "./support/fixtures.ts";
 import { PageGuard } from "./support/guard.ts";
-import { expectSignInPage } from "./support/keycloak.ts";
+import { builtInSignIn, expectSignInPage } from "./support/sign-in.ts";
 
 // The guard from the fixtures is attached to every test. These tests show with a guard of their own that it reports
 // what it should: they trigger the errors themselves, in a browser that only this own guard watches.
@@ -91,6 +91,8 @@ test("an error response from the API is caught until the test expects exactly th
 });
 
 test("the Keycloak pages are not part of the application and are left out", async ({ watched }) => {
+  // Nacho's own sign-in pages are part of the application, and the guard watches them as any other.
+  test.skip(builtInSignIn, "no Keycloak pages");
   const { page, guard } = watched;
   guard.allowSignedOut();
   await page.goto("/");

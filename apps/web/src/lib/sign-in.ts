@@ -1,0 +1,52 @@
+import { LINK_SECRET_LENGTH, NOT_PAGES, PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH } from "../constants/sign-in.ts";
+
+// The pure rules of the built-in sign-in's pages (docs/specification.md 5.3).
+
+export type PasswordProblem = "required" | "too_short" | "too_long" | "not_allowed";
+
+// What the server would refuse about a new password, or null; never stricter than the server (CheckPassword): the
+// length in code points and in bytes, and not the address itself in any case.
+export function passwordProblem(password: string, email: string): PasswordProblem | null {
+  if (password === "") {
+    return "required";
+  }
+  if (new TextEncoder().encode(password).length > PASSWORD_MAX_BYTES) {
+    return "too_long";
+  }
+  if ([...password].length < PASSWORD_MIN_LENGTH) {
+    return "too_short";
+  }
+  if (email !== "" && password.trim().toLowerCase() === email.trim().toLowerCase()) {
+    return "not_allowed";
+  }
+  return null;
+}
+
+const SECRET = new RegExp(`^[A-Za-z0-9_-]{${LINK_SECRET_LENGTH}}$`);
+
+// The secret of a link from an email, from the fragment of the page's address (with or without its "#"), or null if
+// the fragment holds none.
+export function linkSecret(fragment: string): string | null {
+  const value = fragment.startsWith("#") ? fragment.slice(1) : fragment;
+  return SECRET.test(value) ? value : null;
+}
+
+// A return address that leads to a page of this application, or undefined: as the server checks it
+// (apps/server/internal/urls, LocalPath), a path that starts with one slash, without a backslash, and none of the
+// paths that are no page.
+export function localReturnTo(value: string | undefined): string | undefined {
+  if (value === undefined || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) {
+    return undefined;
+  }
+  let resolved: URL;
+  try {
+    resolved = new URL(value, "https://nacho.invalid");
+  } catch {
+    return undefined;
+  }
+  if (resolved.origin !== "https://nacho.invalid") {
+    return undefined;
+  }
+  const path = `${resolved.pathname.replace(/\/+$/, "")}/`;
+  return NOT_PAGES.some((prefix) => path.startsWith(prefix)) ? undefined : value;
+}

@@ -45,6 +45,8 @@ const (
 	ownSessionIdle = 30 * 24 * time.Hour
 	ownSessionMax  = 90 * 24 * time.Hour
 	ownSessionStep = time.Hour
+	// ownSignInPrefix marks the name of a sign-in of Nacho's own in keycloak_session_id; Keycloak's names are UUIDs.
+	ownSignInPrefix = "nacho:"
 )
 
 // ErrNoSession means the request carries no session that is still valid.
@@ -247,6 +249,13 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) (bool, error) {
 		return row.PlatformAdmin, nil
 	}
 
+	if m.idp == nil {
+		// A session that a provider renews, where no provider is configured any more: it ends.
+		if err := m.remove(loadCtx, row.ID); err != nil {
+			return false, err
+		}
+		return false, ErrNoSession
+	}
 	refreshToken, err := m.box.Open(purposeRefreshToken, row.RefreshToken)
 	if err != nil {
 		slog.ErrorContext(ctx, "refresh token of session cannot be opened; ending session", "sessionId", row.ID)
@@ -375,6 +384,78 @@ func (m *Manager) Start(ctx context.Context, tokens Tokens) (string, error) {
 		return "", fmt.Errorf("start session: %w", err)
 	}
 	return token, nil
+}
+
+// StartOwn opens a session of Nacho's own for an account the built-in sign-in signed in (docs/specification.md 5.3)
+// and returns the token for the cookie. It ends 30 days after its last use and 90 days after now at the latest.
+func (m *Manager) StartOwn(ctx context.Context, accountID uuid.UUID) (string, error) {
+	return m.startOwn(ctx, m.queries, accountID)
+}
+
+func (m *Manager) startOwn(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (string, error) {
+	sessionID, err := uuid.NewV7()
+	if err != nil {
+		return "", err
+	}
+	token, hash := secret.NewToken()
+	end := ownSessionEnd(m.now(), m.now())
+	_, err = queries.CreateOwnSession(ctx, dbgen.CreateOwnSessionParams{
+		ID: sessionID, TokenHash: hash, AccountID: accountID, ExpiresAt: end,
+		// The sign-in's own name, by which its copies end with it (LockSessionWithCopies).
+		KeycloakSessionID: ownSignInPrefix + uuid.NewString(),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAccountDeleted
+	}
+	if err != nil {
+		return "", fmt.Errorf("store session: %w", err)
+	}
+	return token, nil
+}
+
+// endAllTx ends every session of an account in tx, the desktop app's copies among them, and queues the sign-out at a
+// provider for each that has a sign-in there. The caller announces the returned sessions once tx is committed
+// (announceEnded).
+func (m *Manager) endAllTx(ctx context.Context, tx pgx.Tx, accountID uuid.UUID) ([]uuid.UUID, error) {
+	queries := m.queries.WithTx(tx)
+	// First the lock, then the deletion in a statement of its own, as in End.
+	if _, err := queries.LockSessionsOfAccount(ctx, accountID); err != nil {
+		return nil, fmt.Errorf("lock sessions: %w", err)
+	}
+	ended, err := queries.DeleteSessionsOfAccountForEnd(ctx, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("delete sessions: %w", err)
+	}
+	ids := make([]uuid.UUID, 0, len(ended))
+	for _, row := range ended {
+		ids = append(ids, row.ID)
+		if ownSession(row.RefreshToken) {
+			continue
+		}
+		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken}, nil); err != nil {
+			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
+		}
+	}
+	return ids, nil
+}
+
+// announceEnded tells realtime about sessions whose end is committed.
+func (m *Manager) announceEnded(ctx context.Context, sessions []uuid.UUID) {
+	for _, sessionID := range sessions {
+		m.announceEnd(ctx, sessionID)
+	}
+}
+
+// EndReplaced ends the session that the browser of r holds, if it holds one: a new sign-in replaces it
+// (docs/specification.md 5.3). Without a session, or if it cannot be ended, nothing happens but a note in the log.
+func (m *Manager) EndReplaced(ctx context.Context, r *http.Request) {
+	previous, err := m.Store.Lookup(ctx, r)
+	if err != nil {
+		return
+	}
+	if err := m.End(ctx, previous.SessionID); err != nil {
+		slog.WarnContext(ctx, "end replaced session", "sessionId", previous.SessionID, "error", err)
+	}
 }
 
 // announceEnd tells realtime to close the connections of a session whose end is committed. A lost event

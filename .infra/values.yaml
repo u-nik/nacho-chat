@@ -342,7 +342,8 @@ postgres:
     database: nacho
 
 # Keycloak: bundled by default. With enabled=false, an existing Keycloak from version 26.8.2 on in the same
-# cluster takes its place (docs/specification.md 5.3): Nacho gets a realm of its own there, which
+# cluster takes its place, named under external.url; with enabled=false and no URL, Nacho signs people in itself
+# (signIn, docs/specification.md 5.3). An existing Keycloak: Nacho gets a realm of its own there, which
 # keycloak-config-cli applies with the admin account from secrets.keycloakAdmin. The theme and the captcha
 # extension come as JARs for its providers folder with every release; without them, set theme to "" and
 # captcha.enabled to false. Most of the following applies to both; replicas, resources and database only to the
@@ -418,6 +419,19 @@ keycloak:
   extraContainers: []
   extraInitContainers: []
   serviceAnnotations: {}
+
+# The built-in sign-in (docs/specification.md 5.3): where neither the bundled Keycloak (keycloak.enabled=false) nor an
+# existing one (keycloak.external.url) is named, Nacho signs people in itself, on the pages of its web client.
+signIn:
+  # Captcha for registration: ALTCHA, a computational challenge that api issues and checks itself and the browser
+  # solves, without a third-party service. The key that signs the challenges is in the Secret secrets.captcha.
+  captcha:
+    enabled: true
+    # The most attempts a challenge needs, each 1000 rounds of PBKDF2; a third of it at least. More costs bots more,
+    # and people with old devices waiting time.
+    complexity: 3000
+    # How long a challenge is valid, in seconds; a solution counts once.
+    expireSeconds: 900
 
 # Settings of the installation (docs/specification.md 3.17).
 registration:
@@ -825,7 +839,8 @@ backup:
 #                  in base64url, for example from
 #                  openssl ecparam -name prime256v1 -genkey -noout | openssl ec -outform DER |
 #                    dd bs=1 skip=7 count=32 | base64 | tr '+/' '-_' | tr -d '='
-#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled; generated)
+#   captcha:       hmacKey, a long random string (only with keycloak.captcha.enabled, or signIn.captcha.enabled
+#                  without Keycloak; generated)
 #   identityProviders: googleClientSecret, microsoftClientSecret (each only if the provider is enabled)
 #   calls:         apiKey, apiSecret: the key pair api shares with the media server, letters and digits, apiSecret
 #                  at least 32 of them (only with calls; generated with calls.enabled). With calls.external, those of

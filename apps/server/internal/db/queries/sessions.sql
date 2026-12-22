@@ -159,3 +159,32 @@ where expires_at <= now();
 -- The links in emails that nobody used in time (specification 5.3).
 delete from email_links
 where expires_at <= now();
+
+-- name: LockSessionsOfAccount :many
+-- Before DeleteSessionsOfAccountForEnd, in its transaction, as LockSessionsOfProviderSession: waits for a copy for the
+-- desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy.
+select id
+from sessions
+where account_id = @account_id
+order by id
+for update;
+
+-- name: DeleteSessionsOfAccountForEnd :many
+-- Every session of an account ends: a password reset (specification 5.3). The refresh token of each ends its sign-in
+-- at a provider, where it has one.
+delete from sessions
+where account_id = @account_id
+returning id, refresh_token;
+
+-- name: CreateOwnSession :one
+-- A session of Nacho's own, without a refresh token (specification 5.3): token_expires_at equals expires_at, so that no
+-- pod renews it. keycloak_session_id names the sign-in, nacho:<uuid>, so that its copy for the desktop app ends with it
+-- as copies of a sign-in at Keycloak do. Nothing if the account's deletion has begun; one that begins later waits for
+-- this and ends it too.
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id)
+select @id, @token_hash, a.id, ''::bytea, @expires_at, @expires_at, @keycloak_session_id
+from accounts a
+where a.id = @account_id
+  and a.deleted_at is null
+for share of a
+returning id;

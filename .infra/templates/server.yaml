@@ -142,7 +142,9 @@ spec:
               value: {{ $.Values.realtime.maxConnections | quote }}
             {{- end }}
             {{- if ne $role "realtime" }}
-            # api signs in and holds sessions; worker ends signed-out sessions at Keycloak.
+            {{- if include "nacho.keycloak" $ }}
+            # api signs in and holds sessions; worker ends signed-out sessions at Keycloak. Without Keycloak the
+            # installation signs people in itself (docs/specification.md 5.3).
             - name: NACHO_OIDC_ISSUER_URL
               value: {{ include "nacho.issuer" $ | quote }}
             - name: NACHO_OIDC_CLIENT_ID
@@ -150,6 +152,16 @@ spec:
             - name: NACHO_OIDC_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_OIDC_CLIENT_SECRET }
+            {{- else if and (eq $role "api") $.Values.signIn.captcha.enabled }}
+            # The captcha of the registration, which api issues and checks itself (docs/specification.md 5.3).
+            - name: NACHO_CAPTCHA_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "captcha" | quote }}, key: hmacKey }
+            - name: NACHO_CAPTCHA_COMPLEXITY
+              value: {{ $.Values.signIn.captcha.complexity | quote }}
+            - name: NACHO_CAPTCHA_EXPIRE_SECONDS
+              value: {{ $.Values.signIn.captcha.expireSeconds | quote }}
+            {{- end }}
             - name: NACHO_SECRET_KEYS
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_SECRET_KEYS }
@@ -276,6 +288,7 @@ spec:
               value: {{ $.Values.api.rateLimitFactor | quote }}
             {{- end }}
             {{- if eq $role "worker" }}
+            {{- if include "nacho.keycloak" $ }}
             # Keycloak's admin API (docs/specification.md 5.3): inside the cluster, past the Ingress.
             - name: NACHO_KEYCLOAK_ADMIN_URL
               value: {{ include "nacho.keycloakAdminURL" $ | quote }}
@@ -284,12 +297,13 @@ spec:
             - name: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET }
+            {{- end }}
             {{- with include "nacho.clamdAddress" $ }}
             # The virus scan for uploaded files (templates/clamav.yaml).
             - name: NACHO_CLAMD_ADDRESS
               value: {{ . | quote }}
             {{- end }}
-            # The same SMTP server that Keycloak sends through as well (templates/keycloak-realm.yaml).
+            # The same SMTP server that Keycloak sends through as well, where it runs (templates/keycloak-realm.yaml).
             - name: NACHO_SMTP_HOST
               value: {{ required "smtp.host is missing" $.Values.smtp.host | quote }}
             - name: NACHO_SMTP_PORT

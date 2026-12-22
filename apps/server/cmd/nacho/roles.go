@@ -185,20 +185,33 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	public := urls.New(cfg.PublicURL)
-	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, public.Absolute(auth.CallbackPath))
 	jobs, err := worker.NewInserter(pool)
 	if err != nil {
 		return err
 	}
+	// Without Keycloak the installation signs people in itself (docs/specification.md 5.3).
+	var idp auth.IdentityProvider
+	accountConsole := ""
+	if !cfg.OIDC.BuiltIn() {
+		idp = auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, public.Absolute(auth.CallbackPath))
+		accountConsole = auth.AccountConsoleURL(cfg.OIDC.IssuerURL)
+	}
 	sessions := auth.NewManager(pool, idp, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins)
+	var builtIn *auth.BuiltIn
+	if cfg.OIDC.BuiltIn() {
+		builtIn, err = builtInSignIn(pool, sessions, box, jobs, cfg)
+		if err != nil {
+			return err
+		}
+	}
 	store := objectStore(cfg.ObjectStore)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
 	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
 	assets := web.NewAssets(store)
 	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, auth.AccountConsoleURL(cfg.OIDC.IssuerURL), store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
+	site, err := web.NewSite(cfg.WebDir, public, accountConsole, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
-		Calls: cfg.Calls.PublicURL,
+		Captcha: builtIn != nil && builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
 	}, assets)
 	if err != nil {
 		return err
@@ -265,7 +278,7 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	api.Register(mux, sessions, builtIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -278,10 +291,12 @@ func runAPI(ctx context.Context) error {
 		IdleTimeout:       120 * time.Second,
 	}
 	// Keycloak reports ended sessions from inside the cluster; the route is not on the public port.
-	routes = append(routes, ops.Route{
-		Pattern: "POST " + auth.BackchannelLogoutPath,
-		Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
-	})
+	if idp != nil {
+		routes = append(routes, ops.Route{
+			Pattern: "POST " + auth.BackchannelLogoutPath,
+			Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
+		})
+	}
 	// So does the media server who joins and leaves the rooms of calls.
 	if mediaServer != nil {
 		routes = append(routes, ops.Route{
@@ -289,7 +304,7 @@ func runAPI(ctx context.Context) error {
 			Handler: httpx.Wrap(api.CallEvents(mediaServer, chatService), metrics, onPanic),
 		})
 	}
-	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
+	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin(), "builtInSignIn", builtIn != nil)
 	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
 	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, routes...))
 }
@@ -398,8 +413,14 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	defer nats.Close()
-	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI.
-	idp := auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
+	// The worker only ends sessions at Keycloak; it never sends a browser there, so it has no redirect URI. Without
+	// Keycloak there is nothing to end there, and no admin API to delete users at or ask for addresses.
+	var idp auth.IdentityProvider
+	var directory auth.Directory
+	if !cfg.OIDC.BuiltIn() {
+		idp = auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, "")
+		directory = auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret)
+	}
 	public := urls.New(cfg.PublicURL)
 	pusher, err := pushSender(cfg.Push, public)
 	if err != nil {
@@ -448,7 +469,7 @@ func runWorker(ctx context.Context) error {
 	}
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
-		Directory:        auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret),
+		Directory:        directory,
 		Box:              box,
 		Public:           public,
 		Events:           events.NewPublisher(nats, registry),
@@ -524,4 +545,23 @@ func runMigrate(ctx context.Context) error {
 	}
 	setupLogging(cfg.LogLevel, "migrate")
 	return migrate.Run(ctx, cfg.Database)
+}
+
+// builtInSignIn builds the built-in sign-in of api (docs/specification.md 5.3): the hashes of passwords and, where the
+// installation has a key for it, the captcha of the registration.
+func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, jobs auth.Jobs, cfg config.API) (*auth.BuiltIn, error) {
+	passwords, err := auth.NewPasswords(auth.DefaultPasswordParams)
+	if err != nil {
+		return nil, err
+	}
+	var captcha *auth.Captcha
+	if cfg.Captcha.Key != nil {
+		captcha, err = auth.NewCaptcha(cfg.Captcha.Key, cfg.Captcha.Complexity, cfg.Captcha.Lifetime)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		slog.Warn("no captcha before registration")
+	}
+	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
 }

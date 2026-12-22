@@ -12,7 +12,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Forms of workflows (docs/specification.md 3.7, 3.25): a form opens when a workflow starts, or behind the button of a
 // message; the answers go on as variables, and the message shows who filled it in, never what.

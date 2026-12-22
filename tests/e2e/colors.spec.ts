@@ -14,7 +14,7 @@ import {
   signUp,
 } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { expectSignInPage, newPerson, signIn } from "./support/keycloak.ts";
+import { expectSignInPage, newPerson, signIn } from "./support/sign-in.ts";
 
 // Colors of one's own per Space, and light or dark for the account (docs/specification.md 3.16).
 

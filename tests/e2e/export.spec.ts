@@ -3,7 +3,7 @@ import type { Download, Page } from "@playwright/test";
 import { apiError, createSpace, deleteSpace, openProfile, openView, signUp } from "./support/app.ts";
 import { mainChannel, openConversation, sendMessage } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 interface ExportedMessage {
   body: string;

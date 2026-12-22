@@ -17,7 +17,7 @@ import {
 import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { openThread, replyInThread } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 import {
   accountOf,
   clickNotification,

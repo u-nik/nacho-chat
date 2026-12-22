@@ -2,7 +2,7 @@ import { expectShell, openProfile, signOut, signUp } from "./support/app.ts";
 import { expectConversation, ownMemberId, postMessages, spaceWithTwo } from "./support/chat.ts";
 import { deliver, deliverAtStart, desktopOf, inDesktopApp, setWatching } from "./support/desktop.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // The page of an installation inside the desktop app (docs/specification.md 3.16, 5.12): it hands notifications and the
 // number on the icon to the app instead of the service worker and follows the app's requests. The app's bridge is the

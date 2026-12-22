@@ -11,15 +11,16 @@ import {
   expectOneTimeCodeRefused,
   expectRegistrationPage,
   expectSignedOutAtKeycloak,
-  expectSignInPage,
-  expectSignInRefused,
-  newPerson,
   openLinkFromKeycloak,
   setUpOneTimeCode,
-  signIn,
   signOutAtKeycloak,
   submitRegistration,
 } from "./support/keycloak.ts";
+import { builtInSignIn, expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
+
+// Where the installation signs people in itself, Keycloak's pages and its back channel are not there; its own pages
+// are in sign-in.spec.ts (docs/specification.md 5.3).
+const KEYCLOAK_ONLY = "Keycloak's pages, events or back channel";
 import {
   adminAccess,
   createAccount,
@@ -47,6 +48,7 @@ test("without a session, the application leads to sign-in", async ({ page, guard
 });
 
 test("the sign-in and the registration call the address field E-Mail-Adresse", async ({ page, guard }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   guard.allowSignedOut();
   await page.goto("/");
   await expectSignInPage(page);
@@ -59,6 +61,7 @@ test("the sign-in and the registration call the address field E-Mail-Adresse", a
 });
 
 test("the page that asks to confirm the address says so once", async ({ page }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   const person = newPerson();
   await page.goto("/auth/register");
   await submitRegistration(page, person);
@@ -67,6 +70,7 @@ test("the page that asks to confirm the address says so once", async ({ page }) 
 });
 
 test("a link from an email whose time has run out shows the theme's text", async ({ page }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   test.skip(!adminAccess, "no access to the Keycloak Admin API");
   const person = newPerson();
   await createAccount(person);
@@ -81,6 +85,7 @@ test("an account with a one-time code signs in on the theme's page for it", { ta
   page,
   guard,
 }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   test.skip(!adminAccess, "no access to the Keycloak Admin API");
   // Keycloak takes each code once: the second sign-in waits up to 30 seconds for the next one.
   test.slow();
@@ -118,6 +123,7 @@ test("signing out ends the session in every tab and at Keycloak", { tag: "@keycl
   page,
   guard,
 }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
@@ -144,6 +150,7 @@ test("if Keycloak signs the person out, the session ends in Nacho too", { tag: "
   page,
   guard,
 }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   guard.allowSignedOut();
   const person = newPerson();
   await signUp(page, person);
@@ -159,6 +166,7 @@ test("if Keycloak signs the person out, the session ends in Nacho too", { tag: "
 });
 
 test("Keycloak stores a failed sign-in in its events, not in its log", async ({ page, newSession, guard }) => {
+  test.skip(builtInSignIn, KEYCLOAK_ONLY);
   test.skip(!adminAccess, "no access to the Keycloak Admin API");
   guard.allowSignedOut();
   const person = newPerson();

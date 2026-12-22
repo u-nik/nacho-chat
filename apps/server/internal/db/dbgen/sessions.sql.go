@@ -12,6 +12,41 @@ import (
 	"github.com/google/uuid"
 )
 
+const createOwnSession = `-- name: CreateOwnSession :one
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id)
+select $1, $2, a.id, ''::bytea, $3, $3, $4
+from accounts a
+where a.id = $5
+  and a.deleted_at is null
+for share of a
+returning id
+`
+
+type CreateOwnSessionParams struct {
+	ID                uuid.UUID
+	TokenHash         []byte
+	ExpiresAt         time.Time
+	KeycloakSessionID string
+	AccountID         uuid.UUID
+}
+
+// A session of Nacho's own, without a refresh token (specification 5.3): token_expires_at equals expires_at, so that no
+// pod renews it. keycloak_session_id names the sign-in, nacho:<uuid>, so that its copy for the desktop app ends with it
+// as copies of a sign-in at Keycloak do. Nothing if the account's deletion has begun; one that begins later waits for
+// this and ends it too.
+func (q *Queries) CreateOwnSession(ctx context.Context, arg CreateOwnSessionParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, createOwnSession,
+		arg.ID,
+		arg.TokenHash,
+		arg.ExpiresAt,
+		arg.KeycloakSessionID,
+		arg.AccountID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
+}
+
 const createSession = `-- name: CreateSession :exec
 insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at,
                       identity_provider, keycloak_session_id, platform_admin)
@@ -229,6 +264,39 @@ func (q *Queries) DeleteSessionsOfAccountByProviderID(ctx context.Context, keycl
 	return items, nil
 }
 
+const deleteSessionsOfAccountForEnd = `-- name: DeleteSessionsOfAccountForEnd :many
+delete from sessions
+where account_id = $1
+returning id, refresh_token
+`
+
+type DeleteSessionsOfAccountForEndRow struct {
+	ID           uuid.UUID
+	RefreshToken []byte
+}
+
+// Every session of an account ends: a password reset (specification 5.3). The refresh token of each ends its sign-in
+// at a provider, where it has one.
+func (q *Queries) DeleteSessionsOfAccountForEnd(ctx context.Context, accountID uuid.UUID) ([]DeleteSessionsOfAccountForEndRow, error) {
+	rows, err := q.db.Query(ctx, deleteSessionsOfAccountForEnd, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []DeleteSessionsOfAccountForEndRow
+	for rows.Next() {
+		var i DeleteSessionsOfAccountForEndRow
+		if err := rows.Scan(&i.ID, &i.RefreshToken); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const deleteSessionsOfProviderSession = `-- name: DeleteSessionsOfProviderSession :many
 delete from sessions
 where keycloak_session_id = $1
@@ -330,6 +398,36 @@ for update of s
 // the copy and ends it.
 func (q *Queries) LockSessionWithCopies(ctx context.Context, id uuid.UUID) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, lockSessionWithCopies, id)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockSessionsOfAccount = `-- name: LockSessionsOfAccount :many
+select id
+from sessions
+where account_id = $1
+order by id
+for update
+`
+
+// Before DeleteSessionsOfAccountForEnd, in its transaction, as LockSessionsOfProviderSession: waits for a copy for the
+// desktop app that is under way, so that the deletion, a statement of its own after it, sees the copy.
+func (q *Queries) LockSessionsOfAccount(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, lockSessionsOfAccount, accountID)
 	if err != nil {
 		return nil, err
 	}

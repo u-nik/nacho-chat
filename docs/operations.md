@@ -323,6 +323,27 @@ backs it up there; the chart's backup covers only what it runs itself.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
 
+## Without Keycloak: the built-in sign-in
+
+Where neither the bundled Keycloak nor an existing one is named, Nacho signs people in itself (specification 5.3):
+registration, sign-in, one-time codes and new passwords on the pages of its web client, with the accounts in its own
+database. Until the release that removes Keycloak, this is the case only with
+
+```yaml
+keycloak:
+  enabled: false     # and keycloak.external.url left empty
+signIn:
+  captcha:
+    enabled: true      # the captcha of the registration; its key is in the Secret secrets.captcha (generated)
+    complexity: 3000   # the most attempts a challenge needs; more costs bots more and old devices waiting time
+    expireSeconds: 900
+```
+
+Then the chart renders no realm, no job of keycloak-config-cli and no database `keycloak`, and the NetworkPolicies let
+nobody reach the internal port of `api`. The emails of the sign-in (the link to register, the link to a new password,
+the notices) go through the SMTP server in `smtp` like every other email, from `worker`; without it nobody can
+register. `signInRateLimit` limits the routes of the sign-in per IP address, as it limited Keycloak's pages.
+
 ## An existing Keycloak
 
 Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2
@@ -1087,7 +1108,10 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   as such commands are in use. The same holds for the secrets of event subscriptions, except that "New secret" seals a
   subscription's secret anew with the first key; until then, its calls fail and count toward disabling it. The secret
   of a workflow's web requests behaves like that of a subscription: its calls fail with `request_failed` until
-  whoever manages the workflow gives it a new secret in the editor and hands that to its systems.
+  whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Where Nacho signs
+  people in itself, every sign-in with a one-time code seals the account's secret anew with the first key; an account
+  that signed in with no code during the 30 days gets its codes refused afterwards and signs in with a recovery code,
+  then sets the one-time codes up again (or you remove them for it).
 - `NACHO_OIDC_CLIENT_SECRET` and `NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET`: keycloak-config-cli enters the new value in the
   realm only when it runs, after every `helm upgrade` and every ArgoCD sync; a changed Secret alone does not start it.
   Once the Secret holds the new value (with External Secrets after the force-sync above), run one: a sync in ArgoCD,

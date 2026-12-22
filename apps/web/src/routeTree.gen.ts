@@ -12,10 +12,16 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
 import { Route as AppSignInRouteImport } from './routes/app-sign-in'
+import { Route as CreatePasswordRouteImport } from './routes/create-password'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
+import { Route as RegisterRouteImport } from './routes/register'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
+import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignedOutRouteImport } from './routes/signed-out'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAccountRouteImport } from './routes/_app/account'
+import { Route as SignInCodeRouteImport } from './routes/sign-in_.code'
 import { Route as AppChannelInvitationsTokenRouteImport } from './routes/_app/channel-invitations.$token'
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
@@ -52,9 +58,34 @@ const AppSignInRoute = AppSignInRouteImport.update({
   path: '/app-sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const CreatePasswordRoute = CreatePasswordRouteImport.update({
+  id: '/create-password',
+  path: '/create-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const LoginFailedRoute = LoginFailedRouteImport.update({
   id: '/login-failed',
   path: '/login-failed',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RegisterRoute = RegisterRouteImport.update({
+  id: '/register',
+  path: '/register',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignInRoute = SignInRouteImport.update({
+  id: '/sign-in',
+  path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignedOutRoute = SignedOutRouteImport.update({
@@ -71,6 +102,11 @@ const AppAccountRoute = AppAccountRouteImport.update({
   id: '/account',
   path: '/account',
   getParentRoute: () => AppRoute,
+} as any)
+const SignInCodeRoute = SignInCodeRouteImport.update({
+  id: '/sign-in_/code',
+  path: '/sign-in/code',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppChannelInvitationsTokenRoute =
   AppChannelInvitationsTokenRouteImport.update({
@@ -187,9 +223,15 @@ export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/create-password': typeof CreatePasswordRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
+  '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
+  '/sign-in/code': typeof SignInCodeRoute
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
@@ -215,9 +257,15 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/create-password': typeof CreatePasswordRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
+  '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
   '/signed-out': typeof SignedOutRoute
   '/account': typeof AppAccountRoute
+  '/sign-in/code': typeof SignInCodeRoute
   '/': typeof AppIndexRoute
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
@@ -244,9 +292,15 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
+  '/create-password': typeof CreatePasswordRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
+  '/register': typeof RegisterRoute
+  '/reset-password': typeof ResetPasswordRoute
+  '/sign-in': typeof SignInRoute
   '/signed-out': typeof SignedOutRoute
   '/_app/account': typeof AppAccountRoute
+  '/sign-in_/code': typeof SignInCodeRoute
   '/_app/': typeof AppIndexRoute
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
@@ -276,9 +330,15 @@ export interface FileRouteTypes {
     | '/'
     | '/account-deleted'
     | '/app-sign-in'
+    | '/create-password'
+    | '/forgot-password'
     | '/login-failed'
+    | '/register'
+    | '/reset-password'
+    | '/sign-in'
     | '/signed-out'
     | '/account'
+    | '/sign-in/code'
     | '/s/$slug'
     | '/channel-invitations/$token'
     | '/invitations/$token'
@@ -304,9 +364,15 @@ export interface FileRouteTypes {
   to:
     | '/account-deleted'
     | '/app-sign-in'
+    | '/create-password'
+    | '/forgot-password'
     | '/login-failed'
+    | '/register'
+    | '/reset-password'
+    | '/sign-in'
     | '/signed-out'
     | '/account'
+    | '/sign-in/code'
     | '/'
     | '/channel-invitations/$token'
     | '/invitations/$token'
@@ -332,9 +398,15 @@ export interface FileRouteTypes {
     | '/_app'
     | '/account-deleted'
     | '/app-sign-in'
+    | '/create-password'
+    | '/forgot-password'
     | '/login-failed'
+    | '/register'
+    | '/reset-password'
+    | '/sign-in'
     | '/signed-out'
     | '/_app/account'
+    | '/sign-in_/code'
     | '/_app/'
     | '/_app/s/$slug'
     | '/_app/channel-invitations/$token'
@@ -363,8 +435,14 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccountDeletedRoute: typeof AccountDeletedRoute
   AppSignInRoute: typeof AppSignInRoute
+  CreatePasswordRoute: typeof CreatePasswordRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginFailedRoute: typeof LoginFailedRoute
+  RegisterRoute: typeof RegisterRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
+  SignInRoute: typeof SignInRoute
   SignedOutRoute: typeof SignedOutRoute
+  SignInCodeRoute: typeof SignInCodeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -390,11 +468,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/create-password': {
+      id: '/create-password'
+      path: '/create-password'
+      fullPath: '/create-password'
+      preLoaderRoute: typeof CreatePasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/login-failed': {
       id: '/login-failed'
       path: '/login-failed'
       fullPath: '/login-failed'
       preLoaderRoute: typeof LoginFailedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/register': {
+      id: '/register'
+      path: '/register'
+      fullPath: '/register'
+      preLoaderRoute: typeof RegisterRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-in': {
+      id: '/sign-in'
+      path: '/sign-in'
+      fullPath: '/sign-in'
+      preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signed-out': {
@@ -417,6 +530,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/account'
       preLoaderRoute: typeof AppAccountRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/sign-in_/code': {
+      id: '/sign-in_/code'
+      path: '/sign-in/code'
+      fullPath: '/sign-in/code'
+      preLoaderRoute: typeof SignInCodeRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/channel-invitations/$token': {
       id: '/_app/channel-invitations/$token'
@@ -650,8 +770,14 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AccountDeletedRoute: AccountDeletedRoute,
   AppSignInRoute: AppSignInRoute,
+  CreatePasswordRoute: CreatePasswordRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   LoginFailedRoute: LoginFailedRoute,
+  RegisterRoute: RegisterRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
+  SignInRoute: SignInRoute,
   SignedOutRoute: SignedOutRoute,
+  SignInCodeRoute: SignInCodeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

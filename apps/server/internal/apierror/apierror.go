@@ -22,6 +22,7 @@ const (
 	CodeCallEnded            Code = "call_ended"
 	CodeCallFull             Code = "call_full"
 	CodeCallsOff             Code = "calls_off"
+	CodeCaptchaFailed        Code = "captcha_failed"
 	CodeChannelHasGuests     Code = "channel_has_guests"
 	CodeChannelHasMembers    Code = "channel_has_members"
 	CodeChallengeFailed      Code = "challenge_failed"
@@ -38,11 +39,13 @@ const (
 	CodeInsufficientScope    Code = "insufficient_scope"
 	CodeIntegrationsOff      Code = "integrations_off"
 	CodeInternal             Code = "internal"
+	CodeInvalidCredentials   Code = "invalid_credentials"
 	CodeInvalidRequest       Code = "invalid_request"
 	CodeInvitationGone       Code = "invitation_gone"
 	CodeInvitationNotForYou  Code = "invitation_not_for_you"
 	CodeLastOwner            Code = "last_owner"
 	CodeLimitReached         Code = "limit_reached"
+	CodeLinkInvalid          Code = "link_invalid"
 	CodeMainChannel          Code = "main_channel"
 	CodeMemberDeactivated    Code = "member_deactivated"
 	CodeMemberOfOtherSpace   Code = "member_of_other_space"
@@ -53,6 +56,7 @@ const (
 	CodePreconditionFailed   Code = "precondition_failed"
 	CodePreconditionRequired Code = "precondition_required"
 	CodeRateLimited          Code = "rate_limited"
+	CodeSignInExpired        Code = "sign_in_expired"
 	CodeSlugTaken            Code = "slug_taken"
 	CodeUnauthenticated      Code = "unauthenticated"
 	CodeUnknownCommand       Code = "unknown_command"
@@ -66,11 +70,11 @@ const (
 
 // Codes lists every code the backend can answer with.
 var Codes = []Code{
-	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
-	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached,
+	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
+	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
@@ -100,6 +104,27 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+
+// InvalidCredentials answers a sign-in that signed nobody in (docs/specification.md 5.3): an unknown address, a wrong
+// password, a locked account and a wrong code alike.
+func InvalidCredentials() *Error {
+	return &Error{Status: http.StatusUnauthorized, Code: CodeInvalidCredentials, Message: "address, password or code wrong"}
+}
+
+// SignInExpired answers the second step of a sign-in whose first step is over: the sign-in starts again.
+func SignInExpired() *Error {
+	return &Error{Status: http.StatusUnauthorized, Code: CodeSignInExpired, Message: "the sign-in has expired"}
+}
+
+// LinkInvalid answers a link from an email that is unknown, used, expired or meant for something else.
+func LinkInvalid() *Error {
+	return &Error{Status: http.StatusGone, Code: CodeLinkInvalid, Message: "the link is no longer valid"}
+}
+
+// CaptchaFailed answers a registration whose captcha is missing, wrong, expired or used.
+func CaptchaFailed() *Error {
+	return &Error{Status: http.StatusBadRequest, Code: CodeCaptchaFailed, Message: "the captcha is not solved"}
+}
 
 func Unauthenticated() *Error {
 	return &Error{Status: http.StatusUnauthorized, Code: CodeUnauthenticated, Message: "sign-in required"}

@@ -21,7 +21,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Workflows in the web client (docs/specification.md 3.25): the list, the editor, switching on in a channel, the start
 // from the composer and the history of runs.

@@ -2,8 +2,12 @@ import * as z from "@/lib/schema";
 
 const schema = z.object({
   build: z.string().min(1),
-  // Keycloak's account pages for email address, password and second factors; the value becomes a link.
-  accountConsoleUrl: z.url({ protocol: /^https?$/ }),
+  // Keycloak's account pages for email address, password and second factors; the value becomes a link. Missing where
+  // the installation signs people in itself.
+  accountConsoleUrl: z.url({ protocol: /^https?$/ }).optional(),
+  // Whether the installation signs people in itself, on the pages of this client (docs/specification.md 5.3). A pod of
+  // the previous release does not name it: it signs in at Keycloak.
+  builtInSignIn: z.boolean().default(false),
   // Whether anybody may register on this installation; without, no page offers it (Keycloak would refuse).
   registration: z.boolean(),
   // The name of the app: the installation's own or the product name (apps/server/internal/web, NACHO_APP_NAME).
@@ -14,6 +18,8 @@ const schema = z.object({
   // Whether the installation runs the custom slash commands of the Spaces (outbound integrations); without, the
   // integrations page says so. A pod of the previous release does not name it.
   outboundIntegrations: z.boolean().default(true),
+  // Whether the built-in registration asks for the captcha (docs/specification.md 5.3).
+  captcha: z.boolean().default(false),
   // Whether the installation runs a media server for calls (3.29); without, no conversation offers one. A pod of the
   // previous release does not name it and has none.
   calls: z.boolean().default(false),

@@ -28,6 +28,7 @@ type fixture struct {
 	idp     *authtest.IdentityProvider
 	manager *auth.Manager
 	ended   *nats.Subscription
+	jobs    auth.Jobs
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -47,7 +48,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	idp := &authtest.IdentityProvider{}
-	return &fixture{db: database, idp: idp, manager: auth.NewManager(database.Pool, idp, box, conn, jobs), ended: ended}
+	return &fixture{db: database, idp: idp, manager: auth.NewManager(database.Pool, idp, box, conn, jobs), ended: ended, jobs: jobs}
 }
 
 // queuedLogouts counts the jobs that end a session at the provider.

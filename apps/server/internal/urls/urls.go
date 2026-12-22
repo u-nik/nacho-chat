@@ -74,6 +74,37 @@ const (
 	messageSegment          = "/m/"
 )
 
+// The pages of the built-in sign-in (docs/specification.md 5.3). A link in an email carries its secret in the
+// fragment: the browser sends a fragment to no server, so it reaches no log and no Referer, and only the form of the
+// page uses the link up.
+const (
+	SignInPath         = "/sign-in"
+	RegisterPath       = "/register"
+	ForgotPasswordPath = "/forgot-password"
+	createPasswordPath = "/create-password"
+	resetPasswordPath  = "/reset-password"
+)
+
+// PasswordLink is the address in an email that leads to setting a password: the first one at registration or for an
+// account somebody else created (reset false), or a new one after it was forgotten (reset true).
+func (p *Public) PasswordLink(token string, reset bool) string {
+	path := createPasswordPath
+	if reset {
+		path = resetPasswordPath
+	}
+	return p.Absolute(path) + "#" + url.PathEscape(token)
+}
+
+// ForgotPassword is the address of the page that sends a link to reset the password.
+func (p *Public) ForgotPassword() string {
+	return p.Absolute(ForgotPasswordPath)
+}
+
+// SignIn is the address of the sign-in page.
+func (p *Public) SignIn() string {
+	return p.Absolute(SignInPath)
+}
+
 // Invitation is the address behind which somebody accepts the invitation with this token; it goes into
 // e-mails and is what a link invitation hands out.
 func (p *Public) Invitation(token string) string {

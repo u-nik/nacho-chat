@@ -14,7 +14,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { pickEmoji } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Channel groups of one's own (docs/specification.md 3.24): each person sorts their channels into groups that nobody
 // else sees; the menu is the way that always works, dragging is an addition.

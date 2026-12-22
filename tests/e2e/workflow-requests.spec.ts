@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, createSpace, openView, signUp } from "./support/app.ts";
 import { type Conversation, call, history, mainChannel, openChannelMenu, openConversation } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // The workflow step that sends a signed web request (docs/specification.md 3.25): the editor builds it, the secret is
 // shown once, the channel names the host it calls, and what the system answers fills the step after it. The local

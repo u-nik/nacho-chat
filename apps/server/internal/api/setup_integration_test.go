@@ -68,7 +68,9 @@ func TestMain(m *testing.M) {
 // the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
 type app struct {
 	origin string
-	idp    *authtest.IdentityProvider
+	// builtIn: the installation signs people in itself; idp and directory then stand for nothing.
+	builtIn bool
+	idp     *authtest.IdentityProvider
 	// directory stands in for the admin API of Keycloak; every person a test signs in is known there.
 	directory *authtest.Directory
 	database  *testenv.DB
@@ -295,8 +297,24 @@ func newAppWith(t *testing.T, settings installation.Settings) *app {
 // as NACHO_OUTBOUND_INTEGRATIONS=false does.
 func newAppFrom(t *testing.T, settings installation.Settings, integrations bool) *app {
 	t.Helper()
+	return newAppOf(t, settings, integrations, false)
+}
+
+// newBuiltInApp runs api as an installation that signs people in itself, without Keycloak (docs/specification.md
+// 5.3), and without a captcha.
+func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
+	t.Helper()
+	return newAppOf(t, settings, true, true)
+}
+
+func newAppOf(t *testing.T, settings installation.Settings, integrations, builtIn bool) *app {
+	t.Helper()
 	database := testenv.Database(t)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
+	var provider auth.IdentityProvider = idp
+	if builtIn {
+		provider = nil
+	}
 
 	// The public origin is only known once the server listens; the session cookie needs HTTPS.
 	var handler http.Handler
@@ -320,7 +338,15 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 		t.Fatal(err)
 	}
 	bus := testenv.NATS(t)
-	sessions := auth.NewManager(database.Pool, idp, box, bus, jobs)
+	sessions := auth.NewManager(database.Pool, provider, box, bus, jobs)
+	var signInBuiltIn *auth.BuiltIn
+	if builtIn {
+		passwords, err := auth.NewPasswords(auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32})
+		if err != nil {
+			t.Fatal(err)
+		}
+		signInBuiltIn = auth.NewBuiltIn(database.Pool, sessions, passwords, nil, box, jobs, settings.Registration)
+	}
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)
@@ -341,7 +367,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	if integrations {
 		caller = calls
 	}
-	signIn := auth.NewHandlers(sessions, idp, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
+	signIn := auth.NewHandlers(sessions, provider, box, public, func(ctx context.Context, token string) (string, bool, bool, error) {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	}, settings.Registration)
@@ -360,7 +386,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	tenants.Subscribe(workflowService)
 	workflowService.WebRequests(calls, box, integrations)
-	api.Register(mux, sessions, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	api.Register(mux, sessions, signInBuiltIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -373,7 +399,7 @@ func newAppFrom(t *testing.T, settings installation.Settings, integrations bool)
 		outbox: &mailtest.Outbox{}, directory: authtest.NewDirectory(), box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
+		integrations: integrations, builtIn: builtIn, livekit: livekit, media: mediaServer, chats: chatService,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},
@@ -398,6 +424,10 @@ func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	}
 	if a.integrations {
 		deps.Integrations = a.commands
+	}
+	if a.builtIn {
+		// Without Keycloak: nobody to end sessions at, nothing to ask for addresses.
+		deps.IdentityProvider, deps.Directory = nil, nil
 	}
 	client, err := worker.NewClient(a.database.Pool, deps)
 	if err != nil {

@@ -9,7 +9,7 @@ import {
   sendMessage,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Shared channels between Spaces (docs/specification.md 3.27): each Space keeps a channel of its own, and what is said
 // in one arrives in the other, with the people of the other Space marked with the name of their Space.

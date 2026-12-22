@@ -20,7 +20,7 @@ import { history, messageAt, openConversation, sendMessage, spaceWithTwo } from 
 import { expectImageLoaded, pngFile, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { openThread, thread, threadInput } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Where a picture goes: the avatar of the account, the picture of a member in a Space and the icon of a Space.
 const PICTURE_PATH = /^\/api\/v1\/(account\/avatar|spaces\/[^/]+\/(icon|members\/[^/]+\/avatar))$/;

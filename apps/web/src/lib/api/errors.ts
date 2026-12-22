@@ -27,6 +27,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   calls_off: { tone: "warning", retryable: false },
   channel_has_guests: { tone: "warning", retryable: false },
   channel_has_members: { tone: "warning", retryable: false },
+  // The captcha of the registration is missing, wrong, expired or used: the page solves a new one.
+  captcha_failed: { tone: "warning", retryable: false },
   // The address of an event subscription did not answer the challenge; trying again is the person's choice.
   challenge_failed: { tone: "warning", retryable: false },
   channel_name_taken: { tone: "warning", retryable: false },
@@ -44,11 +46,15 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   insufficient_scope: { tone: "error", retryable: false },
   integrations_off: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
+  // Address, password or code did not sign anybody in; the form says so.
+  invalid_credentials: { tone: "warning", retryable: false },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },
   invitation_not_for_you: { tone: "warning", retryable: false },
   last_owner: { tone: "warning", retryable: false },
   limit_reached: { tone: "warning", retryable: false },
+  // A link from an email that is used, expired or unknown: the page offers to ask for a new one.
+  link_invalid: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
   member_of_other_space: { tone: "warning", retryable: false },
@@ -60,6 +66,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   precondition_required: { tone: "error", retryable: false },
   // The rate limit releases again after seconds: a fetch may try again after its pause.
   rate_limited: { tone: "warning", retryable: true },
+  // The step between password and one-time code is over: the sign-in starts again.
+  sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
   unauthenticated: { tone: "info", retryable: false },
   unknown_command: { tone: "warning", retryable: false },

@@ -12,7 +12,7 @@ import {
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { mainInput } from "./support/interaction.ts";
-import { newPerson } from "./support/keycloak.ts";
+import { newPerson } from "./support/sign-in.ts";
 
 // Buttons in a message and the workflow step that waits for a choice (docs/specification.md 3.7, 3.25): a run asks,
 // the person named chooses, everybody sees the outcome without a reload, and the run goes on with it.
