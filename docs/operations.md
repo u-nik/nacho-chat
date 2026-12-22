@@ -93,8 +93,9 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters) | Traefik, chart 43.0.1 |
-| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the three hostnames, where the environment takes them from it | v1.21.3 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
+| cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
 | External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (Secrets); otherwise the chart's job generates those that need only random values, and the others are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
@@ -130,6 +131,8 @@ spec:
 ```
 
 Likewise `nacho-auth-tls` and `nacho-files-tls`; `extraObjects` can carry the three in the values (Existing clusters).
+With calls, one more for `hosts.calls` (`ingress.tlsSecrets.calls`) and one for `hosts.turn`, whose Secret goes to
+`calls.turn.tlsSecret`: TURN has no Ingress (Calls).
 If the issuer validates via HTTP-01, cert-manager creates a solver for
 it in the namespace; the NetworkPolicy `nacho-acme-http01-solver` lets the Ingress controller reach it, and the default
 deny keeps everything else away. With Gateway API, the certificates belong to the listeners of the Gateway instead.
@@ -173,8 +176,15 @@ a commit on which one of them failed.
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | An existing Keycloak (`tests/chart/existing-keycloak.yaml`) | The newest | Keycloak from the official image with the JARs of the release, in a namespace of its own and under a path prefix; once at the minimum and once at the bundled version | Registration with captcha, sign-in, sign-out through the back channel, deleting an account, an email to the address from the admin API |
 
+Every one of them runs calls with the chart's media server (`dev/values.local.yaml`). kind passes no UDP to the laptop,
+so the browser reaches the media only through TURN over TLS, as behind a firewall that lets only HTTPS through;
+`dev/scripts/turn-port.sh` forwards the laptop's port 443 to Traefik for it, the port LiveKit names for TURN. Where
+something else holds that port, the script warns, and calls in the local browser connect without sound and picture.
+
 What these sets of values switch on and kind lacks (Gateway API, a registry mirror, node pools and a priority class,
-External Secrets, the Prometheus operator) is rendered and validated against the Kubernetes API, not installed; so are
+External Secrets, the Prometheus operator, a load balancer for the media of calls and an existing LiveKit,
+`tests/chart/calls.yaml` and `tests/chart/calls-external.yaml`) is rendered and validated against the Kubernetes API,
+not installed; so are
 the extension points for existing clusters (`tests/chart/extensions.yaml`), and `task check` checks what they render to
 (`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test` (`task test:chart`). Locally, with the
 local cluster stopped: `task test:install:minimal`, `task test:install:oldest`, `task test:install:external` and
@@ -192,8 +202,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `nats.global.image.pullSecretNames`. `commonLabels` go on every resource of the chart, not under the prefixes
   `app.kubernetes.io/` and `helm.sh/`.
 - Per component that runs all the time (`api`, `realtime`, `worker`, `keycloak`, `clamav`, `objectStore`,
-  `backup.store`, `postgres`), on top of those for every pod: `nodeSelector` (wins key by key), `tolerations` (in
-  addition), `priorityClassName` (replaces), `podAnnotations` and `podLabels` (win key by key; the chart's own labels
+  `backup.store`, `postgres`, `calls`), on top of those for every pod: `nodeSelector` (wins key by key),
+  `tolerations` (in addition), `priorityClassName` (replaces), `podAnnotations` and `podLabels` (win key by key; the chart's own labels
   win over both), `affinity` and `topologySpreadConstraints`. A key of `affinity` (`nodeAffinity`, `podAffinity`,
   `podAntiAffinity`) replaces only what the chart sets under the same key, such as the separation of the pods of a
   distributed setup; for `postgres` it is CloudNativePG's affinity, for example `podAntiAffinityType: required` to keep
@@ -231,9 +241,9 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   database there too; `postgres.external.host` and `keycloak.database.url` then name `127.0.0.1`, and
   `postgres.sslmode` what the proxy expects.
   `api`, `realtime` and Keycloak also take `serviceAnnotations`.
-- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.auth` and
-  `.files` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
-  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/` and the
+- Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.auth`,
+  `.files` and `.calls` on those of a host name, for example a request size of 100 MiB and a longer timeout only for
+  files, and `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/` and the
   pages of the bundled Keycloak, not what `api` and `worker` fetch from Keycloak themselves). With a controller other
   than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
@@ -258,7 +268,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
   NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
 - Routing through Gateway API instead of Ingress. The Gateway exists beforehand, accepts routes from the namespace
-  (`allowedRoutes`) and terminates TLS for the three hostnames; the NetworkPolicies let its proxy in:
+  (`allowedRoutes`) and terminates TLS for the three hostnames, with calls also for `hosts.calls` (TURN under
+  `hosts.turn` takes a route of its own, Calls); the NetworkPolicies let its proxy in:
 
   ```yaml
   ingress:
@@ -541,10 +552,165 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
   calls, usually because many systems answer slowly; more pods help.
 - The log names the host and the status of a call, never its path, its query, its data or its answer.
 
+## Calls
+
+Audio and video calls with screen sharing go through a media server, LiveKit (specification 3.29, 5.15): every
+browser sends its microphone, camera and screen to it once, and it forwards them to the others in the call. `api` hands
+a browser a token for the room of one call, the media server reports who joins and leaves to `api`'s internal port, and
+`worker` compares every minute who is still in the room. Without a media server, the default, conversations offer no
+calls. The chart brings one (`calls.enabled`) or uses one that already runs (`calls.external`), never both.
+`calls.maxParticipants` (50) bounds every call; `api` refuses whoever would be one too many.
+
+### The chart's media server
+
+`calls.enabled: true` runs LiveKit as one pod, `nacho-livekit`, with its TURN server built in; the key pair it shares
+with `api` is in the Secret `nacho-calls`, which the chart's job generates (Secrets). Browsers reach it as follows;
+for the media they try the three ways in this order:
+
+| Way | Address | Through |
+|---|---|---|
+| Signalling, a WebSocket under `/rtc` | `https://<hosts.calls>` | The Ingress or HTTPRoute of `hosts.calls`, certificate in `ingress.tlsSecrets.calls` |
+| Media over UDP, every call on one port | UDP 7882 at `calls.media.nodeIP` | The Service `nacho-livekit-media`, a load balancer |
+| Media over TCP, where UDP does not get through | TCP 7881 at the same address | The same Service |
+| TURN over TLS, where only HTTPS gets through | `turns:<hosts.turn>:443` | The ingress controller, by the name in the TLS handshake (SNI); certificate in `calls.turn.tlsSecret` |
+
+In the firewall in front of the cluster, open UDP 7882 and TCP 7881 to the load balancer, next to TCP 443 to the
+ingress controller. On the browsers' side nothing needs to be opened: outgoing UDP 7882, TCP 7881 or TCP 443 alone
+suffice. TURN is the fallback: slower, and the media server relays each such stream through its TURN server as well.
+
+**A load balancer with UDP.** The media server names one address to every browser for both ports: that of the load
+balancer. The ports stay the same from the load balancer to the pod; Pod Security "restricted" allows no port on the
+node, and a NodePort would change the numbers. Reserve a static public address at the provider, and give it to the
+Service with the provider's annotations and to LiveKit as `nodeIP`:
+
+```yaml
+hosts:
+  calls: calls.chat.example.com
+  turn: turn.chat.example.com
+ingress:
+  tlsSecrets:
+    calls: nacho-calls-tls
+calls:
+  enabled: true
+  media:
+    nodeIP: 203.0.113.10       # the reserved address of the load balancer
+    useExternalIP: false
+    service:
+      annotations: {}          # the provider's, for a network load balancer with this address
+  turn:
+    tlsSecret: nacho-turn-tls
+```
+
+The Service carries both protocols; not every provider takes UDP and TCP on one load balancer, so check that first.
+`externalTrafficPolicy: Local`, the default, keeps the browsers' addresses and leads only to the node of the pod;
+`Cluster` hides the addresses, and ICE finds the way all the same. `kubectl get service nacho-livekit-media` shows the
+address the load balancer got: it must be `nodeIP`.
+
+**A single node.** Where the load balancer is the node itself, as with k3s' ServiceLB, leave `nodeIP` empty and
+`useExternalIP: true`, the default: LiveKit asks public STUN servers under which address the pod reaches the internet,
+and that is the node's. Wherever the load balancer has another address, as with MetalLB or in a cloud, set `nodeIP`.
+
+**Without UDP.** Without a load balancer, or behind a firewall that opens only 443: `calls.media.service.type:
+ClusterIP` and `calls.media.useExternalIP: false`. The media then goes only through TURN over TLS, as for a browser
+behind a strict firewall: calls work, with a little more delay, and every stream passes the ingress controller. The
+local cluster runs this way.
+
+**TURN over TLS.** LiveKit names TURN to the browsers always on port 443 of `hosts.turn`. With Traefik
+(`calls.turn.route: traefik`, the default), the chart creates an IngressRouteTCP on the entry point `websecure`
+(`calls.turn.entryPoints`): Traefik recognizes the host name, terminates TLS with the certificate in
+`calls.turn.tlsSecret` (empty: its default certificate) and passes the stream to port 5349 of the Service
+`nacho-livekit`. Traefik's read timeout (`readTimeout`) does not apply to it. That works with Gateway API as well, as
+long as Traefik runs. The TURN server relays into the pod by the pod's own address, which must be IPv4 (single-stack,
+or dual-stack with IPv4 first). With another ingress controller: `calls.turn.route: none`, and route TLS for `hosts.turn` on
+443 yourself, terminated, as plain TCP to `nacho-livekit:5349`; whatever passes it on must be what
+`networkPolicies.ingressController` selects.
+
+**One pod.** It carries every call of the installation (`calls.resources`, sizing below). Without Redis, a second pod
+would hold rooms of the same name apart from the first, so the chart runs exactly one and stops it before starting the
+new one (Recreate). A new LiveKit version in a release, a changed `calls` setting or a new key pair therefore breaks
+off every call that runs, and people join again: roll such a change out at a quiet time. The pod settings under
+`calls` place the pod, for example on a node with a good network (Existing clusters). Its NetworkPolicy admits the
+signalling and TURN only from the ingress controller, the API only from `api`, `worker` and the load test, the metrics
+from Prometheus, and the media ports from anywhere.
+
+### An existing media server
+
+`calls.external` instead of `calls.enabled` uses a LiveKit that already runs in the same cluster:
+
+```yaml
+calls:
+  external:
+    publicURL: https://calls.example.com     # where browsers reach it, https only
+    apiURL: http://livekit.media.svc:7880    # its API inside the cluster; empty: publicURL
+    namespaceSelector:                       # where it runs, for the NetworkPolicy of api
+      matchLabels: { kubernetes.io/metadata.name: media }
+secrets:
+  calls: livekit-nacho                       # apiKey and apiSecret of a key of that LiveKit
+```
+
+The Secret exists before the installation, with a key pair that LiveKit knows (its `keys`); the job does not generate
+it. That LiveKit must report to `http://nacho-api.<namespace>.svc:9090/calls/events`, signed with that key
+(`webhook.urls`, `webhook.api_key`), and its own NetworkPolicies must let it reach that port; with `networkPolicies`,
+the chart lets in what `namespaceSelector` and `podSelector` select and refuses to render without either. It creates a
+room at the first join (`room.auto_create: true`), removes it 20 seconds after the last person left
+(`room.departure_timeout`) and bounds it at `calls.maxParticipants` (`room.max_participants`), as the chart's does;
+how browsers reach its media and TURN is up to whoever runs it. Nacho uses its tokens, three calls of its room service
+(`ListParticipants`, `RemoveParticipant`, `DeleteRoom`) and its webhooks. Every key that LiveKit knows can sign tokens
+for Nacho's rooms; the comparison every minute takes out anybody Nacho did not let in, but until then they are in the
+call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The chart brings LiveKit v1.13.11; try another version
+before relying on it.
+
+### Sizing of calls
+
+What the media server needs grows with the media it forwards, and its bandwidth matters more than its CPU. A browser
+sends, with the client library's defaults that the web client keeps: from a camera, 720p with two smaller layers
+(simulcast), up to about 2.3 Mbit/s; from a shared screen, 1080p at 15 frames per second, up to about 2.5 Mbit/s; from
+a microphone, up to 48 kbit/s, next to nothing while it is silent. Each browser receives every video it shows in the
+size of its tile (adaptive stream), from a few hundred kbit/s for a small tile up to the full rate for a shared
+screen, and the audio of whoever speaks. Into the media server goes the sum of what is sent; out of it, for every
+person, what that person shows. A call of ten with every camera on thus sends about 23 Mbit/s in and, with nine small
+tiles per person, about 30 Mbit/s out; a shared screen adds 2.5 Mbit/s in and up to 22.5 Mbit/s out to the nine
+others.
+
+Measured with the load test below, the media server limited to four CPUs of a laptop (Apple silicon, Docker), with
+the simulated people at high quality:
+
+| Call | CPU | Into the media server | Out of it |
+|---|---|---|---|
+| 20 people, 4 with camera | 0.12 cores | 12 Mbit/s | 44 Mbit/s |
+| 50 people, 10 with camera (two runs) | 0.25 and 0.36 cores | 30 and 27 Mbit/s | 125 and 115 Mbit/s |
+| 50 people, 25 speaking without camera | 0.14 cores | 1.5 Mbit/s | 7 Mbit/s |
+
+Its memory went from about 60 MiB without a call to 250 MiB with the meeting of fifty. The simulated viewers receive
+at most six streams each; browsers that show more tiles, or everyone's audio, receive more. Plan about one core per
+250 Mbit/s out of the media server, with room above what was measured, and a network for its node that carries every
+call at once; 125 Mbit/s out are about 56 GB an hour, which a cloud bills as egress. By these numbers, the defaults
+(500m requested, no CPU limit, 2 GiB of memory at most) leave room for several meetings of fifty at once; the load
+test measures an installation's own. The limit is that of one node: more calls at once than one node carries need
+several pods with Redis, a later step (specification 5.15). Through TURN, the ingress controller carries the stream
+as well.
+
+### Media load test
+
+`task test:calls:load` runs LiveKit's load tester (`lk load-test`, image `livekit-cli`) as a pod against the media
+server of the local cluster and measures its CPU and traffic once everybody is in: by default 4 people with camera and
+16 who watch, for two minutes. Other numbers are options of `lk load-test`, for example
+`task test:calls:load -- --video-publishers 10 --subscribers 40 --duration 3m`; more than `calls.maxParticipants` are
+refused. The tester reaches the media server directly, without TURN, and signs with the key pair from the Secret,
+which stays in the cluster; its room belongs to no call, so `api` logs a warning for every join and leave. Locally the
+numbers are those of the laptop's CPU; for those of a production installation, run the same pod there at a quiet
+time (`dev/scripts/calls-load.sh`, with the release `nacho`).
+
+### Monitoring calls
+
+The dashboard's row "Calls" shows the running calls and their people, the media traffic, and the requests between
+`api` or `worker` and the media server. `NachoDeploymentUnavailable` covers `nacho-livekit`, `NachoMetricsMissing` its
+metrics, and `NachoMediaRequestsFailing` reports when every request of one kind fails (Alerts).
+
 ## Sizing
 
 With the production profile and without autoscaling, the chart requests about 2.6 CPU and 9.6 GiB of memory, 0.3 CPU
-and 768 MiB more with the file storage as a distributed setup; the minimal defaults, with one pod each and without
+and 768 MiB more with the file storage as a distributed setup and 0.5 CPU and 512 MiB more with calls; the minimal defaults, with one pod each and without
 `clamd` and the backup storage, about 1 CPU and 2.5 GiB:
 
 | Component | Pods (profile / defaults) | Requested per pod | Memory limit per pod |
@@ -557,6 +723,7 @@ and 768 MiB more with the file storage as a distributed setup; the minimal defau
 | `clamd` with `freshclam` | 2 / none | 210m, 2.1 GiB | 6 GiB, briefly twice the signatures while they are replaced |
 | Object storage | 1 / 1, 4 to 16 as a distributed setup | 100m, 256 MiB | 1 GiB |
 | Backup storage | 1 / none | 100m, 256 MiB | 1 GiB |
+| Media server of calls, only with `calls.enabled` | 1 / none | 500m, 512 MiB | 2 GiB; what it needs grows with the calls (Calls) |
 
 Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage and 100 GiB for the backup; `clamd` uses up
 to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with prometheus-adapter, by connections and backlog
@@ -570,10 +737,10 @@ a job of the chart creates before every installation and upgrade (hook `PreSync`
 `pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are
 missing: `nacho-app`, and with the bundled data stores and Keycloak `nacho-db-app`, `nacho-db-migrate`,
 `nacho-db-keycloak`, `nacho-keycloak-admin` (user `admin`), `nacho-object-store` and `nacho-backup-store`, as well as
-`nacho-push` and `nacho-captcha`. It never reads or changes a Secret that exists: whoever wants values of their own
+`nacho-push`, `nacho-captcha` and, with the chart's media server of calls, `nacho-calls`. It never reads or changes a Secret that exists: whoever wants values of their own
 creates the Secret before the installation, and a later change stays. The others are always created before the
 installation: SMTP, the identity providers, the copy outside the cluster, and the credentials of an external service or
-of an existing Keycloak. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
+of an existing Keycloak or media server. The job needs the right to create a ServiceAccount, a Role and a RoleBinding in the namespace;
 without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
 
 The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
@@ -629,6 +796,7 @@ is up to the cluster; the chart knows only its name. Only the Secrets that the o
 | `nacho/nacho-push` | `vapidPrivateKey` | the private key for Web Push (only with `push.enabled`) |
 | `nacho/nacho-captcha` | `hmacKey` | freely chosen (only with `keycloak.captcha.enabled`) |
 | `nacho/nacho-identity-providers` | `googleClientSecret`, `microsoftClientSecret` | from the Google and Microsoft consoles (only if one of them is enabled) |
+| `nacho/nacho-calls` | `apiKey`, `apiSecret` | the key pair `api` shares with the media server of calls: letters and digits, `apiSecret` at least 32 of them; freely chosen for the chart's, from an existing LiveKit's keys with `calls.external` (only with calls) |
 
 The values are best generated where they belong, without a detour through a file. With the OpenBao CLI and a KV store
 of version 2 at `secret` (the path depends on the store):
@@ -640,6 +808,7 @@ bao kv put -mount=secret nacho/nacho-app \
   NACHO_KEYCLOAK_ADMIN_CLIENT_SECRET="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-db-app username=nacho_app password="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-captcha hmacKey="$(openssl rand -hex 32)"
+bao kv put -mount=secret nacho/nacho-calls apiKey="$(openssl rand -hex 10)" apiSecret="$(openssl rand -hex 32)"
 # Web Push: the 32 bytes of a private key on P-256 in base64url.
 bao kv put -mount=secret nacho/nacho-push vapidPrivateKey="$(openssl ecparam -name prime256v1 -genkey -noout \
   | openssl ec -outform DER 2>/dev/null | dd bs=1 skip=7 count=32 2>/dev/null | base64 | tr '+/' '-_' | tr -d '=')"
@@ -675,7 +844,9 @@ kubectl get externalsecrets
 4. Register once (with registration off, create the account in Keycloak), create a Space, send a message and upload a
    file. The file must have been checked after a few
    seconds; if it stays at "Being checked …", `clamd` has no signatures yet
-   (`kubectl logs deploy/nacho-clamd -c freshclam`).
+   (`kubectl logs deploy/nacho-clamd -c freshclam`). With calls, call between two browsers in different networks,
+   once more with one of them behind a firewall that lets only HTTPS through, and share a screen: the first call uses
+   the media ports, the second TURN over TLS (Calls).
 5. Check the backup right away instead of waiting for the first night: a full backup, a sync of the files and the
    restore check.
 
@@ -707,7 +878,9 @@ next release. The release notes of every release name its contract steps and the
 every release in between before the upgrade.
 The roles switch pod by pod. The first new pod of each role migrates the database, the others wait for it
 (`apps/server/internal/migrate`). Schema changes follow expand/contract (4.4), so that the previous build keeps running
-with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain.
+with the new schema. Connections to `realtime` move over in a staggered way (5.8), sessions remain. The chart's media
+server of calls is the exception: its one pod is replaced, not rolled, so a new version of it or a changed `calls`
+setting breaks off the calls that run (Calls).
 
 The release that makes the chart's defaults minimal (its release notes say "minimal defaults"; specification 7.6)
 needs one precaution from an installation that relied on the defaults: take over the production profile (under
@@ -896,6 +1069,11 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
 - `cryptPassword` and `cryptSalt`: never rotate. The copy outside the cluster is encrypted with them; a new value would
   make it unreadable. If it must be done, create a new target with new keys and delete the old one only once the new one
   covers 30 days.
+- `apiKey` and `apiSecret` of `nacho-calls`: `api`, `worker` and the chart's media server read them at their start.
+  Restart the three together (`kubectl rollout restart deployment/nacho-livekit deployment/nacho-api
+  deployment/nacho-worker`); until all run with the new pair, joins and the media server's reports fail, and the
+  restart of the media server breaks off the calls that run (Calls). With an existing media server, add the new pair
+  to its keys and its webhook first and remove the old one only after the restart.
 - Database passwords: CloudNativePG sets those of `nacho_app` and `keycloak` from their Secrets as soon as these change;
   afterwards restart the roles and Keycloak. This has not been rehearsed yet.
 
@@ -907,7 +1085,7 @@ Every alert says in its description what it means; this section says where to lo
 
 | Alert | First |
 |---|---|
-| NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready |
+| NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready. For `nacho-livekit`, its log: an invalid setting stops it at the start; calls break off while it is gone |
 | NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (or `backup-store`) and the events of the pods. Kubernetes replaces a pod on a failed node only once the node carries the taint `node.kubernetes.io/out-of-service` or has been removed. Whatever a pod of a distributed setup missed, it catches up on by itself after it returns. If its volume lives only on the lost node (node-local StorageClass), the new pod stays `Pending` until the PVC and PV have been deleted (`kubectl delete pvc data-nacho-object-store-<n>`); it then starts with an empty drive, and the distributed setup fills it again |
 | NachoMetricsMissing | Is the pod running? Does the NetworkPolicy let Prometheus in (`networkPolicies.monitoring`)? |
 | NachoServerErrors | Logs of `api` with the level `ERROR`; the `requestId` from an error message in the client leads to the request |
@@ -921,6 +1099,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
+| NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |

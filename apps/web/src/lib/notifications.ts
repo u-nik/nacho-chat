@@ -69,6 +69,8 @@ export interface WorkerRequest {
   spaceId: string;
   conversationId: string;
   messageId: string;
+  // The person chose "Join" on the notification of a call: the window joins it as well.
+  callId?: string;
 }
 // What the page answers to the service worker's question: whether it can open the message.
 export interface WorkerAnswer {
@@ -195,9 +197,9 @@ export function parseWorkerRequest(data: unknown): WorkerRequest | null {
   if (typeof data !== "object" || data === null) {
     return null;
   }
-  const { type, spaceId, conversationId, messageId } = data as Record<string, unknown>;
+  const { type, spaceId, conversationId, messageId, callId } = data as Record<string, unknown>;
   if (type !== "open" || !isId(spaceId) || !isId(conversationId) || !isId(messageId)) {
     return null;
   }
-  return { type, spaceId, conversationId, messageId };
+  return { type, spaceId, conversationId, messageId, ...(isId(callId) ? { callId } : {}) };
 }

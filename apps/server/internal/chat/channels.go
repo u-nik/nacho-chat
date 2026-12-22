@@ -121,6 +121,9 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
 		}
+		if err := annotateCalls(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
+		}
 		if more {
 			if list.NextCursor, err = page.Encode(conversationCursor{ID: rows[len(rows)-1].Conversation.ID}); err != nil {
 				return err
@@ -218,6 +221,9 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 			list.Items = append(list.Items, conversationView(row.Conversation, own, nil, mentions[id], pins[id], guests[id]))
 		}
 		if err := annotateShared(ctx, scope.Queries, spaceID, list.Items); err != nil {
+			return err
+		}
+		if err := annotateCalls(ctx, scope.Queries, spaceID, list.Items); err != nil {
 			return err
 		}
 		if more {
@@ -712,6 +718,10 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 	}
 	if err := queries.MarkConversationDeleted(ctx, dbgen.MarkConversationDeletedParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return fmt.Errorf("delete channel: %w", err)
+	}
+	// A call in it ends with it, before the purge takes the call along.
+	if err := s.closeCalls(ctx, tx, queries, spaceID, conversationID); err != nil {
+		return err
 	}
 	if err := dropScheduledOfConversation(ctx, queries, outbox, spaceID, conversationID); err != nil {
 		return err

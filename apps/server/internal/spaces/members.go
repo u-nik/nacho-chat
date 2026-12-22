@@ -462,6 +462,10 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 		lockedOut := (next.Status != target.Status && next.Status != statusActive) || becomesGuest
 		if moved && lockedOut {
 			membershipsChanged(scope.Outbox, target.AccountID)
+			// Nor are they in the calls they may no longer be in (docs/specification.md 3.29).
+			if err := s.channels.LeaveCalls(ctx, change, memberID); err != nil {
+				return err
+			}
 		}
 		switch {
 		case becomesGuest:
