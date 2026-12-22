@@ -229,8 +229,9 @@ type secondStep struct {
 // SignIn checks address and password (docs/specification.md 5.3). An unknown address, an account without a password, a
 // locked account and a wrong password answer alike with ErrInvalidCredentials, after a hash computed all the same.
 // The attempt counts before the hash is checked (ClaimSignInAttempt), so that attempts at once cannot outrun the
-// lockout; a sign-in that goes through ends the count, one that leads to the one-time code does not, so that the
-// password alone does not reset it for whoever guesses codes.
+// lockout; a sign-in that goes through ends the count. One that leads to the one-time code takes back only its own
+// attempt, with a lockout that attempt set: the password alone does not reset the count for whoever guesses codes, and
+// does not lock out its own code.
 func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (SignInResult, error) {
 	email = strings.TrimSpace(email)
 	if len(email) > 255 || len(password) > MaxPasswordBytes {
@@ -274,6 +275,10 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (SignInRes
 	var result SignInResult
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		// The account before its password, as a reset and the settings lock them.
+		if err := queries.ShareAccountForSignIn(ctx, account.ID); err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
 		// A reset since the hash was read has changed it: this sign-in opens no session the reset would not end.
 		current, err := queries.LockCredentials(ctx, account.ID)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.PasswordHash != claimed.PasswordHash) {
@@ -289,6 +294,12 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (SignInRes
 			}
 		}
 		if account.HasTotp {
+			// The right password is no failure, and must not lock out the code that follows; the failures before it
+			// stay counted until the code ends them.
+			err := queries.ReleaseSignInAttempt(ctx, dbgen.ReleaseSignInAttemptParams{AccountID: account.ID, Counted: claimed.FailedAttempts})
+			if err != nil {
+				return fmt.Errorf("release sign-in attempt: %w", err)
+			}
 			result.SecondStep, err = b.sealSecondStep(account.ID, current.ChangedAt)
 			return err
 		}
@@ -336,7 +347,11 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (string, 
 	var refused error
 	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
-		// The one-time codes first, then the password's row: the order in which setting them up and removing them lock.
+		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
+		// codes up and removing them lock.
+		if err := queries.ShareAccountForSignIn(ctx, step.AccountID); err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
 		factor, err := queries.LockSecondFactor(ctx, step.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Removed meanwhile, or the account is gone: the sign-in starts again.

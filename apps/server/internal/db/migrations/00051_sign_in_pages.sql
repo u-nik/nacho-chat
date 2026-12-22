@@ -44,7 +44,12 @@ create table account_recovery_codes (
 
 grant select, insert, update, delete on captcha_solutions, email_sends, account_totp, account_recovery_codes to nacho_app;
 
+-- When the last failed attempt counted: twelve hours after it, the count starts over, as Keycloak's realm forgot failures
+-- (specification 5.3).
+alter table account_credentials add column last_failed_at timestamptz;
+
 -- +goose Down
+alter table account_credentials drop column last_failed_at;
 drop table account_recovery_codes;
 drop table account_totp;
 drop table email_sends;
