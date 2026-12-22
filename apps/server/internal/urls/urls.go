@@ -140,10 +140,42 @@ func (p *Public) Integrations(slug string) string {
 	return p.Space(slug) + "/integrations"
 }
 
+// Conversation is the address of a conversation of a space.
+func (p *Public) Conversation(slug, conversationID string) string {
+	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID)
+}
+
 // Message is the address of a message: the conversation it stands in, scrolled to it. It is what "copy
 // link" hands out.
 func (p *Public) Message(slug, conversationID, messageID string) string {
-	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID) + messageSegment + url.PathEscape(messageID)
+	return p.Conversation(slug, conversationID) + messageSegment + url.PathEscape(messageID)
+}
+
+// Place is what an address built by Space, Conversation or Message leads to; what it does not name is empty.
+type Place struct {
+	Slug, ConversationID, MessageID string
+}
+
+// Place reads such an address back, as a person copies it. ok is false for everything else, an address of another
+// installation included.
+func (p *Public) Place(link string) (place Place, ok bool) {
+	u, err := url.Parse(link)
+	if err != nil || !strings.EqualFold(u.Scheme+"://"+u.Host, p.Origin()) || !strings.HasPrefix(u.Path, spacePrefix) {
+		return Place{}, false
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(u.Path, spacePrefix), "/"), "/")
+	place.Slug = parts[0]
+	if len(parts) >= 3 && "/"+parts[1]+"/" == conversationSegment {
+		place.ConversationID = parts[2]
+	}
+	if len(parts) == 5 && "/"+parts[3]+"/" == messageSegment {
+		place.MessageID = parts[4]
+	}
+	named := len(parts) == 1 || (len(parts) == 3 && place.ConversationID != "") || (len(parts) == 5 && place.ConversationID != "" && place.MessageID != "")
+	if place.Slug == "" || !named {
+		return Place{}, false
+	}
+	return place, true
 }
 
 // FileContent is where a browser asks for the content of a file or its preview: a route of the API, given

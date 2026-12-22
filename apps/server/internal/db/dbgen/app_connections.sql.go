@@ -206,6 +206,84 @@ func (q *Queries) EndAppConnections(ctx context.Context, arg EndAppConnectionsPa
 	return column_1, err
 }
 
+const getAppConnection = `-- name: GetAppConnection :one
+select id, account_id, application, host, scopes, created_at, last_used_at
+from app_connections
+where account_id = $1
+  and id = $2
+  and expires_at > now()
+`
+
+type GetAppConnectionParams struct {
+	AccountID uuid.UUID
+	ID        uuid.UUID
+}
+
+type GetAppConnectionRow struct {
+	ID          uuid.UUID
+	AccountID   uuid.UUID
+	Application string
+	Host        string
+	Scopes      []string
+	CreatedAt   time.Time
+	LastUsedAt  *time.Time
+}
+
+// The connection a token belongs to: who the application is and what it may do.
+func (q *Queries) GetAppConnection(ctx context.Context, arg GetAppConnectionParams) (GetAppConnectionRow, error) {
+	row := q.db.QueryRow(ctx, getAppConnection, arg.AccountID, arg.ID)
+	var i GetAppConnectionRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Application,
+		&i.Host,
+		&i.Scopes,
+		&i.CreatedAt,
+		&i.LastUsedAt,
+	)
+	return i, err
+}
+
+const getConnectedMembership = `-- name: GetConnectedMembership :one
+select m.id, m.role, m.away, m.colors
+from memberships m
+join app_connection_spaces r on r.space_id = m.space_id and r.account_id = m.account_id
+join app_connections c on c.account_id = r.account_id and c.id = r.connection_id
+where m.space_id = $1
+  and m.account_id = $2
+  and m.status = 'active'
+  and c.id = $3
+  and c.expires_at > now()
+`
+
+type GetConnectedMembershipParams struct {
+	SpaceID      uuid.UUID
+	AccountID    *uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+type GetConnectedMembershipRow struct {
+	ID     uuid.UUID
+	Role   string
+	Away   bool
+	Colors *string
+}
+
+// The person as a member of a Space their connection reaches: what GetActiveMembership says, for a connection that was
+// allowed there and has not ended (specification 3.30).
+func (q *Queries) GetConnectedMembership(ctx context.Context, arg GetConnectedMembershipParams) (GetConnectedMembershipRow, error) {
+	row := q.db.QueryRow(ctx, getConnectedMembership, arg.SpaceID, arg.AccountID, arg.ConnectionID)
+	var i GetConnectedMembershipRow
+	err := row.Scan(
+		&i.ID,
+		&i.Role,
+		&i.Away,
+		&i.Colors,
+	)
+	return i, err
+}
+
 const getSessionSignIn = `-- name: GetSessionSignIn :one
 select created_at, identity_provider
 from sessions
@@ -289,6 +367,52 @@ type LeaveAppConnectionsParams struct {
 func (q *Queries) LeaveAppConnections(ctx context.Context, arg LeaveAppConnectionsParams) error {
 	_, err := q.db.Exec(ctx, leaveAppConnections, arg.SpaceID, arg.AccountID)
 	return err
+}
+
+const listConnectedSpaces = `-- name: ListConnectedSpaces :many
+select s.id, m.role as member_role, s.members_may_connect_apps
+from app_connections c
+join app_connection_spaces r on r.account_id = c.account_id and r.connection_id = c.id
+join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
+join spaces s on s.id = r.space_id
+where c.account_id = $1
+  and c.id = $2
+  and c.expires_at > now()
+  and m.status = 'active'
+  and s.deleted_at is null
+`
+
+type ListConnectedSpacesParams struct {
+	AccountID    uuid.UUID
+	ConnectionID uuid.UUID
+}
+
+type ListConnectedSpacesRow struct {
+	ID                    uuid.UUID
+	MemberRole            string
+	MembersMayConnectApps bool
+}
+
+// The live Spaces a connection was allowed in and the person still is an active member of, with what decides whether
+// they are still open to applications.
+func (q *Queries) ListConnectedSpaces(ctx context.Context, arg ListConnectedSpacesParams) ([]ListConnectedSpacesRow, error) {
+	rows, err := q.db.Query(ctx, listConnectedSpaces, arg.AccountID, arg.ConnectionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListConnectedSpacesRow
+	for rows.Next() {
+		var i ListConnectedSpacesRow
+		if err := rows.Scan(&i.ID, &i.MemberRole, &i.MembersMayConnectApps); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listSpacesForConnection = `-- name: ListSpacesForConnection :many
@@ -472,6 +596,34 @@ func (q *Queries) TakeAppConnectionCode(ctx context.Context, codeHash []byte) (A
 		&i.CreatedAt,
 	)
 	return i, err
+}
+
+const touchAppConnection = `-- name: TouchAppConnection :exec
+update app_connections
+set last_used_at = $1::timestamptz,
+    expires_at = greatest(expires_at, $2::timestamptz)
+where account_id = $3
+  and id = $4
+  and expires_at > now()
+  and (last_used_at is null or last_used_at < $1::timestamptz)
+`
+
+type TouchAppConnectionParams struct {
+	Hour      time.Time
+	ExpiresAt time.Time
+	AccountID uuid.UUID
+	ID        uuid.UUID
+}
+
+// A connection that is used holds on longer. Two requests at once write the hour once.
+func (q *Queries) TouchAppConnection(ctx context.Context, arg TouchAppConnectionParams) error {
+	_, err := q.db.Exec(ctx, touchAppConnection,
+		arg.Hour,
+		arg.ExpiresAt,
+		arg.AccountID,
+		arg.ID,
+	)
+	return err
 }
 
 const useRefreshToken = `-- name: UseRefreshToken :execrows

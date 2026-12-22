@@ -30,7 +30,8 @@ type spaceCursor struct {
 	ID      uuid.UUID `json:"i"`
 }
 
-// List returns a page of the spaces the account is an active member of.
+// List returns a page of the spaces the account is an active member of. Through an application, those its connection
+// reaches; a page can then hold fewer than asked for and still have a next one.
 func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.SpaceList, error) {
 	list := openapi.SpaceList{Items: []openapi.Space{}}
 	size, err := page.Limit(limit)
@@ -46,6 +47,10 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		reaches, err := work.Reaches(ctx, actor.Principal())
+		if err != nil {
+			return err
+		}
 		rows, err := work.Queries.ListSpacesOfAccount(ctx, dbgen.ListSpacesOfAccountParams{
 			AccountID:    &actor.AccountID,
 			AfterDeleted: position.Deleted,
@@ -58,6 +63,9 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		}
 		rows, more := page.Next(rows, size)
 		for _, row := range rows {
+			if !reaches(row.Space.ID) {
+				continue
+			}
 			member := authz.Member{
 				ID: row.MemberID, SpaceID: row.Space.ID, AccountID: actor.AccountID, Role: authz.Role(row.MemberRole),
 				Away: row.MemberAway, Colors: row.MemberColors,

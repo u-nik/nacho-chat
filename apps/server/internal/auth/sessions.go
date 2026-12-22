@@ -64,6 +64,9 @@ type Identity struct {
 	PlatformAdmin bool
 	// Token is set, and the fields above are empty, when a bot's token authenticated the request.
 	Token *Token
+	// Connection is set when an application acts as the person of AccountID, who then has no session here
+	// (docs/specification.md 3.30).
+	Connection *Connection
 }
 
 type identityKey struct{}

@@ -27,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -270,8 +271,9 @@ func runAPI(ctx context.Context) error {
 	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
 	// page that asks the person. api reads the document of an application through the guard of outbound calls.
 	var authorization *auth.Authorization
+	connections := auth.NewConnections(tenants, builtIn)
 	if cfg.MCP.Enabled {
-		authorization = auth.NewAuthorization(signIn, auth.NewConnections(tenants, builtIn),
+		authorization = auth.NewAuthorization(signIn, connections,
 			auth.NewApplications(namedApplications(cfg.MCP), calls), limits, site.AppName())
 		authorization.Register(mux)
 	}
@@ -283,7 +285,11 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	if cfg.MCP.Enabled {
+		// Its tools call the operations of the API in this process, through the guard of the API.
+		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, site.AppName(), registry))
+	}
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")

@@ -191,12 +191,14 @@ func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *ten
 	return nil
 }
 
-// Actor is who asks for something: a person through the account of their session, or a bot through one of
-// its tokens (Bot).
+// Actor is who asks for something: a person through the account of their session or through an application
+// they connected (Connection), or a bot through one of its tokens (Bot).
 type Actor struct {
 	AccountID uuid.UUID
 	// Bot is the member ID of a bot that acts through a token; uuid.Nil for a person.
 	Bot uuid.UUID
+	// Connection is the connection of the application the person acts through; uuid.Nil without one.
+	Connection uuid.UUID
 	// Language is what the browser of the request prefers, "de" or "en". It only counts while the account
 	// has not chosen a language itself (languageOf).
 	Language string
@@ -208,6 +210,9 @@ type Actor struct {
 func (a Actor) Principal() tenant.Principal {
 	if a.Bot != uuid.Nil {
 		return tenant.Bot(a.Bot)
+	}
+	if a.Connection != uuid.Nil {
+		return tenant.Application(a.AccountID, a.Connection)
 	}
 	return tenant.Person(a.AccountID)
 }

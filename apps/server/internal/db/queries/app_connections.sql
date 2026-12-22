@@ -87,6 +87,51 @@ values (@token_hash, @connection_id, @account_id, @kind, @expires_at);
 -- Whose token somebody presents, before the account is known.
 select * from nacho_connection_token(@token_hash);
 
+-- name: GetAppConnection :one
+-- The connection a token belongs to: who the application is and what it may do.
+select id, account_id, application, host, scopes, created_at, last_used_at
+from app_connections
+where account_id = @account_id
+  and id = @id
+  and expires_at > now();
+
+-- name: GetConnectedMembership :one
+-- The person as a member of a Space their connection reaches: what GetActiveMembership says, for a connection that was
+-- allowed there and has not ended (specification 3.30).
+select m.id, m.role, m.away, m.colors
+from memberships m
+join app_connection_spaces r on r.space_id = m.space_id and r.account_id = m.account_id
+join app_connections c on c.account_id = r.account_id and c.id = r.connection_id
+where m.space_id = @space_id
+  and m.account_id = @account_id
+  and m.status = 'active'
+  and c.id = @connection_id
+  and c.expires_at > now();
+
+-- name: ListConnectedSpaces :many
+-- The live Spaces a connection was allowed in and the person still is an active member of, with what decides whether
+-- they are still open to applications.
+select s.id, m.role as member_role, s.members_may_connect_apps
+from app_connections c
+join app_connection_spaces r on r.account_id = c.account_id and r.connection_id = c.id
+join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
+join spaces s on s.id = r.space_id
+where c.account_id = @account_id
+  and c.id = @connection_id
+  and c.expires_at > now()
+  and m.status = 'active'
+  and s.deleted_at is null;
+
+-- name: TouchAppConnection :exec
+-- A connection that is used holds on longer. Two requests at once write the hour once.
+update app_connections
+set last_used_at = @hour::timestamptz,
+    expires_at = greatest(expires_at, @expires_at::timestamptz)
+where account_id = @account_id
+  and id = @id
+  and expires_at > now()
+  and (last_used_at is null or last_used_at < @hour::timestamptz);
+
 -- name: LockAppConnection :one
 -- Two attempts with one refresh token take turns: the second finds the token used.
 select *

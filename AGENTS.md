@@ -124,7 +124,9 @@ findings:
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
   `internal/tenant` opens such transactions: `InSpace` for everything a member does in a Space (checks the
   membership; a person through their account, a bot through its member ID, `tenant.Principal`, and a bot's
-  transaction knows no account), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
+  transaction knows no account; a person through an application they connected only where the connection reaches),
+  `AsAccount` for what an account sees across Spaces, which leaves out what a connection does not reach
+  (`Account.Reaches`) where an application can call it. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
@@ -284,6 +286,11 @@ findings:
   `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
   both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- A connected application (specification 3.30) works through the tools of `internal/mcpserver`, and a tool only through
+  the operations of the API (`api.Connected`): no query, no check of permissions, no text of a message in a log or a
+  metric. `connectionOperations` in `internal/api/scopes.go` lists what tools may call; tests pin that list and the
+  tools with their operations and scopes. An operation that enters the list takes its Space through `InSpace`, and one
+  that answers across Spaces leaves out what the connection does not reach. The isolation test knows every tool.
 - Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the

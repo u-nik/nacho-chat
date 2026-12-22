@@ -126,3 +126,40 @@ func TestAddressOfAChannelInvitation(t *testing.T) {
 		t.Errorf("ChannelInvitation = %q", got)
 	}
 }
+
+// What Space, Conversation and Message build, Place reads back; everything else leads nowhere here.
+func TestPlaceReadsALinkBack(t *testing.T) {
+	base, err := url.Parse("https://nacho.example:8443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public := New(base)
+	for link, want := range map[string]Place{
+		public.Space("acme"):                          {Slug: "acme"},
+		public.Conversation("acme", "c1"):             {Slug: "acme", ConversationID: "c1"},
+		public.Message("acme", "c1", "m1"):            {Slug: "acme", ConversationID: "c1", MessageID: "m1"},
+		public.Conversation("acme", "c1") + "/":       {Slug: "acme", ConversationID: "c1"},
+		public.Message("acme", "c1", "m1") + "?a=b#c": {Slug: "acme", ConversationID: "c1", MessageID: "m1"},
+		"HTTPS://NACHO.example:8443/s/acme/c/c1":      {Slug: "acme", ConversationID: "c1"},
+		"":                                            {},
+		"c1":                                          {},
+		"/s/acme":                                     {},
+		"https://nacho.example/s/acme":                {},
+		"https://nacho.example:8443.evil.example/s/acme":       {},
+		"http://nacho.example:8443/s/acme":                     {},
+		"https://nacho.example:8443/":                          {},
+		"https://nacho.example:8443/s/":                        {},
+		"https://nacho.example:8443/s/acme/members":            {},
+		"https://nacho.example:8443/s/acme/c/":                 {},
+		"https://nacho.example:8443/s/acme/c/c1/m/":            {},
+		"https://nacho.example:8443/s/acme/x/c1/m/m1":          {},
+		"https://nacho.example:8443/s/acme/c/c1/thread/m1":     {},
+		"https://nacho.example:8443/s/acme/c/c1/m/m1/m2":       {},
+		"https://nacho.example:8443/invitations/s/acme/c/c1/m": {},
+	} {
+		got, ok := public.Place(link)
+		if got != want || ok != (want != Place{}) {
+			t.Errorf("%q leads to %+v, %v; want %+v", link, got, ok, want)
+		}
+	}
+}
