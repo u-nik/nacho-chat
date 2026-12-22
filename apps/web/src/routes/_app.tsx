@@ -2,6 +2,7 @@ import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
+import { CallHost } from "@/components/call/call-host";
 import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
 import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
@@ -121,6 +122,9 @@ function AppLayout() {
           <div className="flex min-w-0 flex-1 flex-col">
             <ConnectionBanner />
             <NotificationPrompt next={content} />
+            <Area fallback={() => null}>
+              <CallHost />
+            </Area>
             <div ref={content} className={cn("flex min-h-0 flex-1", wide && PANEL_FRAME)}>
               <Outlet />
             </div>

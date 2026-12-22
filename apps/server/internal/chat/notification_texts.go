@@ -83,6 +83,10 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 		// "/me waves" reads as a sentence about its author.
 		text = message.Author.Name + " " + text
 	}
+	if message.Kind == openapi.CallEntry {
+		// The entry of a call has no text: it says what it is.
+		text = callText(language, message.Call)
+	}
 	if text == "" && len(message.Attachments) > 0 {
 		files := make([]string, 0, len(message.Attachments))
 		for _, file := range message.Attachments {
@@ -103,6 +107,21 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 		text = string([]rune(text)[:maxNotificationBody-1]) + "…"
 	}
 	return text
+}
+
+// callText is what the notification about a call says: that it rings while it runs, and that it has ended once it
+// has.
+func callText(language string, call *openapi.Call) string {
+	german := language == locale.German
+	switch {
+	case call != nil && call.EndedAt != nil && german:
+		return "Anruf beendet"
+	case call != nil && call.EndedAt != nil:
+		return "Call ended"
+	case german:
+		return "Ruft an …"
+	}
+	return "Calling …"
 }
 
 // digestLine is one line of the e-mail about unread messages: a conversation, why its messages concern

@@ -1,7 +1,7 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
 // The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
-export const HOTKEY_GROUPS = ["navigation", "formatting", "emoji", "help"] as const;
+export const HOTKEY_GROUPS = ["navigation", "formatting", "emoji", "calls", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
 // Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
@@ -35,6 +35,13 @@ export const HOTKEYS = defineAppHotkeys({
   "emoji.skinTones": { hotkey: "Alt+Enter", meta: { group: "emoji" } },
   // Not Mod+Shift+P: Firefox keeps that for a private window.
   "pins.toggle": { hotkey: "Mod+Shift+L", meta: { group: "navigation" } },
+  // Only while the person is in a call; also while writing, as with Slack's huddles.
+  // Capture: a focused Radix menu button takes Space for itself, even with modifiers.
+  "call.microphone": {
+    hotkey: "Mod+Shift+Space",
+    meta: { group: "calls" },
+    options: { ignoreInputs: false, capture: true },
+  },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
   // In the rich-text composer and the edit field alone (specification 3.7); the digits count by their place on the
   // keyboard, whatever Shift makes of them.

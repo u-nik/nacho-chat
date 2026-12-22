@@ -211,6 +211,10 @@ func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spa
 			ThreadRootId:   shown.ThreadRootId,
 			CreatedAt:      note.CreatedAt,
 		}
+		// The entry of a call that still runs offers to join it.
+		if shown.Call != nil && shown.Call.EndedAt == nil {
+			result.CallId = &shown.Call.Id
+		}
 		return nil
 	})
 	return result, err

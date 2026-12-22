@@ -113,6 +113,10 @@ type Dependencies struct {
 	// Integrations makes the calls of event subscriptions and of the web request steps of workflows; nil where the
 	// installation has switched outbound integrations off, and then a call that waits is dropped or fails.
 	Integrations spaces.EventCaller
+	// Calls is the media server of calls, nil where the installation has none; CallPeople is how many people may be in
+	// one call at once.
+	Calls      chat.Media
+	CallPeople int
 	// Metrics takes what the jobs count themselves, such as the runs of workflows that end here and the calls of
 	// event subscriptions; nil where nobody reads it.
 	Metrics prometheus.Registerer
@@ -152,6 +156,9 @@ const (
 	// can come one after another where two meet, and a system which never answers then holds all slots of one pod for
 	// about 30 seconds. A slow system so holds up other calls, never a run without a call.
 	requestWorkers = 20
+	// callWorkers is how many jobs of calls a pod works at once (chat.QueueCalls): each asks the media server inside the
+	// cluster once or a few times, and waits at most five seconds for it.
+	callWorkers = 10
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
@@ -168,6 +175,7 @@ func queues() map[string]river.QueueConfig {
 		chat.QueueButtons:       {MaxWorkers: buttonWorkers},
 		workflows.QueueRequests: {MaxWorkers: requestWorkers},
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
+		chat.QueueCalls:         {MaxWorkers: callWorkers},
 	}
 }
 
@@ -194,6 +202,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
 	if deps.Previews != nil {
 		chatService.LinkPreviews(deps.Previews)
+	}
+	if deps.Calls != nil {
+		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
 	// What a job changes in a conversation, such as a scheduled message that goes out or a step of a workflow,
@@ -238,7 +249,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
@@ -326,6 +337,15 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewCallCheckWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewCallLeaveWorker(chatService)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, chat.NewCallCloseWorker(chatService)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, chat.NewLeftChannelCleanupWorker(chatService)); err != nil {

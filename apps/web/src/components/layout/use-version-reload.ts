@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { hasPendingAttachments } from "@/lib/attachment-store";
+import { useCallStore } from "@/lib/call-session";
 import { publicConfig } from "@/lib/public-config";
 import { dropOrphanedAttachments } from "@/lib/queries/attachments";
 import { versionQueries } from "@/lib/queries/version";
@@ -12,7 +13,8 @@ import { differingBuild, shouldReload } from "@/lib/version";
 const VERSION_POLL_MS = 5 * 60 * 1000;
 const RECHECK_MS = 60 * 1000;
 
-// Open dialogs and menus as well as forms with unsaved input (`data-unsaved`).
+// Open dialogs and menus as well as forms with unsaved input (`data-unsaved`). A call counts too: the reload would end
+// it for the person, and the page does not join again by itself (3.29).
 const WORK_IN_PROGRESS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-unsaved]';
 
 function isEditing(): boolean {
@@ -22,7 +24,8 @@ function isEditing(): boolean {
     element instanceof HTMLTextAreaElement ||
     element instanceof HTMLSelectElement ||
     (element instanceof HTMLElement && element.isContentEditable) ||
-    document.querySelector(WORK_IN_PROGRESS) !== null
+    document.querySelector(WORK_IN_PROGRESS) !== null ||
+    useCallStore.getState().status !== "idle"
   );
 }
 

@@ -1,4 +1,5 @@
 import { Archive, Ban } from "lucide-react";
+import { CallButton } from "@/components/call/call-button";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
 import { usePageTitle } from "@/components/layout/use-page-title";
@@ -108,6 +109,7 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-1">
+        <CallButton space={space} conversation={conversation} />
         {conversation.membership !== null && <PinsButton conversation={conversation} control={pins} />}
         <NotificationLevelMenu space={space} conversation={conversation} />
         {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}

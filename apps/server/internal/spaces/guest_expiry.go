@@ -13,6 +13,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -34,11 +35,13 @@ func (GuestExpiryArgs) Kind() string { return "guest_expiry" }
 type GuestExpiryWorker struct {
 	river.WorkerDefaults[GuestExpiryArgs]
 	tenants *tenant.Tenants
-	now     func() time.Time
+	// channels takes a guest out of the calls they may no longer be in.
+	channels *chat.Service
+	now      func() time.Time
 }
 
-func NewGuestExpiryWorker(tenants *tenant.Tenants) *GuestExpiryWorker {
-	return &GuestExpiryWorker{tenants: tenants, now: time.Now}
+func NewGuestExpiryWorker(tenants *tenant.Tenants, channels *chat.Service) *GuestExpiryWorker {
+	return &GuestExpiryWorker{tenants: tenants, channels: channels, now: time.Now}
 }
 
 func (w *GuestExpiryWorker) Timeout(*river.Job[GuestExpiryArgs]) time.Duration {
@@ -119,8 +122,13 @@ func (w *GuestExpiryWorker) expire(ctx context.Context, spaceID, memberID uuid.U
 		if err != nil {
 			return err
 		}
-		// Whoever is locked out stops listening to the space before it hears of that (UpdateMember).
+		// Whoever is locked out stops listening to the space before it hears of that, and leaves its calls
+		// (UpdateMember, docs/specification.md 3.29).
 		membershipsChanged(scope.Outbox, target.AccountID)
+		change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: spaceID}
+		if err := w.channels.LeaveCalls(ctx, change, memberID); err != nil {
+			return err
+		}
 		done = true
 		return membersChanged(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
 	})

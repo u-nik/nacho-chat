@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { onWorkerRequest, tellWorker, watchNotificationAccess, workerRegistration } from "@/lib/browser-notifications";
+import { wantCall } from "@/lib/call-session";
 import { onDesktopRequest } from "@/lib/desktop";
 import { useNotificationStore } from "@/lib/notification-store";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -30,7 +31,7 @@ export function useNotificationSetup(): void {
 
   // What opens the message of a notification; null if this page cannot.
   const opener = useCallback(
-    (request: { spaceId: string; conversationId: string; messageId: string }) => {
+    (request: { spaceId: string; conversationId: string; messageId: string; callId?: string }) => {
       // A message's address names the slug of its Space; the list of the person's Spaces knows it.
       const space = queryClient
         .getQueryData(spaceQueries.list().queryKey)
@@ -39,6 +40,10 @@ export function useNotificationSetup(): void {
         return null;
       }
       return () => {
+        // "Join" on the notification of a call: the conversation joins it once it shows it.
+        if (request.callId !== undefined) {
+          wantCall(request.callId);
+        }
         void navigate({
           to: "/s/$slug/c/$conversationId/m/$messageId",
           params: { slug: space.slug, conversationId: request.conversationId, messageId: request.messageId },

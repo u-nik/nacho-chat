@@ -16,6 +16,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"slices"
@@ -72,12 +73,17 @@ type PublicConfig struct {
 	// OutboundIntegrations says whether the installation calls the systems of a Space; without, it runs no custom
 	// command, and the client says so where they are managed.
 	OutboundIntegrations bool `json:"outboundIntegrations"`
+	// Calls says whether the installation has a media server for audio and video calls; without, the client offers
+	// none.
+	Calls bool `json:"calls"`
 }
 
 // Features are what an installation can switch off and the client needs to know about.
 type Features struct {
 	LinkPreviews         bool
 	OutboundIntegrations bool
+	// Calls is where browsers reach the media server of calls, nil where the installation has none.
+	Calls *url.URL
 }
 
 type Site struct {
@@ -91,6 +97,12 @@ type Site struct {
 	public      *urls.Public
 	// fileOrigin is where browsers reach the object store.
 	fileOrigin string
+	// mediaOrigins are where browsers reach the media server of calls, over WebSocket and HTTPS, each with a space
+	// before it; empty without calls.
+	mediaOrigins string
+	// permissions is the Permissions-Policy of a document: camera, microphone and screen for the page itself where the
+	// installation has calls, for nobody otherwise.
+	permissions string
 	// own are the names of the files under assets/ of this build, sorted.
 	own []string
 	// assets are the files of every build in the object store; nil serves only those of this build.
@@ -133,6 +145,7 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 		AppName:              name,
 		LinkPreviews:         features.LinkPreviews,
 		OutboundIntegrations: features.OutboundIntegrations,
+		Calls:                features.Calls != nil,
 	})
 	if err != nil {
 		return nil, err
@@ -140,18 +153,20 @@ func NewSite(dir string, public *urls.Public, accountConsoleURL, fileOrigin stri
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
 	sum := sha256.Sum256(manifest)
 	return &Site{
-		index:       index,
-		manifest:    manifest,
-		manifestTag: `"` + hex.EncodeToString(sum[:8]) + `"`,
-		files:       http.FileServerFS(root),
-		root:        root,
-		public:      public,
-		fileOrigin:  fileOrigin,
-		own:         own,
-		assets:      assets,
-		started:     time.Now(),
-		again:       publishInterval,
-		now:         time.Now,
+		index:        index,
+		manifest:     manifest,
+		manifestTag:  `"` + hex.EncodeToString(sum[:8]) + `"`,
+		files:        http.FileServerFS(root),
+		root:         root,
+		public:       public,
+		fileOrigin:   fileOrigin,
+		mediaOrigins: mediaOrigins(features.Calls),
+		permissions:  permissionsPolicy(features.Calls != nil),
+		own:          own,
+		assets:       assets,
+		started:      time.Now(),
+		again:        publishInterval,
+		now:          time.Now,
 	}, nil
 }
 
@@ -260,6 +275,25 @@ func renderManifest(root fs.FS, appName string) ([]byte, string, error) {
 	return rendered, appName, nil
 }
 
+// mediaOrigins are the origins under which the page reaches the media server: its signalling over WebSocket, and
+// over HTTPS what the client library asks when a connection fails.
+func mediaOrigins(calls *url.URL) string {
+	if calls == nil {
+		return ""
+	}
+	return " wss://" + calls.Host + " https://" + calls.Host
+}
+
+// permissionsPolicy lets the page itself, and nothing it embeds, use camera, microphone and screen where the
+// installation has calls (docs/specification.md 4.2); without calls, nobody.
+func permissionsPolicy(calls bool) string {
+	allow := "()"
+	if calls {
+		allow = "(self)"
+	}
+	return "camera=" + allow + ", microphone=" + allow + ", display-capture=" + allow
+}
+
 func newNonce() string {
 	var raw [16]byte
 	// crypto/rand.Read never fails on supported platforms; it aborts the program instead.
@@ -277,7 +311,7 @@ func (s *Site) policy(nonce string) string {
 		"img-src 'self' data: blob: " + s.fileOrigin,
 		"font-src 'self'",
 		"manifest-src 'self'",
-		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin,
+		"connect-src 'self' " + s.public.WebSocketOrigin() + " " + s.fileOrigin + s.mediaOrigins,
 		"object-src 'none'",
 		"base-uri 'none'",
 		// The confirmation of the desktop app's sign-in is a form whose answer leads into the app (nacho://): browsers
@@ -341,6 +375,7 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Content-Security-Policy", s.policy(nonce))
 	header.Set("Referrer-Policy", "same-origin")
 	header.Set("Cross-Origin-Opener-Policy", "same-origin")
+	header.Set("Permissions-Policy", s.permissions)
 	if r.Method == http.MethodHead {
 		return
 	}
