@@ -102,6 +102,12 @@ const (
 	// its name at the time, which outlives the emoji once nothing refers to it any more.
 	EmojiCreated = "emoji.created"
 	EmojiRemoved = "emoji.removed"
+	// Connected applications (docs/specification.md 3.30): a member let one into the space, and it has access no more.
+	// The target is the connection; data names the member, the application by its name and the host its identity comes
+	// from, which live nowhere once the connection has ended, whether it may write, and why it ended. The schema writes
+	// the entry of an end (nacho_end_connections), in the statement that ends the connection. No entry holds a token.
+	ConnectionCreated = "connection.created"
+	ConnectionEnded   = "connection.ended"
 )
 
 // Actions are all the actions the application records. The API description names them as well, so that
@@ -122,7 +128,22 @@ var Actions = []string{
 	SubscriptionCreated, SubscriptionUpdated, SubscriptionEnabled, SubscriptionReissued, SubscriptionRemoved,
 	ChannelShareInvited, ChannelShareRevoked, ChannelShared, ChannelUnshared,
 	EmojiCreated, EmojiRemoved,
+	ConnectionCreated, ConnectionEnded,
 }
+
+// Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds
+// expired, for a connection that ran out (nacho_remove_expired_connections).
+const (
+	// ConnectionRevoked: the application gave its access back.
+	ConnectionRevoked = "revoked"
+	// ConnectionReused: a code or a refresh token came a second time, so somebody else has it.
+	ConnectionReused = "reused"
+	// ConnectionSecured: the password changed, a provider was unlinked, or whoever runs the installation ended the
+	// sessions of the account.
+	ConnectionSecured = "security"
+	// ConnectionAccountDeleted: the person deleted their account.
+	ConnectionAccountDeleted = "account_deleted"
+)
 
 // Reference is a key under which Data names a member or an object by id, with the kind of object.
 type Reference struct {
@@ -152,6 +173,7 @@ const (
 	TargetGroup        = "group"
 	TargetWorkflow     = "workflow"
 	TargetEmoji        = "emoji"
+	TargetConnection   = "connection"
 )
 
 type Event struct {

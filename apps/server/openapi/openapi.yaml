@@ -899,6 +899,41 @@ paths:
           description: Unlinked
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/application-request:
+    get:
+      operationId: getApplicationRequest
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: What an application asks for that wants to be connected
+      description: |
+        For the page that asks the person whether an application may act in Nacho as them (specification 3.30, 5.3):
+        what the server has checked of the application, the Spaces of the account with whether each is open to
+        applications, and how the person confirms. `request` is what `/auth/authorize` led the page here with, sealed by
+        the server and good for an hour. The page sends the decision as a form to `/auth/authorize/confirm`; this
+        operation allows nothing. `not_found` for a request that has run out or that this installation did not make,
+        and where the installation has no connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invalid_request, forbidden, not_found, internal]
+      parameters:
+        - name: request
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4000
+      responses:
+        "200":
+          description: What the page shows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationRequest"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/recovery-codes:
     post:
       operationId: createRecoveryCodes
@@ -6927,6 +6962,69 @@ components:
         returnTo:
           type: string
           description: Where to go once signed in, from the registration in this browser; missing without one.
+    ApplicationRequest:
+      type: object
+      description: What an application asks for that wants to act in Nacho as a person, checked by the server.
+      required: [application, returnHost, returnsToDevice, confirmation, spaces]
+      properties:
+        application:
+          $ref: "#/components/schemas/RequestingApplication"
+        returnHost:
+          type: string
+          description: The host the browser goes back to with the answer, with its port if it has one.
+        returnsToDevice:
+          type: boolean
+          description: |
+            Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+            check.
+        confirmation:
+          type: string
+          enum: [none, password, sign_in]
+          x-enum-varnames: [ApplicationRequestConfirmationNone, ApplicationRequestConfirmationPassword, ApplicationRequestConfirmationSignIn]
+          description: |
+            What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+            password; or sign in again, where the account has no password.
+        spaces:
+          type: array
+          description: The Spaces of the account that are not deleted, by name.
+          items:
+            $ref: "#/components/schemas/ApplicationRequestSpace"
+    RequestingApplication:
+      type: object
+      required: [name, host]
+      properties:
+        name:
+          type: string
+          description: The name the application gives itself; it proves nothing.
+        host:
+          type: string
+          nullable: true
+          description: |
+            The host its identity comes from, which published the document about it; `null` for an application that the
+            installation names itself.
+    ApplicationRequestSpace:
+      type: object
+      required: [id, name, icon, iconUrl, access]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        icon:
+          type: string
+          description: As in `Space`.
+        iconUrl:
+          type: string
+          nullable: true
+          description: As in `Space`.
+        access:
+          type: string
+          enum: [open, closed, guest]
+          x-enum-varnames: [ApplicationAccessOpen, ApplicationAccessClosed, ApplicationAccessGuest]
+          description: |
+            `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+            guest there, and guests connect none.
     AccountSecurity:
       type: object
       required: [emailConfirmedAt, password, oneTimeCodes, providers]
@@ -8329,9 +8427,11 @@ components:
         - channel.share_revoked
         - emoji.created
         - emoji.removed
+        - connection.created
+        - connection.ended
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji]
+      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.

@@ -119,6 +119,61 @@ func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid
 	return claimed.PasswordHash, nil
 }
 
+// Confirmation is what a person has to do before something is allowed in their name.
+type Confirmation string
+
+const (
+	// ConfirmationNone: they signed in within the last ten minutes.
+	ConfirmationNone Confirmation = "none"
+	// ConfirmationPassword: they enter their password.
+	ConfirmationPassword Confirmation = "password"
+	// ConfirmationSignIn: they have no password here and sign in again.
+	ConfirmationSignIn Confirmation = "sign_in"
+)
+
+// ConfirmationOf says how the person of a session confirms something allowed in their name (confirmPerson).
+func (b *BuiltIn) ConfirmationOf(ctx context.Context, accountID, sessionID uuid.UUID) (Confirmation, error) {
+	err := b.freshSession(ctx, sessionID)
+	if err == nil {
+		return ConfirmationNone, nil
+	}
+	if !errors.Is(err, ErrReauthenticationRequired) {
+		return "", err
+	}
+	if b.passwordOff {
+		return ConfirmationSignIn, nil
+	}
+	has, err := b.hasPassword(ctx, accountID)
+	if err != nil {
+		return "", err
+	}
+	if has {
+		return ConfirmationPassword, nil
+	}
+	return ConfirmationSignIn, nil
+}
+
+// confirmPerson makes sure that it is the person of the session who allows something in their name: they signed in
+// within the last ten minutes, or password is theirs, counted toward the lockout as at the sign-in. It returns the hash
+// a password was checked against, or "" where the sign-in confirmed it. None at all counts as no attempt: the page may
+// have loaded while the sign-in was recent enough and asked for none.
+func (b *BuiltIn) confirmPerson(ctx context.Context, accountID, sessionID uuid.UUID, password string) (string, error) {
+	err := b.freshSession(ctx, sessionID)
+	if !errors.Is(err, ErrReauthenticationRequired) {
+		return "", err
+	}
+	if password == "" && !b.passwordOff {
+		has, err := b.hasPassword(ctx, accountID)
+		if err != nil {
+			return "", err
+		}
+		if has {
+			return "", ErrPasswordRequired
+		}
+	}
+	return b.confirmPassword(ctx, accountID, sessionID, password)
+}
+
 // freshSession says whether the session signed in within the last ten minutes, ErrReauthenticationRequired otherwise.
 func (b *BuiltIn) freshSession(ctx context.Context, sessionID uuid.UUID) error {
 	started, err := b.queries.GetSessionStart(ctx, sessionID)
@@ -209,6 +264,9 @@ func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.
 			return fmt.Errorf("remove links: %w", err)
 		}
 		if ended, err = b.sessions.endOthersTx(ctx, tx, accountID, sessionID); err != nil {
+			return err
+		}
+		if err := endConnectionsTx(ctx, tx, accountID, nil, true); err != nil {
 			return err
 		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticePasswordChanged})
@@ -634,7 +692,8 @@ func (b *BuiltIn) RemoveSecondFactor(ctx context.Context, email string) (uuid.UU
 	return accountID, had, err
 }
 
-// EndSessions ends every session of an account, its tabs and the desktop app included, and returns how many.
+// EndSessions ends every session of an account, its tabs and the desktop app included, and its connected applications,
+// and returns how many sessions.
 func (b *BuiltIn) EndSessions(ctx context.Context, email string) (uuid.UUID, int, error) {
 	accountID, err := b.accountOf(ctx, email)
 	if err != nil {
@@ -642,9 +701,15 @@ func (b *BuiltIn) EndSessions(ctx context.Context, email string) (uuid.UUID, int
 	}
 	var ended []uuid.UUID
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+		// The account first, as a new password locks it: a connection that is just being made comes before or after.
+		if err := b.queries.WithTx(tx).LockAccountLinks(ctx, accountID); err != nil {
+			return fmt.Errorf("lock account: %w", err)
+		}
 		var err error
-		ended, err = b.sessions.endAllTx(ctx, tx, accountID)
-		return err
+		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {
+			return err
+		}
+		return endConnectionsTx(ctx, tx, accountID, nil, false)
 	})
 	if err != nil {
 		return uuid.Nil, 0, err

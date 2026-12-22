@@ -142,6 +142,12 @@ export interface AuditParts {
   // Where a workflow came from when it was created: `file`, `copy` (of `workflow`) or `template`; empty for one created
   // empty.
   source: string;
+  // The application a member connected, by the name they confirmed, and the host its identity comes from; `host` is
+  // empty for one the installation names itself.
+  application: string;
+  host: string;
+  // The application may write as well as read.
+  write: boolean;
 }
 
 // The texts a sentence of the log needs from the person's language.
@@ -244,6 +250,9 @@ export function auditParts(event: AuditEvent, words: AuditTexts): AuditParts {
     space: text(data, "space"),
     by: text(data, "by"),
     source: text(data, "source"),
+    application: text(data, "application"),
+    host: text(data, "host"),
+    write: data.write === true,
   };
 }
 

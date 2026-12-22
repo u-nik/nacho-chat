@@ -36,6 +36,27 @@ const scheduledMessages = (count: number) =>
 const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
 const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
 
+// An application in the audit log, with the host it comes from; one the installation names has none.
+const withHost = (application: string, host: string) => (host === "" ? application : `${application} (${host})`);
+
+// Why a connected application ended (apps/server/internal/audit); null for a reason this build does not know.
+function connectionEnd(reason: string): string | null {
+  switch (reason) {
+    case "revoked":
+      return "it gave its access back";
+    case "reused":
+      return "one of its codes or tokens was used twice";
+    case "security":
+      return "the sign-in of the account changed";
+    case "account_deleted":
+      return "the account was deleted";
+    case "expired":
+      return "its time ran out";
+    default:
+      return null;
+  }
+}
+
 function channelLock(field: ChannelField, lock: ChannelLock): string {
   switch (lock) {
     case "right":
@@ -111,6 +132,49 @@ export const en: Messages = {
     open: "Open the app",
     stay: "Continue in the browser",
     invalid: "This link is not valid. Start the sign-in in the app again.",
+  },
+  connectApplication: {
+    title: "Connect an application",
+    question: (name, email) => `${name} wants to act here as you, ${email}.`,
+    from: "The application comes from",
+    named: "The list of whoever runs this installation",
+    back: "Your browser goes back to",
+    device: (host) => `A program on this device (${host})`,
+    deviceWarning:
+      "The answer goes to a program on this device, and any program here could ask. Allow it only if you started this yourself just now.",
+    startedByYou: "Allow it only if you started this in the application yourself just now.",
+    spaces: "Spaces it may reach",
+    closed: "Closed to applications until an owner opens it.",
+    guest: "You are a guest here. Guests connect no applications.",
+    noneOpen: "None of your spaces is open to applications.",
+    write: "May also write",
+    writeHint:
+      "Send and edit messages, react and start direct messages in your name. What others write can mislead an application: leave this off if it only needs to read.",
+    reads: (name) =>
+      `Whoever provides ${name} receives what it reads. It can read everything you can see in the chosen spaces, private channels and direct messages included.`,
+    password: "Your password",
+    signInAgain: "Your sign-in was a while ago. Sign in again, then you can allow this.",
+    signIn: "Sign in",
+    allow: "Allow",
+    refuse: "Do not allow",
+    ends: "The access ends after 30 days without use, after 90 days at the latest, and when you change your password.",
+    signedOut: "You are not signed in in this browser.",
+    home: "To the start page",
+    problems: {
+      request: "The application sent an incomplete or invalid request. Start again there.",
+      application: "The application could not be verified. Its details may be unavailable right now; try again later.",
+      return_address: "The application wants to go back to an address that is not one of its own. Nothing was allowed.",
+      expired: "This request is no longer valid. Start again in the application.",
+      unavailable: "That did not work. Please try again in a few minutes.",
+      wait: "Too many attempts in a short time. Wait a moment, then try again.",
+      account:
+        "Another account has signed in in this browser meanwhile. Check as whom the application acts, then decide again.",
+      password: "The password is not right.",
+      password_required: "Enter your password to allow this.",
+      sign_in: "Your sign-in was a while ago. Sign in again, then you can allow this.",
+      spaces: "Choose at least one space that is open to applications.",
+      limit: "You have connected as many applications as possible. One of them has to end first.",
+    },
   },
   signedOut: {
     title: "You are signed out",
@@ -1792,6 +1856,7 @@ export const en: Messages = {
         integrations: "Bots, tokens, webhooks, commands and subscriptions",
         workflows: "Workflows",
         emoji: "Emoji",
+        applications: "Connected applications",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -1803,6 +1868,7 @@ export const en: Messages = {
         integrations: "Everything about bots, tokens, webhooks, commands and subscriptions",
         workflows: "Everything about workflows",
         emoji: "Everything about emoji",
+        applications: "Everything about connected applications",
       },
       actions: {
         "space.created": "Space created",
@@ -1864,6 +1930,8 @@ export const en: Messages = {
         "subscription.removed": "Subscription removed",
         "emoji.created": "Emoji added",
         "emoji.removed": "Emoji removed",
+        "connection.created": "Application connected",
+        "connection.ended": "Connection of an application ended",
       },
       actor: {
         label: "Done by",
@@ -2049,6 +2117,13 @@ export const en: Messages = {
       "subscription.removed": ({ actor, target }) => `${actor} removed an event subscription of ${target}`,
       "emoji.created": ({ actor, emoji }) => `${actor} added the emoji :${emoji}:`,
       "emoji.removed": ({ actor, emoji }) => `${actor} removed the emoji :${emoji}:`,
+      "connection.created": ({ member, application, host, write }) =>
+        `${member} connected the application ${withHost(application, host)}, ${write ? "to read and write" : "to read only"}`,
+      "connection.ended": ({ member, application, host, reason }) => {
+        const ended = `The application ${withHost(application, host)} is no longer connected as ${member}`;
+        const why = connectionEnd(reason);
+        return why === null ? ended : `${ended}: ${why}`;
+      },
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },

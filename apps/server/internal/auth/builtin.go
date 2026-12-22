@@ -576,6 +576,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {
 			return err
 		}
+		if err := endConnectionsTx(ctx, tx, accountID, nil, true); err != nil {
+			return err
+		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticePasswordChanged})
 	})
 	if err != nil {

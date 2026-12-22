@@ -99,6 +99,9 @@ type app struct {
 	chats *chat.Service
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
+	// applications are the documents connected applications publish about themselves, by address; the installation
+	// itself names one application, namedApplication.
+	applications *applicationDocuments
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
 	// preview, as where the installation switched them off.
 	previews chat.Fetcher
@@ -390,7 +393,11 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	tenants.Subscribe(workflowService)
 	workflowService.WebRequests(calls, box, integrations)
-	api.Register(mux, sessions, signInBuiltIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	documents := &applicationDocuments{}
+	authorization := auth.NewAuthorization(signIn, auth.NewConnections(tenants, signInBuiltIn),
+		auth.NewApplications([]auth.Application{namedApplication}, documents), limits, "Nacho")
+	authorization.Register(mux)
+	api.Register(mux, sessions, signInBuiltIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -403,7 +410,7 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
+		applications: documents, integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},

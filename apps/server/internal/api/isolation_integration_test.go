@@ -201,7 +201,9 @@ func (w world) bodies() map[string]struct {
 }
 
 // queries are what an operation needs behind its path to succeed for the owner.
-var queries = map[string]string{"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted"}
+var queries = map[string]string{
+	"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted", "getApplicationRequest": "?request=unknown",
+}
 
 // path fills the placeholders of a path of the description.
 func (w world) path(pattern string, space, member uuid.UUID) string {

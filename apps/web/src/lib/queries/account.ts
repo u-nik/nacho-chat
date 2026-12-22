@@ -12,6 +12,14 @@ export const accountQueries = {
   deletion: () => queryOptions({ ...$api.queryOptions("get", "/api/v1/account/deletion"), staleTime: 0, gcTime: 0 }),
   // The sign-in of the account where Nacho signs people in itself (docs/specification.md 5.3).
   security: () => queryOptions($api.queryOptions("get", "/api/v1/account/security")),
+  // What an application asks for on the page that connects it. Which Spaces are open to it and how the person confirms
+  // may have changed since: every opening asks again.
+  applicationRequest: (request: string) =>
+    queryOptions({
+      ...$api.queryOptions("get", "/api/v1/account/application-request", { params: { query: { request } } }),
+      staleTime: 0,
+      gcTime: 0,
+    }),
   invitations: () =>
     cursorQueryOptions($api.queryOptions("get", "/api/v1/account/invitations").queryKey, async (cursor, signal) => {
       const { data } = await api.GET("/api/v1/account/invitations", { params: { query: cursorQuery(cursor) }, signal });

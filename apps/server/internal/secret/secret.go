@@ -107,6 +107,28 @@ func HashBotToken(token string) (hash []byte, ok bool) {
 	return HashToken(random)
 }
 
+// ConnectionTokenPrefix starts every token of a connected application, access and refresh tokens alike: secret scanners
+// recognize it as they do a bot's, and what takes only the other kind of token recognizes it too
+// (docs/specification.md 3.30).
+const ConnectionTokenPrefix = "nacho_mcp_"
+
+// NewConnectionToken returns a random token of a connected application and the hash under which the database stores
+// it: the prefix and what NewToken returns.
+func NewConnectionToken() (token string, hash []byte) {
+	random, hash := NewToken()
+	return ConnectionTokenPrefix + random, hash
+}
+
+// HashConnectionToken returns the stored form of a token of a connected application; ok is false for anything
+// NewConnectionToken cannot have produced.
+func HashConnectionToken(token string) (hash []byte, ok bool) {
+	random, found := strings.CutPrefix(token, ConnectionTokenPrefix)
+	if !found {
+		return nil, false
+	}
+	return HashToken(random)
+}
+
 // RandomString returns n random bytes as URL-safe text, for state and nonce values.
 func RandomString(n int) string {
 	raw := make([]byte, n)
