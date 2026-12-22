@@ -8,11 +8,11 @@ returning last_seq;
 
 -- name: CreateMessage :one
 -- Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
--- through a webhook may carry a label (label_name, label_emoji).
+-- through a webhook may carry a label (label_name, label_emoji), one sent through a connected application its name (via).
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji)
+                      label_name, label_emoji, via)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
-        sqlc.narg('label_name'), sqlc.narg('label_emoji'))
+        sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'))
 returning *;
 
 -- name: NoteReply :one
@@ -60,8 +60,10 @@ where space_id = @space_id
 for update;
 
 -- name: UpdateMessageBody :one
+-- An edit through a connected application gives the message its name (via); any other keeps the one it has.
 update messages
 set body      = @body,
+    via       = coalesce(sqlc.narg('via'), via),
     edited_at = now(),
     revision  = revision + 1
 where space_id = @space_id
@@ -69,9 +71,10 @@ where space_id = @space_id
 returning *;
 
 -- name: MarkMessageDeleted :one
--- The text disappears immediately; the row stays as a placeholder in the sequence.
+-- The text disappears immediately, with the application it came through; the row stays as a placeholder in the sequence.
 update messages
 set body       = '',
+    via        = null,
     deleted_at = now(),
     revision   = revision + 1
 where space_id = @space_id
@@ -347,6 +350,16 @@ where cm.space_id = @space_id
   and cm.member_id = any (@member_ids::uuid[])
 on conflict do nothing
 returning member_id;
+
+-- name: PassOwnReply :exec
+-- What an application sends for a member does not say that the member has read what came before (specification 3.30):
+-- their read state in the thread moves past the reply only where nothing before it was unread.
+update thread_subscriptions
+set last_read_seq = @seq
+where space_id = @space_id
+  and root_id = @root_id
+  and member_id = @member_id
+  and last_read_seq + 1 = @seq;
 
 -- name: UnfollowThread :execrows
 delete from thread_subscriptions

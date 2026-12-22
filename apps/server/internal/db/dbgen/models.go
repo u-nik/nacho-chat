@@ -512,6 +512,7 @@ type Message struct {
 	LabelEmoji     *string
 	PeerRevision   *int32
 	PeerMessageID  *uuid.UUID
+	Via            *string
 }
 
 type MessageAction struct {
@@ -621,6 +622,7 @@ type ScheduledMessage struct {
 	JobID          *int64
 	Version        int32
 	CreatedAt      time.Time
+	Via            *string
 }
 
 type Session struct {

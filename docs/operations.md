@@ -686,7 +686,8 @@ mcp:
 - `signInRateLimit` covers `/auth/token` too, where applications renew their access: those of one provider come from few
   addresses and share the limit of 20 requests a second.
 - What others write in Nacho can mislead the model behind an application. Nacho limits what comes of it to the Spaces
-  and rights the person chose; it cannot rule it out.
+  and rights the person chose; it cannot rule it out. What an application writes carries "via" and its name for
+  everybody, calls nobody together (`@channel`, `@here`) and gets no link previews.
 
 ### Connecting an application
 
@@ -1179,6 +1180,12 @@ of it away, set `mcp.enabled: false` in the same upgrade. Let the rollout of `ap
 deployment/nacho-api`) before an owner opens a Space: a pod of the release before does not know the setting, so that a
 change of it through such a pod is lost although the form says it was saved, and an attempt to connect that reaches one
 ends with "This request is no longer valid" (specification, section 9).
+
+The release that lets connected applications write (its release notes say "via"; specification 3.30, v0.81) asks for the
+same patience once more: let `api` and `worker` finish the rollout before anybody allows an application to write.
+Meanwhile a `worker` of the release before sends what an application scheduled, and copies what it wrote into a shared
+channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
+write in a release before this one does so as soon as a new `api` pod answers it.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

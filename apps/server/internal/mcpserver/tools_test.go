@@ -219,6 +219,19 @@ func TestToolsArePinned(t *testing.T) {
 		"read_messages":      {[]string{"ListSpaces", "GetConversation", "ListMessages", "GetThread", "GetMessage", "ListChannels"}, []openapi.Scope{"spaces:read", "conversations:read", "messages:read"}},
 		"read_thread":        {[]string{"ListSpaces", "GetConversation", "GetThread", "GetMessage", "ListReplies", "ListChannels"}, []openapi.Scope{"spaces:read", "conversations:read", "messages:read"}},
 		"search_messages":    {[]string{"ListSpaces", "SearchMessages", "ListChannels", "GetConversation"}, []openapi.Scope{"spaces:read", "conversations:read", "messages:read"}},
+
+		"send_message":        {[]string{"ListSpaces", "GetThread", "GetMessage", "CreateMessage", "CreateReply"}, []openapi.Scope{"spaces:read", "messages:read", "messages:write"}},
+		"edit_message":        {[]string{"ListSpaces", "UpdateMessage"}, []openapi.Scope{"spaces:read", "messages:write"}},
+		"schedule_message":    {[]string{"ListSpaces", "GetThread", "GetMessage", "CreateScheduledMessage"}, []openapi.Scope{"spaces:read", "messages:read", "messages:write"}},
+		"add_reaction":        {[]string{"ListSpaces", "PutReaction"}, []openapi.Scope{"spaces:read", "reactions:write"}},
+		"remove_reaction":     {[]string{"ListSpaces", "DeleteReaction"}, []openapi.Scope{"spaces:read", "reactions:write"}},
+		"open_direct_message": {[]string{"ListSpaces", "OpenDirectConversation"}, []openapi.Scope{"spaces:read", "conversations:write"}},
+	}
+	// Whether a tool writes, and so reaches others, and whether it takes away what was there: an application asks the
+	// person by it.
+	writes := map[string]bool{
+		"send_message": false, "edit_message": true, "schedule_message": false, "add_reaction": false, "remove_reaction": true,
+		"open_direct_message": false,
 	}
 	got := Tools()
 	if !slices.Equal(slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want))) {
@@ -239,8 +252,9 @@ func TestToolsArePinned(t *testing.T) {
 			t.Errorf("%s: %d tools", version, len(list.Tools))
 		}
 		for _, tool := range list.Tools {
-			if tool.Title == "" || tool.Description == "" || tool.Annotations == nil || !tool.Annotations.ReadOnlyHint ||
-				tool.Annotations.OpenWorldHint == nil || *tool.Annotations.OpenWorldHint {
+			replaces, writing := writes[tool.Name]
+			if hints := tool.Annotations; tool.Title == "" || tool.Description == "" || hints == nil || hints.ReadOnlyHint == writing ||
+				hints.OpenWorldHint == nil || *hints.OpenWorldHint != writing || hints.DestructiveHint == nil || *hints.DestructiveHint != replaces {
 				t.Errorf("%s: %+v, annotations %+v", tool.Name, tool, tool.Annotations)
 			}
 			for what, raw := range map[string]any{"input": tool.InputSchema, "output": tool.OutputSchema} {
@@ -295,6 +309,7 @@ func TestACallThatFails(t *testing.T) {
 		want      failure
 	}{
 		"refused by the API":        {refuse: waiting, want: failure{Code: "rate_limited", Message: waiting.Message, RetryAfterSeconds: 2}},
+		"a field of the API":        {refuse: apierror.InvalidFields([]apierror.FieldError{{Field: "body", Code: "too_long"}}), want: failure{Code: "invalid_request", Fields: []apierror.FieldError{{Field: "text", Code: "too_long"}}}},
 		"broken inside":             {refuse: errors.New("secret detail"), want: failure{Code: "internal", Message: "internal error"}},
 		"a Space it cannot reach":   {tool: "list_conversations", arguments: map[string]any{"space": "other"}, want: failure{Code: "not_found", Message: "there is no such Space, or this application does not reach it"}},
 		"arguments that do not fit": {tool: "list_conversations", arguments: map[string]any{"space": 7}, want: failure{Code: "invalid_request"}},
@@ -315,6 +330,9 @@ func TestACallThatFails(t *testing.T) {
 			}
 			if test.want.Message == "" {
 				test.want.Message = got.Message
+			}
+			if test.want.Fields != nil && !slices.Equal(got.Fields, test.want.Fields) {
+				t.Errorf("fields %+v, want %+v", got.Fields, test.want.Fields)
 			}
 			if got.Code != test.want.Code || got.Message != test.want.Message || got.RetryAfterSeconds != test.want.RetryAfterSeconds {
 				t.Errorf("got %s, want %+v", text, test.want)

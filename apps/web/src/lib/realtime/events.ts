@@ -375,6 +375,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     createdAt: value.createdAt,
     permalink: value.permalink,
     label: parseLabel(value.label),
+    via: typeof value.via === "string" ? value.via : null,
     pinned: parsePin(value.pinned),
     actions: parseActions(value.actions),
     call: parseCall(value.call),

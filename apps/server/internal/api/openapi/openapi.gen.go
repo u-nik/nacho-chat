@@ -3940,6 +3940,10 @@ type ExportedMessage struct {
 
 	// ThreadRootId For a reply, the message the thread hangs on.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
+	// of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ExportedOwnChoice defines model for ExportedOwnChoice.
@@ -4018,6 +4022,9 @@ type ExportedScheduledMessage struct {
 	// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
 	State        ScheduledMessageState `json:"state"`
 	ThreadRootId *openapi_types.UUID   `json:"threadRootId"`
+
+	// Via As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ExportedSession A sign-in in a browser that is still valid.
@@ -4855,6 +4862,11 @@ type Message struct {
 
 	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The name of the connected application through which the author sent the message or edited it last
+	// (specification 3.30), as the application calls itself: a model may have written the text. `null` for every
+	// other message and for a deleted one. Missing in the answers and events of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
@@ -5328,7 +5340,8 @@ type ReadState struct {
 }
 
 // ReadStateEvent The read state of the member has changed, on this or another device. Goes only to this member. Whoever
-// sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+// sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
+// where nothing before it was unread. `mentionCount` counts the mentions that are
 // unread after the new state; it is missing in events from an older server.
 type ReadStateEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -5511,6 +5524,10 @@ type ScheduledMessage struct {
 
 	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The connected application the message was scheduled through, as in `Message.via`; `null` without one. Missing
+	// in the answers of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ScheduledMessageCreate defines model for ScheduledMessageCreate.

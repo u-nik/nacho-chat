@@ -2786,8 +2786,9 @@ export interface paths {
          * @description The client assigns `clientId` per message. If the same message arrives a second time, for example
          *     after a network error, the server answers with the one already stored (200) and does not create a
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
-         *     `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
-         *     no messages (`conversation_archived`).
+         *     `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
+         *     only where nothing before it was unread. An archived channel accepts no messages
+         *     (`conversation_archived`).
          *
          *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -2864,7 +2865,8 @@ export interface paths {
          * Reply in a thread
          * @description Like sending a message, as a reply to `messageId`. Threads are one level deep: nobody replies to a
          *     reply (`not_found`), and to a deleted message only if it already has replies. Whoever replies follows
-         *     the thread and has read it up to that point; whoever is mentioned in it and belongs to the
+         *     the thread and has read it up to that point, unless the reply has `via` and something before it was
+         *     unread; whoever is mentioned in it and belongs to the
          *     conversation follows it as well, and with the first reply so does whoever wrote the root message. The
          *     read state of the conversation stays as it is.
          */
@@ -4687,6 +4689,8 @@ export interface components {
             files: components["schemas"]["ExportedFile"][];
             /** Format: date-time */
             createdAt: string;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            via?: string | null;
         };
         ExportedMembership: {
             /**
@@ -4767,6 +4771,11 @@ export interface components {
              *     file of a server that did not know buttons yet.
              */
             actions?: components["schemas"]["ExportedActions"] | null;
+            /**
+             * @description The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
+             *     of a pod of an earlier release.
+             */
+            via?: string | null;
         };
         ExportedActions: {
             kind: components["schemas"]["MessageActionsKind"];
@@ -7215,6 +7224,12 @@ export interface components {
              */
             label?: components["schemas"]["MessageLabel"] | null;
             /**
+             * @description The name of the connected application through which the author sent the message or edited it last
+             *     (specification 3.30), as the application calls itself: a model may have written the text. `null` for every
+             *     other message and for a deleted one. Missing in the answers and events of a pod of an earlier release.
+             */
+            via?: string | null;
+            /**
              * @description Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
              *     pod of an earlier release; a client then takes the message as not pinned as well.
              */
@@ -7409,6 +7424,11 @@ export interface components {
             etag: components["schemas"]["ETag"];
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description The connected application the message was scheduled through, as in `Message.via`; `null` without one. Missing
+             *     in the answers of a pod of an earlier release.
+             */
+            via?: string | null;
         };
         ScheduledMessageList: {
             items: components["schemas"]["ScheduledMessage"][];
@@ -8225,7 +8245,8 @@ export interface components {
         };
         /**
          * @description The read state of the member has changed, on this or another device. Goes only to this member. Whoever
-         *     sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+         *     sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
+         *     where nothing before it was unread. `mentionCount` counts the mentions that are
          *     unread after the new state; it is missing in events from an older server.
          */
         ReadStateEvent: {

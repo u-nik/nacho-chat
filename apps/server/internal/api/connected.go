@@ -147,3 +147,82 @@ func (c *Connected) SearchMessages(ctx context.Context, request openapi.SearchMe
 		return openapi.SearchResultList(list), ok
 	})
 }
+
+// sent is what an operation returns that a client can repeat: created is false where it was there already.
+type sent[T any] struct {
+	stored  T
+	created bool
+}
+
+func (c *Connected) CreateMessage(ctx context.Context, request openapi.CreateMessageRequestObject) (openapi.Message, bool, error) {
+	message, err := connected(ctx, c.guard, "CreateMessage", false, request, c.server.CreateMessage, func(response any) (sent[openapi.Message], bool) {
+		switch answer := response.(type) {
+		case openapi.CreateMessage201JSONResponse:
+			return sent[openapi.Message]{answer.Body, true}, true
+		case openapi.CreateMessage200JSONResponse:
+			return sent[openapi.Message]{openapi.Message(answer), false}, true
+		}
+		return sent[openapi.Message]{}, false
+	})
+	return message.stored, message.created, err
+}
+
+func (c *Connected) CreateReply(ctx context.Context, request openapi.CreateReplyRequestObject) (openapi.Message, bool, error) {
+	reply, err := connected(ctx, c.guard, "CreateReply", false, request, c.server.CreateReply, func(response any) (sent[openapi.Message], bool) {
+		switch answer := response.(type) {
+		case openapi.CreateReply201JSONResponse:
+			return sent[openapi.Message]{answer.Body, true}, true
+		case openapi.CreateReply200JSONResponse:
+			return sent[openapi.Message]{openapi.Message(answer), false}, true
+		}
+		return sent[openapi.Message]{}, false
+	})
+	return reply.stored, reply.created, err
+}
+
+func (c *Connected) CreateScheduledMessage(ctx context.Context, request openapi.CreateScheduledMessageRequestObject) (openapi.ScheduledMessage, bool, error) {
+	scheduled, err := connected(ctx, c.guard, "CreateScheduledMessage", false, request, c.server.CreateScheduledMessage, func(response any) (sent[openapi.ScheduledMessage], bool) {
+		switch answer := response.(type) {
+		case openapi.CreateScheduledMessage201JSONResponse:
+			return sent[openapi.ScheduledMessage]{answer.Body, true}, true
+		case openapi.CreateScheduledMessage200JSONResponse:
+			return sent[openapi.ScheduledMessage]{answer.Body, false}, true
+		}
+		return sent[openapi.ScheduledMessage]{}, false
+	})
+	return scheduled.stored, scheduled.created, err
+}
+
+func (c *Connected) UpdateMessage(ctx context.Context, request openapi.UpdateMessageRequestObject) (openapi.Message, error) {
+	return connected(ctx, c.guard, "UpdateMessage", false, request, c.server.UpdateMessage, func(response any) (openapi.Message, bool) {
+		message, ok := response.(openapi.UpdateMessage200JSONResponse)
+		return openapi.Message(message), ok
+	})
+}
+
+func (c *Connected) PutReaction(ctx context.Context, request openapi.PutReactionRequestObject) (openapi.Message, error) {
+	return connected(ctx, c.guard, "PutReaction", false, request, c.server.PutReaction, func(response any) (openapi.Message, bool) {
+		message, ok := response.(openapi.PutReaction200JSONResponse)
+		return openapi.Message(message), ok
+	})
+}
+
+func (c *Connected) DeleteReaction(ctx context.Context, request openapi.DeleteReactionRequestObject) error {
+	_, err := connected(ctx, c.guard, "DeleteReaction", false, request, c.server.DeleteReaction, func(response any) (struct{}, bool) {
+		_, ok := response.(openapi.DeleteReaction204Response)
+		return struct{}{}, ok
+	})
+	return err
+}
+
+func (c *Connected) OpenDirectConversation(ctx context.Context, request openapi.OpenDirectConversationRequestObject) (openapi.Conversation, error) {
+	return connected(ctx, c.guard, "OpenDirectConversation", false, request, c.server.OpenDirectConversation, func(response any) (openapi.Conversation, bool) {
+		switch answer := response.(type) {
+		case openapi.OpenDirectConversation201JSONResponse:
+			return answer.Body, true
+		case openapi.OpenDirectConversation200JSONResponse:
+			return answer.Body, true
+		}
+		return openapi.Conversation{}, false
+	})
+}

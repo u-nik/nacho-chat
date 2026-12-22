@@ -143,6 +143,15 @@ where space_id = @space_id
   and thread_root_id = @root_id
   and not_following;
 
+-- name: GetFirstThreadNotice :one
+-- The earliest reply that GetThreadNotice would count: 0 if there is none.
+select coalesce(min(seq), 0)::bigint as notice_seq
+from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and thread_root_id = @root_id
+  and not_following;
+
 -- name: DeleteThreadNotices :execrows
 -- The member has read the thread up to seq without following it: what notified them there through a group is
 -- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.

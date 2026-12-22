@@ -384,8 +384,9 @@ func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
 // with this test, and with the tool that calls it. An operation a bot may call as well needs the same scope for both.
 func TestOperationsOfConnectedApplications(t *testing.T) {
 	want := []string{
-		"GetConversation", "GetMessage", "GetThread", "GetUnread", "ListChannels", "ListConversations", "ListMembers",
-		"ListMessages", "ListReplies", "ListSpaces", "ListThreads", "SearchMessages",
+		"CreateMessage", "CreateReply", "CreateScheduledMessage", "DeleteReaction", "GetConversation", "GetMessage", "GetThread",
+		"GetUnread", "ListChannels", "ListConversations", "ListMembers", "ListMessages", "ListReplies", "ListSpaces",
+		"ListThreads", "OpenDirectConversation", "PutReaction", "SearchMessages", "UpdateMessage",
 	}
 	if got := slices.Sorted(maps.Keys(connectionOperations)); !slices.Equal(got, want) {
 		t.Errorf("a connected application may call %v, want %v", got, want)

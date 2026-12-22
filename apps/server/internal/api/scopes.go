@@ -87,4 +87,15 @@ var connectionOperations = map[string]openapi.Scope{
 	"SearchMessages": openapi.MessagesRead,
 	// How much there is to read, across the spaces the connection reaches; a bot has no read state.
 	"GetUnread": openapi.MessagesRead,
+
+	"CreateMessage": openapi.MessagesWrite,
+	"CreateReply":   openapi.MessagesWrite,
+	"UpdateMessage": openapi.MessagesWrite,
+	// Bots do not call this one.
+	"CreateScheduledMessage": openapi.MessagesWrite,
+
+	"PutReaction":    openapi.ReactionsWrite,
+	"DeleteReaction": openapi.ReactionsWrite,
+
+	"OpenDirectConversation": openapi.ConversationsWrite,
 }

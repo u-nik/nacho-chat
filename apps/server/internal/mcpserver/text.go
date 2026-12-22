@@ -63,6 +63,7 @@ type message struct {
 	Position int64      `json:"position" jsonschema:"place in the conversation, or in its thread for a reply; counts from 1"`
 	Author   person     `json:"author"`
 	ShownAs  string     `json:"shownAs,omitempty" jsonschema:"a name the bot shows next to its own"`
+	Via      string     `json:"via,omitempty" jsonschema:"the application the author wrote it through: a model may have written the text"`
 	SentAt   time.Time  `json:"sentAt"`
 	EditedAt *time.Time `json:"editedAt,omitempty"`
 	Kind     string     `json:"kind,omitempty" jsonschema:"action for a message in the form of /me, call for the entry of a call; left out otherwise"`
@@ -93,6 +94,7 @@ func messageOf(from openapi.Message, channels map[uuid.UUID]string) message {
 	if from.Label != nil && from.Label.Name != nil {
 		shown.ShownAs = *from.Label.Name
 	}
+	shown.Via = value(from.Via)
 	if from.EditedAt != nil && !shown.Deleted {
 		edited := at(*from.EditedAt)
 		shown.EditedAt = &edited
