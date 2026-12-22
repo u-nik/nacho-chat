@@ -38,11 +38,9 @@ interface ConnectFormProps {
 // sees (docs/specification.md 5.3). Refusing is a decision too, and the application learns of it.
 export function ConnectForm({ request, asked, account, problem, signInHref }: ConnectFormProps) {
   const texts = useMessages().connectApplication;
-  // Where api led back here after a decision, the page goes on with what was chosen. Only this tab says what that was,
-  // never the address: a link could otherwise come with the right to write switched on.
-  const [before] = useState(() =>
-    problem === undefined ? null : rememberedChoice(readSessionText("connect-choice"), request, account.id),
-  );
+  // Where api led back here after a decision, also by way of another sign-in, the page goes on with what was chosen. Only
+  // this tab says what that was, never the address: a link could otherwise come with the right to write switched on.
+  const [before] = useState(() => rememberedChoice(readSessionText("connect-choice"), request, account.id));
   const [chosen, setChosen] = useState(() => chosenAtFirst(asked.spaces, before?.spaces));
   const [write, setWrite] = useState(before?.write ?? false);
   const [password, setPassword] = useState("");
