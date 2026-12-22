@@ -1,0 +1,16 @@
+# Value set for the chart checks (task chart:check), over the production profile (.infra/values-production.yaml): calls
+# through a LiveKit that already runs in the cluster, in the namespace `media`, with the key pair in a Secret of its
+# own. Whatever contains `example` is a placeholder.
+smtp:
+  host: smtp.mail.example
+calls:
+  maxParticipants: 20
+  external:
+    publicURL: https://calls.chat.example
+    apiURL: http://livekit.media.svc:7880
+    namespaceSelector:
+      matchLabels: { kubernetes.io/metadata.name: media }
+    podSelector:
+      matchLabels: { app.kubernetes.io/name: livekit }
+secrets:
+  calls: livekit-keys

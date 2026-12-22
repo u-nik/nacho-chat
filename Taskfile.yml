@@ -70,6 +70,7 @@ tasks:
     desc: Delete the local cluster including its data
     cmds:
       - kind delete cluster --name {{.CLUSTER}}
+      - dev/scripts/turn-port.sh stop {{.CLUSTER}}
 
   deploy:
     desc: Build the images, load them into the cluster and roll out the chart
@@ -163,6 +164,8 @@ tasks:
         {{.HELM}} upgrade --install barman-cloud plugin-barman-cloud --repo https://cloudnative-pg.github.io/charts
         --version 0.9.0 --namespace cnpg-system --wait --timeout 5m
       - dev/scripts/dns.sh auth.nacho.localhost {{.KUBECONFIG_FILE}} {{.CONTEXT}}
+      # TURN of calls on port 443 of the laptop, where LiveKit names it to the browser (dev/values.local.yaml).
+      - dev/scripts/turn-port.sh start {{.CLUSTER}}
 
   # --- Checks -----------------------------------------------------------------------------------------
 
@@ -273,7 +276,8 @@ tasks:
       # once with every template autoscaling has, once with the backup outside the chart and the rebuild of the
       # database from it, once with everything for the observability stack, once with every data store outside the
       # chart, once with an existing Keycloak and Gateway API, once with every extension point for existing
-      # clusters: switched off, as by default, the check would never see them. The variants of a production
+      # clusters, once each with calls through the chart's media server and through an existing one: switched off,
+      # as by default, the check would never see them. The variants of a production
       # installation lie over its profile. helm lint knows no cluster: checkAPIs is off here, chart:validate passes
       # the APIs.
       - >-
@@ -315,6 +319,12 @@ tasks:
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
         --values tests/chart/extensions.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values tests/chart/calls.yaml
+      - >-
+        {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
+        --values tests/chart/calls-external.yaml
       # The same two as test:install installs them in a kind cluster.
       - >-
         {{.HELM}} lint .infra --strict --set checkAPIs=false --values .infra/values-production.yaml
@@ -424,6 +434,11 @@ tasks:
     cmds:
       - dev/scripts/load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.ORIGIN}} {{.LOCAL}}/certs/ca.pem {{.CLI_ARGS}}
 
+  test:calls:load:
+    desc: "Media load test of calls against the running local cluster: CPU and traffic of the media server; options of lk load-test after --, for example -- --video-publishers 10 --subscribers 40 --duration 3m"
+    cmds:
+      - dev/scripts/calls-load.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.CLI_ARGS}}
+
   test:restore:
     desc: Rehearses backup and restore in the running local cluster with the chart's jobs
     cmds:
@@ -480,7 +495,7 @@ tasks:
     desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
     cmds:
       - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak]
-        cmd: kind delete cluster --name {{.ITEM}}
+        cmd: kind delete cluster --name {{.ITEM}} && dev/scripts/turn-port.sh stop {{.ITEM}}
 
   test:install:minimal:
     desc: The chart's minimal defaults with only what the local cluster needs (dev/values.local.yaml) and helm test, with the Secrets from the chart's job, in the cluster nacho-minimal (needs Docker)
