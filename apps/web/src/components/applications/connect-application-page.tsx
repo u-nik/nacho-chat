@@ -16,8 +16,6 @@ interface ConnectApplicationPageProps {
   request?: string | undefined;
   continue?: string | undefined;
   problem?: ConnectEnding | ConnectProblem | undefined;
-  spaces?: string | undefined;
-  write?: true | undefined;
 }
 
 function isEnding(problem: string | undefined): problem is ConnectEnding {
@@ -26,13 +24,7 @@ function isEnding(problem: string | undefined): problem is ConnectEnding {
 
 // The page that asks whether an application may act in Nacho as the person. Nothing reaches the application before they
 // decide here; whatever is wrong with what it sent, the page says, and leads nowhere else.
-export function ConnectApplicationPage({
-  request,
-  continue: resumed,
-  problem,
-  spaces,
-  write,
-}: ConnectApplicationPageProps) {
+export function ConnectApplicationPage({ request, continue: resumed, problem }: ConnectApplicationPageProps) {
   const messages = useMessages();
   const texts = messages.connectApplication;
   useEffect(() => {
@@ -51,7 +43,7 @@ export function ConnectApplicationPage({
       request === undefined || isEnding(problem) ? (
         <Ended problem={request === undefined ? (problem ?? "request") : problem} />
       ) : (
-        <Request request={request} problem={problem} spaces={spaces} write={write} />
+        <Request request={request} problem={problem} />
       );
   }
   return (
@@ -81,11 +73,9 @@ function Ended({ problem }: { problem: ConnectEnding | ConnectProblem | undefine
 interface RequestProps {
   request: string;
   problem: ConnectProblem | undefined;
-  spaces: string | undefined;
-  write: true | undefined;
 }
 
-function Request({ request, problem, spaces, write }: RequestProps) {
+function Request({ request, problem }: RequestProps) {
   const messages = useMessages();
   const texts = messages.connectApplication;
   const account = useQuery(accountQueries.current());
@@ -131,8 +121,6 @@ function Request({ request, problem, spaces, write }: RequestProps) {
           asked={asked.data}
           account={account.data}
           problem={problem}
-          spacesBefore={spaces}
-          writeBefore={write === true}
           signInHref={loginHref(returnHere(request))}
         />
       )}

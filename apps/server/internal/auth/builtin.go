@@ -559,6 +559,12 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 		if err := queries.SetPassword(ctx, dbgen.SetPasswordParams{AccountID: accountID, PasswordHash: passwordHash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
 		}
+		if taken.Purpose != LinkRegister {
+			// A first password ends connections like every new one, as in the settings (ChangePassword).
+			if err := endConnectionsTx(ctx, tx, accountID, nil, true); err != nil {
+				return err
+			}
+		}
 		if taken.Purpose == LinkSetPassword {
 			// One-time codes set up since the link went: the email alone must not pass over them (as ConfirmIdentity).
 			if guarded, err = queries.AccountHasOneTimeCodes(ctx, accountID); err != nil {
@@ -574,9 +580,6 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 			return fmt.Errorf("remove links: %w", err)
 		}
 		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {
-			return err
-		}
-		if err := endConnectionsTx(ctx, tx, accountID, nil, true); err != nil {
 			return err
 		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticePasswordChanged})

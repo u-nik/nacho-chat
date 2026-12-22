@@ -5,7 +5,9 @@ import {
   CONNECT_ENDINGS,
   CONNECT_PROBLEMS,
   chosenAtFirst,
+  keptChoice,
   missing,
+  rememberedChoice,
   shownAtTheEnd,
   toggled,
 } from "../../src/lib/connect-application.ts";
@@ -21,9 +23,19 @@ test("only a single open space is chosen from the start", () => {
 
 test("a choice made before comes back, as far as the spaces are still open", () => {
   const spaces = [space("a", "open"), space("b", "closed"), space("c", "open")];
-  assert.deepEqual(chosenAtFirst(spaces, "c,b,unknown"), ["c"]);
+  assert.deepEqual(chosenAtFirst(spaces, ["c", "b", "unknown"]), ["c"]);
   // Nothing chosen before stays nothing, also with a single open space.
-  assert.deepEqual(chosenAtFirst([space("a", "open")], ""), []);
+  assert.deepEqual(chosenAtFirst([space("a", "open")], []), []);
+});
+
+test("a choice holds for the request and the account it was made for", () => {
+  const stored = keptChoice({ request: "r1", account: "a1", spaces: ["s1", "s2"], write: true });
+  assert.deepEqual(rememberedChoice(stored, "r1", "a1"), { spaces: ["s1", "s2"], write: true });
+  assert.equal(rememberedChoice(stored, "r2", "a1"), null);
+  assert.equal(rememberedChoice(stored, "r1", "a2"), null);
+  for (const broken of [null, "", "{", "null", "7", '{"request":"r1","account":"a1"}']) {
+    assert.equal(rememberedChoice(broken, "r1", "a1"), null);
+  }
 });
 
 test("a space is chosen and left out again", () => {

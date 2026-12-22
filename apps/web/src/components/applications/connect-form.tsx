@@ -8,7 +8,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import type { components } from "@/lib/api/schema";
-import { type ConnectProblem, chosenAtFirst, missing, shownAtTheEnd, toggled } from "@/lib/connect-application";
+import {
+  type ConnectProblem,
+  chosenAtFirst,
+  keptChoice,
+  missing,
+  rememberedChoice,
+  shownAtTheEnd,
+  toggled,
+} from "@/lib/connect-application";
+import { readSessionText, writeSessionText } from "@/lib/storage";
 import { useMessages } from "@/messages";
 
 type Schemas = components["schemas"];
@@ -21,26 +30,21 @@ interface ConnectFormProps {
   asked: Schemas["ApplicationRequest"];
   account: Schemas["Account"];
   problem: ConnectProblem | undefined;
-  spacesBefore: string | undefined;
-  writeBefore: boolean;
   signInHref: string;
 }
 
 // Who asks, where the answer goes, and what the person allows. The decision is a form that the browser sends as a
 // navigation of the whole page: api answers with the way back to the application, with a code no script of the page
 // sees (docs/specification.md 5.3). Refusing is a decision too, and the application learns of it.
-export function ConnectForm({
-  request,
-  asked,
-  account,
-  problem,
-  spacesBefore,
-  writeBefore,
-  signInHref,
-}: ConnectFormProps) {
+export function ConnectForm({ request, asked, account, problem, signInHref }: ConnectFormProps) {
   const texts = useMessages().connectApplication;
-  const [chosen, setChosen] = useState(() => chosenAtFirst(asked.spaces, spacesBefore));
-  const [write, setWrite] = useState(writeBefore);
+  // Where api led back here after a decision, the page goes on with what was chosen. Only this tab says what that was,
+  // never the address: a link could otherwise come with the right to write switched on.
+  const [before] = useState(() =>
+    problem === undefined ? null : rememberedChoice(readSessionText("connect-choice"), request, account.id),
+  );
+  const [chosen, setChosen] = useState(() => chosenAtFirst(asked.spaces, before?.spaces));
+  const [write, setWrite] = useState(before?.write ?? false);
   const [password, setPassword] = useState("");
   // Once the person wanted to allow, here or before api led back, the page says what is missing.
   const [tried, setTried] = useState(problem === "spaces" || problem === "password_required");
@@ -63,6 +67,9 @@ export function ConnectForm({
       event.preventDefault();
       setTried(true);
       return;
+    }
+    if (allows) {
+      writeSessionText("connect-choice", keptChoice({ request, account: account.id, spaces: chosen, write }));
     }
     // Only once the browser has read the form: a disabled button would leave its decision out.
     setTimeout(() => setSent(true));

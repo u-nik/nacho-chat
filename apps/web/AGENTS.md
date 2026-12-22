@@ -382,8 +382,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
   account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
-  (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. Outside of this, only the service
-  worker remembers anything: which notifications the device knows and which account they belong to (IndexedDB
+  (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
+  `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
+  connects an application, until `api` leads back to it (`connect-choice`). Outside of this, only the service worker
+  remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.
 - Forms validate input before submitting and show field errors from `ApiError.fields` at the affected field. In all

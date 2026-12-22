@@ -60,12 +60,14 @@ values (@id, @account_id, @client_id, @application, @host, @scopes, @identity_pr
 
 -- name: HoldActiveMembership :one
 -- The person as a member of a Space a connection is about to reach: a removal under way comes first and is seen, or
--- waits and then takes the Space out of the connection.
+-- waits and then takes the Space out of the connection. A membership that changed since the person allowed the
+-- application does not count: whoever left and came back allows it anew, and nothing else tells the two apart.
 select id
 from memberships
 where space_id = @space_id
   and account_id = @account_id
   and status = 'active'
+  and updated_at <= @allowed_at
 for share;
 
 -- name: AddAppConnectionSpace :exec

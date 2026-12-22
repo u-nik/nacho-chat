@@ -23,13 +23,41 @@ export type ConnectProblem = (typeof CONNECT_PROBLEMS)[number];
 // The Spaces to begin with: the ones chosen before the server led back here, as far as they are open. Without such a
 // choice none, so that nobody lets an application in by leaving everything as it is; only a single open Space needs no
 // choosing.
-export function chosenAtFirst(spaces: readonly RequestedSpace[], before: string | undefined): string[] {
+export function chosenAtFirst(spaces: readonly RequestedSpace[], before: readonly string[] | undefined): string[] {
   const open = spaces.filter((space) => space.access === "open").map((space) => space.id);
   if (before === undefined) {
     return open.length === 1 ? open : [];
   }
-  const kept = before.split(",");
-  return open.filter((id) => kept.includes(id));
+  return open.filter((id) => before.includes(id));
+}
+
+// What a person chose for one request, as one account.
+export interface ConnectChoice {
+  request: string;
+  account: string;
+  spaces: string[];
+  write: boolean;
+}
+
+export function keptChoice(choice: ConnectChoice): string {
+  return JSON.stringify(choice);
+}
+
+// The choice the tab kept, if it was made for this request and as this account; null for anything else.
+export function rememberedChoice(
+  stored: string | null,
+  request: string,
+  account: string,
+): Pick<ConnectChoice, "spaces" | "write"> | null {
+  try {
+    const kept: Partial<ConnectChoice> | null = JSON.parse(stored ?? "null");
+    if (kept?.request !== request || kept.account !== account || !Array.isArray(kept.spaces)) {
+      return null;
+    }
+    return { spaces: kept.spaces, write: kept.write === true };
+  } catch {
+    return null;
+  }
 }
 
 export function toggled(chosen: readonly string[], id: string): string[] {

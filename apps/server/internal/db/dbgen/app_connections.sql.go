@@ -334,18 +334,21 @@ from memberships
 where space_id = $1
   and account_id = $2
   and status = 'active'
+  and updated_at <= $3
 for share
 `
 
 type HoldActiveMembershipParams struct {
 	SpaceID   uuid.UUID
 	AccountID *uuid.UUID
+	AllowedAt time.Time
 }
 
 // The person as a member of a Space a connection is about to reach: a removal under way comes first and is seen, or
-// waits and then takes the Space out of the connection.
+// waits and then takes the Space out of the connection. A membership that changed since the person allowed the
+// application does not count: whoever left and came back allows it anew, and nothing else tells the two apart.
 func (q *Queries) HoldActiveMembership(ctx context.Context, arg HoldActiveMembershipParams) (uuid.UUID, error) {
-	row := q.db.QueryRow(ctx, holdActiveMembership, arg.SpaceID, arg.AccountID)
+	row := q.db.QueryRow(ctx, holdActiveMembership, arg.SpaceID, arg.AccountID, arg.AllowedAt)
 	var id uuid.UUID
 	err := row.Scan(&id)
 	return id, err
