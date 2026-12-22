@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { SubmitButton } from "@/components/form/submit-button";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -29,9 +28,11 @@ function Confirmation({ secret }: { secret: string }) {
           {texts.done}
         </p>
         <div>
-          <Link to="/" className={buttonVariants({ variant: "secondary" })} data-testid="confirm-email-open">
+          {/* A whole page load: the document of this page carries the strict policy of the pages that take a link
+              (apps/server/internal/web), which leaves out the object store of images and uploads. */}
+          <a href="/" className={buttonVariants({ variant: "secondary" })} data-testid="confirm-email-open">
             {texts.open}
-          </Link>
+          </a>
         </div>
       </div>
     );
