@@ -72,6 +72,10 @@ jobs:
       run:
         shell: bash
     steps:
+      # Git for Windows checks files out with CRLF, which Biome's formatter refuses: the files as committed.
+      - name: Keep line endings
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       # Tauri's prerequisites (https://tauri.app/start/prerequisites/): the web view, the tray, OpenSSL for the check
       # of an address, and patchelf and file for the AppImage.
@@ -101,8 +105,9 @@ jobs:
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
-      # Per system, architecture and toolchain; a changed Cargo.lock starts from the newest cache before it. Without the
-      # packages, which each build makes anew.
+      # Per system, architecture and toolchain; a changed Cargo.lock starts from the newest cache before it. The cache
+      # takes target/ whole (a path excluded below it would still be archived), so the packages are removed from it
+      # before the build and after it.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: inputs.cache
         with:
@@ -111,7 +116,6 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             apps/desktop/src-tauri/target
-            !apps/desktop/src-tauri/target/**/bundle
           key: desktop-${{ matrix.name }}-rust-${{ env.RUST_VERSION }}-${{ hashFiles('apps/desktop/src-tauri/Cargo.lock') }}
           restore-keys: desktop-${{ matrix.name }}-rust-${{ env.RUST_VERSION }}-
       - name: Check
@@ -138,6 +142,10 @@ jobs:
             kinds+=("$kind")
           done
           echo "bundles=$(IFS=,; echo "${kinds[*]}")" >> "$GITHUB_OUTPUT"
+      # Tauri clears only some of its folders: a package of an earlier version from the cache would stay next to the new
+      # one.
+      - name: Remove earlier packages
+        run: rm -rf apps/desktop/src-tauri/target/release/bundle apps/desktop/src-tauri/target/*/release/bundle
       - name: Build
         env:
           BUNDLES: ${{ steps.packages.outputs.bundles }}
@@ -169,6 +177,8 @@ jobs:
             cp "${files[0]}" dist/
           done
           ls -l dist
+          # Out of the cache, which is saved after the job.
+          rm -rf "$bundle"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-${{ matrix.name }}

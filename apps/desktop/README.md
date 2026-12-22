@@ -33,9 +33,9 @@ binary; for links, build the bundle (`npx tauri build --debug --bundles app`) an
 ### In CI and in a release
 
 CI runs the checks and builds the packages on macOS, Windows and Linux (`.github/workflows/desktop.yml`) for pull
-requests that touch the app, the web client's end of the bridge (`apps/web/src/lib/desktop*.ts`) or the workflows, for
-`main` and by hand (Actions → Desktop client → Run workflow). A run keeps its packages as workflow artifacts for 14
-days, to be tried with the list below:
+requests that touch the app, the web client's end of the bridge (`apps/web/src/lib/desktop*.ts`), the workflows or
+`Taskfile.yml`, for `main` and by hand (Actions → Desktop client → Run workflow). A run keeps its packages as workflow
+artifacts for 14 days, to be tried with the list below:
 
 | Artifact                  | Packages                                                                            |
 | ------------------------- | ----------------------------------------------------------------------------------- |
