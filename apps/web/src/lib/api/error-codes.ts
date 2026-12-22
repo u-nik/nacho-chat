@@ -26,6 +26,7 @@ export const ERROR_CODES = [
   "invitation_gone",
   "invitation_not_for_you",
   "last_owner",
+  "last_way_in",
   "limit_reached",
   "link_invalid",
   "main_channel",

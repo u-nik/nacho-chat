@@ -1,0 +1,34 @@
+{
+  "realm": "e2e",
+  "enabled": true,
+  "displayName": "Nacho e2e provider",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "revokeRefreshToken": false,
+  "clients": [
+    {
+      "clientId": "nacho",
+      "name": "Nacho",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "nacho-dev-provider-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://app.nacho.localhost:8443/auth/callback/*"],
+      "webOrigins": [],
+      "frontchannelLogout": false,
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "backchannel.logout.url": "http://nacho-api.nacho.svc:9090/auth/backchannel-logout/keycloak",
+        "backchannel.logout.session.required": "true",
+        "backchannel.logout.revoke.offline.tokens": "false"
+      }
+    }
+  ]
+}

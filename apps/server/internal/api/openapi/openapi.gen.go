@@ -4204,6 +4204,24 @@ type HelloEvent struct {
 // HelloEventType defines model for HelloEvent.Type.
 type HelloEventType string
 
+// IdentityConfirmed defines model for IdentityConfirmed.
+type IdentityConfirmed struct {
+	// Provider The provider whose identity is linked now.
+	Provider string `json:"provider"`
+
+	// ReturnTo Where a new account goes once signed in, when the link is opened in the browser that started.
+	ReturnTo *string `json:"returnTo,omitempty"`
+
+	// SignedIn A new account, and the browser is signed in; otherwise the account signs in through the provider.
+	SignedIn bool `json:"signedIn"`
+}
+
+// IdentityLinkRequest defines model for IdentityLinkRequest.
+type IdentityLinkRequest struct {
+	Password *string `json:"password,omitempty"`
+	Provider string  `json:"provider"`
+}
+
 // ImageSize defines model for ImageSize.
 type ImageSize struct {
 	Height int `json:"height"`
@@ -7406,6 +7424,12 @@ type ListWorkflowRunsParams struct {
 	State *string `form:"state,omitempty" json:"state,omitempty"`
 }
 
+// CreateIdentityConfirmationParams defines parameters for CreateIdentityConfirmation.
+type CreateIdentityConfirmationParams struct {
+	// UnderscoreUnderscoreHostNachoReturn The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo.
+	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
+}
+
 // CreatePasswordParams defines parameters for CreatePassword.
 type CreatePasswordParams struct {
 	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
@@ -7414,6 +7438,15 @@ type CreatePasswordParams struct {
 // CreateSignInCodeParams defines parameters for CreateSignInCode.
 type CreateSignInCodeParams struct {
 	UnderscoreUnderscoreHostNachoSignIn *string `form:"__Host-nacho-sign-in,omitempty" json:"__Host-nacho-sign-in,omitempty"`
+
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for this sign-in to link it (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
+}
+
+// CreateSignInParams defines parameters for CreateSignIn.
+type CreateSignInParams struct {
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for this sign-in to link it (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
 }
 
 // UpdateAccountJSONRequestBody defines body for UpdateAccount for application/json ContentType.
@@ -7427,6 +7460,12 @@ type PutAccountDeletionJSONRequestBody = AccountDeletionRequest
 
 // CreateEmailChangeJSONRequestBody defines body for CreateEmailChange for application/json ContentType.
 type CreateEmailChangeJSONRequestBody = EmailChangeRequest
+
+// DeleteAccountIdentityJSONRequestBody defines body for DeleteAccountIdentity for application/json ContentType.
+type DeleteAccountIdentityJSONRequestBody = PasswordConfirmation
+
+// CreateIdentityLinkJSONRequestBody defines body for CreateIdentityLink for application/json ContentType.
+type CreateIdentityLinkJSONRequestBody = IdentityLinkRequest
 
 // DeleteOneTimeCodesJSONRequestBody defines body for DeleteOneTimeCodes for application/json ContentType.
 type DeleteOneTimeCodesJSONRequestBody = PasswordConfirmation
@@ -7562,6 +7601,9 @@ type UpdateWorkflowJSONRequestBody = WorkflowUpdate
 
 // CreateEmailConfirmationJSONRequestBody defines body for CreateEmailConfirmation for application/json ContentType.
 type CreateEmailConfirmationJSONRequestBody = EmailConfirmation
+
+// CreateIdentityConfirmationJSONRequestBody defines body for CreateIdentityConfirmation for application/json ContentType.
+type CreateIdentityConfirmationJSONRequestBody = EmailConfirmation
 
 // CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
 type CreatePasswordResetJSONRequestBody = PasswordResetRequest
@@ -8211,6 +8253,12 @@ type ServerInterface interface {
 	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(w http.ResponseWriter, r *http.Request)
+	// DeleteAccountIdentity Unlink a provider from the account
+	// (DELETE /api/v1/account/identities/{provider})
+	DeleteAccountIdentity(w http.ResponseWriter, r *http.Request, provider string)
+	// CreateIdentityLink Link a provider to the account
+	// (POST /api/v1/account/identity-links)
+	CreateIdentityLink(w http.ResponseWriter, r *http.Request)
 	// ListAccountInvitations Open invitations to the account's email address
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(w http.ResponseWriter, r *http.Request, params ListAccountInvitationsParams)
@@ -8754,6 +8802,9 @@ type ServerInterface interface {
 	// CreateEmailConfirmation Confirm a new address through a link
 	// (POST /auth/email-confirmations)
 	CreateEmailConfirmation(w http.ResponseWriter, r *http.Request)
+	// CreateIdentityConfirmation Link an identity of a provider through a link
+	// (POST /auth/identity-confirmations)
+	CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request, params CreateIdentityConfirmationParams)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(w http.ResponseWriter, r *http.Request)
@@ -8768,7 +8819,7 @@ type ServerInterface interface {
 	CreateSignInCode(w http.ResponseWriter, r *http.Request, params CreateSignInCodeParams)
 	// CreateSignIn Sign in with address and password
 	// (POST /auth/sign-ins)
-	CreateSignIn(w http.ResponseWriter, r *http.Request)
+	CreateSignIn(w http.ResponseWriter, r *http.Request, params CreateSignInParams)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -9019,6 +9070,46 @@ func (siw *ServerInterfaceWrapper) GetAccountExport(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAccountExport(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteAccountIdentity operation middleware
+func (siw *ServerInterfaceWrapper) DeleteAccountIdentity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "provider" -------------
+	var provider string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "provider", r.PathValue("provider"), &provider, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "provider", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteAccountIdentity(w, r, provider)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityLink(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityLink(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16369,6 +16460,41 @@ func (siw *ServerInterfaceWrapper) CreateEmailConfirmation(w http.ResponseWriter
 	handler.ServeHTTP(w, r)
 }
 
+// CreateIdentityConfirmation operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityConfirmationParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-return"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-return", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-return", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoReturn = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityConfirmation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreatePasswordReset operation middleware
 func (siw *ServerInterfaceWrapper) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
 
@@ -16456,6 +16582,21 @@ func (siw *ServerInterfaceWrapper) CreateSignInCode(w http.ResponseWriter, r *ht
 		}
 	}
 
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateSignInCode(w, r, params)
 	}))
@@ -16470,8 +16611,29 @@ func (siw *ServerInterfaceWrapper) CreateSignInCode(w http.ResponseWriter, r *ht
 // CreateSignIn operation middleware
 func (siw *ServerInterfaceWrapper) CreateSignIn(w http.ResponseWriter, r *http.Request) {
 
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSignInParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateSignIn(w, r)
+		siw.Handler.CreateSignIn(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16611,12 +16773,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/email-confirmations", wrapper.CreateEmailConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-confirmations", wrapper.CreateIdentityConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/security", wrapper.GetAccountSecurity)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/password", wrapper.PutAccountPassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/email-changes", wrapper.CreateEmailChange)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/one-time-code-setups", wrapper.CreateOneTimeCodeSetup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.DeleteOneTimeCodes)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.PutOneTimeCodes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/identity-links", wrapper.CreateIdentityLink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/identities/{provider}", wrapper.DeleteAccountIdentity)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/recovery-codes", wrapper.CreateRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
@@ -17307,6 +17472,73 @@ type GetAccountExportdefaultJSONResponse struct {
 }
 
 func (response GetAccountExportdefaultJSONResponse) VisitGetAccountExportResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteAccountIdentityRequestObject struct {
+	Provider string `json:"provider"`
+	Body     *DeleteAccountIdentityJSONRequestBody
+}
+
+type DeleteAccountIdentityResponseObject interface {
+	VisitDeleteAccountIdentityResponse(w http.ResponseWriter) error
+}
+
+type DeleteAccountIdentity204Response struct {
+}
+
+func (response DeleteAccountIdentity204Response) VisitDeleteAccountIdentityResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteAccountIdentitydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteAccountIdentitydefaultJSONResponse) VisitDeleteAccountIdentityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityLinkRequestObject struct {
+	Body *CreateIdentityLinkJSONRequestBody
+}
+
+type CreateIdentityLinkResponseObject interface {
+	VisitCreateIdentityLinkResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityLink204Response struct {
+}
+
+func (response CreateIdentityLink204Response) VisitCreateIdentityLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateIdentityLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityLinkdefaultJSONResponse) VisitCreateIdentityLinkResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25417,6 +25649,46 @@ func (response CreateEmailConfirmationdefaultJSONResponse) VisitCreateEmailConfi
 	return err
 }
 
+type CreateIdentityConfirmationRequestObject struct {
+	Params CreateIdentityConfirmationParams
+	Body   *CreateIdentityConfirmationJSONRequestBody
+}
+
+type CreateIdentityConfirmationResponseObject interface {
+	VisitCreateIdentityConfirmationResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityConfirmation200JSONResponse IdentityConfirmed
+
+func (response CreateIdentityConfirmation200JSONResponse) VisitCreateIdentityConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityConfirmationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityConfirmationdefaultJSONResponse) VisitCreateIdentityConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePasswordResetRequestObject struct {
 	Body *CreatePasswordResetJSONRequestBody
 }
@@ -25564,7 +25836,8 @@ func (response CreateSignInCodedefaultJSONResponse) VisitCreateSignInCodeRespons
 }
 
 type CreateSignInRequestObject struct {
-	Body *CreateSignInJSONRequestBody
+	Params CreateSignInParams
+	Body   *CreateSignInJSONRequestBody
 }
 
 type CreateSignInResponseObject interface {
@@ -25637,6 +25910,12 @@ type StrictServerInterface interface {
 	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(ctx context.Context, request GetAccountExportRequestObject) (GetAccountExportResponseObject, error)
+	// DeleteAccountIdentity Unlink a provider from the account
+	// (DELETE /api/v1/account/identities/{provider})
+	DeleteAccountIdentity(ctx context.Context, request DeleteAccountIdentityRequestObject) (DeleteAccountIdentityResponseObject, error)
+	// CreateIdentityLink Link a provider to the account
+	// (POST /api/v1/account/identity-links)
+	CreateIdentityLink(ctx context.Context, request CreateIdentityLinkRequestObject) (CreateIdentityLinkResponseObject, error)
 	// ListAccountInvitations Open invitations to the account's email address
 	// (GET /api/v1/account/invitations)
 	ListAccountInvitations(ctx context.Context, request ListAccountInvitationsRequestObject) (ListAccountInvitationsResponseObject, error)
@@ -26180,6 +26459,9 @@ type StrictServerInterface interface {
 	// CreateEmailConfirmation Confirm a new address through a link
 	// (POST /auth/email-confirmations)
 	CreateEmailConfirmation(ctx context.Context, request CreateEmailConfirmationRequestObject) (CreateEmailConfirmationResponseObject, error)
+	// CreateIdentityConfirmation Link an identity of a provider through a link
+	// (POST /auth/identity-confirmations)
+	CreateIdentityConfirmation(ctx context.Context, request CreateIdentityConfirmationRequestObject) (CreateIdentityConfirmationResponseObject, error)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
@@ -26535,6 +26817,70 @@ func (sh *strictHandler) GetAccountExport(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAccountExportResponseObject); ok {
 		if err := validResponse.VisitGetAccountExportResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteAccountIdentity operation middleware
+func (sh *strictHandler) DeleteAccountIdentity(w http.ResponseWriter, r *http.Request, provider string) {
+	var request DeleteAccountIdentityRequestObject
+
+	request.Provider = provider
+
+	var body DeleteAccountIdentityJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteAccountIdentity(ctx, request.(DeleteAccountIdentityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteAccountIdentity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteAccountIdentityResponseObject); ok {
+		if err := validResponse.VisitDeleteAccountIdentityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityLink operation middleware
+func (sh *strictHandler) CreateIdentityLink(w http.ResponseWriter, r *http.Request) {
+	var request CreateIdentityLinkRequestObject
+
+	var body CreateIdentityLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityLink(ctx, request.(CreateIdentityLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityLinkResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityLinkResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31752,6 +32098,39 @@ func (sh *strictHandler) CreateEmailConfirmation(w http.ResponseWriter, r *http.
 	}
 }
 
+// CreateIdentityConfirmation operation middleware
+func (sh *strictHandler) CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request, params CreateIdentityConfirmationParams) {
+	var request CreateIdentityConfirmationRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityConfirmationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityConfirmation(ctx, request.(CreateIdentityConfirmationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityConfirmation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityConfirmationResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityConfirmationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreatePasswordReset operation middleware
 func (sh *strictHandler) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
 	var request CreatePasswordResetRequestObject
@@ -31881,8 +32260,10 @@ func (sh *strictHandler) CreateSignInCode(w http.ResponseWriter, r *http.Request
 }
 
 // CreateSignIn operation middleware
-func (sh *strictHandler) CreateSignIn(w http.ResponseWriter, r *http.Request) {
+func (sh *strictHandler) CreateSignIn(w http.ResponseWriter, r *http.Request, params CreateSignInParams) {
 	var request CreateSignInRequestObject
+
+	request.Params = params
 
 	var body CreateSignInJSONRequestBody
 	if err := runtime.BindJSONBody(r, &body); err != nil {

@@ -7,11 +7,26 @@ const LOGIN_PATH = "/auth/login";
 const REGISTER_PATH = "/auth/register";
 
 // Reasons with which api redirects to /login-failed (apps/server/internal/auth/handlers.go).
-const SERVER_REASONS = ["expired", "denied", "unverified", "unavailable", "deleted"] as const;
+const SERVER_REASONS = [
+  "expired",
+  "denied",
+  "unverified",
+  "unavailable",
+  "deleted",
+  "closed",
+  "taken",
+  "no_address",
+] as const;
 // Set only by the client: sign-in went through, and still no session arrives here.
 const CLIENT_REASONS = ["incomplete"] as const;
 export const LOGIN_FAILED_REASONS = [...SERVER_REASONS, ...CLIENT_REASONS] as const;
 export type LoginFailedReason = (typeof LOGIN_FAILED_REASONS)[number];
+
+// The sign-in at a provider of the built-in sign-in (apps/server/internal/auth/provider_handlers.go).
+export function providerLoginHref(provider: string, returnTo: string | undefined): string {
+  const path = `${LOGIN_PATH}/${encodeURIComponent(provider)}`;
+  return returnTo === undefined || returnTo === "/" ? path : `${path}?${new URLSearchParams({ returnTo })}`;
+}
 
 export function loginHref(returnTo: string, intent: "login" | "register" = "login"): string {
   const path = intent === "register" ? REGISTER_PATH : LOGIN_PATH;

@@ -13,6 +13,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccountDeletedRouteImport } from './routes/account-deleted'
 import { Route as AppSignInRouteImport } from './routes/app-sign-in'
 import { Route as ConfirmEmailRouteImport } from './routes/confirm-email'
+import { Route as ConfirmIdentityRouteImport } from './routes/confirm-identity'
 import { Route as CreatePasswordRouteImport } from './routes/create-password'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginFailedRouteImport } from './routes/login-failed'
@@ -62,6 +63,11 @@ const AppSignInRoute = AppSignInRouteImport.update({
 const ConfirmEmailRoute = ConfirmEmailRouteImport.update({
   id: '/confirm-email',
   path: '/confirm-email',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConfirmIdentityRoute = ConfirmIdentityRouteImport.update({
+  id: '/confirm-identity',
+  path: '/confirm-identity',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CreatePasswordRoute = CreatePasswordRouteImport.update({
@@ -230,6 +236,7 @@ export interface FileRoutesByFullPath {
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
   '/confirm-email': typeof ConfirmEmailRoute
+  '/confirm-identity': typeof ConfirmIdentityRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -265,6 +272,7 @@ export interface FileRoutesByTo {
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
   '/confirm-email': typeof ConfirmEmailRoute
+  '/confirm-identity': typeof ConfirmIdentityRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -301,6 +309,7 @@ export interface FileRoutesById {
   '/account-deleted': typeof AccountDeletedRoute
   '/app-sign-in': typeof AppSignInRoute
   '/confirm-email': typeof ConfirmEmailRoute
+  '/confirm-identity': typeof ConfirmIdentityRoute
   '/create-password': typeof CreatePasswordRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login-failed': typeof LoginFailedRoute
@@ -340,6 +349,7 @@ export interface FileRouteTypes {
     | '/account-deleted'
     | '/app-sign-in'
     | '/confirm-email'
+    | '/confirm-identity'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -375,6 +385,7 @@ export interface FileRouteTypes {
     | '/account-deleted'
     | '/app-sign-in'
     | '/confirm-email'
+    | '/confirm-identity'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -410,6 +421,7 @@ export interface FileRouteTypes {
     | '/account-deleted'
     | '/app-sign-in'
     | '/confirm-email'
+    | '/confirm-identity'
     | '/create-password'
     | '/forgot-password'
     | '/login-failed'
@@ -448,6 +460,7 @@ export interface RootRouteChildren {
   AccountDeletedRoute: typeof AccountDeletedRoute
   AppSignInRoute: typeof AppSignInRoute
   ConfirmEmailRoute: typeof ConfirmEmailRoute
+  ConfirmIdentityRoute: typeof ConfirmIdentityRoute
   CreatePasswordRoute: typeof CreatePasswordRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   LoginFailedRoute: typeof LoginFailedRoute
@@ -486,6 +499,13 @@ declare module '@tanstack/react-router' {
       path: '/confirm-email'
       fullPath: '/confirm-email'
       preLoaderRoute: typeof ConfirmEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/confirm-identity': {
+      id: '/confirm-identity'
+      path: '/confirm-identity'
+      fullPath: '/confirm-identity'
+      preLoaderRoute: typeof ConfirmIdentityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/create-password': {
@@ -791,6 +811,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccountDeletedRoute: AccountDeletedRoute,
   AppSignInRoute: AppSignInRoute,
   ConfirmEmailRoute: ConfirmEmailRoute,
+  ConfirmIdentityRoute: ConfirmIdentityRoute,
   CreatePasswordRoute: CreatePasswordRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   LoginFailedRoute: LoginFailedRoute,

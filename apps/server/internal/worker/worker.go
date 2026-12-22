@@ -92,6 +92,9 @@ type Dependencies struct {
 	// Directory is the admin API of Keycloak: accounts are deleted there, and e-mails go to the address it
 	// holds. Nil where the installation signs people in itself.
 	Directory auth.Directory
+	// Providers are the identity providers of the built-in sign-in: worker ends the sessions they follow at them, and
+	// names them in the emails that link them.
+	Providers *auth.Providers
 	Box       *secret.Box
 	Public    *urls.Public
 	Mail      mail.Sender
@@ -241,11 +244,11 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box)); err != nil {
+	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.IdentityProvider, deps.Box).WithProviders(deps.Providers)); err != nil {
 		return nil, err
 	}
 	// The emails of the built-in sign-in (docs/specification.md 5.3).
-	if err := river.AddWorkerSafely(workers, auth.NewSignInMailWorker(pool, deps.Public, deps.Mail)); err != nil {
+	if err := river.AddWorkerSafely(workers, auth.NewSignInMailWorker(pool, deps.Public, deps.Mail).WithProviderNames(providerNames(deps.Providers))); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, auth.NewSignInNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
@@ -434,4 +437,13 @@ func Run(ctx context.Context, client *river.Client[pgx.Tx]) error {
 		return fmt.Errorf("stop job client: %w", err)
 	}
 	return nil
+}
+
+// providerNames are the names of the providers of the built-in sign-in by their IDs.
+func providerNames(providers *auth.Providers) map[string]string {
+	names := map[string]string{}
+	for _, provider := range providers.List() {
+		names[provider.ID] = provider.Name
+	}
+	return names
 }

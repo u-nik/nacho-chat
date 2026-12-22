@@ -78,13 +78,20 @@ const (
 // fragment: the browser sends a fragment to no server, so it reaches no log and no Referer, and only the form of the
 // page uses the link up.
 const (
-	SignInPath         = "/sign-in"
-	RegisterPath       = "/register"
-	ForgotPasswordPath = "/forgot-password"
-	createPasswordPath = "/create-password"
-	resetPasswordPath  = "/reset-password"
-	confirmEmailPath   = "/confirm-email"
+	SignInPath          = "/sign-in"
+	RegisterPath        = "/register"
+	ForgotPasswordPath  = "/forgot-password"
+	createPasswordPath  = "/create-password"
+	resetPasswordPath   = "/reset-password"
+	confirmEmailPath    = "/confirm-email"
+	confirmIdentityPath = "/confirm-identity"
 )
+
+// IdentityLink is the address in an email that links an identity of a provider to an account, or creates the
+// account for it.
+func (p *Public) IdentityLink(token string) string {
+	return p.Absolute(confirmIdentityPath) + "#" + url.PathEscape(token)
+}
 
 // ConfirmEmailLink is the address in an email that confirms a new address of an account.
 func (p *Public) ConfirmEmailLink(token string) string {

@@ -128,6 +128,10 @@ export const en: Messages = {
       denied: "Signing in was cancelled.",
       unverified: "Your email address is not verified yet. Please open the link in the email from Nacho.",
       unavailable: "Signing in is unavailable right now. Please try again in a few minutes.",
+      closed: "Nobody creates an account here with this email address.",
+      taken: "This sign-in is linked to another account on Nacho already.",
+      no_address:
+        "The provider gave no email address Nacho can sign you in with. Let it pass the address on, or sign in another way.",
       deleted: "This account is being deleted. Afterwards you can sign up again with the same email address.",
       incomplete:
         "Signing in was not completed. If you end up here again after signing in, your browser does not accept the cookie of this site.",
@@ -203,6 +207,29 @@ export const en: Messages = {
       requestNew: "Ask for a new link",
       registerAgain: "Register again",
     },
+    providers: {
+      or: "Or sign in through a provider:",
+      continueWith: (name: string) => `Continue with ${name}`,
+      linking: {
+        // The same text with one-time codes or without: it tells nobody whether the account has them.
+        account: (name: string, email: string) =>
+          `${email} has an account already. To link ${name} to it, sign in here with your password, and your one-time code if you use one. Without one-time codes, the link we sent to that address links it too.`,
+        accountLinkOnly: (name: string, email: string) =>
+          `${email} has an account already. To link ${name} to it, open the link we sent to that address.`,
+        confirm: (name: string, email: string) =>
+          `We sent a link to ${email}. Open it to finish signing in with ${name}.`,
+      },
+    },
+    confirmIdentity: {
+      title: "Confirm your sign-in",
+      text: "Once confirmed, the sign-in through your provider is linked to your account on Nacho.",
+      submit: "Confirm",
+      submitting: "Confirming …",
+      linked: (name: string) => `${name} is linked to your account now. Sign in with it.`,
+      continueWith: (name: string) => `Continue with ${name}`,
+      missing: "This link is incomplete. Open it once more from the email.",
+      gone: "This link is no longer valid: it was used already, its time has run out, or the sign-in belongs to another account meanwhile. Sign in through your provider once more.",
+    },
     confirmEmail: {
       title: "Confirm your new address",
       text: "Once confirmed, this address is your account's: the one you sign in with and Nacho writes to.",
@@ -264,6 +291,7 @@ export const en: Messages = {
     precondition_required: "The version to save against is missing. Please reload the page.",
     rate_limited: "That was too much in a short time. Please wait a moment and try again.",
     reauthentication_required: "Please sign in once more to change this.",
+    last_way_in: "Without this link you could not sign in any more. Link another provider first.",
     sign_in_expired: "Signing in took too long. Please start again.",
     slug_taken: "This address is already taken.",
     unauthenticated: "You are no longer signed in.",
@@ -3676,6 +3704,28 @@ export const en: Messages = {
         renewText: "The new codes replace the old ones; the old ones hold no more.",
         renewSubmit: "Make new codes",
         renewing: "Making …",
+      },
+      providers: {
+        linkedSince: (date: string) => `Linked since ${date}.`,
+        notLinked: "Not linked.",
+        linkInBrowser: "Not linked. Linking works in the browser, not in the app.",
+        linked: (name: string) => `${name} is linked to your account now.`,
+        link: {
+          button: "Link",
+          title: (name: string) => `Link ${name}`,
+          text: (name: string) =>
+            `Then you sign in with ${name} as well. You go to ${name} next and come back here afterwards.`,
+          submit: (name: string) => `Continue to ${name}`,
+          submitting: "One moment …",
+        },
+        unlink: {
+          button: "Unlink",
+          title: (name: string) => `Unlink ${name}`,
+          text: (name: string) => `Then you no longer sign in with ${name}; your other sessions through it end.`,
+          submit: "Unlink",
+          submitting: "Unlinking …",
+          done: (name: string) => `${name} is unlinked.`,
+        },
       },
       off: {
         button: "Turn off",

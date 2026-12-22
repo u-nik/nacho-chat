@@ -144,7 +144,8 @@ on conflict (lower(email)) where purpose = 'register' do update
 
 -- name: GetEmailLinkToSend :one
 -- The link a job sends, locked while worker gives it its secret. A retry after a failed delivery gives it a new one.
-select l.id, l.purpose, l.account_id, l.email, l.locale, l.expires_at, coalesce(a.locale, '')::text as account_locale
+select l.id, l.purpose, l.account_id, l.email, l.locale, l.expires_at, coalesce(a.locale, '')::text as account_locale,
+       coalesce(l.provider, '')::text as provider
 from email_links l
 left join accounts a on a.id = l.account_id
 where l.id = @id
@@ -158,7 +159,7 @@ where id = @id;
 
 -- name: PeekEmailLink :one
 -- The link a secret names, without using it up: the form is checked against its address first.
-select id, purpose, account_id, email, expires_at
+select id, purpose, account_id, email, expires_at, provider, subject, name
 from email_links
 where token_hash = @token_hash
   and expires_at > now();
@@ -168,7 +169,7 @@ where token_hash = @token_hash
 delete from email_links
 where token_hash = @token_hash
   and expires_at > now()
-returning id, purpose, account_id, email;
+returning id, purpose, account_id, email, provider, subject, name;
 
 -- name: CountEmailSend :one
 -- One email of the sign-in to an address, of five an hour; allowed is false from the sixth on. The address is kept as
@@ -312,4 +313,83 @@ where account_id = @account_id;
 -- name: AddRecoveryCode :exec
 insert into account_recovery_codes (account_id, code_hash)
 values (@account_id, @code_hash);
+
+-- name: RequestIdentityLink :exec
+-- A link that links an identity of a provider to the account of its address; it replaces the account's link of the
+-- same purpose (specification 5.3).
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject)
+values (@id, 'link_identity', @account_id, @email, @locale, @expires_at, @provider, @subject)
+on conflict (account_id, purpose) where account_id is not null do update
+    set id         = excluded.id,
+        token_hash = null,
+        email      = excluded.email,
+        locale     = excluded.locale,
+        expires_at = excluded.expires_at,
+        provider   = excluded.provider,
+        subject    = excluded.subject,
+        created_at = now();
+
+-- name: RequestNewIdentityLink :exec
+-- A link that confirms the address an identity of a provider reported, where no account carries it: opening it creates
+-- the account, linked to the identity, with the name the provider gave. It replaces the one before for the address.
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name)
+values (@id, 'link_identity', null, @email, @locale, @expires_at, @provider, @subject, @name)
+on conflict (lower(email)) where purpose = 'link_identity' and account_id is null do update
+    set id         = excluded.id,
+        token_hash = null,
+        email      = excluded.email,
+        locale     = excluded.locale,
+        expires_at = excluded.expires_at,
+        provider   = excluded.provider,
+        subject    = excluded.subject,
+        name       = excluded.name,
+        created_at = now();
+
+-- name: GetIdentityAccount :one
+-- The account an identity of a provider signs in, and whether its deletion has begun.
+select a.id, (a.deleted_at is not null)::boolean as deleting
+from account_identities i
+join accounts a on a.id = i.account_id
+where i.provider = @provider
+  and i.subject = @subject;
+
+-- name: AccountHasOneTimeCodes :one
+select exists (select 1 from account_totp where account_id = @account_id)::boolean;
+
+-- name: DetachSessionFromProvider :exec
+-- The session that unlinked the provider it was signed in through stays, as a session of Nacho's own: it keeps no
+-- refresh token and no name of the provider's sign-in, so that nothing of the provider reaches it any more.
+update sessions
+set refresh_token       = ''::bytea,
+    token_expires_at    = expires_at,
+    keycloak_session_id = 'nacho:' || gen_random_uuid()
+where id = @id
+  and identity_provider = @provider
+  and octet_length(refresh_token) > 0;
+
+-- name: LinkIdentity :execrows
+-- Links an identity of a provider to an account; nothing if the identity signs another account in already, or the
+-- account has another identity of the provider.
+insert into account_identities (account_id, provider, subject)
+values (@account_id, @provider, @subject)
+on conflict do nothing;
+
+-- name: UnlinkIdentity :execrows
+delete from account_identities
+where account_id = @account_id
+  and provider = @provider;
+
+-- name: GetWaysIn :one
+-- How an account signs in: with a password, and with how many identities of providers.
+select exists (select 1 from account_credentials c where c.account_id = @account_id) as has_password,
+       (select count(*) from account_identities i where i.account_id = @account_id)::int as identities;
+
+-- name: CreateProviderAccount :one
+-- An account for an identity of a provider whose address counts as confirmed, with the name the provider gave. No row
+-- if another account carries the address meanwhile.
+insert into accounts (id, email, name, email_confirmed_at)
+values (@id, @email, @name, now())
+on conflict (lower(email)) where deleted_at is null and email <> '' do nothing
+returning id;
+
 

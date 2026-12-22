@@ -3,6 +3,8 @@
 # under a path prefix, reached by browsers and pods at the same address. dev/scripts/existing-keycloak.sh applies it
 # into the namespace `sso` after the Secret and the ConfigMap it references, with the image in place of
 # KEYCLOAK_IMAGE; tests/chart/install/existing-keycloak.yaml points the chart here.
+# The same Keycloak, without the JARs, is the identity provider of the built-in sign-in in the local cluster
+# (dev/scripts/provider-keycloak.sh): it imports the realm of the ConfigMap keycloak-realms at its start.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -26,7 +28,7 @@ spec:
           image: KEYCLOAK_IMAGE
           # Not optimized: Keycloak builds itself with the providers at the start. Its database is a file in the pod;
           # Nacho needs nothing else from it.
-          args: [start]
+          args: [start, --import-realm]
           env:
             - { name: KC_DB, value: dev-file }
             - { name: KC_HOSTNAME, value: "https://auth.nacho.localhost:8443/auth" }
@@ -62,11 +64,16 @@ spec:
           volumeMounts:
             - { name: providers, mountPath: /opt/keycloak/providers }
             - { name: data, mountPath: /opt/keycloak/data }
+            - { name: realms, mountPath: /opt/keycloak/data/import }
       volumes:
+        # Either may be missing: an existing Keycloak has the JARs and no realm, the provider of the local cluster the
+        # realm and no JARs.
         - name: providers
-          configMap: { name: keycloak-providers }
+          configMap: { name: keycloak-providers, optional: true }
         - name: data
           emptyDir: {}
+        - name: realms
+          configMap: { name: keycloak-realms, optional: true }
 ---
 apiVersion: v1
 kind: Service

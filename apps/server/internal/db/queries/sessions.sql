@@ -5,20 +5,23 @@ values (@id, @token_hash, @account_id, @refresh_token, @token_expires_at, @expir
         @identity_provider, @keycloak_session_id, @platform_admin);
 
 -- name: GetSessionByTokenHash :one
-select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email
+select s.id, s.account_id, s.refresh_token, s.token_expires_at, s.expires_at, s.created_at, s.platform_admin, a.email,
+       s.identity_provider
 from sessions s
 join accounts a on a.id = s.account_id
 where s.token_hash = @token_hash
   and s.expires_at > now();
 
 -- name: UpdateSessionTokens :exec
--- A renewal without an ID token says nothing about the role (null): the session keeps what it knew.
+-- A renewal without an ID token says nothing about the role (null): the session keeps what it knew. One that became a
+-- session of Nacho's own meanwhile, by unlinking its provider, stays one.
 update sessions
 set refresh_token    = @refresh_token,
     token_expires_at = @token_expires_at,
     expires_at       = @expires_at,
     platform_admin   = coalesce(sqlc.narg(platform_admin)::boolean, platform_admin)
-where id = @id;
+where id = @id
+  and octet_length(refresh_token) > 0;
 
 -- name: ExtendOwnSession :exec
 -- A session of Nacho's own, without a refresh token (specification 5.3): its end without activity moves forward, and
@@ -64,7 +67,7 @@ where s.id = @id
                                from sessions signed_out
                                where signed_out.id = @id
                                  and signed_out.keycloak_session_id <> '')
-returning s.id, s.refresh_token, (s.id = @id)::boolean as own;
+returning s.id, s.refresh_token, s.identity_provider, (s.id = @id)::boolean as own;
 
 -- name: SessionIsActive :one
 select exists (select 1 from sessions where id = @id and expires_at > now());
@@ -177,17 +180,74 @@ for update;
 delete from sessions
 where account_id = @account_id
   and id <> @keep
-returning id, refresh_token;
+returning id, refresh_token, identity_provider;
 
 -- name: CreateOwnSession :one
 -- A session of Nacho's own, without a refresh token (specification 5.3): token_expires_at equals expires_at, so that no
 -- pod renews it. keycloak_session_id names the sign-in, nacho:<uuid>, so that its copy for the desktop app ends with it
 -- as copies of a sign-in at Keycloak do. Nothing if the account's deletion has begun; one that begins later waits for
 -- this and ends it too.
-insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id)
-select @id, @token_hash, a.id, ''::bytea, @expires_at, @expires_at, @keycloak_session_id
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, keycloak_session_id,
+                      identity_provider)
+select @id, @token_hash, a.id, ''::bytea, @expires_at, @expires_at, @keycloak_session_id, @identity_provider
 from accounts a
 where a.id = @account_id
   and a.deleted_at is null
 for share of a
 returning id;
+
+-- name: LockSessionsOfIdentity :many
+-- Before DeleteSessionsOfIdentity, as LockSessionsOfProviderSession: the sessions a provider follows for an identity.
+select s.id
+from sessions s
+join account_identities i on i.account_id = s.account_id
+where i.provider = @provider
+  and i.subject = @subject
+  and s.identity_provider = @provider
+  and octet_length(s.refresh_token) > 0
+order by s.id
+for update of s;
+
+-- name: DeleteSessionsOfIdentity :many
+-- A provider of the built-in sign-in has ended every session of a person (specification 5.3).
+delete from sessions s
+using account_identities i
+where i.account_id = s.account_id
+  and i.provider = @provider
+  and i.subject = @subject
+  and s.identity_provider = @provider
+  and octet_length(s.refresh_token) > 0
+returning s.id;
+
+-- name: CreateProviderSession :one
+-- A session that a provider of the built-in sign-in follows (specification 5.3): its sealed refresh token, renewed when
+-- token_expires_at passes. keycloak_session_id names the sign-in as <provider>:<sid>, so that the provider's report of
+-- its end and the copy for the desktop app end with it. Nothing if the account's deletion has begun.
+insert into sessions (id, token_hash, account_id, refresh_token, token_expires_at, expires_at, identity_provider,
+                      keycloak_session_id)
+select @id, @token_hash, a.id, @refresh_token, @token_expires_at, @expires_at, @identity_provider, @keycloak_session_id
+from accounts a
+where a.id = @account_id
+  and a.deleted_at is null
+for share of a
+returning id;
+
+-- name: LockSessionsOfAccountThrough :many
+-- Before DeleteSessionsOfAccountThrough, as LockSessionsOfAccount: the sessions an account signed in through a
+-- provider, but keep.
+select id
+from sessions
+where account_id = @account_id
+  and identity_provider = @provider
+  and id <> @keep
+order by id
+for update;
+
+-- name: DeleteSessionsOfAccountThrough :many
+-- The account unlinked the provider: the sessions it signed in through it end, all but keep, the one that asks.
+delete from sessions
+where account_id = @account_id
+  and identity_provider = @provider
+  and id <> @keep
+returning id, refresh_token, identity_provider;
+

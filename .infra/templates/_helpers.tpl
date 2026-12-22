@@ -686,3 +686,29 @@ inheritedMetadata:
   {{- end }}
 {{- end }}
 {{- end }}
+
+{{/*
+The identity providers of the built-in sign-in, presets included, as api reads them (NACHO_SIGN_IN_PROVIDERS): a JSON
+list, empty where Keycloak signs people in. Each entry carries secretKey, the field of its client secret in
+secrets.identityProviders, which api does not read.
+*/}}
+{{- define "nacho.signInProviders" -}}
+{{- $list := list }}
+{{- if not (include "nacho.keycloak" .) }}
+{{- with .Values.signIn.google }}
+{{- if .enabled }}
+{{- $list = append $list (dict "id" "google" "name" "Google" "kind" "google" "clientId" (required "signIn.google.clientId is missing" .clientId) "emailTrusted" true "accounts" "registration" "secretKey" "googleClientSecret") }}
+{{- end }}
+{{- end }}
+{{- with .Values.signIn.microsoft }}
+{{- if .enabled }}
+{{- $list = append $list (dict "id" "microsoft" "name" "Microsoft" "kind" "microsoft" "issuer" (printf "https://login.microsoftonline.com/%s/v2.0" .tenant) "clientId" (required "signIn.microsoft.clientId is missing" .clientId) "emailTrusted" false "accounts" "registration" "secretKey" "microsoftClientSecret") }}
+{{- end }}
+{{- end }}
+{{- range .Values.signIn.providers }}
+{{- $list = append $list (merge (dict "secretKey" .id) .) }}
+{{- end }}
+{{- end }}
+{{- toJson $list }}
+{{- end }}
+

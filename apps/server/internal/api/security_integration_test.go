@@ -206,6 +206,8 @@ func TestAccountSecurityIsNotThereWithKeycloak(t *testing.T) {
 		{http.MethodPut, "/api/v1/account/one-time-codes"},
 		{http.MethodDelete, "/api/v1/account/one-time-codes"},
 		{http.MethodPost, "/api/v1/account/recovery-codes"},
+		{http.MethodPost, "/api/v1/account/identity-links"},
+		{http.MethodDelete, "/api/v1/account/identities/company"},
 	} {
 		body := map[string]string{"currentPassword": "x", "newPassword": "correct horse battery", "email": "new@example.com", "setupToken": "x", "code": "123456", "password": "x"}
 		if answer := a.sendJSON(t, ada.client, call.method, call.path, body); !answer.failed(t, http.StatusNotFound, "not_found") {

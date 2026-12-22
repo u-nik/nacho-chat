@@ -196,13 +196,16 @@ func runAPI(ctx context.Context) error {
 		idp = auth.NewOIDC(cfg.OIDC.IssuerURL, cfg.OIDC.ClientID, cfg.OIDC.ClientSecret, public.Absolute(auth.CallbackPath))
 		accountConsole = auth.AccountConsoleURL(cfg.OIDC.IssuerURL)
 	}
-	sessions := auth.NewManager(pool, idp, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins)
+	// The identity providers of the built-in sign-in (docs/specification.md 5.3); none with Keycloak.
+	providers := signInProviders(cfg.SignIn, public)
+	sessions := auth.NewManager(pool, idp, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins).WithProviders(providers)
 	var builtIn *auth.BuiltIn
 	if cfg.OIDC.BuiltIn() {
 		builtIn, err = builtInSignIn(pool, sessions, box, jobs, cfg)
 		if err != nil {
 			return err
 		}
+		builtIn.WithProviders(providers, cfg.SignIn.Password)
 	}
 	store := objectStore(cfg.ObjectStore)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
@@ -212,6 +215,7 @@ func runAPI(ctx context.Context) error {
 	site, err := web.NewSite(cfg.WebDir, public, accountConsole, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
 		Captcha: builtIn != nil && builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
+		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
 	}, assets)
 	if err != nil {
 		return err
@@ -264,7 +268,7 @@ func runAPI(ctx context.Context) error {
 		address, ok, err := spaceService.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	}
-	signIn := auth.NewHandlers(sessions, idp, box, public, invited, cfg.Installation.Registration)
+	signIn := auth.NewHandlers(sessions, idp, box, public, invited, cfg.Installation.Registration).WithProviders(providers, builtIn)
 
 	mux := http.NewServeMux()
 	signIn.Register(mux)
@@ -290,11 +294,18 @@ func runAPI(ctx context.Context) error {
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	// Keycloak reports ended sessions from inside the cluster; the route is not on the public port.
+	// Keycloak, and providers the sessions follow, report ended sessions from inside the cluster; the routes are not
+	// on the public port.
 	if idp != nil {
 		routes = append(routes, ops.Route{
 			Pattern: "POST " + auth.BackchannelLogoutPath,
 			Handler: httpx.Wrap(signIn.BackchannelLogout(), metrics, onPanic),
+		})
+	}
+	if len(providers.List()) > 0 {
+		routes = append(routes, ops.Route{
+			Pattern: "POST " + auth.ProviderBackchannelLogoutPath + "{provider}",
+			Handler: httpx.Wrap(signIn.ProviderBackchannelLogout(), metrics, onPanic),
 		})
 	}
 	// So does the media server who joins and leaves the rooms of calls.
@@ -422,6 +433,7 @@ func runWorker(ctx context.Context) error {
 		directory = auth.NewKeycloakDirectory(cfg.Directory.URL, cfg.Directory.Realm, cfg.Directory.ClientID, cfg.Directory.ClientSecret)
 	}
 	public := urls.New(cfg.PublicURL)
+	providers := signInProviders(cfg.SignIn, nil)
 	pusher, err := pushSender(cfg.Push, public)
 	if err != nil {
 		return err
@@ -470,6 +482,7 @@ func runWorker(ctx context.Context) error {
 	client, err := worker.NewClient(pool, worker.Dependencies{
 		IdentityProvider: idp,
 		Directory:        directory,
+		Providers:        providers,
 		Box:              box,
 		Public:           public,
 		Events:           events.NewPublisher(nats, registry),
@@ -564,4 +577,37 @@ func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, 
 		slog.Warn("no captcha before registration")
 	}
 	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
+}
+
+// signInProviders builds the identity providers of the built-in sign-in (docs/specification.md 5.3). public is nil in
+// worker, which never sends a browser to them and needs no redirect URI.
+func signInProviders(cfg config.SignIn, public *urls.Public) *auth.Providers {
+	list := make([]*auth.Provider, 0, len(cfg.Providers))
+	for _, provider := range cfg.Providers {
+		redirect := ""
+		if public != nil {
+			redirect = public.Absolute(auth.ProviderCallbackPath + provider.ID)
+		}
+		microsoft := provider.Kind == config.ProviderMicrosoft
+		list = append(list, &auth.Provider{
+			ID:   provider.ID,
+			Name: provider.Name,
+			// Microsoft's addresses are never trusted (decision 24); the configuration refuses it already.
+			EmailTrusted:  provider.EmailTrusted && !microsoft,
+			Accounts:      provider.Accounts,
+			FollowSession: provider.FollowSession,
+			IDP: auth.NewProviderOIDC(provider.Issuer, provider.ClientID, provider.ClientSecret, redirect,
+				auth.ProviderOptions{FollowSession: provider.FollowSession, Microsoft: microsoft}),
+		})
+	}
+	return auth.NewProviders(list)
+}
+
+// providerButtons are the providers as the sign-in page shows them.
+func providerButtons(providers *auth.Providers) []web.SignInProvider {
+	buttons := make([]web.SignInProvider, 0, len(providers.List()))
+	for _, provider := range providers.List() {
+		buttons = append(buttons, web.SignInProvider{ID: provider.ID, Name: provider.Name})
+	}
+	return buttons
 }

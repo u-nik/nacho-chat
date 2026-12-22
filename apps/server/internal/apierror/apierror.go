@@ -44,6 +44,7 @@ const (
 	CodeInvitationGone           Code = "invitation_gone"
 	CodeInvitationNotForYou      Code = "invitation_not_for_you"
 	CodeLastOwner                Code = "last_owner"
+	CodeLastWayIn                Code = "last_way_in"
 	CodeLimitReached             Code = "limit_reached"
 	CodeLinkInvalid              Code = "link_invalid"
 	CodeMainChannel              Code = "main_channel"
@@ -73,7 +74,7 @@ const (
 var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached, CodeLinkInvalid,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
@@ -260,6 +261,11 @@ func WebhookRevoked() *Error {
 // run answers with each; publishing, saving a published workflow and switching one on answer a removed bot.
 func WorkflowInactive(code Code) *Error {
 	return &Error{Status: http.StatusConflict, Code: code, Message: "the workflow does not run"}
+}
+
+// LastWayIn: unlinking the provider would leave the account no way to sign in (docs/specification.md 5.3).
+func LastWayIn() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeLastWayIn, Message: "the account keeps at least one way to sign in"}
 }
 
 func LastOwner() *Error {

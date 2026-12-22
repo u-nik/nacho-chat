@@ -46,6 +46,9 @@ const (
 	NoticeSecondFactorChanged = "second_factor_changed"
 	// NoticeEmailChanged: the address of the account changed; it goes to the old one (email_notices.kind).
 	NoticeEmailChanged = "email_changed"
+	// NoticeProviderLinked and NoticeProviderUnlinked: an identity provider was linked to the account, or unlinked.
+	NoticeProviderLinked   = "provider_linked"
+	NoticeProviderUnlinked = "provider_unlinked"
 )
 
 // EmailNoticeArgs sends a notice of email_notices to an address that is no longer the account's, and removes the row.
@@ -158,6 +161,14 @@ type SignInMailWorker struct {
 	queries *dbgen.Queries
 	public  *urls.Public
 	sender  mail.Sender
+	// providers names the providers of the built-in sign-in in the emails that link them.
+	providers map[string]string
+}
+
+// WithProviderNames sets the names of the providers of the built-in sign-in, by their IDs, and returns w.
+func (w *SignInMailWorker) WithProviderNames(names map[string]string) *SignInMailWorker {
+	w.providers = names
+	return w
 }
 
 func NewSignInMailWorker(pool *pgxpool.Pool, public *urls.Public, sender mail.Sender) *SignInMailWorker {
@@ -187,6 +198,13 @@ func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkAr
 			target = w.public.ConfirmEmailLink(token)
 		}
 		built, ok := linkMail(language, link.Purpose, target)
+		if link.Purpose == LinkIdentity {
+			name := w.providers[link.Provider]
+			if name == "" {
+				name = link.Provider
+			}
+			built, ok = identityLinkMail(language, w.public.IdentityLink(token), link.AccountID != nil, name), true
+		}
 		if !ok {
 			return river.JobCancel(fmt.Errorf("link of purpose %q has no email", link.Purpose))
 		}
@@ -358,6 +376,38 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 			Action:     &mail.Action{Label: "Set a new password", URL: public.ForgotPassword()},
 			Notes:      []string{"If that was not you, you can ignore this email: nothing changes about your account."},
 		}
+	case notice == NoticeProviderLinked && german:
+		letter = mail.Letter{
+			Subject:    "Neue Anmeldung bei deinem Account bei Nacho",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{"mit deinem Account bei Nacho wurde gerade eine Anmeldung über einen Anbieter verbunden. Wer sich dort anmeldet, meldet sich jetzt auch bei dir an."},
+			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
+			Notes:      []string{"Wenn du das nicht warst, trenne die Verbindung in den Einstellungen deines Accounts und lege ein neues Passwort fest."},
+		}
+	case notice == NoticeProviderLinked:
+		letter = mail.Letter{
+			Subject:    "A new way into your account on Nacho",
+			Greeting:   "Hello,",
+			Paragraphs: []string{"a sign-in through a provider was just linked to your account on Nacho. Whoever signs in there now signs in to your account as well."},
+			Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
+			Notes:      []string{"If that was not you, unlink it in the settings of your account and set a new password."},
+		}
+	case notice == NoticeProviderUnlinked && german:
+		letter = mail.Letter{
+			Subject:    "Eine Anmeldung bei deinem Account bei Nacho wurde getrennt",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{"von deinem Account bei Nacho wurde gerade eine Anmeldung über einen Anbieter getrennt."},
+			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
+			Notes:      []string{"Wenn du das nicht warst, melde dich an und prüfe die Einstellungen deines Accounts."},
+		}
+	case notice == NoticeProviderUnlinked:
+		letter = mail.Letter{
+			Subject:    "A way into your account on Nacho was removed",
+			Greeting:   "Hello,",
+			Paragraphs: []string{"a sign-in through a provider was just unlinked from your account on Nacho."},
+			Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
+			Notes:      []string{"If that was not you, sign in and check the settings of your account."},
+		}
 	case notice == NoticeSecondFactorChanged && german:
 		letter = mail.Letter{
 			Subject:    "Die Zwei-Faktor-Anmeldung deines Accounts hat sich geändert",
@@ -398,4 +448,60 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 		letter.Language = locale.German
 	}
 	return letter.Message(""), true
+}
+
+// identityLinkMail returns the email with the link that links an identity of the provider called name to the account
+// of the address (existing), or creates the account for it.
+func identityLinkMail(language, link string, existing bool, name string) mail.Message {
+	minutes := int(LinkLifetime / time.Minute)
+	german := language == locale.German
+	var letter mail.Letter
+	switch {
+	case existing && german:
+		letter = mail.Letter{
+			Subject:    fmt.Sprintf("%s mit deinem Account bei Nacho verbinden", name),
+			Greeting:   "Hallo,",
+			Paragraphs: []string{fmt.Sprintf("jemand hat sich mit %s angemeldet und dabei diese E-Mail-Adresse genannt, zu der es schon einen Account bei Nacho gibt. Wenn du das warst, verbinde beide; danach meldest du dich auch mit %s an.", name, name)},
+			Action:     &mail.Action{Label: fmt.Sprintf("%s verbinden", name), URL: link},
+			Notes: []string{
+				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal.", minutes),
+				"Wenn du das nicht warst, kannst du diese E-Mail ignorieren: An deinem Account ändert sich nichts.",
+			},
+		}
+	case existing:
+		letter = mail.Letter{
+			Subject:    fmt.Sprintf("Link %s to your account on Nacho", name),
+			Greeting:   "Hello,",
+			Paragraphs: []string{fmt.Sprintf("somebody signed in with %s and gave this email address, which has an account on Nacho already. If that was you, link the two; then you sign in with %s as well.", name, name)},
+			Action:     &mail.Action{Label: fmt.Sprintf("Link %s", name), URL: link},
+			Notes: []string{
+				fmt.Sprintf("The link is valid for %d minutes and once.", minutes),
+				"If that was not you, you can ignore this email: nothing changes about your account.",
+			},
+		}
+	case german:
+		letter = mail.Letter{
+			Subject:    "Bestätige deine E-Mail-Adresse",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{fmt.Sprintf("jemand möchte sich mit %s und dieser E-Mail-Adresse bei Nacho anmelden. Wenn du das warst, bestätige die Adresse; dann ist dein Account fertig.", name)},
+			Action:     &mail.Action{Label: "Adresse bestätigen", URL: link},
+			Notes: []string{
+				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal.", minutes),
+				"Wenn du keinen Account anlegen wolltest, kannst du diese E-Mail ignorieren.",
+			},
+		}
+	default:
+		letter = mail.Letter{
+			Subject:    "Confirm your email address",
+			Greeting:   "Hello,",
+			Paragraphs: []string{fmt.Sprintf("somebody wants to sign in to Nacho with %s and this email address. If that was you, confirm the address; then your account is ready.", name)},
+			Action:     &mail.Action{Label: "Confirm the address", URL: link},
+			Notes: []string{
+				fmt.Sprintf("The link is valid for %d minutes and once.", minutes),
+				"If you did not want to create an account, you can ignore this email.",
+			},
+		}
+	}
+	letter.Language = language
+	return letter.Message("")
 }

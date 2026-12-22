@@ -162,6 +162,26 @@ spec:
             - name: NACHO_CAPTCHA_EXPIRE_SECONDS
               value: {{ $.Values.signIn.captcha.expireSeconds | quote }}
             {{- end }}
+            {{- if not (include "nacho.keycloak" $) }}
+            {{- $providers := include "nacho.signInProviders" $ | fromJsonArray }}
+            # How the built-in sign-in lets people in: the password, and identity providers over OpenID Connect; worker
+            # ends the sessions they follow at them (docs/specification.md 5.3).
+            - name: NACHO_SIGN_IN_PASSWORD
+              value: {{ $.Values.signIn.password.enabled | quote }}
+            {{- if $providers }}
+            {{- $described := list }}
+            {{- range $providers }}
+            {{- $described = append $described (omit . "secretKey") }}
+            {{- end }}
+            - name: NACHO_SIGN_IN_PROVIDERS
+              value: {{ toJson $described | quote }}
+            {{- range $providers }}
+            - name: NACHO_SIGN_IN_PROVIDER_SECRET_{{ .id | upper | replace "-" "_" }}
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "identityProviders" | quote }}, key: {{ .secretKey | quote }} }
+            {{- end }}
+            {{- end }}
+            {{- end }}
             - name: NACHO_SECRET_KEYS
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "app" | quote }}, key: NACHO_SECRET_KEYS }

@@ -423,6 +423,36 @@ keycloak:
 # The built-in sign-in (docs/specification.md 5.3): where neither the bundled Keycloak (keycloak.enabled=false) nor an
 # existing one (keycloak.external.url) is named, Nacho signs people in itself, on the pages of its web client.
 signIn:
+  # Whether people sign in with an address and a password of Nacho's own. false: only the providers below sign in; with
+  # only one, /auth/login leads straight to it.
+  password:
+    enabled: true
+  # Presets for Google and Microsoft over OpenID Connect, with the client secret in the Secret secrets.identityProviders
+  # (googleClientSecret, microsoftClientSecret). Their redirect URI is <publicUrl>/auth/callback/google or
+  # /auth/callback/microsoft. Google's confirmed addresses count as confirmed; Microsoft's never do (decision 24): Nacho
+  # confirms them with a link. Both create accounts only where registration.mode allows the address (3.17). tenant:
+  # common, organizations, consumers or a tenant's ID (a GUID).
+  google:
+    enabled: false
+    clientId: ""
+  microsoft:
+    enabled: false
+    clientId: ""
+    tenant: common
+  # More identity providers over OpenID Connect, such as a company's Keycloak. The client secret of each is in the Secret
+  # secrets.identityProviders under its id; its redirect URI is <publicUrl>/auth/callback/<id>.
+  #   - id: company           # lowercase letters, digits and hyphens; part of the callback address
+  #     name: Company login   # the text of the button
+  #     issuer: https://sso.example.com/realms/acme
+  #     clientId: nacho
+  #     emailTrusted: true    # false: Nacho confirms the address with a link
+  #     accounts: all         # all | registration: who gets an account at the first sign-in
+  #     followSession: false  # true: keep the provider's refresh token, and end the session when the provider does
+  providers: []
+  # Who may report ended sessions to api's internal port, for providers with followSession, as NetworkPolicy peers
+  # (namespaceSelector, podSelector); the provider's back-channel logout URL is
+  # http://<release>-api.<namespace>.svc:9090/auth/backchannel-logout/<id>.
+  backchannelFrom: []
   # Captcha for registration: ALTCHA, a computational challenge that api issues and checks itself and the browser
   # solves, without a third-party service. The key that signs the challenges is in the Secret secrets.captcha.
   captcha:

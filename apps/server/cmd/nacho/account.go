@@ -41,6 +41,10 @@ func runAccount(ctx context.Context, args []string, out, errOut io.Writer) int {
 	defer closeAll()
 	switch command {
 	case "create":
+		if !builtIn.PasswordSignIn() {
+			_, _ = fmt.Fprintln(errOut, "only identity providers sign people in here; their accounts come from them")
+			return 1
+		}
 		id, err := builtIn.CreateAccount(ctx, address, "")
 		if errors.Is(err, auth.ErrAccountExists) {
 			_, _ = fmt.Fprintln(errOut, "an account carries this address already")
@@ -118,7 +122,8 @@ func accountTools(ctx context.Context) (*auth.BuiltIn, func(), error) {
 		closeAll()
 		return nil, nil, err
 	}
-	return auth.NewBuiltIn(pool, sessions, passwords, nil, box, jobs, cfg.Installation.Registration), closeAll, nil
+	builtIn := auth.NewBuiltIn(pool, sessions, passwords, nil, box, jobs, cfg.Installation.Registration)
+	return builtIn.WithProviders(nil, cfg.SignIn.Password), closeAll, nil
 }
 
 // exitAccount runs `nacho account …` and exits.

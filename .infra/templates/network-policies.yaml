@@ -90,6 +90,12 @@ spec:
         {{- end }}
         - {{ toYaml $peer | nindent 10 | trim }}
         {{- end }}
+        {{- if not (include "nacho.keycloak" $) }}
+        # Providers of the built-in sign-in that the sessions follow report ended sessions the same way.
+        {{- range $.Values.signIn.backchannelFrom }}
+        - {{ toYaml . | nindent 10 | trim }}
+        {{- end }}
+        {{- end }}
         {{- /* The media server of calls reports who joins and leaves (docs/specification.md 5.15). */}}
         {{- if $.Values.calls.enabled }}
         - podSelector:

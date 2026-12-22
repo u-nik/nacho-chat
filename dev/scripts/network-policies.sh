@@ -6,7 +6,9 @@
 # (Keycloak in the namespace `sso`, task test:install:keycloak). The first two sign people in without Keycloak
 # (dev/values.local.yaml, docs/specification.md 5.3): nothing of the chart lets a pod that calls itself Keycloak in,
 # not even to the internal port of api. The local mailbox still takes its mail (dev/manifests/mailpit.yaml), for the
-# bundled Keycloak of task test:install:minimal.
+# bundled Keycloak of task test:install:minimal. In the local cluster, the identity provider of the browser tests in the
+# namespace `sso` reports ended sessions to api's internal port (signIn.backchannelFrom, dev/values.providers.yaml), and
+# nothing else of its namespace.
 # Usage: network-policies.sh <kubeconfig> <context> <namespace> [bundled|external|existing-keycloak]
 set -euo pipefail
 
@@ -40,8 +42,13 @@ traefik probe-ingress-calls $stranger nacho-livekit.$namespace:7880=open nacho-l
 . probe-backup-offsite $(role backup-offsite) nacho-backup-store:9000=open nacho-object-store:9000=closed nacho-postgres-rw:5432=closed
 . probe-restore-check $(role restore-check) nacho-postgres-rw:5432=open nacho-backup-store:9000=closed nacho-object-store:9000=closed
 . probe-test $(role test) nacho-api:9090=open nacho-api:8080=closed nacho-postgres-rw:5432=closed
+default probe-elsewhere $stranger nacho-api.$namespace:9090=closed nacho-postgres-rw.$namespace:5432=closed
 EOF
     )
+    # The identity provider of the browser tests runs only in the local cluster (dev/scripts/provider-keycloak.sh).
+    if "${kubectl[@]}" get namespace sso >/dev/null 2>&1; then
+      checks+=$'\n'"sso probe-provider $stranger nacho-api.$namespace:9090=open nacho-api.$namespace:8080=closed nacho-postgres-rw.$namespace:5432=closed nacho-nats.$namespace:4222=closed nacho-object-store.$namespace:9000=closed"
+    fi
     ;;
   # The stores have no NetworkPolicies of the chart: the roles reach them, and they reach nothing of the
   # application.

@@ -84,6 +84,10 @@ type loginState struct {
 	// confirms the app instead of opening ReturnTo. A pod of the previous release does not know the field and opens
 	// ReturnTo.
 	App *appRequest `json:"a,omitempty"`
+	// Provider is the provider of the built-in sign-in the browser signs in at (ProviderCallbackPath), Link that it
+	// links it to the account whose settings asked for it.
+	Provider string `json:"p,omitempty"`
+	Link     bool   `json:"l,omitempty"`
 }
 
 // InvitationLookup tells the sign-in whom the invitation behind a token is for: the invited address and
@@ -100,7 +104,10 @@ type Handlers struct {
 	// registration is who may register. Keycloak enforces it; the sign-in only does not open a form that
 	// would refuse.
 	registration installation.Registration
-	now          func() time.Time
+	// providers are the identity providers of the built-in sign-in, whose rules builtIn applies (WithProviders).
+	providers *Providers
+	builtIn   *BuiltIn
+	now       func() time.Time
 }
 
 // NewHandlers builds the routes of the sign-in. invited may be nil; then nobody is preset. idp nil: the installation
@@ -117,6 +124,7 @@ func (h *Handlers) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+AppPath, h.appBegin)
 	mux.HandleFunc("POST "+AppConfirmPath, h.appConfirm)
 	mux.HandleFunc("POST "+AppSessionPath, h.appSession)
+	h.registerProviders(mux)
 }
 
 func (h *Handlers) redirect(w http.ResponseWriter, r *http.Request, target string) {
@@ -177,6 +185,15 @@ func (h *Handlers) toPage(w http.ResponseWriter, r *http.Request, next, preset s
 	if email, registered, found := h.invitedAddress(r.Context(), preset); found {
 		query.Set("email", email)
 		register = !registered && h.registration.Allows(email)
+	}
+	if h.builtIn != nil && !h.builtIn.PasswordSignIn() && len(h.providers.List()) == 1 {
+		// Only one way in: straight to the provider, as to Keycloak before.
+		target := ProviderLoginPath + h.providers.List()[0].ID
+		if next != "/" {
+			target += "?" + url.Values{"returnTo": {next}}.Encode()
+		}
+		h.redirect(w, r, target)
+		return
 	}
 	page := urls.SignInPath
 	if register {

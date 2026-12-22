@@ -106,7 +106,9 @@ type API struct {
 	// OIDC is the client at Keycloak; empty where the installation signs people in itself (BuiltIn).
 	OIDC IdentityProvider
 	// Captcha guards the built-in registration; empty without a key.
-	Captcha     Captcha
+	Captcha Captcha
+	// SignIn is how the built-in sign-in lets people in: the password and the providers.
+	SignIn      SignIn
 	SecretKeys  [][]byte
 	WebDir      string
 	ObjectStore ObjectStore
@@ -164,10 +166,12 @@ type Mail struct {
 // deletes accounts at Keycloak and asks there for the address before it sends an e-mail.
 type Worker struct {
 	Common
-	PublicURL   *url.URL
-	NATSURL     string
-	OIDC        IdentityProvider
-	Directory   Directory
+	PublicURL *url.URL
+	NATSURL   string
+	OIDC      IdentityProvider
+	Directory Directory
+	// SignIn names the providers of the built-in sign-in, whose sessions worker ends at them.
+	SignIn      SignIn
 	SecretKeys  [][]byte
 	Mail        Mail
 	ObjectStore ObjectStore
@@ -672,6 +676,7 @@ func LoadAPI() (API, error) {
 	if cfg.OIDC.BuiltIn() {
 		cfg.Captcha = r.captcha()
 	}
+	cfg.SignIn = r.signIn(cfg.OIDC.BuiltIn())
 	cfg.AppName = r.appName()
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
@@ -773,6 +778,7 @@ func LoadWorker() (Worker, error) {
 		Outbound:     r.outbound(),
 	}
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
+	cfg.SignIn = r.signIn(cfg.OIDC.BuiltIn())
 	cfg.Calls = r.calls()
 	return cfg, r.err()
 }
