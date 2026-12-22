@@ -396,6 +396,32 @@ func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
 	}
 }
 
+// Where a renewal changes the address, the request that caused it already goes by the new one: an account that leaves
+// the list of the platform admins is none any more, and one that comes onto it is one (docs/specification.md 5.3).
+func TestARenewalDecidesAnewWhoIsAPlatformAdmin(t *testing.T) {
+	f := newProviders(t, installation.Registration{})
+	f.manager.WithPlatformAdmins(installation.PlatformAdmins{"admin@example.com"})
+	ctx := context.Background()
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-p", "admin@example.com", "sid-p"), "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountID := f.accountOf(t, result.SessionToken)
+	for _, step := range []struct {
+		address string
+		admin   bool
+	}{{"admin@example.com", true}, {"former@example.com", false}, {"admin@example.com", true}} {
+		f.idp.OnRefresh = func(string) (auth.Tokens, error) { return providerTokens("sub-p", step.address, "sid-p"), nil }
+		if _, err := f.db.Pool.Exec(ctx, "update sessions set token_expires_at = now() - interval '1 second' where account_id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+		identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+		if err != nil || identity.AccountID != accountID || identity.PlatformAdmin != step.admin {
+			t.Errorf("the request whose renewal brought %s: %+v, %v; want platform admin %t", step.address, identity, err, step.admin)
+		}
+	}
+}
+
 // One-time codes turned on after a link went make the link hold no more: the email alone must not pass over them.
 func TestALinkHoldsNoMoreOnceOneTimeCodesAreOn(t *testing.T) {
 	f := newProviders(t, installation.Registration{})

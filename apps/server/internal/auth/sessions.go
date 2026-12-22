@@ -194,7 +194,8 @@ func (m *Manager) Authenticate(ctx context.Context, r *http.Request) (Identity, 
 	if err != nil {
 		return Identity{}, err
 	}
-	return identity, nil
+	// The renewal may have brought another address: the request already goes by the one the account carries now.
+	return m.Lookup(ctx, r)
 }
 
 // ownSession reports whether a session is Nacho's own: no provider renews it, so it keeps no refresh token
