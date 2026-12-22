@@ -176,6 +176,7 @@ tasks:
       - task: web:check
       - task: e2e:check
       - task: chart:check
+      - task: desktop:version
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -234,7 +235,8 @@ tasks:
       - npm run build
 
   # The desktop client needs Rust and, on Linux, the libraries of its web view, which `task check` does not need; its
-  # checks are a task of their own until CI runs them (#148, docs/specification.md 7.5).
+  # checks are a task of their own, which CI runs on macOS, Windows and Linux (.github/workflows/desktop.yml,
+  # docs/specification.md 7.5).
   desktop:install:
     internal: true
     dir: apps/desktop
@@ -261,11 +263,40 @@ tasks:
       - npm run dev
 
   desktop:build:
-    desc: Build the desktop client for this system, unsigned (apps/desktop/src-tauri/target/release/bundle)
+    desc: "Build the desktop client for this system, unsigned (apps/desktop/src-tauri/target/release/bundle); tauri build's options after --"
     dir: apps/desktop
     deps: [desktop:install]
     cmds:
-      - npm run build
+      - npm run build -- {{.CLI_ARGS}}
+
+  # The desktop client carries the version in release-please's manifest, which raises it with the chart's in its release
+  # pull request (.github/release-please-config.json, docs/specification.md 7.5). A release's build takes the tag's.
+  desktop:version:
+    desc: Compare the desktop client's version with release-please's manifest (part of check, needs no Rust)
+    cmds:
+      - |
+        want=$(node -p 'require("./.github/release-please-manifest.json")["."]')
+        package=$(node -p 'require("./apps/desktop/package.json").version')
+        lock=$(node -p 'const lock = require("./apps/desktop/package-lock.json"); `${lock.version} ${lock.packages[""].version}`')
+        if [ "$package" != "$want" ] || [ "$lock" != "$want $want" ]; then
+          echo "release-please's manifest names '$want', apps/desktop/package.json '$package' and its package-lock.json '$lock'" >&2
+          exit 1
+        fi
+      - |
+        node -e '
+          const files = require("./.github/release-please-config.json").packages["."]["extra-files"] ?? [];
+          const wanted = [
+            ["apps/desktop/package.json", "$.version"],
+            ["apps/desktop/package-lock.json", "$.version"],
+            ["apps/desktop/package-lock.json", "$.packages[\x27\x27].version"],
+          ];
+          const missing = wanted.filter(([path, jsonpath]) =>
+            !files.some((file) => file.type === "json" && file.path === path && file.jsonpath === jsonpath));
+          for (const [path, jsonpath] of missing) {
+            console.error(`.github/release-please-config.json does not update ${jsonpath} in ${path} (extra-files)`);
+          }
+          process.exit(missing.length ? 1 : 0);
+        '
 
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)

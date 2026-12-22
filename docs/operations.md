@@ -19,6 +19,7 @@ Every release publishes the following, all with the version of the release (spec
 | Chart | `oci://ghcr.io/u-nik/nacho-chat/nacho` |
 | Images `server` and `keycloak`, for `linux/amd64` and `linux/arm64` | `ghcr.io/u-nik/nacho-chat/server`, `ghcr.io/u-nik/nacho-chat/keycloak`; the chart uses the tag of its own version |
 | Theme and captcha extension for an existing Keycloak | Attached to the release on GitHub: `nacho-keycloak-theme-<version>.jar` and the extension as `keycloak-altcha-<its version>.jar`, each with a signature bundle `.sigstore.json`, and `SHA256SUMS` |
+| Desktop client for macOS, Windows and Linux, unsigned for the systems until #148 | Attached to the release on GitHub: `Nacho_<version>_universal.dmg`, `Nacho_<version>_x64-setup.exe` and `Nacho_<version>_x64_en-US.msi` (not for a pre-release), and for x64 and arm64 an AppImage, a `.deb` and an `.rpm`, each with a signature bundle `.sigstore.json`; `SHA256SUMS` names them all (`apps/desktop/README.md`) |
 
 Everything is signed with cosign without a key of its own: the signature names the release workflow of the repository
 for the tag of the release as its identity, and Sigstore's public transparency log records it. Before installing:
@@ -31,10 +32,11 @@ for artifact in server keycloak nacho; do
   cosign verify "ghcr.io/u-nik/nacho-chat/$artifact:$version" \
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 done
-# Only for an existing Keycloak: the JARs downloaded from the release.
+# Only for an existing Keycloak, or for the desktop client: the files downloaded from the release.
 sha256sum --check --ignore-missing SHA256SUMS
-for jar in *.jar; do
-  cosign verify-blob "$jar" --bundle "$jar.sigstore.json" \
+for file in *.jar *.dmg *.exe *.msi *.AppImage *.deb *.rpm; do
+  [ -e "$file" ] || continue
+  cosign verify-blob "$file" --bundle "$file.sigstore.json" \
     --certificate-identity "$identity" --certificate-oidc-issuer "$issuer"
 done
 ```
