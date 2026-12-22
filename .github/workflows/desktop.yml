@@ -40,3 +40,4 @@ jobs:
     with:
       check: true
       cache: true
+      version: 0.43.0-rc.1
