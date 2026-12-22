@@ -8,6 +8,9 @@ export type EmojiSkinTone = Schema<"EmojiSkinTone">;
 export type ColorScheme = Schema<"ColorScheme">;
 export type AccountInvitation = Schema<"AccountInvitation">;
 export type AccountDeletionCheck = Schema<"AccountDeletionCheck">;
+// The sign-in of the account where Nacho signs people in itself: password, one-time codes, linked providers.
+export type AccountSecurity = Schema<"AccountSecurity">;
+export type OneTimeCodeSetup = Schema<"OneTimeCodeSetup">;
 // A setting of the web client that the account keeps for all of its devices, such as the keyboard shortcuts.
 export type ClientSetting = Schema<"ClientSetting">;
 export type ClientSettingKey = Schema<"ClientSettingKey">;

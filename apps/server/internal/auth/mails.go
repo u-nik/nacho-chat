@@ -42,7 +42,102 @@ const (
 	NoticeAlreadyRegistered = "already_registered"
 	// NoticePasswordChanged: the password of the account changed.
 	NoticePasswordChanged = "password_changed"
+	// NoticeSecondFactorChanged: one-time codes were set up, removed or got new recovery codes.
+	NoticeSecondFactorChanged = "second_factor_changed"
+	// NoticeEmailChanged: the address of the account changed; it goes to the old one (email_notices.kind).
+	NoticeEmailChanged = "email_changed"
 )
+
+// EmailNoticeArgs sends a notice of email_notices to an address that is no longer the account's, and removes the row.
+type EmailNoticeArgs struct {
+	NoticeID uuid.UUID `json:"noticeId"`
+}
+
+func (EmailNoticeArgs) Kind() string { return "sign_in_email_notice" }
+
+func (EmailNoticeArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{Queue: QueueSignIn} }
+
+// EmailNoticeWorker sends them.
+type EmailNoticeWorker struct {
+	river.WorkerDefaults[EmailNoticeArgs]
+	queries *dbgen.Queries
+	public  *urls.Public
+	sender  mail.Sender
+}
+
+func NewEmailNoticeWorker(pool *pgxpool.Pool, public *urls.Public, sender mail.Sender) *EmailNoticeWorker {
+	return &EmailNoticeWorker{queries: dbgen.New(pool), public: public, sender: sender}
+}
+
+// Work sends the notice, outside of a transaction, and removes the row once the mail server took it: a retry finds
+// it again until then.
+func (w *EmailNoticeWorker) Work(ctx context.Context, job *river.Job[EmailNoticeArgs]) error {
+	notice, err := w.queries.GetEmailNotice(ctx, job.Args.NoticeID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load notice: %w", err)
+	}
+	account, err := w.queries.GetMailAccount(ctx, notice.AccountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// Deleted meanwhile, and the notice with it.
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load account: %w", err)
+	}
+	built, ok := addressNoticeMail(locale.Resolve(account.Locale, ""), notice.Kind, account.Email, w.public)
+	if !ok {
+		return w.giveUp(ctx, job.Args.NoticeID, river.JobCancel(fmt.Errorf("unknown notice %q", notice.Kind)))
+	}
+	built.To = notice.Email
+	if err := deliverSignInMail(ctx, w.sender, built); err != nil {
+		var cancel *river.JobCancelError
+		if errors.As(err, &cancel) || job.Attempt >= job.MaxAttempts {
+			return w.giveUp(ctx, job.Args.NoticeID, err)
+		}
+		return err
+	}
+	if err := w.queries.DeleteEmailNotice(ctx, job.Args.NoticeID); err != nil {
+		return fmt.Errorf("remove notice: %w", err)
+	}
+	return nil
+}
+
+// giveUp removes a notice that will not go out, so that the old address stays no longer than its job, and returns why.
+func (w *EmailNoticeWorker) giveUp(ctx context.Context, noticeID uuid.UUID, reason error) error {
+	if err := w.queries.DeleteEmailNotice(ctx, noticeID); err != nil {
+		return errors.Join(reason, fmt.Errorf("remove notice: %w", err))
+	}
+	return reason
+}
+
+// addressNoticeMail returns the notice to an address that is no longer the account's.
+func addressNoticeMail(language, kind, current string, public *urls.Public) (mail.Message, bool) {
+	if kind != NoticeEmailChanged {
+		return mail.Message{}, false
+	}
+	letter := mail.Letter{
+		Language:   locale.English,
+		Subject:    "The email address of your account on Nacho changed",
+		Greeting:   "Hello,",
+		Paragraphs: []string{fmt.Sprintf("the email address of your account on Nacho was changed to %s. This address no longer signs in.", current)},
+		Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
+		Notes:      []string{"If that was not you, sign in with the new address if you can, and change your password; otherwise ask whoever runs this installation for help."},
+	}
+	if language == locale.German {
+		letter = mail.Letter{
+			Language:   locale.German,
+			Subject:    "Die E-Mail-Adresse deines Accounts bei Nacho wurde geändert",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{fmt.Sprintf("die E-Mail-Adresse deines Accounts bei Nacho wurde in %s geändert. Mit dieser Adresse meldest du dich nicht mehr an.", current)},
+			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
+			Notes:      []string{"Wenn du das nicht warst, melde dich mit der neuen Adresse an, wenn du kannst, und ändere dein Passwort; sonst bitte, wer diese Installation betreibt, um Hilfe."},
+		}
+	}
+	return letter.Message(""), true
+}
 
 // SignInNoticeArgs tells an account about its sign-in.
 type SignInNoticeArgs struct {
@@ -87,7 +182,11 @@ func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkAr
 			return fmt.Errorf("store link: %w", err)
 		}
 		language := locale.Resolve(link.AccountLocale, link.Locale)
-		built, ok := linkMail(language, link.Purpose, w.public.PasswordLink(token, link.Purpose == LinkResetPassword))
+		target := w.public.PasswordLink(token, link.Purpose == LinkResetPassword)
+		if link.Purpose == LinkChangeEmail {
+			target = w.public.ConfirmEmailLink(token)
+		}
+		built, ok := linkMail(language, link.Purpose, target)
 		if !ok {
 			return river.JobCancel(fmt.Errorf("link of purpose %q has no email", link.Purpose))
 		}
@@ -184,6 +283,28 @@ func linkMail(language, purpose, link string) (mail.Message, bool) {
 			Action:     &mail.Action{Label: "Set your password", URL: link},
 			Notes:      []string{fmt.Sprintf("The link is valid for %d minutes and once.", minutes)},
 		}
+	case purpose == LinkChangeEmail && german:
+		letter = mail.Letter{
+			Subject:    "Bestätige deine neue E-Mail-Adresse",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{"diese Adresse soll die neue E-Mail-Adresse eines Accounts bei Nacho werden. Wenn du das warst, bestätige sie."},
+			Action:     &mail.Action{Label: "Adresse bestätigen", URL: link},
+			Notes: []string{
+				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal. Bis dahin bleibt die bisherige Adresse.", minutes),
+				"Wenn du das nicht warst, kannst du diese E-Mail ignorieren.",
+			},
+		}
+	case purpose == LinkChangeEmail:
+		letter = mail.Letter{
+			Subject:    "Confirm your new email address",
+			Greeting:   "Hello,",
+			Paragraphs: []string{"this address is to become the new email address of an account on Nacho. If that was you, confirm it."},
+			Action:     &mail.Action{Label: "Confirm the address", URL: link},
+			Notes: []string{
+				fmt.Sprintf("The link is valid for %d minutes and once. Until then the previous address stays.", minutes),
+				"If that was not you, you can ignore this email.",
+			},
+		}
 	case purpose == LinkResetPassword && german:
 		letter = mail.Letter{
 			Subject:    "Neues Passwort für Nacho",
@@ -236,6 +357,22 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 			Paragraphs: []string{"somebody wanted to create an account on Nacho with this email address. There is one already. Sign in, or set a new password if you forgot yours."},
 			Action:     &mail.Action{Label: "Set a new password", URL: public.ForgotPassword()},
 			Notes:      []string{"If that was not you, you can ignore this email: nothing changes about your account."},
+		}
+	case notice == NoticeSecondFactorChanged && german:
+		letter = mail.Letter{
+			Subject:    "Die Zwei-Faktor-Anmeldung deines Accounts hat sich geändert",
+			Greeting:   "Hallo,",
+			Paragraphs: []string{"bei deinem Account bei Nacho wurden gerade die Einmalcodes eingerichtet oder entfernt, oder es gibt neue Wiederherstellungscodes."},
+			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
+			Notes:      []string{"Wenn du das nicht warst, lege sofort ein neues Passwort fest: auf der Anmeldeseite unter „Passwort vergessen?“."},
+		}
+	case notice == NoticeSecondFactorChanged:
+		letter = mail.Letter{
+			Subject:    "The two-factor sign-in of your account changed",
+			Greeting:   "Hello,",
+			Paragraphs: []string{"one-time codes were just set up or removed for your account on Nacho, or it got new recovery codes."},
+			Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
+			Notes:      []string{"If that was not you, set a new password right away: on the sign-in page under “Forgot your password?”."},
 		}
 	case notice == NoticePasswordChanged && german:
 		letter = mail.Letter{

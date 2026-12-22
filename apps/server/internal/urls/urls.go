@@ -83,7 +83,13 @@ const (
 	ForgotPasswordPath = "/forgot-password"
 	createPasswordPath = "/create-password"
 	resetPasswordPath  = "/reset-password"
+	confirmEmailPath   = "/confirm-email"
 )
+
+// ConfirmEmailLink is the address in an email that confirms a new address of an account.
+func (p *Public) ConfirmEmailLink(token string) string {
+	return p.Absolute(confirmEmailPath) + "#" + url.PathEscape(token)
+}
 
 // PasswordLink is the address in an email that leads to setting a password: the first one at registration or for an
 // account somebody else created (reset false), or a new one after it was forgotten (reset true).

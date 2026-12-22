@@ -417,12 +417,17 @@ func (m *Manager) startOwn(ctx context.Context, queries *dbgen.Queries, accountI
 // provider for each that has a sign-in there. The caller announces the returned sessions once tx is committed
 // (announceEnded).
 func (m *Manager) endAllTx(ctx context.Context, tx pgx.Tx, accountID uuid.UUID) ([]uuid.UUID, error) {
+	return m.endOthersTx(ctx, tx, accountID, uuid.Nil)
+}
+
+// endOthersTx ends every session of an account but keep in tx, as endAllTx does: a new password ends the others.
+func (m *Manager) endOthersTx(ctx context.Context, tx pgx.Tx, accountID, keep uuid.UUID) ([]uuid.UUID, error) {
 	queries := m.queries.WithTx(tx)
 	// First the lock, then the deletion in a statement of its own, as in End.
-	if _, err := queries.LockSessionsOfAccount(ctx, accountID); err != nil {
+	if _, err := queries.LockSessionsOfAccount(ctx, dbgen.LockSessionsOfAccountParams{AccountID: accountID, Keep: keep}); err != nil {
 		return nil, fmt.Errorf("lock sessions: %w", err)
 	}
-	ended, err := queries.DeleteSessionsOfAccountForEnd(ctx, accountID)
+	ended, err := queries.DeleteSessionsOfAccountForEnd(ctx, dbgen.DeleteSessionsOfAccountForEndParams{AccountID: accountID, Keep: keep})
 	if err != nil {
 		return nil, fmt.Errorf("delete sessions: %w", err)
 	}

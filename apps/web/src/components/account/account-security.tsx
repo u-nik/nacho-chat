@@ -2,14 +2,18 @@ import { ExternalLink } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button";
 import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
+import { SignInSecurity } from "./sign-in-security";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// Where Keycloak signs people in, it holds the email address, password and second factors, and a link leads to its
-// account pages from here.
+// Where Nacho signs people in itself, the address, the password and the one-time codes are set here. Where Keycloak
+// does, it holds them, and a link leads to its account pages.
 export function AccountSecurity() {
   const messages = useMessages();
   const account = useSignedInAccount();
   const texts = messages.profile.security;
+  if (publicConfig.builtInSignIn) {
+    return <SignInSecurity />;
+  }
   return (
     <div className="flex flex-col gap-4">
       <dl className="flex flex-col gap-1">

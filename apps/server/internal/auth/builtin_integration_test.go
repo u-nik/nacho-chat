@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
@@ -38,6 +39,7 @@ type builtInFixture struct {
 	outbox  *mailtest.Outbox
 	links   *auth.SignInMailWorker
 	notices *auth.SignInNoticeWorker
+	moved   *auth.EmailNoticeWorker
 }
 
 var testParams = auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32}
@@ -63,6 +65,7 @@ func newBuiltIn(t *testing.T, registration installation.Registration, captcha *a
 		outbox:  outbox,
 		links:   auth.NewSignInMailWorker(f.db.Pool, public, outbox),
 		notices: auth.NewSignInNoticeWorker(f.db.Pool, public, outbox),
+		moved:   auth.NewEmailNoticeWorker(f.db.Pool, public, outbox),
 	}
 }
 
@@ -70,8 +73,9 @@ func newBuiltIn(t *testing.T, registration installation.Registration, captcha *a
 func (f *builtInFixture) deliver(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
-	rows, err := f.db.Pool.Query(ctx, "delete from river.river_job where kind in ($1, $2) returning kind, args",
-		auth.SignInLinkArgs{}.Kind(), auth.SignInNoticeArgs{}.Kind())
+	rows, err := f.db.Pool.Query(ctx, `with taken as (delete from river.river_job where kind in ($1, $2, $3) returning id, kind, args)
+		select kind, args from taken order by id`,
+		auth.SignInLinkArgs{}.Kind(), auth.SignInNoticeArgs{}.Kind(), auth.EmailNoticeArgs{}.Kind())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,6 +100,14 @@ func (f *builtInFixture) deliver(t *testing.T) {
 			if err := f.links.Work(ctx, &river.Job[auth.SignInLinkArgs]{Args: args}); err != nil {
 				t.Fatalf("send link: %v", err)
 			}
+		case auth.EmailNoticeArgs{}.Kind():
+			var args auth.EmailNoticeArgs
+			if err := decodeArgs(j.args, &args); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.moved.Work(ctx, &river.Job[auth.EmailNoticeArgs]{JobRow: &rivertype.JobRow{Attempt: 1, MaxAttempts: 25}, Args: args}); err != nil {
+				t.Fatalf("send notice to the old address: %v", err)
+			}
 		default:
 			var args auth.SignInNoticeArgs
 			if err := decodeArgs(j.args, &args); err != nil {
@@ -108,7 +120,7 @@ func (f *builtInFixture) deliver(t *testing.T) {
 	}
 }
 
-var linkPattern = regexp.MustCompile(`https://chat\.example/(create|reset)-password#([A-Za-z0-9_-]+)`)
+var linkPattern = regexp.MustCompile(`https://chat\.example/(create-password|reset-password|confirm-email)#([A-Za-z0-9_-]+)`)
 
 // link returns the secret of the newest link in an email to address.
 func (f *builtInFixture) link(t *testing.T, address string) string {

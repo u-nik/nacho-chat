@@ -2221,6 +2221,12 @@ type AccountExport struct {
 	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
 	Sessions          []ExportedSession          `json:"sessions"`
 
+	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
+	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
+	// are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
+	// second factor: the file then names neither.
+	SignIn *ExportedSignIn `json:"signIn,omitempty"`
+
 	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
 	// they can be restored.
 	Spaces  []AccountExportSpace `json:"spaces"`
@@ -2291,6 +2297,20 @@ type AccountInvitation struct {
 type AccountInvitationList struct {
 	Items      []AccountInvitation `json:"items"`
 	NextCursor *string             `json:"nextCursor"`
+}
+
+// AccountSecurity defines model for AccountSecurity.
+type AccountSecurity struct {
+	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
+
+	// OneTimeCodes Missing without one-time codes.
+	OneTimeCodes *OneTimeCodesState `json:"oneTimeCodes"`
+
+	// Password Missing for an account without a password, one that only a provider signs in.
+	Password *PasswordState `json:"password"`
+
+	// Providers The identity providers linked to the account (phase 4 of the built-in sign-in).
+	Providers []LinkedProvider `json:"providers"`
 }
 
 // AccountUpdate defines model for AccountUpdate.
@@ -3307,6 +3327,17 @@ type DirectConversationOpen struct {
 // the data it belongs to and returns it as `If-Match`.
 type ETag = string
 
+// EmailChangeRequest defines model for EmailChangeRequest.
+type EmailChangeRequest struct {
+	Email    string  `json:"email"`
+	Password *string `json:"password,omitempty"`
+}
+
+// EmailConfirmation defines model for EmailConfirmation.
+type EmailConfirmation struct {
+	Token string `json:"token"`
+}
+
 // EmojiSkinTone The preferred skin tone for emoji that come in several: `none` is the neutral one an emoji has on its
 // own, the others are the five tones of Unicode from the lightest to the darkest.
 type EmojiSkinTone string
@@ -3851,6 +3882,28 @@ type ExportedSession struct {
 	IdentityProvider string `json:"identityProvider"`
 }
 
+// ExportedSignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
+// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
+// are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
+// second factor: the file then names neither.
+type ExportedSignIn struct {
+	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
+
+	// OneTimeCodesSince Missing without one-time codes.
+	OneTimeCodesSince *time.Time `json:"oneTimeCodesSince"`
+
+	// PasswordChangedAt Missing without a password of Nacho's own.
+	PasswordChangedAt *time.Time               `json:"passwordChangedAt"`
+	Providers         []ExportedSignInProvider `json:"providers"`
+	RecoveryCodesLeft int                      `json:"recoveryCodesLeft"`
+}
+
+// ExportedSignInProvider An identity provider linked to the account, and since when.
+type ExportedSignInProvider struct {
+	Provider string    `json:"provider"`
+	Since    time.Time `json:"since"`
+}
+
 // ExportedSpace defines model for ExportedSpace.
 type ExportedSpace struct {
 	CreatedAt time.Time  `json:"createdAt"`
@@ -4369,6 +4422,12 @@ type LinkPreviewImage struct {
 	// Url Address of the picture (`getLinkPreviewImage`), relative to the application.
 	Url   string `json:"url"`
 	Width int    `json:"width"`
+}
+
+// LinkedProvider defines model for LinkedProvider.
+type LinkedProvider struct {
+	Provider string    `json:"provider"`
+	Since    time.Time `json:"since"`
 }
 
 // Locale Language of the interface and the emails; `auto` follows the browser.
@@ -4890,11 +4949,47 @@ type NotificationRefList struct {
 	NextCursor *string           `json:"nextCursor"`
 }
 
+// OneTimeCodeSetup defines model for OneTimeCodeSetup.
+type OneTimeCodeSetup struct {
+	// Secret The secret in base32, for typing into the app.
+	Secret string `json:"secret"`
+
+	// SetupToken The sealed proposal, for `putOneTimeCodes`.
+	SetupToken string `json:"setupToken"`
+
+	// Uri The `otpauth:` address of the secret, for the QR code.
+	Uri string `json:"uri"`
+}
+
+// OneTimeCodesEnable defines model for OneTimeCodesEnable.
+type OneTimeCodesEnable struct {
+	Code       string  `json:"code"`
+	Password   *string `json:"password,omitempty"`
+	SetupToken string  `json:"setupToken"`
+}
+
+// OneTimeCodesState defines model for OneTimeCodesState.
+type OneTimeCodesState struct {
+	RecoveryCodesLeft int       `json:"recoveryCodesLeft"`
+	Since             time.Time `json:"since"`
+}
+
 // OwnedSpace defines model for OwnedSpace.
 type OwnedSpace struct {
 	Id   openapi_types.UUID `json:"id"`
 	Name string             `json:"name"`
 	Slug string             `json:"slug"`
+}
+
+// PasswordChange defines model for PasswordChange.
+type PasswordChange struct {
+	CurrentPassword *string `json:"currentPassword,omitempty"`
+	NewPassword     string  `json:"newPassword"`
+}
+
+// PasswordConfirmation defines model for PasswordConfirmation.
+type PasswordConfirmation struct {
+	Password *string `json:"password,omitempty"`
 }
 
 // PasswordRequest defines model for PasswordRequest.
@@ -4918,6 +5013,11 @@ type PasswordSet struct {
 	// SignedIn The link signed in and set the session cookie (registering, a password for an account somebody else
 	// created). After a reset it is false: every session ended, and the person signs in anew.
 	SignedIn bool `json:"signedIn"`
+}
+
+// PasswordState defines model for PasswordState.
+type PasswordState struct {
+	ChangedAt time.Time `json:"changedAt"`
 }
 
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
@@ -5073,6 +5173,11 @@ type ReadStateEventType string
 type ReadStateUpdate struct {
 	// LastReadSeq At most `lastSeq` of the conversation.
 	LastReadSeq int64 `json:"lastReadSeq"`
+}
+
+// RecoveryCodes defines model for RecoveryCodes.
+type RecoveryCodes struct {
+	RecoveryCodes []string `json:"recoveryCodes"`
 }
 
 // RegistrationRequest defines model for RegistrationRequest.
@@ -7320,6 +7425,21 @@ type PutClientSettingJSONRequestBody = ClientSettingUpdate
 // PutAccountDeletionJSONRequestBody defines body for PutAccountDeletion for application/json ContentType.
 type PutAccountDeletionJSONRequestBody = AccountDeletionRequest
 
+// CreateEmailChangeJSONRequestBody defines body for CreateEmailChange for application/json ContentType.
+type CreateEmailChangeJSONRequestBody = EmailChangeRequest
+
+// DeleteOneTimeCodesJSONRequestBody defines body for DeleteOneTimeCodes for application/json ContentType.
+type DeleteOneTimeCodesJSONRequestBody = PasswordConfirmation
+
+// PutOneTimeCodesJSONRequestBody defines body for PutOneTimeCodes for application/json ContentType.
+type PutOneTimeCodesJSONRequestBody = OneTimeCodesEnable
+
+// PutAccountPasswordJSONRequestBody defines body for PutAccountPassword for application/json ContentType.
+type PutAccountPasswordJSONRequestBody = PasswordChange
+
+// CreateRecoveryCodesJSONRequestBody defines body for CreateRecoveryCodes for application/json ContentType.
+type CreateRecoveryCodesJSONRequestBody = PasswordConfirmation
+
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
 
@@ -7439,6 +7559,9 @@ type CreateWorkflowJSONRequestBody = WorkflowCreate
 
 // UpdateWorkflowJSONRequestBody defines body for UpdateWorkflow for application/json ContentType.
 type UpdateWorkflowJSONRequestBody = WorkflowUpdate
+
+// CreateEmailConfirmationJSONRequestBody defines body for CreateEmailConfirmation for application/json ContentType.
+type CreateEmailConfirmationJSONRequestBody = EmailConfirmation
 
 // CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
 type CreatePasswordResetJSONRequestBody = PasswordResetRequest
@@ -8082,6 +8205,9 @@ type ServerInterface interface {
 	// PutAccountDeletion Delete the account
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(w http.ResponseWriter, r *http.Request)
+	// CreateEmailChange Ask for a new address
+	// (POST /api/v1/account/email-changes)
+	CreateEmailChange(w http.ResponseWriter, r *http.Request)
 	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(w http.ResponseWriter, r *http.Request)
@@ -8094,6 +8220,24 @@ type ServerInterface interface {
 	// GetAccountInvitationIcon The icon of the inviting Space as a picture, for an invitation to the account's address
 	// (GET /api/v1/account/invitations/{invitationId}/icon)
 	GetAccountInvitationIcon(w http.ResponseWriter, r *http.Request, invitationId InvitationId, params GetAccountInvitationIconParams)
+	// CreateOneTimeCodeSetup Propose a secret for one-time codes
+	// (POST /api/v1/account/one-time-code-setups)
+	CreateOneTimeCodeSetup(w http.ResponseWriter, r *http.Request)
+	// DeleteOneTimeCodes Remove one-time codes
+	// (DELETE /api/v1/account/one-time-codes)
+	DeleteOneTimeCodes(w http.ResponseWriter, r *http.Request)
+	// PutOneTimeCodes Set up one-time codes
+	// (PUT /api/v1/account/one-time-codes)
+	PutOneTimeCodes(w http.ResponseWriter, r *http.Request)
+	// PutAccountPassword Change the password
+	// (PUT /api/v1/account/password)
+	PutAccountPassword(w http.ResponseWriter, r *http.Request)
+	// CreateRecoveryCodes New recovery codes
+	// (POST /api/v1/account/recovery-codes)
+	CreateRecoveryCodes(w http.ResponseWriter, r *http.Request)
+	// GetAccountSecurity The sign-in of the account
+	// (GET /api/v1/account/security)
+	GetAccountSecurity(w http.ResponseWriter, r *http.Request)
 	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(w http.ResponseWriter, r *http.Request)
@@ -8607,6 +8751,9 @@ type ServerInterface interface {
 	// GetCaptchaChallenge A challenge of the captcha
 	// (GET /auth/captcha)
 	GetCaptchaChallenge(w http.ResponseWriter, r *http.Request)
+	// CreateEmailConfirmation Confirm a new address through a link
+	// (POST /auth/email-confirmations)
+	CreateEmailConfirmation(w http.ResponseWriter, r *http.Request)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(w http.ResponseWriter, r *http.Request)
@@ -8853,6 +9000,20 @@ func (siw *ServerInterfaceWrapper) PutAccountDeletion(w http.ResponseWriter, r *
 	handler.ServeHTTP(w, r)
 }
 
+// CreateEmailChange operation middleware
+func (siw *ServerInterfaceWrapper) CreateEmailChange(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEmailChange(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetAccountExport operation middleware
 func (siw *ServerInterfaceWrapper) GetAccountExport(w http.ResponseWriter, r *http.Request) {
 
@@ -8972,6 +9133,90 @@ func (siw *ServerInterfaceWrapper) GetAccountInvitationIcon(w http.ResponseWrite
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetAccountInvitationIcon(w, r, invitationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateOneTimeCodeSetup operation middleware
+func (siw *ServerInterfaceWrapper) CreateOneTimeCodeSetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateOneTimeCodeSetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteOneTimeCodes operation middleware
+func (siw *ServerInterfaceWrapper) DeleteOneTimeCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteOneTimeCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutOneTimeCodes operation middleware
+func (siw *ServerInterfaceWrapper) PutOneTimeCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutOneTimeCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutAccountPassword operation middleware
+func (siw *ServerInterfaceWrapper) PutAccountPassword(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutAccountPassword(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateRecoveryCodes operation middleware
+func (siw *ServerInterfaceWrapper) CreateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateRecoveryCodes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetAccountSecurity operation middleware
+func (siw *ServerInterfaceWrapper) GetAccountSecurity(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetAccountSecurity(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16110,6 +16355,20 @@ func (siw *ServerInterfaceWrapper) GetCaptchaChallenge(w http.ResponseWriter, r 
 	handler.ServeHTTP(w, r)
 }
 
+// CreateEmailConfirmation operation middleware
+func (siw *ServerInterfaceWrapper) CreateEmailConfirmation(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateEmailConfirmation(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreatePasswordReset operation middleware
 func (siw *ServerInterfaceWrapper) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
 
@@ -16349,8 +16608,16 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-in-codes", wrapper.CreateSignInCode)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/password-resets", wrapper.CreatePasswordReset)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/passwords", wrapper.CreatePassword)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/email-confirmations", wrapper.CreateEmailConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/security", wrapper.GetAccountSecurity)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/password", wrapper.PutAccountPassword)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/email-changes", wrapper.CreateEmailChange)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/one-time-code-setups", wrapper.CreateOneTimeCodeSetup)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.DeleteOneTimeCodes)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.PutOneTimeCodes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/recovery-codes", wrapper.CreateRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/export", wrapper.GetAccountExport)
@@ -16966,6 +17233,39 @@ func (response PutAccountDeletiondefaultJSONResponse) VisitPutAccountDeletionRes
 	return err
 }
 
+type CreateEmailChangeRequestObject struct {
+	Body *CreateEmailChangeJSONRequestBody
+}
+
+type CreateEmailChangeResponseObject interface {
+	VisitCreateEmailChangeResponse(w http.ResponseWriter) error
+}
+
+type CreateEmailChange202Response struct {
+}
+
+func (response CreateEmailChange202Response) VisitCreateEmailChangeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(202)
+	return nil
+}
+
+type CreateEmailChangedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEmailChangedefaultJSONResponse) VisitCreateEmailChangeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetAccountExportRequestObject struct {
 }
 
@@ -17165,6 +17465,226 @@ type GetAccountInvitationIcondefaultJSONResponse struct {
 }
 
 func (response GetAccountInvitationIcondefaultJSONResponse) VisitGetAccountInvitationIconResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOneTimeCodeSetupRequestObject struct {
+}
+
+type CreateOneTimeCodeSetupResponseObject interface {
+	VisitCreateOneTimeCodeSetupResponse(w http.ResponseWriter) error
+}
+
+type CreateOneTimeCodeSetup200JSONResponse OneTimeCodeSetup
+
+func (response CreateOneTimeCodeSetup200JSONResponse) VisitCreateOneTimeCodeSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateOneTimeCodeSetupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateOneTimeCodeSetupdefaultJSONResponse) VisitCreateOneTimeCodeSetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteOneTimeCodesRequestObject struct {
+	Body *DeleteOneTimeCodesJSONRequestBody
+}
+
+type DeleteOneTimeCodesResponseObject interface {
+	VisitDeleteOneTimeCodesResponse(w http.ResponseWriter) error
+}
+
+type DeleteOneTimeCodes204Response struct {
+}
+
+func (response DeleteOneTimeCodes204Response) VisitDeleteOneTimeCodesResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteOneTimeCodesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteOneTimeCodesdefaultJSONResponse) VisitDeleteOneTimeCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOneTimeCodesRequestObject struct {
+	Body *PutOneTimeCodesJSONRequestBody
+}
+
+type PutOneTimeCodesResponseObject interface {
+	VisitPutOneTimeCodesResponse(w http.ResponseWriter) error
+}
+
+type PutOneTimeCodes200JSONResponse RecoveryCodes
+
+func (response PutOneTimeCodes200JSONResponse) VisitPutOneTimeCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutOneTimeCodesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutOneTimeCodesdefaultJSONResponse) VisitPutOneTimeCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutAccountPasswordRequestObject struct {
+	Body *PutAccountPasswordJSONRequestBody
+}
+
+type PutAccountPasswordResponseObject interface {
+	VisitPutAccountPasswordResponse(w http.ResponseWriter) error
+}
+
+type PutAccountPassword204Response struct {
+}
+
+func (response PutAccountPassword204Response) VisitPutAccountPasswordResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type PutAccountPassworddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutAccountPassworddefaultJSONResponse) VisitPutAccountPasswordResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodesRequestObject struct {
+	Body *CreateRecoveryCodesJSONRequestBody
+}
+
+type CreateRecoveryCodesResponseObject interface {
+	VisitCreateRecoveryCodesResponse(w http.ResponseWriter) error
+}
+
+type CreateRecoveryCodes200JSONResponse RecoveryCodes
+
+func (response CreateRecoveryCodes200JSONResponse) VisitCreateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateRecoveryCodesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateRecoveryCodesdefaultJSONResponse) VisitCreateRecoveryCodesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountSecurityRequestObject struct {
+}
+
+type GetAccountSecurityResponseObject interface {
+	VisitGetAccountSecurityResponse(w http.ResponseWriter) error
+}
+
+type GetAccountSecurity200JSONResponse AccountSecurity
+
+func (response GetAccountSecurity200JSONResponse) VisitGetAccountSecurityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetAccountSecuritydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetAccountSecuritydefaultJSONResponse) VisitGetAccountSecurityResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24864,6 +25384,39 @@ func (response GetCaptchaChallengedefaultJSONResponse) VisitGetCaptchaChallengeR
 	return err
 }
 
+type CreateEmailConfirmationRequestObject struct {
+	Body *CreateEmailConfirmationJSONRequestBody
+}
+
+type CreateEmailConfirmationResponseObject interface {
+	VisitCreateEmailConfirmationResponse(w http.ResponseWriter) error
+}
+
+type CreateEmailConfirmation204Response struct {
+}
+
+func (response CreateEmailConfirmation204Response) VisitCreateEmailConfirmationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateEmailConfirmationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateEmailConfirmationdefaultJSONResponse) VisitCreateEmailConfirmationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePasswordResetRequestObject struct {
 	Body *CreatePasswordResetJSONRequestBody
 }
@@ -25078,6 +25631,9 @@ type StrictServerInterface interface {
 	// PutAccountDeletion Delete the account
 	// (PUT /api/v1/account/deletion)
 	PutAccountDeletion(ctx context.Context, request PutAccountDeletionRequestObject) (PutAccountDeletionResponseObject, error)
+	// CreateEmailChange Ask for a new address
+	// (POST /api/v1/account/email-changes)
+	CreateEmailChange(ctx context.Context, request CreateEmailChangeRequestObject) (CreateEmailChangeResponseObject, error)
 	// GetAccountExport Export of what is stored about the account
 	// (GET /api/v1/account/export)
 	GetAccountExport(ctx context.Context, request GetAccountExportRequestObject) (GetAccountExportResponseObject, error)
@@ -25090,6 +25646,24 @@ type StrictServerInterface interface {
 	// GetAccountInvitationIcon The icon of the inviting Space as a picture, for an invitation to the account's address
 	// (GET /api/v1/account/invitations/{invitationId}/icon)
 	GetAccountInvitationIcon(ctx context.Context, request GetAccountInvitationIconRequestObject) (GetAccountInvitationIconResponseObject, error)
+	// CreateOneTimeCodeSetup Propose a secret for one-time codes
+	// (POST /api/v1/account/one-time-code-setups)
+	CreateOneTimeCodeSetup(ctx context.Context, request CreateOneTimeCodeSetupRequestObject) (CreateOneTimeCodeSetupResponseObject, error)
+	// DeleteOneTimeCodes Remove one-time codes
+	// (DELETE /api/v1/account/one-time-codes)
+	DeleteOneTimeCodes(ctx context.Context, request DeleteOneTimeCodesRequestObject) (DeleteOneTimeCodesResponseObject, error)
+	// PutOneTimeCodes Set up one-time codes
+	// (PUT /api/v1/account/one-time-codes)
+	PutOneTimeCodes(ctx context.Context, request PutOneTimeCodesRequestObject) (PutOneTimeCodesResponseObject, error)
+	// PutAccountPassword Change the password
+	// (PUT /api/v1/account/password)
+	PutAccountPassword(ctx context.Context, request PutAccountPasswordRequestObject) (PutAccountPasswordResponseObject, error)
+	// CreateRecoveryCodes New recovery codes
+	// (POST /api/v1/account/recovery-codes)
+	CreateRecoveryCodes(ctx context.Context, request CreateRecoveryCodesRequestObject) (CreateRecoveryCodesResponseObject, error)
+	// GetAccountSecurity The sign-in of the account
+	// (GET /api/v1/account/security)
+	GetAccountSecurity(ctx context.Context, request GetAccountSecurityRequestObject) (GetAccountSecurityResponseObject, error)
 	// GetUnread Unread per Space
 	// (GET /api/v1/account/unread)
 	GetUnread(ctx context.Context, request GetUnreadRequestObject) (GetUnreadResponseObject, error)
@@ -25603,6 +26177,9 @@ type StrictServerInterface interface {
 	// GetCaptchaChallenge A challenge of the captcha
 	// (GET /auth/captcha)
 	GetCaptchaChallenge(ctx context.Context, request GetCaptchaChallengeRequestObject) (GetCaptchaChallengeResponseObject, error)
+	// CreateEmailConfirmation Confirm a new address through a link
+	// (POST /auth/email-confirmations)
+	CreateEmailConfirmation(ctx context.Context, request CreateEmailConfirmationRequestObject) (CreateEmailConfirmationResponseObject, error)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
@@ -25910,6 +26487,37 @@ func (sh *strictHandler) PutAccountDeletion(w http.ResponseWriter, r *http.Reque
 	}
 }
 
+// CreateEmailChange operation middleware
+func (sh *strictHandler) CreateEmailChange(w http.ResponseWriter, r *http.Request) {
+	var request CreateEmailChangeRequestObject
+
+	var body CreateEmailChangeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEmailChange(ctx, request.(CreateEmailChangeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEmailChange")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEmailChangeResponseObject); ok {
+		if err := validResponse.VisitCreateEmailChangeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // GetAccountExport operation middleware
 func (sh *strictHandler) GetAccountExport(w http.ResponseWriter, r *http.Request) {
 	var request GetAccountExportRequestObject
@@ -26006,6 +26614,178 @@ func (sh *strictHandler) GetAccountInvitationIcon(w http.ResponseWriter, r *http
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetAccountInvitationIconResponseObject); ok {
 		if err := validResponse.VisitGetAccountInvitationIconResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateOneTimeCodeSetup operation middleware
+func (sh *strictHandler) CreateOneTimeCodeSetup(w http.ResponseWriter, r *http.Request) {
+	var request CreateOneTimeCodeSetupRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateOneTimeCodeSetup(ctx, request.(CreateOneTimeCodeSetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateOneTimeCodeSetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateOneTimeCodeSetupResponseObject); ok {
+		if err := validResponse.VisitCreateOneTimeCodeSetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteOneTimeCodes operation middleware
+func (sh *strictHandler) DeleteOneTimeCodes(w http.ResponseWriter, r *http.Request) {
+	var request DeleteOneTimeCodesRequestObject
+
+	var body DeleteOneTimeCodesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteOneTimeCodes(ctx, request.(DeleteOneTimeCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteOneTimeCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteOneTimeCodesResponseObject); ok {
+		if err := validResponse.VisitDeleteOneTimeCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutOneTimeCodes operation middleware
+func (sh *strictHandler) PutOneTimeCodes(w http.ResponseWriter, r *http.Request) {
+	var request PutOneTimeCodesRequestObject
+
+	var body PutOneTimeCodesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutOneTimeCodes(ctx, request.(PutOneTimeCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutOneTimeCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutOneTimeCodesResponseObject); ok {
+		if err := validResponse.VisitPutOneTimeCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutAccountPassword operation middleware
+func (sh *strictHandler) PutAccountPassword(w http.ResponseWriter, r *http.Request) {
+	var request PutAccountPasswordRequestObject
+
+	var body PutAccountPasswordJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutAccountPassword(ctx, request.(PutAccountPasswordRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutAccountPassword")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutAccountPasswordResponseObject); ok {
+		if err := validResponse.VisitPutAccountPasswordResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateRecoveryCodes operation middleware
+func (sh *strictHandler) CreateRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	var request CreateRecoveryCodesRequestObject
+
+	var body CreateRecoveryCodesJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateRecoveryCodes(ctx, request.(CreateRecoveryCodesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateRecoveryCodes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateRecoveryCodesResponseObject); ok {
+		if err := validResponse.VisitCreateRecoveryCodesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetAccountSecurity operation middleware
+func (sh *strictHandler) GetAccountSecurity(w http.ResponseWriter, r *http.Request) {
+	var request GetAccountSecurityRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetAccountSecurity(ctx, request.(GetAccountSecurityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetAccountSecurity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetAccountSecurityResponseObject); ok {
+		if err := validResponse.VisitGetAccountSecurityResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -30934,6 +31714,37 @@ func (sh *strictHandler) GetCaptchaChallenge(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetCaptchaChallengeResponseObject); ok {
 		if err := validResponse.VisitGetCaptchaChallengeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateEmailConfirmation operation middleware
+func (sh *strictHandler) CreateEmailConfirmation(w http.ResponseWriter, r *http.Request) {
+	var request CreateEmailConfirmationRequestObject
+
+	var body CreateEmailConfirmationJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateEmailConfirmation(ctx, request.(CreateEmailConfirmationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateEmailConfirmation")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateEmailConfirmationResponseObject); ok {
+		if err := validResponse.VisitCreateEmailConfirmationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

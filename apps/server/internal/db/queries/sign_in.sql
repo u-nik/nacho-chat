@@ -211,3 +211,105 @@ select id, email, locale
 from accounts
 where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
   and deleted_at is null;
+
+-- name: GetAccountSecurity :one
+-- What the settings show of the sign-in of an account: no secret, only whether and since when.
+select a.email_confirmed_at,
+       c.changed_at                                                                       as password_changed_at,
+       t.created_at                                                                       as one_time_codes_since,
+       (select count(*) from account_recovery_codes r where r.account_id = a.id and r.used_at is null)::integer as recovery_codes_left
+from accounts a
+left join account_credentials c on c.account_id = a.id
+left join account_totp t on t.account_id = a.id
+where a.id = @id
+  and a.deleted_at is null;
+
+-- name: ListAccountIdentities :many
+select provider, subject, created_at
+from account_identities
+where account_id = @account_id
+order by provider;
+
+-- name: GetSessionStart :one
+-- When the sign-in of a session began; its copy for the desktop app keeps the start of the session it copies.
+select created_at
+from sessions
+where id = @id
+  and expires_at > now();
+
+-- name: GetAccountEmail :one
+select email
+from accounts
+where id = @id
+  and deleted_at is null;
+
+-- name: ChangeAccountEmail :one
+-- The address a link confirmed becomes the account's, unless another account carries it meanwhile; the old one comes
+-- back for the notice.
+update accounts a
+set email              = @email,
+    email_confirmed_at = now(),
+    version            = a.version + 1,
+    updated_at         = now()
+from (select email as previous from accounts where id = @id) old
+where a.id = @id
+  and a.deleted_at is null
+  and not exists (select 1
+                  from accounts other
+                  where lower(other.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+                    and other.deleted_at is null
+                    and other.id <> a.id)
+returning old.previous;
+
+-- name: LockAccountLinks :exec
+-- Before what takes, removes or replaces the links of an account in its transaction: they wait for each other here
+-- instead of each holding a link the other removes (a reset and the confirmation of a new address at once).
+select id
+from accounts
+where id = @account_id
+for no key update;
+
+-- name: DeleteAccountLinks :exec
+-- The links an account still has, sent to an address that may no longer be its own.
+delete from email_links
+where account_id = @account_id;
+
+-- name: QueueEmailNotice :exec
+insert into email_notices (id, account_id, email, kind)
+values (@id, @account_id, @email, @kind);
+
+-- name: GetEmailNotice :one
+select account_id, email, kind
+from email_notices
+where id = @id;
+
+-- name: DeleteStaleEmailNotices :exec
+-- Notices whose job is gone without removing them, at the latest once River has stopped trying (specification 5.3).
+delete from email_notices
+where created_at < now() - interval '30 days';
+
+-- name: DeleteEmailNotice :exec
+delete from email_notices
+where id = @id;
+
+-- name: EnableOneTimeCodes :exec
+-- One-time codes set up anew replace the ones before, and the step a code was taken at goes with them.
+insert into account_totp (account_id, secret, last_step)
+values (@account_id, @secret, @last_step)
+on conflict (account_id) do update
+    set secret     = excluded.secret,
+        last_step  = excluded.last_step,
+        created_at = now();
+
+-- name: DeleteOneTimeCodes :execrows
+delete from account_totp
+where account_id = @account_id;
+
+-- name: DeleteRecoveryCodes :exec
+delete from account_recovery_codes
+where account_id = @account_id;
+
+-- name: AddRecoveryCode :exec
+insert into account_recovery_codes (account_id, code_hash)
+values (@account_id, @code_hash);
+

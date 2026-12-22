@@ -18,54 +18,55 @@ import (
 type Code string
 
 const (
-	CodeActionClosed         Code = "action_closed"
-	CodeCallEnded            Code = "call_ended"
-	CodeCallFull             Code = "call_full"
-	CodeCallsOff             Code = "calls_off"
-	CodeCaptchaFailed        Code = "captcha_failed"
-	CodeChannelHasGuests     Code = "channel_has_guests"
-	CodeChannelHasMembers    Code = "channel_has_members"
-	CodeChallengeFailed      Code = "challenge_failed"
-	CodeChannelNameTaken     Code = "channel_name_taken"
-	CodeChannelShared        Code = "channel_shared"
-	CodeCommandFailed        Code = "command_failed"
-	CodeCommandNameTaken     Code = "command_name_taken"
-	CodeConversationArchived Code = "conversation_archived"
-	CodeDefaultChannel       Code = "default_channel"
-	CodeEmojiNameTaken       Code = "emoji_name_taken"
-	CodeFileNotReleased      Code = "file_not_released"
-	CodeForbidden            Code = "forbidden"
-	CodeGroupHandleTaken     Code = "group_handle_taken"
-	CodeInsufficientScope    Code = "insufficient_scope"
-	CodeIntegrationsOff      Code = "integrations_off"
-	CodeInternal             Code = "internal"
-	CodeInvalidCredentials   Code = "invalid_credentials"
-	CodeInvalidRequest       Code = "invalid_request"
-	CodeInvitationGone       Code = "invitation_gone"
-	CodeInvitationNotForYou  Code = "invitation_not_for_you"
-	CodeLastOwner            Code = "last_owner"
-	CodeLimitReached         Code = "limit_reached"
-	CodeLinkInvalid          Code = "link_invalid"
-	CodeMainChannel          Code = "main_channel"
-	CodeMemberDeactivated    Code = "member_deactivated"
-	CodeMemberOfOtherSpace   Code = "member_of_other_space"
-	CodeMessageWouldBeEmpty  Code = "message_would_be_empty"
-	CodeNameRequired         Code = "name_required"
-	CodeNotFound             Code = "not_found"
-	CodeOriginRejected       Code = "origin_rejected"
-	CodePreconditionFailed   Code = "precondition_failed"
-	CodePreconditionRequired Code = "precondition_required"
-	CodeRateLimited          Code = "rate_limited"
-	CodeSignInExpired        Code = "sign_in_expired"
-	CodeSlugTaken            Code = "slug_taken"
-	CodeUnauthenticated      Code = "unauthenticated"
-	CodeUnknownCommand       Code = "unknown_command"
-	CodeUploadIncomplete     Code = "upload_incomplete"
-	CodeWebhookRevoked       Code = "webhook_revoked"
-	CodeWorkflowBotGone      Code = "workflow_bot_gone"
-	CodeWorkflowDraft        Code = "workflow_draft"
-	CodeWorkflowFailing      Code = "workflow_failing"
-	CodeWorkflowNoAccess     Code = "workflow_no_access"
+	CodeActionClosed             Code = "action_closed"
+	CodeCallEnded                Code = "call_ended"
+	CodeCallFull                 Code = "call_full"
+	CodeCallsOff                 Code = "calls_off"
+	CodeCaptchaFailed            Code = "captcha_failed"
+	CodeChannelHasGuests         Code = "channel_has_guests"
+	CodeChannelHasMembers        Code = "channel_has_members"
+	CodeChallengeFailed          Code = "challenge_failed"
+	CodeChannelNameTaken         Code = "channel_name_taken"
+	CodeChannelShared            Code = "channel_shared"
+	CodeCommandFailed            Code = "command_failed"
+	CodeCommandNameTaken         Code = "command_name_taken"
+	CodeConversationArchived     Code = "conversation_archived"
+	CodeDefaultChannel           Code = "default_channel"
+	CodeEmojiNameTaken           Code = "emoji_name_taken"
+	CodeFileNotReleased          Code = "file_not_released"
+	CodeForbidden                Code = "forbidden"
+	CodeGroupHandleTaken         Code = "group_handle_taken"
+	CodeInsufficientScope        Code = "insufficient_scope"
+	CodeIntegrationsOff          Code = "integrations_off"
+	CodeInternal                 Code = "internal"
+	CodeInvalidCredentials       Code = "invalid_credentials"
+	CodeInvalidRequest           Code = "invalid_request"
+	CodeInvitationGone           Code = "invitation_gone"
+	CodeInvitationNotForYou      Code = "invitation_not_for_you"
+	CodeLastOwner                Code = "last_owner"
+	CodeLimitReached             Code = "limit_reached"
+	CodeLinkInvalid              Code = "link_invalid"
+	CodeMainChannel              Code = "main_channel"
+	CodeMemberDeactivated        Code = "member_deactivated"
+	CodeMemberOfOtherSpace       Code = "member_of_other_space"
+	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
+	CodeNameRequired             Code = "name_required"
+	CodeNotFound                 Code = "not_found"
+	CodeOriginRejected           Code = "origin_rejected"
+	CodePreconditionFailed       Code = "precondition_failed"
+	CodePreconditionRequired     Code = "precondition_required"
+	CodeRateLimited              Code = "rate_limited"
+	CodeReauthenticationRequired Code = "reauthentication_required"
+	CodeSignInExpired            Code = "sign_in_expired"
+	CodeSlugTaken                Code = "slug_taken"
+	CodeUnauthenticated          Code = "unauthenticated"
+	CodeUnknownCommand           Code = "unknown_command"
+	CodeUploadIncomplete         Code = "upload_incomplete"
+	CodeWebhookRevoked           Code = "webhook_revoked"
+	CodeWorkflowBotGone          Code = "workflow_bot_gone"
+	CodeWorkflowDraft            Code = "workflow_draft"
+	CodeWorkflowFailing          Code = "workflow_failing"
+	CodeWorkflowNoAccess         Code = "workflow_no_access"
 )
 
 // Codes lists every code the backend can answer with.
@@ -74,7 +75,7 @@ var Codes = []Code{
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
@@ -109,6 +110,12 @@ func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
 // password, a locked account and a wrong code alike.
 func InvalidCredentials() *Error {
 	return &Error{Status: http.StatusUnauthorized, Code: CodeInvalidCredentials, Message: "address, password or code wrong"}
+}
+
+// ReauthenticationRequired answers a change of credentials of an account without a password whose sign-in is not
+// fresh: the person signs in again first.
+func ReauthenticationRequired() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeReauthenticationRequired, Message: "sign in again to change this"}
 }
 
 // SignInExpired answers the second step of a sign-in whose first step is over: the sign-in starts again.

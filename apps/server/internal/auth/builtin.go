@@ -494,6 +494,11 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	var ended []uuid.UUID
 	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		if link.AccountID != nil {
+			if err := queries.LockAccountLinks(ctx, *link.AccountID); err != nil {
+				return fmt.Errorf("lock links: %w", err)
+			}
+		}
 		taken, err := queries.TakeEmailLink(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// Used or run out between the look and now.
@@ -531,6 +536,10 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 			return nil
 		}
 		result.Reset = true
+		// A link the account asked for before, such as one to a new address, does not outlive the reset.
+		if err := queries.DeleteAccountLinks(ctx, &accountID); err != nil {
+			return fmt.Errorf("remove links: %w", err)
+		}
 		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {
 			return err
 		}

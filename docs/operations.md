@@ -344,6 +344,25 @@ nobody reach the internal port of `api`. The emails of the sign-in (the link to 
 the notices) go through the SMTP server in `smtp` like every other email, from `worker`; without it nobody can
 register. `signInRateLimit` limits the routes of the sign-in per IP address, as it limited Keycloak's pages.
 
+People change their password, address and one-time codes in the settings of their account. Whoever runs the
+installation does three things from the command line, in a pod of `api` with its configuration, until platform
+administration has pages for them (the Deployment carries the name of the release, here `nacho`). Each names the
+account by its address and answers with the account's ID:
+
+```sh
+# An account for somebody, where nobody registers (registration.mode: off): a link to set the password goes to the
+# address and holds for 30 minutes. After that, the person asks for a new one with "Forgot your password?".
+kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.com
+# Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
+# address gets a notice. Make sure first that it is really them asking.
+kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
+# A device was lost or stolen: every session of the account ends, the desktop app's too.
+kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
+```
+
+The commands exit with 1 when no account carries the address (or, for `create`, when one does already) and with 2 for
+a command they do not know. Where Keycloak signs people in, they refuse: accounts are managed there.
+
 ## An existing Keycloak
 
 Instead of the bundled Keycloak, the chart can use one that is already running (specification 5.3): from version 26.8.2

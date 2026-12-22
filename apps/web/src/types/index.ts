@@ -2,11 +2,13 @@ export type {
   Account,
   AccountDeletionCheck,
   AccountInvitation,
+  AccountSecurity,
   ClientSetting,
   ClientSettingKey,
   ColorScheme,
   EmojiSkinTone,
   LocaleSetting,
+  OneTimeCodeSetup,
   ProfileDraft,
 } from "./account";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";

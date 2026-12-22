@@ -38,6 +38,7 @@ export const ERROR_CODES = [
   "precondition_failed",
   "precondition_required",
   "rate_limited",
+  "reauthentication_required",
   "sign_in_expired",
   "slug_taken",
   "unauthenticated",

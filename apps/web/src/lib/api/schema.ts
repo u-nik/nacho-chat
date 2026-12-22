@@ -169,6 +169,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/email-confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm a new address through a link
+         * @description Makes the address a link from `createEmailChange` went to the account's address, with the secret of the link
+         *     (specification 5.3). The old address gets a notice, and the other links of the account hold no more.
+         *     `link_invalid` for a link that is unknown, used, expired or meant for something else, and when another account
+         *     took the address meanwhile. Needs no session, so that the link works in any browser. Only where the
+         *     installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createEmailConfirmation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account": {
         parameters: {
             query?: never;
@@ -188,6 +212,149 @@ export interface paths {
          * @description Changes the given fields of the profile. The person changes the email address at Keycloak.
          */
         patch: operations["updateAccount"];
+        trace?: never;
+    };
+    "/api/v1/account/security": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The sign-in of the account
+         * @description What the settings show of the sign-in of the account (specification 5.3): when the address was confirmed,
+         *     whether it has a password and since when, one-time codes and how many recovery codes are left, and the linked
+         *     identity providers. No secret. Only where the installation signs people in itself; otherwise `not_found`.
+         */
+        get: operations["getAccountSecurity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the password
+         * @description Sets a new password after checking the current one, which counts toward the lockout like a sign-in
+         *     (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
+         *     address. An account without a password (one that only a provider signs in) sets one without
+         *     `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
+         *     `invalid_request` on `newPassword` as for `createPassword`. Only where the installation signs people in
+         *     itself; otherwise `not_found`.
+         */
+        put: operations["putAccountPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/email-changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask for a new address
+         * @description Sends a link to the new address after checking the password; the address changes once the link is used
+         *     (`createEmailConfirmation`), and the old one gets a notice. The answer is `202` whether another account carries
+         *     the address or not: then no link goes. `invalid_request` on `email` with `invalid` for an address the sign-in
+         *     cannot confirm, `not_allowed` for one outside `registration.domains`, `reserved` for the current one. Only where
+         *     the installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createEmailChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/one-time-code-setups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Propose a secret for one-time codes
+         * @description A new secret for an authenticator app, as text and as an `otpauth:` address for the QR code, and the sealed
+         *     proposal that `putOneTimeCodes` takes back within ten minutes with a code of the app. Nothing is stored. Only
+         *     where the installation signs people in itself; otherwise `not_found`.
+         */
+        post: operations["createOneTimeCodeSetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/one-time-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set up one-time codes
+         * @description Stores the proposed secret once a code of the app proves it holds it and the password confirms the change;
+         *     one-time codes set up before give way. The answer carries ten new recovery codes, shown this once. A notice
+         *     goes to the address. `invalid_request` on `setupToken` for a proposal that ran out or is another account's, on
+         *     `code` for a code that does not fit it. Only where the installation signs people in itself; otherwise
+         *     `not_found`.
+         */
+        put: operations["putOneTimeCodes"];
+        post?: never;
+        /**
+         * Remove one-time codes
+         * @description Removes the one-time codes and the recovery codes after checking the password; a notice goes to the address.
+         *     Only where the installation signs people in itself; otherwise `not_found`.
+         */
+        delete: operations["deleteOneTimeCodes"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/recovery-codes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New recovery codes
+         * @description Replaces the recovery codes of an account with one-time codes after checking the password; the old ones hold
+         *     no more. `not_found` without one-time codes, and where the installation does not sign people in itself.
+         */
+        post: operations["createRecoveryCodes"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/account/deletion": {
@@ -3690,6 +3857,60 @@ export interface components {
             /** @description Where to go once signed in, from the registration in this browser; missing without one. */
             returnTo?: string;
         };
+        AccountSecurity: {
+            /** Format: date-time */
+            emailConfirmedAt: string;
+            /** @description Missing for an account without a password, one that only a provider signs in. */
+            password: components["schemas"]["PasswordState"] | null;
+            /** @description Missing without one-time codes. */
+            oneTimeCodes: components["schemas"]["OneTimeCodesState"] | null;
+            /** @description The identity providers linked to the account (phase 4 of the built-in sign-in). */
+            providers: components["schemas"]["LinkedProvider"][];
+        };
+        PasswordState: {
+            /** Format: date-time */
+            changedAt: string;
+        };
+        OneTimeCodesState: {
+            /** Format: date-time */
+            since: string;
+            recoveryCodesLeft: number;
+        };
+        LinkedProvider: {
+            provider: string;
+            /** Format: date-time */
+            since: string;
+        };
+        PasswordChange: {
+            currentPassword?: string;
+            newPassword: string;
+        };
+        EmailChangeRequest: {
+            email: string;
+            password?: string;
+        };
+        EmailConfirmation: {
+            token: string;
+        };
+        OneTimeCodeSetup: {
+            /** @description The secret in base32, for typing into the app. */
+            secret: string;
+            /** @description The `otpauth:` address of the secret, for the QR code. */
+            uri: string;
+            /** @description The sealed proposal, for `putOneTimeCodes`. */
+            setupToken: string;
+        };
+        OneTimeCodesEnable: {
+            setupToken: string;
+            code: string;
+            password?: string;
+        };
+        PasswordConfirmation: {
+            password?: string;
+        };
+        RecoveryCodes: {
+            recoveryCodes: string[];
+        };
         Account: {
             /** Format: uuid */
             id: string;
@@ -4004,6 +4225,7 @@ export interface components {
             /** Format: date-time */
             exportedAt: string;
             account: components["schemas"]["ExportedAccount"];
+            signIn?: components["schemas"]["ExportedSignIn"];
             sessions: components["schemas"]["ExportedSession"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
             /** @description What the web client keeps with the account (`putClientSetting`), by key. */
@@ -4049,6 +4271,34 @@ export interface components {
              * @description From then on the session is no longer valid, even if the browser keeps using it.
              */
             expiresAt: string;
+        };
+        /**
+         * @description What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
+         *     was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
+         *     are left, the linked identity providers. Where Keycloak signs the person in, it holds the password and the
+         *     second factor: the file then names neither.
+         */
+        ExportedSignIn: {
+            /** Format: date-time */
+            emailConfirmedAt: string;
+            /**
+             * Format: date-time
+             * @description Missing without a password of Nacho's own.
+             */
+            passwordChangedAt: string | null;
+            /**
+             * Format: date-time
+             * @description Missing without one-time codes.
+             */
+            oneTimeCodesSince: string | null;
+            recoveryCodesLeft: number;
+            providers: components["schemas"]["ExportedSignInProvider"][];
+        };
+        /** @description An identity provider linked to the account, and since when. */
+        ExportedSignInProvider: {
+            provider: string;
+            /** Format: date-time */
+            since: string;
         };
         /**
          * @description A browser that gets Web Push. The address at the push service is a key with which anyone can send
@@ -8167,6 +8417,29 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createEmailConfirmation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The address is the account's now. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getAccount: {
         parameters: {
             query?: never;
@@ -8216,6 +8489,167 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Account"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountSecurity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sign-in of the account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountSecurity"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putAccountPassword: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description The password is set; the other sessions have ended. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createEmailChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The link is on its way, if one goes. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createOneTimeCodeSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The proposal */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OneTimeCodeSetup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putOneTimeCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OneTimeCodesEnable"];
+            };
+        };
+        responses: {
+            /** @description Set up; the recovery codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteOneTimeCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The new recovery codes */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RecoveryCodes"];
                 };
             };
             default: components["responses"]["Error"];

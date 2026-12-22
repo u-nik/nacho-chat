@@ -39,6 +39,9 @@ const (
 	// WorkflowHooks: the calls of the address of a workflow that starts from a webhook, counted per address
 	// (the activation) instead of per account.
 	WorkflowHooks Class = "workflow_hooks"
+	// Credentials: the changes of the sign-in in the account's settings and the proposal of a secret for one-time
+	// codes. Each change checks the password with a hash that costs memory and time, and a new address gets an email.
+	Credentials Class = "credentials"
 )
 
 // Rules says what each class allows.
@@ -59,6 +62,7 @@ func Defaults() Rules {
 		Webhooks:      {Burst: 10, Every: time.Second},
 		Workflows:     {Burst: 5, Every: 2 * time.Second},
 		WorkflowHooks: {Burst: 10, Every: time.Second},
+		Credentials:   {Burst: 10, Every: time.Minute},
 	}
 }
 

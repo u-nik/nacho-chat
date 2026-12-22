@@ -26,6 +26,7 @@ var SignInPaths = []string{
 	"POST /auth/sign-in-codes",
 	"POST /auth/password-resets",
 	"POST /auth/passwords",
+	"POST /auth/email-confirmations",
 }
 
 const (
@@ -235,6 +236,20 @@ func (s *Server) CreatePassword(ctx context.Context, request openapi.CreatePassw
 		setCookie(ctx, hostCookie(returnCookie, "", -1))
 	}
 	return answer, nil
+}
+
+func (s *Server) CreateEmailConfirmation(ctx context.Context, request openapi.CreateEmailConfirmationRequestObject) (openapi.CreateEmailConfirmationResponseObject, error) {
+	builtIn, err := s.builtInSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	if err := builtIn.ConfirmEmailChange(ctx, request.Body.Token); err != nil {
+		return nil, signInError(err)
+	}
+	return openapi.CreateEmailConfirmation204Response{}, nil
 }
 
 // replaceSession sets the cookie of a new session and ends the one the browser held, so that signing in always makes

@@ -7,6 +7,8 @@ const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:
 // Every link Nacho sends to set a password starts like this; the secret follows in the fragment.
 export const CREATE_PASSWORD_LINK = `${APP_ORIGIN}/create-password#`;
 export const RESET_PASSWORD_LINK = `${APP_ORIGIN}/reset-password#`;
+// The link that confirms a new address of an account.
+export const CONFIRM_EMAIL_LINK = `${APP_ORIGIN}/confirm-email#`;
 
 /** Registers the person on Nacho's pages: the address, the link from the email, the password. */
 export async function register(page: Page, person: Person): Promise<void> {
@@ -56,7 +58,12 @@ export async function openPasswordLink(page: Page, person: Person, prefix: strin
 }
 
 /** Waits for a link to a password page that was not in the mailbox before, and opens it. */
-export async function openNewPasswordLink(page: Page, person: Person, prefix: string, earlier: string[]): Promise<string> {
+export async function openNewPasswordLink(
+  page: Page,
+  person: Person,
+  prefix: string,
+  earlier: string[],
+): Promise<string> {
   let link: string | undefined;
   await expect
     .poll(
