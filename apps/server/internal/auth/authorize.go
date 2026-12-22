@@ -268,7 +268,14 @@ func (a *Authorization) authorize(w http.ResponseWriter, r *http.Request) {
 		a.problem(w, r, problemUnavailable)
 		return
 	}
-	a.handlers.redirect(w, r, urls.ConnectApplicationPath+"?"+url.Values{"request": {sealed}}.Encode())
+	page := urls.ConnectApplicationPath + "?" + url.Values{"request": {sealed}}.Encode()
+	// Whoever has to sign in once more comes back to this address: with a long name of the application on top of a long
+	// request, the sign-in would lead elsewhere.
+	if len(page) > maxReturnToBytes {
+		a.problem(w, r, problemRequest)
+		return
+	}
+	a.handlers.redirect(w, r, page)
 }
 
 // asked returns what counts of a request, everything else left out; ok is false where a parameter comes twice, which has
@@ -362,17 +369,10 @@ func (a *Authorization) confirm(w http.ResponseWriter, r *http.Request) {
 		a.leave(w, r, request, url.Values{"error": {"access_denied"}})
 		return
 	}
-	// The page asks again with what the person chose.
-	again := url.Values{"request": {sealed}}
-	if spaces := form["space"]; len(spaces) > 0 {
-		again.Set("spaces", strings.Join(spaces, ","))
-	}
-	if form.Get("write") == "true" {
-		again.Set("write", "true")
-	}
+	// The page asks again. What the person chose is not in the address: the page keeps it itself, since anybody can make
+	// a link that has something chosen already.
 	ask := func(problem string) {
-		again.Set("problem", problem)
-		a.handlers.redirect(w, r, urls.ConnectApplicationPath+"?"+again.Encode())
+		a.handlers.redirect(w, r, urls.ConnectApplicationPath+"?"+url.Values{"request": {sealed}, "problem": {problem}}.Encode())
 	}
 	identity, err := a.handlers.sessions.Authenticate(ctx, r)
 	if errors.Is(err, ErrNoSession) {

@@ -1323,7 +1323,7 @@
                 "items": {
                   "type": "string",
                   "maxLength": 500,
-                  "pattern": "^(https://[A-Za-z0-9.-]+|http://(localhost|127\\.0\\.0\\.1))(:[0-9]+)?(/[!-\"$-~]*)?$"
+                  "pattern": "^(https://[A-Za-z0-9.-]+|http://(localhost|127\\.0\\.0\\.1))(:[0-9]+)?([/?][!-\"$-~]*)?$"
                 }
               }
             },

@@ -399,6 +399,12 @@ func TestARequestThatIsWrongLeadsNowhereElse(t *testing.T) {
 	ada := a.person(t, "ada")
 	a.publishAssistant()
 	a.applications.put("https://impostor.example/client", `{"client_id":"`+assistant+`","client_name":"Assistant","redirect_uris":["https://impostor.example/back"]}`)
+	// Sealed with the longest name, a request can outgrow what outlives another sign-in; with a short one it fits.
+	wordy, terse := "https://wordy.example/client?"+strings.Repeat("c", 450), "https://terse.example/client?"+strings.Repeat("c", 450)
+	a.applications.put(wordy, `{"client_id":"`+wordy+`","client_name":"`+strings.Repeat("🌮", 80)+`","redirect_uris":["`+assistantBack+`"]}`)
+	a.applications.put(terse, `{"client_id":"`+terse+`","client_name":"Terse","redirect_uris":["`+assistantBack+`"]}`)
+	long := strings.Repeat("s", 540)
+	a.requested(t, ada, map[string]any{"client_id": terse, "state": long})
 	for name, tc := range map[string]struct {
 		changed map[string]any
 		problem string
@@ -412,6 +418,7 @@ func TestARequestThatIsWrongLeadsNowhereElse(t *testing.T) {
 		"no resource":                  {map[string]any{"resource": nil}, "request"},
 		"another resource":             {map[string]any{"resource": a.origin + "/api/v1"}, "request"},
 		"a long state":                 {map[string]any{"state": strings.Repeat("s", 601)}, "request"},
+		"a long name on top":           {map[string]any{"client_id": wordy, "state": long}, "request"},
 		"a way back with a script":     {map[string]any{"redirect_uri": "javascript:alert(1)"}, "request"},
 		"a way back of somebody else":  {map[string]any{"redirect_uri": "https://evil.example/back"}, "return_address"},
 		"a longer way back":            {map[string]any{"redirect_uri": assistantBack + "/more"}, "return_address"},
@@ -480,7 +487,7 @@ func TestADecisionComesFromThePersonWhoWasAsked(t *testing.T) {
 		t.Errorf("the page asks for %q", page.Confirmation)
 	}
 	query := leadsTo(t, a.decide(t, ada, form), askingPage)
-	if query.Get("problem") != "sign_in" || query.Get("spaces") != acme.Id.String() {
+	if query.Get("problem") != "sign_in" || query.Get("request") != sealed || query.Has("spaces") {
 		t.Errorf("an old session: %v", query)
 	}
 	if n := a.count(t, "select count(*) from app_connection_codes"); n != 0 {
@@ -760,6 +767,22 @@ func TestLeavingASpaceTakesItOutOfTheConnections(t *testing.T) {
 	if got, _ := a.exchange(t, refreshForm(tokens.RefreshToken)); got.status != http.StatusOK {
 		t.Errorf("the connection itself: %d %s", got.status, got.body)
 	}
+
+	// Nor does a code from before let one in: what the person allowed went with the membership.
+	a.join(t, ada, beta, bob, "member")
+	both, one := a.allowed(t, bob, false, acme, beta), a.allowed(t, bob, false, acme)
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/members/", inAcme.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove again: %d %s", got.status, got.body)
+	}
+	a.join(t, ada, acme, bob, "member")
+	if got, _ := a.exchange(t, a.codeForm(both, nil)); got.status != http.StatusOK {
+		t.Errorf("a code for two Spaces: %d %s", got.status, got.body)
+	}
+	if n := reached(bob); n != 1 || a.count(t, "select count(*) from app_connection_spaces where account_id = $1 and space_id = $2", bob.id, beta.Id) != 1 {
+		t.Errorf("with a code from before, %d Spaces, want beta alone", n)
+	}
+	got, none := a.exchange(t, a.codeForm(one, nil))
+	refused(t, "a code for the Space they left", got, none, "invalid_grant")
 }
 
 // The Space may have closed between the decision and the exchange.
@@ -816,6 +839,12 @@ func TestARefreshTokenHoldsOnce(t *testing.T) {
 	got, second = a.exchange(t, refreshForm(second.RefreshToken))
 	if got.status != http.StatusOK || second.ExpiresIn > 1200 || second.ExpiresIn < 1100 {
 		t.Errorf("20 minutes before the end: %d, for %d seconds", got.status, second.ExpiresIn)
+	}
+	// Nor one that holds longer than the 30 days without use, which are over in 20 minutes.
+	a.sql(t, "update app_connections set created_at = now() - interval '40 days', expires_at = now() + interval '20 minutes'")
+	got, second = a.exchange(t, refreshForm(second.RefreshToken))
+	if got.status != http.StatusOK || second.ExpiresIn > 1200 || second.ExpiresIn < 1100 {
+		t.Errorf("20 minutes before it ends unused: %d, for %d seconds", got.status, second.ExpiresIn)
 	}
 	// The old one again: whoever has it is not the application, or the application is not alone.
 	got, tokens = a.exchange(t, refreshForm(first.RefreshToken))
@@ -934,7 +963,7 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 	}{{"", "password_required", 0}, {"wrong horse battery", "password", 1}} {
 		form.Set("password", tc.wrong)
 		query := leadsTo(t, a.decide(t, grace, form), askingPage)
-		if query.Get("problem") != tc.problem || query.Get("write") != "true" || strings.Contains(query.Encode(), "horse") {
+		if query.Get("problem") != tc.problem || query.Has("write") || strings.Contains(query.Encode(), "horse") {
 			t.Errorf("with the password %q: %v", tc.wrong, query)
 		}
 		if n := a.count(t, "select failed_attempts from account_credentials where account_id = $1", grace.id); n != tc.attempts {
@@ -1001,6 +1030,24 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 	}
 	if n := a.connections(t); n != 0 {
 		t.Errorf("%d connections after a reset", n)
+	}
+
+	// And through the link for a first password, which an account made by whoever runs the installation gets: until it is
+	// used, its person may have signed in through a provider and connected something.
+	signIn(grace.client, "one more horse battery")
+	a.connected(t, grace, false, acme)
+	eventually(t, "the notice about the reset", func() bool { return len(a.outbox.To("grace@example.com")) == before+2 })
+	before = len(a.outbox.To("grace@example.com"))
+	if answer := a.postBefore(t, a.browser(t), "/auth/password-resets", map[string]string{"email": "grace@example.com", "captcha": ""}); answer.status != http.StatusAccepted {
+		t.Fatalf("link: %d %s", answer.status, answer.body)
+	}
+	token := a.secretIn(t, "grace@example.com", before+1)
+	a.sql(t, "update email_links set purpose = 'set_password' where account_id = $1", grace.id)
+	if set := a.postBefore(t, a.browser(t), "/auth/passwords", map[string]string{"token": token, "password": "the first horse battery"}); set.status != http.StatusOK {
+		t.Fatalf("first password: %d %s", set.status, set.body)
+	}
+	if n := a.connections(t); n != 0 {
+		t.Errorf("%d connections after a first password", n)
 	}
 }
 

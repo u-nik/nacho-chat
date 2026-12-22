@@ -30,6 +30,21 @@ export function writeSessionNumber(key: SessionKey, value: number): void {
   }
 }
 
+// What the person chose on the page that connects an application, until api leads back to it (connect-application.ts).
+export type SessionTextKey = "connect-choice";
+
+export function readSessionText(key: SessionTextKey): string | null {
+  return sessionStore()?.getItem(PREFIX + key) ?? null;
+}
+
+export function writeSessionText(key: SessionTextKey, value: string): void {
+  try {
+    sessionStore()?.setItem(PREFIX + key, value);
+  } catch {
+    // Full or blocked storage: the page then asks from the beginning.
+  }
+}
+
 export function clearSession(key: SessionKey): void {
   sessionStore()?.removeItem(PREFIX + key);
 }

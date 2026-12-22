@@ -218,15 +218,15 @@ type reach struct {
 	space, member uuid.UUID
 }
 
-// hold keeps the person in spaces until the transaction ends, and leaves out those they have left in the meantime. The
-// transaction is then in the last of them.
-func hold(ctx context.Context, work *tenant.Account, accountID uuid.UUID, spaces []uuid.UUID) ([]reach, error) {
+// hold keeps the person in spaces until the transaction ends, and leaves out those they have left since they allowed the
+// application there, also where they are back. The transaction is then in the last of them.
+func hold(ctx context.Context, work *tenant.Account, accountID uuid.UUID, spaces []uuid.UUID, allowedAt time.Time) ([]reach, error) {
 	var reached []reach
 	for _, spaceID := range unique(spaces) {
 		if err := tenant.Enter(ctx, work.Tx, spaceID); err != nil {
 			return nil, err
 		}
-		member, err := work.Queries.HoldActiveMembership(ctx, dbgen.HoldActiveMembershipParams{SpaceID: spaceID, AccountID: &accountID})
+		member, err := work.Queries.HoldActiveMembership(ctx, dbgen.HoldActiveMembershipParams{SpaceID: spaceID, AccountID: &accountID, AllowedAt: allowedAt})
 		if errors.Is(err, pgx.ErrNoRows) {
 			continue
 		}
@@ -295,7 +295,7 @@ func (c *Connections) Exchange(ctx context.Context, code, clientID, redirectURI,
 		if err != nil {
 			return err
 		}
-		reached, err := hold(ctx, work, accountID, spaces)
+		reached, err := hold(ctx, work, accountID, spaces, row.CreatedAt)
 		if err != nil {
 			return err
 		}
@@ -385,15 +385,16 @@ func (c *Connections) connect(ctx context.Context, work *tenant.Account, code db
 			return ConnectionTokens{}, err
 		}
 	}
-	return c.issue(ctx, work.Queries, code.AccountID, id, now, code.Scopes)
+	return c.issue(ctx, work.Queries, code.AccountID, id, now, now.Add(connectionIdle), code.Scopes)
 }
 
-// issue makes the tokens of a connection: one to use, one to exchange for the next two.
-func (c *Connections) issue(ctx context.Context, queries *dbgen.Queries, accountID, connectionID uuid.UUID, connectedAt time.Time, scopes []string) (ConnectionTokens, error) {
+// issue makes the tokens of a connection: one to use, which holds until expiresAt at most, the end the connection has if
+// nobody uses it, and one to exchange for the next two.
+func (c *Connections) issue(ctx context.Context, queries *dbgen.Queries, accountID, connectionID uuid.UUID, connectedAt, expiresAt time.Time, scopes []string) (ConnectionTokens, error) {
 	access, accessHash := secret.NewConnectionToken()
 	refresh, refreshHash := secret.NewConnectionToken()
 	now, ends := c.now(), connectedAt.Add(connectionMax)
-	accessEnds := earlier(now.Add(AccessTokenLifetime), ends)
+	accessEnds := earlier(now.Add(AccessTokenLifetime), earlier(expiresAt, ends))
 	for _, token := range []dbgen.CreateAppConnectionTokenParams{
 		{TokenHash: accessHash, Kind: tokenKindAccess, ExpiresAt: accessEnds},
 		{TokenHash: refreshHash, Kind: tokenKindRefresh, ExpiresAt: ends},
@@ -464,7 +465,7 @@ func (c *Connections) Refresh(ctx context.Context, value, clientID, resource, en
 		if used == 0 {
 			return endConnection(ctx, work.Queries, token.AccountID, token.ConnectionID, audit.ConnectionReused, false)
 		}
-		tokens, err = c.issue(ctx, work.Queries, token.AccountID, token.ConnectionID, connection.CreatedAt, connection.Scopes)
+		tokens, err = c.issue(ctx, work.Queries, token.AccountID, token.ConnectionID, connection.CreatedAt, connection.ExpiresAt, connection.Scopes)
 		if err != nil {
 			return err
 		}

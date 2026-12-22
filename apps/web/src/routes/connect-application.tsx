@@ -12,9 +12,6 @@ const searchSchema = z.object({
     .enum([...CONNECT_ENDINGS, ...CONNECT_PROBLEMS])
     .optional()
     .catch(undefined),
-  // What the person had chosen when api led back here: the IDs of the Spaces, and writing.
-  spaces: z.string().max(4000).optional().catch(undefined),
-  write: z.literal(true).optional().catch(undefined),
 });
 
 export const Route = createFileRoute("/connect-application")({
