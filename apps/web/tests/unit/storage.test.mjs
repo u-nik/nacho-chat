@@ -6,9 +6,11 @@ import {
   panelStorage,
   readAccountValue,
   readDeviceAccount,
+  readSessionText,
   removeAccountValue,
   writeAccountValue,
   writeDeviceAccount,
+  writeSessionText,
 } from "../../src/lib/storage.ts";
 
 // Just as much Web Storage as storage.ts uses.
@@ -26,7 +28,7 @@ function fakeStorage() {
 }
 
 beforeEach(() => {
-  globalThis.window = { localStorage: fakeStorage() };
+  globalThis.window = { localStorage: fakeStorage(), sessionStorage: fakeStorage() };
 });
 
 afterEach(() => {
@@ -44,7 +46,9 @@ test("signing out deletes everything of the account and nothing of others", () =
   writeAccountValue("a1", "theme", "{}");
   writeAccountValue("a2", "last-space", "s2");
   window.localStorage.setItem("fremd", "bleibt");
+  writeSessionText("connect-choice", "{}");
   clearAccountStorage("a1");
+  assert.equal(readSessionText("connect-choice"), null);
   assert.equal(readAccountValue("a1", "last-space"), null);
   assert.equal(readAccountValue("a1", "theme"), null);
   assert.equal(readAccountValue("a2", "last-space"), "s2");
