@@ -42,8 +42,8 @@ const (
 	// other host, whatever a push or a page tells it.
 	workerPolicy = "default-src 'none'; connect-src 'self'; img-src 'self'"
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
-	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
-	// call nothing.
+	// (those that read long messages and highlight code, apps/web/src/lib/markdown-worker.ts and
+	// highlight-worker.ts) is bound by it and may load and call nothing.
 	scriptPolicy = "default-src 'none'"
 	// filePolicy goes with every other file under assets/. A stylesheet, font or image is not bound by it; a file
 	// opened as a page is, and runs nothing: the object store answers for other builds (5.12), and whatever lies
