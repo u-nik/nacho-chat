@@ -88,6 +88,11 @@ Before every pull request, `task check`, `task test:integration`, `task test:e2e
 `task test:restore`; after changes to how `api` serves the web client, to when it reports ready or to the names of the
 client's built files, also `task test:rollout`. CI runs all of these tasks except `task test:rollout`.
 
+The browser tests, and the other tasks that need a cluster, run in CI on every push to `main` and by hand (Actions → CI →
+Run workflow), not on a pull request. They need the self-hosted runner; without one they wait and end as cancelled after
+24 hours. The workflow "CI gap" fails every morning on which the last passed run on `main` is more than three days old
+and `main` has moved on since (specification 7.5).
+
 ## Agentic worker
 
 Agents build the issues on the project board [Nacho Features](https://github.com/users/u-nik/projects/1):
@@ -129,7 +134,10 @@ on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
   `release.yml`, follows the merge at once.
-
+- `release.yml` builds nothing before CI has passed for the commit of the tag, browser tests included, a pre-release's as
+  well. It waits up to two hours for the run that the merge has started, which needs the self-hosted runner. If that run
+  failed, was cancelled or is missing, the release run fails: start CI on the tag with
+  `gh workflow run ci.yml --ref vX.Y.Z` and, once it has passed, repeat the release run with "Re-run failed jobs".
 - Pull requests are squash-merged with their title as the commit message, which is all that release-please reads: the
   title is a Conventional Commit (AGENTS.md). This needs the repository's settings to allow only squash merging, with
   "Pull request title" as the default message. The changelog lists `feat`, `fix`, `perf` and `docs`.

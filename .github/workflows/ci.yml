@@ -13,8 +13,10 @@ on:
   # Manually for any branch, for example for the browser tests before the merge: Actions → CI → Run workflow.
   workflow_dispatch:
 
+# A newer push to a pull request cancels the run before it. Every other run is a group of its own, which nothing cancels
+# and which waits for no other; only the browser tests line up (below).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -72,7 +74,13 @@ jobs:
   e2e:
     name: Browser tests in the cluster
     # A run occupies the runner for about 40 minutes: only for the state of main and manually, not for every PR.
+    # .github/scripts/ci-run.mjs takes the runs of these two events for complete.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    # Apart from the jobs above, so that a run without a runner holds none of them up. A newer run waits for the one
+    # before it instead of cancelling it, and of those waiting only the newest stays: the others end as cancelled.
+    concurrency:
+      group: ci-browser-tests-${{ github.ref }}
+      cancel-in-progress: false
     runs-on: [self-hosted, macOS, ARM64]
     # About 8 minutes for the minimal installation, 20 until the end of the browser tests, at most 15 for the restore
     # check, plus diagnostics and cleanup: this way the job's time limit only takes effect after that of the restore
