@@ -19,6 +19,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -258,6 +259,7 @@ func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
 		{"more than 256 KiB", asPNG(t, noise(300, 300)), "image: too_long"},
 		{"no image", []byte("just some text"), "image: invalid"},
 		{"more than 1024 pixels a side", asPNG(t, plain(1025, 10, color.NRGBA{A: 255})), "image: invalid"},
+		{"a JPEG with too many scans", imagingtest.Progressive(256, 256, 101), "image: invalid"},
 		{"nothing", []byte{}, "image: required"},
 	}
 	for _, c := range cases {

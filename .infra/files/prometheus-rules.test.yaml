@@ -487,8 +487,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-files is overdue
               description: >-
-                nacho-backup-files has not succeeded for longer than its schedule allows. Files added since then are not
-                backed up (7.4).
+                nacho-backup-files has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 27h
         alertname: NachoDatabaseBackupOverdue
       - eval_time: 28h
@@ -521,8 +521,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
 
   # The offsite copy is suspended and forgotten: kube-state-metrics no longer reports a next run.
   # The alert still does not stay silent but fires after 26 hours. So does the restore check, after eight days.
@@ -547,8 +547,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 7d
         alertname: NachoRestoreCheckOverdue
       - eval_time: 8d2h

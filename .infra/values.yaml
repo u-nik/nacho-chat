@@ -495,6 +495,19 @@ outbound:
   # proxy, it resolves names and connects: then it must refuse addresses inside the network itself.
   proxy: ""
 
+# Connected applications (docs/specification.md 3.30): people let an application they use, such as an AI assistant, act
+# in Nacho as them, over the Model Context Protocol at <publicUrl>/mcp. Even where it is on, a Space stays closed to
+# applications until one of its owners opens it. How people connect one: docs/operations.md, Connected applications.
+mcp:
+  enabled: true
+  # An application introduces itself with the address of a document about itself, which api reads (outbound above
+  # applies). Applications without one, and every one where api has no way out, are named here instead:
+  #   - clientId: intranet-assistant        # letters, digits, dots, underscores and hyphens
+  #     name: Intranet assistant            # what people read when they are asked
+  #     redirectUris:                       # where the browser goes back to: https, or http at localhost or 127.0.0.1
+  #       - https://assistant.example.com/callback
+  applications: []
+
 # Audio and video calls with screen sharing (docs/specification.md 3.29, 5.15) through LiveKit as the media server:
 # the chart's own (enabled) or one that runs already (external.publicURL), never both; with neither, conversations
 # offer no calls. Off by default: the chart's media server needs two host names (hosts.calls, hosts.turn) and a load
@@ -788,7 +801,8 @@ backup:
     # How long the restore may take until the copy is checked.
     maxSeconds: 3600
   # The copy outside the cluster, encrypted with rclone crypt: an S3 service at another provider or at another
-  # location. It mirrors the backup buckets hourly.
+  # location. It follows the backup buckets hourly. The target keeps earlier versions of its objects: versioning is
+  # switched on there before the first run (docs/operations.md, The target outside the cluster).
   offsite:
     enabled: false
     schedule: "15 * * * *"
@@ -797,6 +811,15 @@ backup:
     bucket: ""
     # Bucket in the path instead of the host name; most services other than AWS require this.
     pathStyle: true
+    # So that an emptied backup storage does not empty the copy: a run that would delete more than this share of the
+    # full backups, the WAL, the files or the deleted files at the target (each folder counted by itself) deletes
+    # nothing there and fails (NachoBackupJobFailed); what is new is copied all the same. 20 lets ordinary expiry pass:
+    # of the database, one day goes at a time, with 30 retentionDays one of 31 (3 percent), and after six days without
+    # a run six of 31 (19 percent), as long as the days are about equally large. Of the files, what moved to
+    # deleted/<day> or stayed there for retentionDays does not count. With retentionDays below 5, one day of the
+    # database is 20 percent or more: raise it. To let a larger deletion pass once, leave this value as it is
+    # (docs/operations.md, The backup storage was emptied). At most 99: 100 would switch the guard off.
+    maxDeletePercent: 20
   jobResources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }

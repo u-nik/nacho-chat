@@ -133,6 +133,7 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 			State:          openapi.ScheduledMessageState(row.State),
 			Etag:           etag.Of(row.Version),
 			CreatedAt:      row.CreatedAt,
+			Via:            row.Via,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -216,10 +217,14 @@ func replyRoot(ctx context.Context, scope *tenant.Scope, conversationID, rootID 
 	return nil
 }
 
+// ErrAlreadySent means that an application schedules a message whose clientId belongs to one that is sent: it learns
+// that there is nothing left to do (docs/specification.md 3.30).
+var ErrAlreadySent = errors.New("chat: the message with this client id is sent already")
+
 // CreateScheduledMessage stores a message that the server sends at its time (docs/specification.md 3.19). It
 // checks what sending checks; clientId names it, and the same one arriving again returns the stored one with
 // created false.
-func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID, conversationID uuid.UUID, body openapi.ScheduledMessageCreate) (openapi.ScheduledMessage, bool, error) {
+func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ScheduledMessageCreate) (openapi.ScheduledMessage, bool, error) {
 	var attachments []uuid.UUID
 	if body.Attachments != nil {
 		attachments = *body.Attachments
@@ -228,14 +233,10 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 	if err != nil {
 		return openapi.ScheduledMessage{}, false, err
 	}
-	sendAt, err := s.sendAtFrom(body.SendAt, false)
-	if err != nil {
-		return openapi.ScheduledMessage{}, false, err
-	}
 
 	var result openapi.ScheduledMessage
 	var created bool
-	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -253,6 +254,23 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 		}
 		if !isNoRows(err) {
 			return fmt.Errorf("look up scheduled message of client: %w", err)
+		}
+		if scope.Via != nil {
+			// Sent by now, or used for a message that was sent at once: at its time it would be dropped in silence.
+			_, err := scope.Queries.GetMessageByClientID(ctx, dbgen.GetMessageByClientIDParams{
+				SpaceID: spaceID, ConversationID: conversationID, AuthorID: scope.Member.ID, ClientID: body.ClientId,
+			})
+			if err == nil {
+				return fmt.Errorf("%w: %w", ErrAlreadySent, invalidField("clientId", apierror.FieldInvalid))
+			}
+			if !isNoRows(err) {
+				return fmt.Errorf("look up message of client: %w", err)
+			}
+		}
+		// Only now: a call that is repeated may come when its time is near or past.
+		sendAt, err := s.sendAtFrom(body.SendAt, false)
+		if err != nil {
+			return err
 		}
 		if _, err := mayMention(ctx, scope, conversation, ready.named, nil); err != nil {
 			return err
@@ -290,6 +308,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, accountID, spaceID
 			Body:           ready.text,
 			SendAt:         sendAt,
 			JobID:          &jobID,
+			Via:            scope.Via,
 		})
 		if err != nil {
 			return fmt.Errorf("store scheduled message: %w", err)
@@ -630,7 +649,7 @@ func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, job
 			attachments = append(attachments, file.ID)
 		}
 		ready, err := preparePost(Post{
-			ClientID: row.ClientID, Body: row.Body, ThreadRootID: row.ThreadRootID, Attachments: attachments, scheduled: &row.ID,
+			ClientID: row.ClientID, Body: row.Body, ThreadRootID: row.ThreadRootID, Attachments: attachments, scheduled: &row.ID, via: row.Via,
 		})
 		if err != nil {
 			return refusedAs(openapi.ScheduledMessageFailureInvalid, err)

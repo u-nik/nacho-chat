@@ -20,7 +20,7 @@ func (s *Server) CreateScheduledMessage(ctx context.Context, request openapi.Cre
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	scheduled, created, err := s.chat.CreateScheduledMessage(ctx, who.AccountID, request.SpaceId, request.ConversationId, *request.Body)
+	scheduled, created, err := s.chat.CreateScheduledMessage(ctx, who.Principal(), request.SpaceId, request.ConversationId, *request.Body)
 	if err != nil {
 		return nil, err
 	}

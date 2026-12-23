@@ -56,8 +56,8 @@ func (e *Export) WriteTo(ctx context.Context, w *jsonstream.Writer) error {
 	return w.Close()
 }
 
-// ExportAccount is what Nacho holds about the account: the profile, its sessions and push subscriptions, the
-// settings its web client keeps with it, and in every space where it is an active member, the membership and what it wrote there.
+// ExportAccount is what Nacho holds about the account: the profile, its sessions, connected
+// applications and push subscriptions, the settings its web client keeps with it, and in every space where it is an active member, the membership and what it wrote there.
 func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Export, error) {
 	var (
 		account  openapi.ExportedAccount
@@ -66,6 +66,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		pushes   []openapi.ExportedPushSubscription
 		settings []openapi.ExportedClientSetting
 		spaces   []dbgen.ListSpacesForExportRow
+		apps     []openapi.ExportedConnectedApplication
 	)
 	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		row, err := work.Queries.GetAccountForExport(ctx, accountID)
@@ -118,6 +119,9 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		for _, session := range sessionRows {
 			sessions = append(sessions, openapi.ExportedSession{IdentityProvider: session.IdentityProvider, CreatedAt: session.CreatedAt, ExpiresAt: session.ExpiresAt})
 		}
+		if apps, err = connectedApplications(ctx, work.Queries, accountID); err != nil {
+			return err
+		}
 		pushRows, err := work.Queries.ListPushSubscriptionsForExport(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("list push subscriptions: %w", err)
@@ -153,6 +157,7 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			w.Value("account", account)
 			w.Value("signIn", signIn)
 			w.Value("sessions", sessions)
+			w.Value("connectedApplications", apps)
 			w.Value("pushSubscriptions", pushes)
 			w.Value("clientSettings", settings)
 			w.Array("spaces")
@@ -166,6 +171,35 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			return w.Err()
 		},
 	}, nil
+}
+
+// connectedApplications are the applications an account connected (docs/specification.md 3.30), without their tokens.
+func connectedApplications(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) ([]openapi.ExportedConnectedApplication, error) {
+	rows, err := queries.ListAppConnections(ctx, accountID)
+	if err != nil {
+		return nil, fmt.Errorf("list connected applications: %w", err)
+	}
+	reached, err := queries.ListSpacesOfAppConnections(ctx, dbgen.ListSpacesOfAppConnectionsParams{AccountID: accountID, WithDeleted: true})
+	if err != nil {
+		return nil, fmt.Errorf("list spaces of connected applications: %w", err)
+	}
+	applications := make([]openapi.ExportedConnectedApplication, 0, len(rows))
+	for _, row := range rows {
+		application := openapi.ExportedConnectedApplication{
+			ClientId: row.ClientID, Name: row.Application, Scopes: row.Scopes, Spaces: []openapi.ExportedSpaceReference{},
+			IdentityProvider: row.IdentityProvider, ConnectedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt, ExpiresAt: row.ExpiresAt,
+		}
+		if row.Host != "" {
+			application.Host = &row.Host
+		}
+		for _, space := range reached {
+			if space.ConnectionID == row.ID {
+				application.Spaces = append(application.Spaces, openapi.ExportedSpaceReference{Id: space.Space.ID, Name: space.Space.Name})
+			}
+		}
+		applications = append(applications, application)
+	}
+	return applications, nil
 }
 
 // pushService names the push service of an endpoint without the endpoint itself: whoever knows it can
@@ -583,7 +617,7 @@ func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID,
 		page[i] = openapi.ExportedScheduledMessage{
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Body: row.Body,
 			SendAt: row.SendAt, State: openapi.ScheduledMessageState(row.State), CreatedAt: row.CreatedAt,
-			Files: files[row.ID],
+			Files: files[row.ID], Via: row.Via,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -668,7 +702,7 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Seq: row.Seq,
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
-			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID],
+			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}

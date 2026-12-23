@@ -901,6 +901,92 @@ paths:
           description: Unlinked
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/application-request:
+    get:
+      operationId: getApplicationRequest
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: What an application asks for that wants to be connected
+      description: |
+        For the page that asks the person whether an application may act in Nacho as them (specification 3.30, 5.3):
+        what the server has checked of the application, the Spaces of the account with whether each is open to
+        applications, and how the person confirms. `request` is what `/auth/authorize` led the page here with, sealed by
+        the server and good for an hour. The page sends the decision as a form to `/auth/authorize/confirm`; this
+        operation allows nothing. `not_found` for a request that has run out or that this installation did not make,
+        and where the installation has no connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invalid_request, forbidden, not_found, internal]
+      parameters:
+        - name: request
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 4000
+      responses:
+        "200":
+          description: What the page shows
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApplicationRequest"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/connected-applications:
+    get:
+      operationId: listConnectedApplications
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: The applications the person connected
+      description: |
+        For the settings of the account (specification 3.30): every connection that has not ended, the newest first, at
+        most 50, with the address to enter in an application. No secret. `not_found` where the installation has no
+        connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, forbidden, not_found, internal]
+      responses:
+        "200":
+          description: The connected applications
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectedApplicationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/connected-applications/{connectionId}:
+    delete:
+      operationId: deleteConnectedApplication
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Disconnect an application
+      description: |
+        Ends the connection (specification 3.30): from the next request on, the application gets nothing any more. The
+        audit log of every Space it reached says so. `not_found` for a connection that is not the account's or has ended
+        already, and where the installation has no connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, forbidden, not_found, internal]
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Disconnected
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/recovery-codes:
     post:
       operationId: createRecoveryCodes
@@ -993,8 +1079,8 @@ paths:
       summary: Export of what is stored about the account
       description: |
         What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-        sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
-        with the account, and for each Space in which the
+        sessions, the connected applications and the Web Push registrations without tokens and addresses, the settings
+        the web client keeps with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
         their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -1062,9 +1148,9 @@ paths:
         The body is the picture itself, a PNG or JPEG: at most 512 KiB and at most 1024 pixels per side
         (`x-limits`). The server tells what it is from its content. It crops it square around the center,
         scales it down to at most 256 pixels and stores only what it wrote anew itself; anything else that was
-        in the file, such as the place where a photo was taken, is lost. A picture that cannot be read or has
-        too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
-        `too_long`. Clients scale the picture down before sending.
+        in the file, such as the place where a photo was taken, is lost. A picture that cannot be read, has too
+        many pixels or, as a JPEG, too many scans is `invalid_request` with the field `image` (`invalid`), a body
+        that is too large with `too_long`. Clients scale the picture down before sending.
 
         The avatar applies in all Spaces of the account, except where the member has a picture of their own
         (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
@@ -2133,10 +2219,10 @@ paths:
         default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
         WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
         and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-        `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else is
-        `invalid_request` with `image` in `fields`. A name is unique among the emoji the Space has not removed
-        (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji (`limit_reached`). Every member and
-        guest hears `emoji.changed`.
+        `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
+        a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
+        the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
+        (`limit_reached`). Every member and guest hears `emoji.changed`.
       x-guest: forbidden
       x-error-codes:
         - unauthenticated
@@ -4639,8 +4725,9 @@ paths:
         The client assigns `clientId` per message. If the same message arrives a second time, for example
         after a network error, the server answers with the one already stored (200) and does not create a
         second one. Whoever sends has read the conversation up to this message; there is no separate
-        `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
-        no messages (`conversation_archived`).
+        `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
+        only where nothing before it was unread. An archived channel accepts no messages
+        (`conversation_archived`).
 
         A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
         on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -4815,7 +4902,8 @@ paths:
       description: |
         Like sending a message, as a reply to `messageId`. Threads are one level deep: nobody replies to a
         reply (`not_found`), and to a deleted message only if it already has replies. Whoever replies follows
-        the thread and has read it up to that point; whoever is mentioned in it and belongs to the
+        the thread and has read it up to that point, unless the reply has `via` and something before it was
+        unread; whoever is mentioned in it and belongs to the
         conversation follows it as well, and with the first reply so does whoever wrote the root message. The
         read state of the conversation stays as it is.
       x-guest: allowed
@@ -6929,6 +7017,124 @@ components:
         returnTo:
           type: string
           description: Where to go once signed in, from the registration in this browser; missing without one.
+    ApplicationRequest:
+      type: object
+      description: What an application asks for that wants to act in Nacho as a person, checked by the server.
+      required: [application, returnHost, returnsToDevice, confirmation, spaces]
+      properties:
+        application:
+          $ref: "#/components/schemas/RequestingApplication"
+        returnHost:
+          type: string
+          description: The host the browser goes back to with the answer, with its port if it has one.
+        returnsToDevice:
+          type: boolean
+          description: |
+            Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+            check.
+        confirmation:
+          type: string
+          enum: [none, password, sign_in]
+          x-enum-varnames: [ApplicationRequestConfirmationNone, ApplicationRequestConfirmationPassword, ApplicationRequestConfirmationSignIn]
+          description: |
+            What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+            password; or sign in again, where the account has no password.
+        spaces:
+          type: array
+          description: The Spaces of the account that are not deleted, by name.
+          items:
+            $ref: "#/components/schemas/ApplicationRequestSpace"
+    RequestingApplication:
+      type: object
+      required: [name, host]
+      properties:
+        name:
+          type: string
+          description: The name the application gives itself; it proves nothing.
+        host:
+          type: string
+          nullable: true
+          description: |
+            The host its identity comes from, which published the document about it; `null` for an application that the
+            installation names itself.
+    ApplicationRequestSpace:
+      type: object
+      description: A Space of the person, and whether an application may act there as them at the moment.
+      required: [id, name, icon, iconUrl, access]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        icon:
+          type: string
+          description: As in `Space`.
+        iconUrl:
+          type: string
+          nullable: true
+          description: As in `Space`.
+        access:
+          type: string
+          enum: [open, closed, guest]
+          x-enum-varnames: [ApplicationAccessOpen, ApplicationAccessClosed, ApplicationAccessGuest]
+          description: |
+            `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+            guest there, and guests connect none.
+    ConnectedApplicationList:
+      type: object
+      required: [endpoint, items]
+      properties:
+        endpoint:
+          type: string
+          description: The address of the installation for applications, which a person enters in the one they connect.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectedApplication"
+    ConnectedApplication:
+      type: object
+      description: An application that acts in Nacho as the person who allowed it (specification 3.30).
+      required: [id, name, host, write, spaces, connectedAt, lastUsedAt, expiresAt, renews]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The connection; connecting an application again makes another one.
+        name:
+          type: string
+          description: The name the application gives itself; it proves nothing.
+        host:
+          type: string
+          nullable: true
+          description: As in `RequestingApplication`.
+        write:
+          type: boolean
+          description: Whether it may write as well as read.
+        spaces:
+          type: array
+          description: |
+            The Spaces the person allowed it in and still belongs to, by name. It reaches those that are `open`; the
+            others keep it out for as long as they are not.
+          items:
+            $ref: "#/components/schemas/ApplicationRequestSpace"
+        connectedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: The hour of the last use; `null` until the first.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the connection ends if it is not used any more.
+        renews:
+          type: boolean
+          description: |
+            Whether a use moves `expiresAt` on. `false` once it has reached the longest a connection holds; then it ends
+            there in any case.
     AccountSecurity:
       type: object
       required: [emailConfirmedAt, password, oneTimeCodes, providers]
@@ -7367,6 +7573,7 @@ components:
         - membersMayManageBots
         - membersMayManageGroups
         - membersMayAddEmoji
+        - membersMayConnectApps
         - invitationLinksEnabled
         - searchLanguage
         - linkPreviews
@@ -7392,6 +7599,14 @@ components:
             Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
             Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
             earlier release; a client then takes it as on.
+        membersMayConnectApps:
+          type: boolean
+          description: |
+            The Space is open to connected applications (specification 3.30): owners, admins and members may let one act
+            in it as them, and its provider then receives what it reads. Off by default; only owners change it. While it
+            is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
+            earlier release; a client then takes it as off. Where the installation has no connected applications
+            (`connectedApplications` in the public configuration), the setting has no effect.
         guestsMayMentionChannel:
           type: boolean
           description: Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
@@ -7422,6 +7637,9 @@ components:
           type: boolean
         membersMayAddEmoji:
           type: boolean
+        membersMayConnectApps:
+          type: boolean
+          description: Only an owner changes it; anybody else gets `forbidden`.
         guestsMayMentionChannel:
           type: boolean
         invitationLinksEnabled:
@@ -7522,6 +7740,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedSession"
+        connectedApplications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedConnectedApplication"
         pushSubscriptions:
           type: array
           items:
@@ -7629,6 +7851,51 @@ components:
         since:
           type: string
           format: date-time
+    ExportedConnectedApplication:
+      type: object
+      description: |
+        An application the person connected (specification 3.30), without its tokens. `clientId` is how it introduces
+        itself, `identityProvider` as in the sessions the provider of the sign-in it was allowed in.
+      required: [clientId, name, host, scopes, spaces, identityProvider, connectedAt, lastUsedAt, expiresAt]
+      properties:
+        clientId:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+          nullable: true
+        scopes:
+          type: array
+          items:
+            type: string
+        spaces:
+          type: array
+          description: The Spaces it was allowed in and the person still belongs to, by name.
+          items:
+            $ref: "#/components/schemas/ExportedSpaceReference"
+        identityProvider:
+          type: string
+        connectedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: To the hour.
+        expiresAt:
+          type: string
+          format: date-time
+    ExportedSpaceReference:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     ExportedPushSubscription:
       type: object
       description: |
@@ -7832,6 +8099,10 @@ components:
         createdAt:
           type: string
           format: date-time
+        via:
+          type: string
+          nullable: true
+          description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
     ExportedMembership:
       type: object
       required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, joinedAt]
@@ -7960,6 +8231,12 @@ components:
           description: |
             The buttons of the message with who may choose and the outcome; `null` without buttons. Missing in a
             file of a server that did not know buttons yet.
+        via:
+          type: string
+          nullable: true
+          description: |
+            The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
+            of a pod of an earlier release.
     ExportedActions:
       type: object
       required: [kind, state, buttons, everyone, memberIds, choice, expiresAt]
@@ -8331,9 +8608,11 @@ components:
         - channel.share_revoked
         - emoji.created
         - emoji.removed
+        - connection.created
+        - connection.ended
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji]
+      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -11737,6 +12016,13 @@ components:
             For a message posted through an incoming webhook with `username` or `iconEmoji`, and for every message
             of a workflow; `null` otherwise and for a deleted message. Missing in the answers and events of a pod of
             an earlier release.
+        via:
+          type: string
+          nullable: true
+          description: |
+            The name of the connected application through which the author sent the message or edited it last
+            (specification 3.30), as the application calls itself: a model may have written the text. `null` for every
+            other message and for a deleted one. Missing in the answers and events of a pod of an earlier release.
         pinned:
           allOf:
             - $ref: "#/components/schemas/MessagePin"
@@ -12044,6 +12330,12 @@ components:
         createdAt:
           type: string
           format: date-time
+        via:
+          type: string
+          nullable: true
+          description: |
+            The connected application the message was scheduled through, as in `Message.via`; `null` without one. Missing
+            in the answers of a pod of an earlier release.
     ScheduledMessageList:
       type: object
       required: [items, nextCursor]
@@ -13255,7 +13547,8 @@ components:
       type: object
       description: |
         The read state of the member has changed, on this or another device. Goes only to this member. Whoever
-        sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+        sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
+        where nothing before it was unread. `mentionCount` counts the mentions that are
         unread after the new state; it is missing in events from an older server.
       required: [type, spaceId, conversationId, lastReadSeq]
       properties:

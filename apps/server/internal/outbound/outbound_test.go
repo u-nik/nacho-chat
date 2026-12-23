@@ -437,6 +437,29 @@ func TestPostFollowsNoRedirect(t *testing.T) {
 	}
 }
 
+// The document of an application is what stands at its own address: Get takes a redirect for an answer where the
+// caller wants none.
+func TestGetFollowsNoRedirectWhereNoneIsWanted(t *testing.T) {
+	var followed atomic.Bool
+	client, port := pages(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/elsewhere" {
+			followed.Store(true)
+			return
+		}
+		http.Redirect(w, r, "/elsewhere", http.StatusFound)
+	}))
+	_, err := client.Get(context.Background(), Request{
+		Purpose: PurposeApplication, URL: mustURL(t, "http://pages.test:"+port+"/client"), Limit: 1000, NoRedirects: true,
+	})
+	var status *StatusError
+	if !errors.As(err, &status) || status.Status != http.StatusFound {
+		t.Fatalf("redirect: %v", err)
+	}
+	if followed.Load() {
+		t.Fatal("the redirect was followed")
+	}
+}
+
 func TestPostIsGuardedLikeGet(t *testing.T) {
 	var reached atomic.Bool
 	client, port := pages(t, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { reached.Store(true) }))

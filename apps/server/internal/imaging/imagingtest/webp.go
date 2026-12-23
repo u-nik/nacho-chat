@@ -1,6 +1,6 @@
 // Package imagingtest writes images for tests that a file in testdata would serve badly: WebPs stored
-// losslessly (VP8L), written bit by bit, among them one made to cost its decoder far more than its size
-// suggests.
+// losslessly (VP8L), written bit by bit, and images of every format made to cost their decoders far more than
+// their size suggests.
 package imagingtest
 
 import (
@@ -137,7 +137,8 @@ func riff(vp8l []byte) []byte {
 	return append(binary.LittleEndian.AppendUint32([]byte("RIFF"), uint32(len(body))), body...)
 }
 
-// bitWriter writes the bit stream of VP8L: values with their lowest bit first, codes with their highest.
+// bitWriter writes the bit stream of VP8L, and of the compressed data in PNG and GIF: values with their lowest bit
+// first, codes with their highest.
 type bitWriter struct {
 	out     []byte
 	pending uint64

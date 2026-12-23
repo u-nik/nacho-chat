@@ -28,6 +28,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -230,6 +231,7 @@ func runAPI(ctx context.Context) error {
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
 		Captcha: builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
 		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
+		ConnectedApplications: cfg.MCP.Enabled,
 	}, assets)
 	if err != nil {
 		return err
@@ -288,6 +290,15 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
+	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
+	// page that asks the person. api reads the document of an application through the guard of outbound calls.
+	var authorization *auth.Authorization
+	connections := auth.NewConnections(tenants, builtIn)
+	if cfg.MCP.Enabled {
+		authorization = auth.NewAuthorization(signIn, connections,
+			auth.NewApplications(namedApplications(cfg.MCP), calls), limits, site.AppName())
+		authorization.Register(mux)
+	}
 	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
 	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
@@ -296,7 +307,11 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	api.Register(mux, sessions, builtIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	if cfg.MCP.Enabled {
+		// Its tools call the operations of the API in this process, through the guard of the API.
+		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, site.AppName(), registry))
+	}
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -587,6 +602,15 @@ func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, 
 		slog.Warn("no captcha before registration")
 	}
 	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
+}
+
+// namedApplications are the applications the installation names in its values.
+func namedApplications(cfg config.MCP) []auth.Application {
+	named := make([]auth.Application, 0, len(cfg.Applications))
+	for _, application := range cfg.Applications {
+		named = append(named, auth.Application{ClientID: application.ClientID, Name: application.Name, RedirectURIs: application.RedirectURIs})
+	}
+	return named
 }
 
 // signInProviders builds the identity providers of the built-in sign-in (docs/specification.md 5.3). public is nil in

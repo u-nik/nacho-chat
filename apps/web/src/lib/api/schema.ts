@@ -404,6 +404,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/application-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an application asks for that wants to be connected
+         * @description For the page that asks the person whether an application may act in Nacho as them (specification 3.30, 5.3):
+         *     what the server has checked of the application, the Spaces of the account with whether each is open to
+         *     applications, and how the person confirms. `request` is what `/auth/authorize` led the page here with, sealed by
+         *     the server and good for an hour. The page sends the decision as a form to `/auth/authorize/confirm`; this
+         *     operation allows nothing. `not_found` for a request that has run out or that this installation did not make,
+         *     and where the installation has no connected applications.
+         */
+        get: operations["getApplicationRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/connected-applications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The applications the person connected
+         * @description For the settings of the account (specification 3.30): every connection that has not ended, the newest first, at
+         *     most 50, with the address to enter in an application. No secret. `not_found` where the installation has no
+         *     connected applications.
+         */
+        get: operations["listConnectedApplications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/connected-applications/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an application
+         * @description Ends the connection (specification 3.30): from the next request on, the application gets nothing any more. The
+         *     audit log of every Space it reached says so. `not_found` for a connection that is not the account's or has ended
+         *     already, and where the installation has no connected applications.
+         */
+        delete: operations["deleteConnectedApplication"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/recovery-codes": {
         parameters: {
             query?: never;
@@ -463,8 +532,8 @@ export interface paths {
         /**
          * Export of what is stored about the account
          * @description What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-         *     sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
-         *     with the account, and for each Space in which the
+         *     sessions, the connected applications and the Web Push registrations without tokens and addresses, the settings
+         *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
          *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -502,9 +571,9 @@ export interface paths {
          * @description The body is the picture itself, a PNG or JPEG: at most 512 KiB and at most 1024 pixels per side
          *     (`x-limits`). The server tells what it is from its content. It crops it square around the center,
          *     scales it down to at most 256 pixels and stores only what it wrote anew itself; anything else that was
-         *     in the file, such as the place where a photo was taken, is lost. A picture that cannot be read or has
-         *     too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
-         *     `too_long`. Clients scale the picture down before sending.
+         *     in the file, such as the place where a photo was taken, is lost. A picture that cannot be read, has too
+         *     many pixels or, as a JPEG, too many scans is `invalid_request` with the field `image` (`invalid`), a body
+         *     that is too large with `too_long`. Clients scale the picture down before sending.
          *
          *     The avatar applies in all Spaces of the account, except where the member has a picture of their own
          *     (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
@@ -1103,10 +1172,10 @@ export interface paths {
          *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
          *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
          *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else is
-         *     `invalid_request` with `image` in `fields`. A name is unique among the emoji the Space has not removed
-         *     (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji (`limit_reached`). Every member and
-         *     guest hears `emoji.changed`.
+         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
+         *     a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
+         *     the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
+         *     (`limit_reached`). Every member and guest hears `emoji.changed`.
          */
         post: operations["createCustomEmoji"];
         delete?: never;
@@ -2717,8 +2786,9 @@ export interface paths {
          * @description The client assigns `clientId` per message. If the same message arrives a second time, for example
          *     after a network error, the server answers with the one already stored (200) and does not create a
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
-         *     `read.updated` for this, the other devices read it from `message.created`. An archived channel accepts
-         *     no messages (`conversation_archived`).
+         *     `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
+         *     only where nothing before it was unread. An archived channel accepts no messages
+         *     (`conversation_archived`).
          *
          *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -2795,7 +2865,8 @@ export interface paths {
          * Reply in a thread
          * @description Like sending a message, as a reply to `messageId`. Threads are one level deep: nobody replies to a
          *     reply (`not_found`), and to a deleted message only if it already has replies. Whoever replies follows
-         *     the thread and has read it up to that point; whoever is mentioned in it and belongs to the
+         *     the thread and has read it up to that point, unless the reply has `via` and something before it was
+         *     unread; whoever is mentioned in it and belongs to the
          *     conversation follows it as well, and with the first reply so does whoever wrote the root message. The
          *     read state of the conversation stays as it is.
          */
@@ -3925,6 +3996,91 @@ export interface components {
             /** @description Where to go once signed in, from the registration in this browser; missing without one. */
             returnTo?: string;
         };
+        /** @description What an application asks for that wants to act in Nacho as a person, checked by the server. */
+        ApplicationRequest: {
+            application: components["schemas"]["RequestingApplication"];
+            /** @description The host the browser goes back to with the answer, with its port if it has one. */
+            returnHost: string;
+            /**
+             * @description Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+             *     check.
+             */
+            returnsToDevice: boolean;
+            /**
+             * @description What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+             *     password; or sign in again, where the account has no password.
+             * @enum {string}
+             */
+            confirmation: "none" | "password" | "sign_in";
+            /** @description The Spaces of the account that are not deleted, by name. */
+            spaces: components["schemas"]["ApplicationRequestSpace"][];
+        };
+        RequestingApplication: {
+            /** @description The name the application gives itself; it proves nothing. */
+            name: string;
+            /**
+             * @description The host its identity comes from, which published the document about it; `null` for an application that the
+             *     installation names itself.
+             */
+            host: string | null;
+        };
+        /** @description A Space of the person, and whether an application may act there as them at the moment. */
+        ApplicationRequestSpace: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description As in `Space`. */
+            icon: string;
+            /** @description As in `Space`. */
+            iconUrl: string | null;
+            /**
+             * @description `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+             *     guest there, and guests connect none.
+             * @enum {string}
+             */
+            access: "open" | "closed" | "guest";
+        };
+        ConnectedApplicationList: {
+            /** @description The address of the installation for applications, which a person enters in the one they connect. */
+            endpoint: string;
+            items: components["schemas"]["ConnectedApplication"][];
+        };
+        /** @description An application that acts in Nacho as the person who allowed it (specification 3.30). */
+        ConnectedApplication: {
+            /**
+             * Format: uuid
+             * @description The connection; connecting an application again makes another one.
+             */
+            id: string;
+            /** @description The name the application gives itself; it proves nothing. */
+            name: string;
+            /** @description As in `RequestingApplication`. */
+            host: string | null;
+            /** @description Whether it may write as well as read. */
+            write: boolean;
+            /**
+             * @description The Spaces the person allowed it in and still belongs to, by name. It reaches those that are `open`; the
+             *     others keep it out for as long as they are not.
+             */
+            spaces: components["schemas"]["ApplicationRequestSpace"][];
+            /** Format: date-time */
+            connectedAt: string;
+            /**
+             * Format: date-time
+             * @description The hour of the last use; `null` until the first.
+             */
+            lastUsedAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the connection ends if it is not used any more.
+             */
+            expiresAt: string;
+            /**
+             * @description Whether a use moves `expiresAt` on. `false` once it has reached the longest a connection holds; then it ends
+             *     there in any case.
+             */
+            renews: boolean;
+        };
         AccountSecurity: {
             /** Format: date-time */
             emailConfirmedAt: string;
@@ -4221,6 +4377,14 @@ export interface components {
              *     earlier release; a client then takes it as on.
              */
             membersMayAddEmoji: boolean;
+            /**
+             * @description The Space is open to connected applications (specification 3.30): owners, admins and members may let one act
+             *     in it as them, and its provider then receives what it reads. Off by default; only owners change it. While it
+             *     is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as off. Where the installation has no connected applications
+             *     (`connectedApplications` in the public configuration), the setting has no effect.
+             */
+            membersMayConnectApps: boolean;
             /** @description Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on. */
             guestsMayMentionChannel: boolean;
             /** @description When switched off, invitation links can be neither created nor accepted. */
@@ -4241,6 +4405,8 @@ export interface components {
             membersMayManageBots?: boolean;
             membersMayManageGroups?: boolean;
             membersMayAddEmoji?: boolean;
+            /** @description Only an owner changes it; anybody else gets `forbidden`. */
+            membersMayConnectApps?: boolean;
             guestsMayMentionChannel?: boolean;
             invitationLinksEnabled?: boolean;
             linkPreviews?: boolean;
@@ -4307,6 +4473,7 @@ export interface components {
             account: components["schemas"]["ExportedAccount"];
             signIn?: components["schemas"]["ExportedSignIn"];
             sessions: components["schemas"]["ExportedSession"][];
+            connectedApplications?: components["schemas"]["ExportedConnectedApplication"][];
             pushSubscriptions: components["schemas"]["ExportedPushSubscription"][];
             /** @description What the web client keeps with the account (`putClientSetting`), by key. */
             clientSettings: components["schemas"]["ExportedClientSetting"][];
@@ -4378,6 +4545,33 @@ export interface components {
             provider: string;
             /** Format: date-time */
             since: string;
+        };
+        /**
+         * @description An application the person connected (specification 3.30), without its tokens. `clientId` is how it introduces
+         *     itself, `identityProvider` as in the sessions the provider of the sign-in it was allowed in.
+         */
+        ExportedConnectedApplication: {
+            clientId: string;
+            name: string;
+            host: string | null;
+            scopes: string[];
+            /** @description The Spaces it was allowed in and the person still belongs to, by name. */
+            spaces: components["schemas"]["ExportedSpaceReference"][];
+            identityProvider: string;
+            /** Format: date-time */
+            connectedAt: string;
+            /**
+             * Format: date-time
+             * @description To the hour.
+             */
+            lastUsedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ExportedSpaceReference: {
+            /** Format: uuid */
+            id: string;
+            name: string;
         };
         /**
          * @description A browser that gets Web Push. The address at the push service is a key with which anyone can send
@@ -4495,6 +4689,8 @@ export interface components {
             files: components["schemas"]["ExportedFile"][];
             /** Format: date-time */
             createdAt: string;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            via?: string | null;
         };
         ExportedMembership: {
             /**
@@ -4575,6 +4771,11 @@ export interface components {
              *     file of a server that did not know buttons yet.
              */
             actions?: components["schemas"]["ExportedActions"] | null;
+            /**
+             * @description The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
+             *     of a pod of an earlier release.
+             */
+            via?: string | null;
         };
         ExportedActions: {
             kind: components["schemas"]["MessageActionsKind"];
@@ -4761,9 +4962,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -7023,6 +7224,12 @@ export interface components {
              */
             label?: components["schemas"]["MessageLabel"] | null;
             /**
+             * @description The name of the connected application through which the author sent the message or edited it last
+             *     (specification 3.30), as the application calls itself: a model may have written the text. `null` for every
+             *     other message and for a deleted one. Missing in the answers and events of a pod of an earlier release.
+             */
+            via?: string | null;
+            /**
              * @description Who pinned the message and when; `null` if it is not pinned. Missing in the answers and events of a
              *     pod of an earlier release; a client then takes the message as not pinned as well.
              */
@@ -7217,6 +7424,11 @@ export interface components {
             etag: components["schemas"]["ETag"];
             /** Format: date-time */
             createdAt: string;
+            /**
+             * @description The connected application the message was scheduled through, as in `Message.via`; `null` without one. Missing
+             *     in the answers of a pod of an earlier release.
+             */
+            via?: string | null;
         };
         ScheduledMessageList: {
             items: components["schemas"]["ScheduledMessage"][];
@@ -8033,7 +8245,8 @@ export interface components {
         };
         /**
          * @description The read state of the member has changed, on this or another device. Goes only to this member. Whoever
-         *     sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+         *     sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
+         *     where nothing before it was unread. `mentionCount` counts the mentions that are
          *     unread after the new state; it is missing in events from an older server.
          */
         ReadStateEvent: {
@@ -8781,6 +8994,71 @@ export interface operations {
         };
         responses: {
             /** @description Unlinked */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getApplicationRequest: {
+        parameters: {
+            query: {
+                request: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the page shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationRequest"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConnectedApplications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The connected applications */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectedApplicationList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConnectedApplication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Disconnected */
             204: {
                 headers: {
                     [name: string]: unknown;

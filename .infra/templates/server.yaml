@@ -284,6 +284,16 @@ spec:
               value: {{ . | quote }}
             {{- end }}
             {{- end }}
+            {{- if and (eq $role "api") $.Values.mcp.enabled }}
+            # Connected applications (docs/specification.md 3.30): api answers applications at /mcp and asks people whether
+            # they may be connected.
+            - name: NACHO_MCP_ENABLED
+              value: "true"
+            {{- with $.Values.mcp.applications }}
+            - name: NACHO_MCP_APPLICATIONS
+              value: {{ toJson . | quote }}
+            {{- end }}
+            {{- end }}
             {{- if and (ne $role "realtime") (include "nacho.calls" $) }}
             # Calls (docs/specification.md 5.15): api hands browsers a token for the media server and takes what it
             # reports on the internal port, worker compares the calls with its rooms; both sign with the key pair

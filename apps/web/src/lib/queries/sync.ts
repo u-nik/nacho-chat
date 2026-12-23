@@ -360,7 +360,7 @@ export function applyMessage(
     reloadUnreadSoon(queryClient);
   }
   const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
-  const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted);
+  const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted, message.via != null);
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {

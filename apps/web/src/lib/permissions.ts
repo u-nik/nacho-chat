@@ -25,6 +25,12 @@ export function canExportSpace(role: Role): boolean {
   return role === "owner";
 }
 
+// Opening the Space to connected applications (3.30), or closing it: what everybody writes there then goes to providers
+// that members choose, and the owners answer for the Space.
+export function canOpenToApplications(role: Role): boolean {
+  return role === "owner";
+}
+
 // The audit log is the owners', like the export that contains it as well.
 export function canReadAuditLog(role: Role): boolean {
   return role === "owner";

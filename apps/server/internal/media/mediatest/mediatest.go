@@ -30,9 +30,11 @@ const (
 type Participant struct {
 	Identity string
 	Session  string
+	// Metadata is what the token they joined with carries (JoinWith).
+	Metadata string
 }
 
-// LiveKit is the stand-in. Its rooms change only through Join, Leave, Finish and what api or worker remove.
+// LiveKit is the stand-in. Its rooms change only through Join, JoinWith, Leave, Finish and what api or worker remove.
 type LiveKit struct {
 	URL     *url.URL
 	mu      sync.Mutex
@@ -81,12 +83,35 @@ func (l *LiveKit) Closed() []string {
 	return slices.Clone(l.closed)
 }
 
-// Join puts identity into room, without telling anybody, and returns the session.
+// Join puts identity into room, without telling anybody, and returns the session. It carries no metadata, as with a
+// token of a release before metadata.
 func (l *LiveKit) Join(room, identity string) Participant {
+	return l.join(room, Participant{Identity: identity})
+}
+
+// JoinWith joins the room a token of api opens, as the browser does, without telling anybody. As LiveKit: whoever is in
+// the room under the same identity makes room for the new session.
+func (l *LiveKit) JoinWith(t *testing.T, token string) (string, Participant) {
+	t.Helper()
+	claims := Claims(token)
+	video, _ := claims["video"].(map[string]any)
+	room, _ := video["room"].(string)
+	identity, _ := claims["sub"].(string)
+	metadata, _ := claims["metadata"].(string)
+	if room == "" || identity == "" || video["roomJoin"] != true {
+		t.Fatalf("a token that opens no room: %v", claims)
+	}
+	l.mu.Lock()
+	l.rooms[room] = slices.DeleteFunc(l.rooms[room], func(p Participant) bool { return p.Identity == identity })
+	l.mu.Unlock()
+	return room, l.join(room, Participant{Identity: identity, Metadata: metadata})
+}
+
+func (l *LiveKit) join(room string, p Participant) Participant {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.session++
-	p := Participant{Identity: identity, Session: fmt.Sprintf("PA_%d", l.session)}
+	p.Session = fmt.Sprintf("PA_%d", l.session)
 	l.rooms[room] = append(l.rooms[room], p)
 	return p
 }
@@ -115,7 +140,7 @@ type Report struct {
 func Joined(room string, p Participant) Report {
 	return report(map[string]any{
 		"event": "participant_joined", "room": map[string]any{"name": room, "sid": "RM_1"},
-		"participant": map[string]any{"sid": p.Session, "identity": p.Identity, "state": "ACTIVE"},
+		"participant": map[string]any{"sid": p.Session, "identity": p.Identity, "state": "ACTIVE", "metadata": p.Metadata},
 	})
 }
 
@@ -123,7 +148,7 @@ func Joined(room string, p Participant) Report {
 func Left(room string, p Participant) Report {
 	return report(map[string]any{
 		"event": "participant_left", "room": map[string]any{"name": room, "sid": "RM_1"},
-		"participant": map[string]any{"sid": p.Session, "identity": p.Identity, "state": "DISCONNECTED"},
+		"participant": map[string]any{"sid": p.Session, "identity": p.Identity, "state": "DISCONNECTED", "metadata": p.Metadata},
 	})
 }
 
@@ -219,7 +244,7 @@ func (l *LiveKit) serve(w http.ResponseWriter, r *http.Request) {
 	case "/twirp/livekit.RoomService/ListParticipants":
 		list := []map[string]any{}
 		for _, p := range people {
-			list = append(list, map[string]any{"sid": p.Session, "identity": p.Identity, "state": "ACTIVE"})
+			list = append(list, map[string]any{"sid": p.Session, "identity": p.Identity, "state": "ACTIVE", "metadata": p.Metadata})
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"participants": list})
 	case "/twirp/livekit.RoomService/RemoveParticipant":
