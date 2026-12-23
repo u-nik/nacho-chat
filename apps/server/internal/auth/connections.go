@@ -64,6 +64,30 @@ var (
 	ErrTooManyConnections = errors.New("auth: too many connected applications")
 )
 
+// ConnectionReadScopes are the scopes every application has: to read.
+func ConnectionReadScopes() []string {
+	return slices.Clone(connectionReads)
+}
+
+// Connection is a connected application that authenticated a request at the MCP endpoint.
+type Connection struct {
+	ID uuid.UUID
+	// AccountID is the person the application acts as.
+	AccountID uuid.UUID
+	// Application and Host are what the person confirmed: the name of the application and the host its identity comes
+	// from, empty for one the installation named.
+	Application, Host string
+	Scopes            []string
+	CreatedAt         time.Time
+	// LastUsedAt is the hour of the last use as the lookup found it; nil for a connection never used.
+	LastUsedAt *time.Time
+}
+
+// Allows reports whether the person gave the application the scope.
+func (c Connection) Allows(scope string) bool {
+	return slices.Contains(c.Scopes, scope)
+}
+
 // Connections are the applications people connected.
 type Connections struct {
 	tenants *tenant.Tenants
@@ -433,6 +457,55 @@ func (c *Connections) presented(ctx context.Context, value string) (dbgen.AppCon
 		return nil
 	})
 	return token, err
+}
+
+// Lookup returns the connection an access token belongs to; ErrNoToken if the token does not hold, and also for a
+// refresh token, which only gets the next pair. It writes nothing. Which Spaces the connection reaches is for the
+// transaction to check that works in one (tenant.Application).
+func (c *Connections) Lookup(ctx context.Context, value string) (Connection, error) {
+	token, err := c.presented(ctx, value)
+	if errors.Is(err, ErrInvalidGrant) || (err == nil && token.Kind != tokenKindAccess) {
+		return Connection{}, ErrNoToken
+	}
+	if err != nil {
+		return Connection{}, err
+	}
+	var connection Connection
+	err = c.tenants.AsAccount(ctx, token.AccountID, func(work *tenant.Account) error {
+		row, err := work.Queries.GetAppConnection(ctx, dbgen.GetAppConnectionParams{AccountID: token.AccountID, ID: token.ConnectionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoToken
+		}
+		if err != nil {
+			return fmt.Errorf("load connection: %w", err)
+		}
+		connection = Connection{
+			ID: row.ID, AccountID: row.AccountID, Application: row.Application, Host: row.Host, Scopes: row.Scopes,
+			CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
+		}
+		return nil
+	})
+	return connection, err
+}
+
+// Touch notes that the connection was used in this hour, unless that is noted already, and with it that it holds on for
+// the next 30 days, up to its last one.
+func (c *Connections) Touch(ctx context.Context, connection Connection) error {
+	now := c.now()
+	hour := now.Truncate(time.Hour)
+	if connection.LastUsedAt != nil && !connection.LastUsedAt.Before(hour) {
+		return nil
+	}
+	return c.tenants.AsAccount(ctx, connection.AccountID, func(work *tenant.Account) error {
+		err := work.Queries.TouchAppConnection(ctx, dbgen.TouchAppConnectionParams{
+			AccountID: connection.AccountID, ID: connection.ID, Hour: hour,
+			ExpiresAt: earlier(now.Add(connectionIdle), connection.CreatedAt.Add(connectionMax)),
+		})
+		if err != nil {
+			return fmt.Errorf("note use of connection: %w", err)
+		}
+		return nil
+	})
 }
 
 // Refresh exchanges a refresh token for a new pair. Each holds once: one that comes a second time ends the connection,

@@ -55,12 +55,24 @@ const bearer = "bearer"
 // alone, as before bots. Which kind a token is, whoever looks it up finds out: the API and /ws know only bots, the MCP
 // endpoint only connected applications (docs/specification.md 5.3).
 func PresentedToken(r *http.Request) (value string, present bool) {
+	return bearerOf(r, func(value string) bool {
+		return strings.HasPrefix(value, secret.BotTokenPrefix) || strings.HasPrefix(value, secret.ConnectionTokenPrefix)
+	})
+}
+
+// BearerToken returns what the header Authorization of the request carries in the scheme Bearer, whatever it looks like:
+// for the MCP endpoint, where nothing but a token gets in, and one that is none is refused as one. Several of them count
+// as one that does not hold.
+func BearerToken(r *http.Request) (value string, present bool) {
+	return bearerOf(r, func(string) bool { return true })
+}
+
+func bearerOf(r *http.Request, counts func(value string) bool) (value string, present bool) {
 	var found []string
 	for _, header := range r.Header.Values("Authorization") {
 		scheme, rest, _ := strings.Cut(header, " ")
 		rest = strings.TrimSpace(rest)
-		if strings.EqualFold(scheme, bearer) &&
-			(strings.HasPrefix(rest, secret.BotTokenPrefix) || strings.HasPrefix(rest, secret.ConnectionTokenPrefix)) {
+		if strings.EqualFold(scheme, bearer) && counts(rest) {
 			found = append(found, rest)
 		}
 	}

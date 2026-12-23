@@ -65,3 +65,26 @@ var operationScopes = map[string]openapi.Scope{
 	"PutFileCompletion": openapi.FilesWrite,
 	"DeleteFile":        openapi.FilesWrite,
 }
+
+// connectionOperations are the operations a connected application may call through the tools of the MCP endpoint, each
+// with the scope it needs (docs/specification.md 3.30): the one a bot needs for the same operation. Every other
+// operation is closed to applications until it is listed here; a test pins the list.
+var connectionOperations = map[string]openapi.Scope{
+	// Bots do not call this one: they are in one space, which they know.
+	"ListSpaces": openapi.SpacesRead,
+
+	"ListMembers": openapi.MembersRead,
+
+	"ListConversations": openapi.ConversationsRead,
+	"ListChannels":      openapi.ConversationsRead,
+	"GetConversation":   openapi.ConversationsRead,
+
+	"ListMessages":   openapi.MessagesRead,
+	"GetMessage":     openapi.MessagesRead,
+	"ListReplies":    openapi.MessagesRead,
+	"GetThread":      openapi.MessagesRead,
+	"ListThreads":    openapi.MessagesRead,
+	"SearchMessages": openapi.MessagesRead,
+	// How much there is to read, across the spaces the connection reaches; a bot has no read state.
+	"GetUnread": openapi.MessagesRead,
+}

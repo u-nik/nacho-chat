@@ -135,10 +135,16 @@ func (s *Scope) Lock(ctx context.Context) error {
 	s.Member.Role = authz.Role(membership.Role)
 	s.Member.Away = membership.Away
 	s.Member.Colors = membership.Colors
-	if !admits(space, s.Member, s.access) {
+	if !admits(space, s.Member, s.access) || !s.open() {
 		return apierror.NotFound()
 	}
 	return nil
+}
+
+// open reports whether the space lets in the way the principal comes: everybody but an application, and an
+// application while the space allows it to the person who connected it.
+func (s *Scope) open() bool {
+	return s.who.Connection == uuid.Nil || (s.Space.DeletedAt == nil && s.Member.Can(authz.ConnectApps, s.Settings()))
 }
 
 // Settings returns what the space allows its plain members and its guests.
@@ -155,14 +161,17 @@ func (s *Scope) Settings() authz.Settings {
 	}
 }
 
-// Principal is who acts in a space: a person through the account of their session, or a bot through one
-// of its tokens (docs/specification.md 3.22). A bot has no account; its member ID names it, and it is a
-// member of one space only.
+// Principal is who acts in a space: a person through the account of their session or through an application
+// they connected (docs/specification.md 3.30), or a bot through one of its tokens (3.22). A bot has no
+// account; its member ID names it, and it is a member of one space only.
 type Principal struct {
 	// AccountID is the account of a person; uuid.Nil for a bot.
 	AccountID uuid.UUID
 	// Bot is the member ID of a bot; uuid.Nil for a person.
 	Bot uuid.UUID
+	// Connection is the connection of the application the person acts through; uuid.Nil without one. It
+	// narrows what the person reaches and adds nothing.
+	Connection uuid.UUID
 }
 
 // Person is a principal acting through the account of their session.
@@ -173,6 +182,12 @@ func Person(accountID uuid.UUID) Principal {
 // Bot is a principal acting through a token of the bot with this member ID.
 func Bot(memberID uuid.UUID) Principal {
 	return Principal{Bot: memberID}
+}
+
+// Application is a principal acting as the person with this account through an application they connected:
+// only in the spaces the connection was allowed in, and only while those are open to applications.
+func Application(accountID, connectionID uuid.UUID) Principal {
+	return Principal{AccountID: accountID, Connection: connectionID}
 }
 
 // IsBot reports whether the principal is a bot.
@@ -190,7 +205,8 @@ type membershipRow struct {
 }
 
 // membership reads the active membership of the principal in the space: a person's by their account, a
-// bot's by its member ID. A bot is never anything but a bot, whatever ID it is given.
+// bot's by its member ID. A bot is never anything but a bot, whatever ID it is given; a person who acts through an
+// application has none in a space their connection does not reach.
 func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID) (membershipRow, error) {
 	if p.IsBot() {
 		row, err := queries.GetActiveBotMembership(ctx, dbgen.GetActiveBotMembershipParams{SpaceID: spaceID, ID: p.Bot})
@@ -198,6 +214,12 @@ func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, space
 	}
 	if p.AccountID == uuid.Nil {
 		return membershipRow{}, pgx.ErrNoRows
+	}
+	if p.Connection != uuid.Nil {
+		row, err := queries.GetConnectedMembership(ctx, dbgen.GetConnectedMembershipParams{
+			SpaceID: spaceID, AccountID: &p.AccountID, ConnectionID: p.Connection,
+		})
+		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
 	}
 	row, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &p.AccountID})
 	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
@@ -291,6 +313,25 @@ func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(wo
 	})
 }
 
+// Reaches returns which spaces who sees across spaces: every one of their own for a person at the web client, those
+// their connection reaches at the moment for one who acts through an application. Whatever answers an account across
+// spaces leaves the others out.
+func (a *Account) Reaches(ctx context.Context, who Principal) (func(spaceID uuid.UUID) bool, error) {
+	if who.Connection == uuid.Nil {
+		return func(uuid.UUID) bool { return true }, nil
+	}
+	rows, err := a.Queries.ListConnectedSpaces(ctx, dbgen.ListConnectedSpacesParams{AccountID: who.AccountID, ConnectionID: who.Connection})
+	if err != nil {
+		return nil, fmt.Errorf("list spaces of a connection: %w", err)
+	}
+	reached := make(map[uuid.UUID]bool, len(rows))
+	for _, row := range rows {
+		member := authz.Member{Role: authz.Role(row.MemberRole)}
+		reached[row.ID] = member.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: row.MembersMayConnectApps})
+	}
+	return func(spaceID uuid.UUID) bool { return reached[spaceID] }, nil
+}
+
 // Enter binds a transaction of AsAccount to a space the account is about to join or has just created.
 // Everything else goes through InSpace, which checks the membership first.
 func Enter(ctx context.Context, tx pgx.Tx, spaceID uuid.UUID) error {
@@ -366,10 +407,11 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID, Role: authz.Role(membership.Role),
 			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
 		}
-		if !admits(space, member, access) {
+		scope := &Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access, who: who}
+		if !admits(space, member, access) || !scope.open() {
 			return apierror.NotFound()
 		}
-		return fn(&Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access, who: who})
+		return fn(scope)
 	})
 }
 

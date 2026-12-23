@@ -14,6 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
@@ -375,6 +376,50 @@ func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
 	} {
 		if !used[scope] {
 			t.Errorf("no operation needs the scope %q; a token given it could do nothing with it", scope)
+		}
+	}
+}
+
+// What a connected application can do is a list on purpose (docs/specification.md 3.30): a new operation gets into it
+// with this test, and with the tool that calls it. An operation a bot may call as well needs the same scope for both.
+func TestOperationsOfConnectedApplications(t *testing.T) {
+	want := []string{
+		"GetConversation", "GetMessage", "GetThread", "GetUnread", "ListChannels", "ListConversations", "ListMembers",
+		"ListMessages", "ListReplies", "ListSpaces", "ListThreads", "SearchMessages",
+	}
+	if got := slices.Sorted(maps.Keys(connectionOperations)); !slices.Equal(got, want) {
+		t.Errorf("a connected application may call %v, want %v", got, want)
+	}
+	described := map[string]bool{}
+	for _, op := range LoadDescription(t).Operations {
+		described[op.HandlerName()] = true
+	}
+	for name, scope := range connectionOperations {
+		if !described[name] {
+			t.Errorf("no operation of the description is called %s", name)
+		}
+		if forBots, open := operationScopes[name]; open && forBots != scope {
+			t.Errorf("%s needs %q for an application and %q for a bot", name, scope, forBots)
+		}
+	}
+	called := map[string]bool{}
+	for tool, needs := range mcpserver.Tools() {
+		scopes := map[openapi.Scope]bool{}
+		for _, operation := range needs.Operations {
+			called[operation] = true
+			scope, open := connectionOperations[operation]
+			if !open {
+				t.Errorf("%s calls %s, which is closed to applications", tool, operation)
+			}
+			scopes[scope] = true
+		}
+		if got, want := slices.Sorted(slices.Values(needs.Scopes)), slices.Sorted(maps.Keys(scopes)); !slices.Equal(got, want) {
+			t.Errorf("%s asks for %v, its operations need %v", tool, got, want)
+		}
+	}
+	for name := range connectionOperations {
+		if !called[name] {
+			t.Errorf("%s is open to applications, but no tool calls it", name)
 		}
 	}
 }
