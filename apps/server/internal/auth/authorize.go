@@ -146,6 +146,16 @@ func NewAuthorization(handlers *Handlers, connections *Connections, applications
 	return &Authorization{handlers: handlers, connections: connections, applications: applications, limits: limits, appName: appName, now: time.Now}
 }
 
+// Connections are the connections the routes make.
+func (a *Authorization) Connections() *Connections {
+	return a.connections
+}
+
+// Endpoint is the address the tokens of a connection hold for: what a person enters in an application.
+func (a *Authorization) Endpoint() string {
+	return a.handlers.public.MCP()
+}
+
 // Register mounts the routes on mux.
 func (a *Authorization) Register(mux *http.ServeMux) {
 	// Applications look for the document of the endpoint under its path first and at the root then.

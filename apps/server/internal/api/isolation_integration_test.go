@@ -233,6 +233,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		// The world has no connected application: what these tests look at is decided before anybody looks for it.
+		"{connectionId}", uuid.NewString(),
 	).Replace(pattern)
 }
 

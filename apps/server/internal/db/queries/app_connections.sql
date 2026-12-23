@@ -124,6 +124,27 @@ where c.account_id = @account_id
   and m.status = 'active'
   and s.deleted_at is null;
 
+-- name: ListAppConnections :many
+-- The connections of an account that have not ended, for its settings and its access request, the newest first.
+select id, client_id, application, host, scopes, identity_provider, created_at, last_used_at, expires_at
+from app_connections
+where account_id = @account_id
+  and expires_at > now()
+order by created_at desc, id desc;
+
+-- name: ListSpacesOfAppConnections :many
+-- The live Spaces the connections of an account were allowed in and the person still is an active member of, with what
+-- decides whether they are open to applications at the moment. with_deleted adds those that can still be restored, for
+-- the access request.
+select r.connection_id, sqlc.embed(s), m.role as member_role
+from app_connection_spaces r
+join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
+join spaces s on s.id = r.space_id
+where r.account_id = @account_id
+  and m.status = 'active'
+  and (@with_deleted::boolean or s.deleted_at is null)
+order by lower(s.name collate name_order), s.id;
+
 -- name: TouchAppConnection :exec
 -- A connection that is used holds on longer. Two requests at once write the hour once.
 update app_connections

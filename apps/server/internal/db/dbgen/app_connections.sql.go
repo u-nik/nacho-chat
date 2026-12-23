@@ -372,6 +372,57 @@ func (q *Queries) LeaveAppConnections(ctx context.Context, arg LeaveAppConnectio
 	return err
 }
 
+const listAppConnections = `-- name: ListAppConnections :many
+select id, client_id, application, host, scopes, identity_provider, created_at, last_used_at, expires_at
+from app_connections
+where account_id = $1
+  and expires_at > now()
+order by created_at desc, id desc
+`
+
+type ListAppConnectionsRow struct {
+	ID               uuid.UUID
+	ClientID         string
+	Application      string
+	Host             string
+	Scopes           []string
+	IdentityProvider string
+	CreatedAt        time.Time
+	LastUsedAt       *time.Time
+	ExpiresAt        time.Time
+}
+
+// The connections of an account that have not ended, for its settings and its access request, the newest first.
+func (q *Queries) ListAppConnections(ctx context.Context, accountID uuid.UUID) ([]ListAppConnectionsRow, error) {
+	rows, err := q.db.Query(ctx, listAppConnections, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAppConnectionsRow
+	for rows.Next() {
+		var i ListAppConnectionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.ClientID,
+			&i.Application,
+			&i.Host,
+			&i.Scopes,
+			&i.IdentityProvider,
+			&i.CreatedAt,
+			&i.LastUsedAt,
+			&i.ExpiresAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConnectedSpaces = `-- name: ListConnectedSpaces :many
 select s.id, m.role as member_role, s.members_may_connect_apps
 from app_connections c
@@ -445,6 +496,79 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 	for rows.Next() {
 		var i ListSpacesForConnectionRow
 		if err := rows.Scan(
+			&i.Space.ID,
+			&i.Space.Slug,
+			&i.Space.Name,
+			&i.Space.Icon,
+			&i.Space.Plan,
+			&i.Space.SsoOrganization,
+			&i.Space.MembersMayInvite,
+			&i.Space.MembersMayCreateChannels,
+			&i.Space.MembersMayMentionChannel,
+			&i.Space.InvitationLinksEnabled,
+			&i.Space.Version,
+			&i.Space.CreatedBy,
+			&i.Space.CreatedAt,
+			&i.Space.UpdatedAt,
+			&i.Space.DeletedAt,
+			&i.Space.PurgeAt,
+			&i.Space.FileQuota,
+			&i.Space.SearchLanguage,
+			&i.Space.IconImageID,
+			&i.Space.LinkPreviews,
+			&i.Space.MembersMayManageGroups,
+			&i.Space.MembersMayManageBots,
+			&i.Space.GuestsMayMentionChannel,
+			&i.Space.MembersMayAddEmoji,
+			&i.Space.MembersMayConnectApps,
+			&i.MemberRole,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSpacesOfAppConnections = `-- name: ListSpacesOfAppConnections :many
+select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, m.role as member_role
+from app_connection_spaces r
+join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
+join spaces s on s.id = r.space_id
+where r.account_id = $1
+  and m.status = 'active'
+  and ($2::boolean or s.deleted_at is null)
+order by lower(s.name collate name_order), s.id
+`
+
+type ListSpacesOfAppConnectionsParams struct {
+	AccountID   uuid.UUID
+	WithDeleted bool
+}
+
+type ListSpacesOfAppConnectionsRow struct {
+	ConnectionID uuid.UUID
+	Space        Space
+	MemberRole   string
+}
+
+// The live Spaces the connections of an account were allowed in and the person still is an active member of, with what
+// decides whether they are open to applications at the moment. with_deleted adds those that can still be restored, for
+// the access request.
+func (q *Queries) ListSpacesOfAppConnections(ctx context.Context, arg ListSpacesOfAppConnectionsParams) ([]ListSpacesOfAppConnectionsRow, error) {
+	rows, err := q.db.Query(ctx, listSpacesOfAppConnections, arg.AccountID, arg.WithDeleted)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSpacesOfAppConnectionsRow
+	for rows.Next() {
+		var i ListSpacesOfAppConnectionsRow
+		if err := rows.Scan(
+			&i.ConnectionID,
 			&i.Space.ID,
 			&i.Space.Slug,
 			&i.Space.Name,

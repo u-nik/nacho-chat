@@ -50,6 +50,11 @@ func ConnectionScopes() []string {
 	return append(slices.Clone(connectionReads), connectionWrites...)
 }
 
+// mayWrite reports whether scopes let an application write as well as read.
+func mayWrite(scopes []string) bool {
+	return slices.ContainsFunc(scopes, func(scope string) bool { return slices.Contains(connectionWrites, scope) })
+}
+
 var (
 	// ErrInvalidGrant means that a code or a refresh token does not hold: unknown, used, expired, or not this
 	// application's, or that what came with a code does not fit it.
@@ -60,6 +65,8 @@ var (
 	ErrNoSpaceChosen = errors.New("auth: no space chosen that is open to applications")
 	// ErrPasswordRequired means that the person has to enter their password and entered none.
 	ErrPasswordRequired = errors.New("auth: the password is required")
+	// ErrNoConnection means that the account has no such connection, or has it no more.
+	ErrNoConnection = errors.New("auth: no such connected application")
 	// ErrTooManyConnections means that the account has maxConnections already, codes not exchanged yet included.
 	ErrTooManyConnections = errors.New("auth: too many connected applications")
 )
@@ -112,14 +119,18 @@ type ConnectableSpace struct {
 func connectable(rows []dbgen.ListSpacesForConnectionRow) []ConnectableSpace {
 	spaces := make([]ConnectableSpace, 0, len(rows))
 	for _, row := range rows {
-		member := authz.Member{Role: authz.Role(row.MemberRole)}
-		spaces = append(spaces, ConnectableSpace{
-			Space: row.Space,
-			Open:  member.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: row.Space.MembersMayConnectApps}),
-			Guest: member.Role == authz.RoleGuest,
-		})
+		spaces = append(spaces, connectableSpace(row.Space, row.MemberRole))
 	}
 	return spaces
+}
+
+func connectableSpace(space dbgen.Space, role string) ConnectableSpace {
+	member := authz.Member{Role: authz.Role(role)}
+	return ConnectableSpace{
+		Space: space,
+		Open:  member.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: space.MembersMayConnectApps}),
+		Guest: member.Role == authz.RoleGuest,
+	}
 }
 
 // Spaces returns the Spaces of a person, each with whether an application may be let in.
@@ -391,7 +402,7 @@ func (c *Connections) connect(ctx context.Context, work *tenant.Account, code db
 	if err != nil {
 		return ConnectionTokens{}, fmt.Errorf("store connection: %w", err)
 	}
-	writes := slices.ContainsFunc(code.Scopes, func(scope string) bool { return slices.Contains(connectionWrites, scope) })
+	writes := mayWrite(code.Scopes)
 	for _, in := range spaces {
 		err := work.Queries.AddAppConnectionSpace(ctx, dbgen.AddAppConnectionSpaceParams{SpaceID: in.space, ConnectionID: id, AccountID: code.AccountID})
 		if err != nil {
@@ -505,6 +516,66 @@ func (c *Connections) Touch(ctx context.Context, connection Connection) error {
 			return fmt.Errorf("note use of connection: %w", err)
 		}
 		return nil
+	})
+}
+
+// ConnectedApplication is a connection as the person who allowed it sees it in the settings of their account.
+type ConnectedApplication struct {
+	Connection
+	// Write says that it may write as well as read.
+	Write bool
+	// ExpiresAt is when it ends if nobody uses it any more.
+	ExpiresAt time.Time
+	// Renews says that a use moves ExpiresAt on; no more once it has reached the last one of the connection.
+	Renews bool
+	// Spaces are the ones it was allowed in and the person still belongs to; it reaches those that are open.
+	Spaces []ConnectableSpace
+}
+
+// List returns the connections of an account that have not ended, the newest first.
+func (c *Connections) List(ctx context.Context, accountID uuid.UUID) ([]ConnectedApplication, error) {
+	applications := []ConnectedApplication{}
+	err := c.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		rows, err := work.Queries.ListAppConnections(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list connections: %w", err)
+		}
+		reached, err := work.Queries.ListSpacesOfAppConnections(ctx, dbgen.ListSpacesOfAppConnectionsParams{AccountID: accountID})
+		if err != nil {
+			return fmt.Errorf("list spaces of connections: %w", err)
+		}
+		spaces := map[uuid.UUID][]ConnectableSpace{}
+		for _, row := range reached {
+			spaces[row.ConnectionID] = append(spaces[row.ConnectionID], connectableSpace(row.Space, row.MemberRole))
+		}
+		for _, row := range rows {
+			applications = append(applications, ConnectedApplication{
+				Connection: Connection{
+					ID: row.ID, AccountID: accountID, Application: row.Application, Host: row.Host, Scopes: row.Scopes,
+					CreatedAt: row.CreatedAt, LastUsedAt: row.LastUsedAt,
+				},
+				Write: mayWrite(row.Scopes), ExpiresAt: row.ExpiresAt, Renews: row.ExpiresAt.Before(row.CreatedAt.Add(connectionMax)),
+				Spaces: spaces[row.ID],
+			})
+		}
+		return nil
+	})
+	return applications, err
+}
+
+// Disconnect ends a connection of an account because the person says so: with the next request, its tokens hold no more.
+// ErrNoConnection means that there is none.
+func (c *Connections) Disconnect(ctx context.Context, accountID, connectionID uuid.UUID) error {
+	return c.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		// One that has run out ended by itself, although its row may still wait for the job that removes it.
+		_, err := work.Queries.LockAppConnection(ctx, dbgen.LockAppConnectionParams{AccountID: accountID, ID: connectionID})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoConnection
+		}
+		if err != nil {
+			return fmt.Errorf("lock connection: %w", err)
+		}
+		return endConnection(ctx, work.Queries, accountID, connectionID, audit.ConnectionDisconnected, true)
 	})
 }
 

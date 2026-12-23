@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -897,6 +898,218 @@ func TestAnApplicationGivesItsAccessBack(t *testing.T) {
 	}
 	if got := revoke(""); got.status != http.StatusBadRequest {
 		t.Errorf("without a token: %d", got.status)
+	}
+}
+
+// What the settings of an account show of its applications, and that "Disconnect" ends one there and then.
+func TestAPersonSeesAndDisconnectsTheirApplications(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme, beta, gone := a.space(t, ada, "acme"), a.space(t, ada, "beta"), a.space(t, ada, "gone")
+	for _, space := range []openapi.Space{acme, beta, gone} {
+		a.openToApps(t, space, true)
+	}
+	const path = "/api/v1/account/connected-applications"
+	list := func(who *person) openapi.ConnectedApplicationList {
+		t.Helper()
+		return into[openapi.ConnectedApplicationList](t, a.call(t, who, http.MethodGet, path, nil), http.StatusOK)
+	}
+	if none := list(ada); none.Endpoint != a.origin+"/mcp" || none.Items == nil || len(none.Items) != 0 {
+		t.Errorf("before the first: %+v", none)
+	}
+
+	first := a.connected(t, ada, false, acme)
+	second := a.connected(t, ada, true, acme, beta, gone)
+	a.openToApps(t, beta, false)
+	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", gone.Id)
+	ask[spacesAnswer](t, a.application(t, second.AccessToken, ""), "list_spaces", nil)
+
+	shown := list(ada).Items
+	if len(shown) != 2 {
+		t.Fatalf("%d applications, want 2", len(shown))
+	}
+	writes, reads := shown[0], shown[1]
+	if writes.Name != "Assistant" || writes.Host == nil || *writes.Host != "assistant.example" || !writes.Write || reads.Write {
+		t.Errorf("shown: %+v and %+v", writes, reads)
+	}
+	if writes.LastUsedAt == nil || !writes.LastUsedAt.Equal(writes.LastUsedAt.Truncate(time.Hour)) || reads.LastUsedAt != nil {
+		t.Errorf("last used at %v and %v, want the hour and nothing", writes.LastUsedAt, reads.LastUsedAt)
+	}
+	if left := time.Until(reads.ExpiresAt); left < 29*24*time.Hour || left > 30*24*time.Hour || time.Since(reads.ConnectedAt) > time.Minute {
+		t.Errorf("connected at %v, ends at %v", reads.ConnectedAt, reads.ExpiresAt)
+	}
+	access := func(application openapi.ConnectedApplication) map[string]openapi.ApplicationRequestSpaceAccess {
+		spaces := map[string]openapi.ApplicationRequestSpaceAccess{}
+		for _, space := range application.Spaces {
+			spaces[space.Name] = space.Access
+		}
+		return spaces
+	}
+	if got, want := access(writes), (map[string]openapi.ApplicationRequestSpaceAccess{"Acme": openapi.ApplicationAccessOpen, "Beta": openapi.ApplicationAccessClosed}); !maps.Equal(got, want) {
+		t.Errorf("spaces: %v, want %v", got, want)
+	}
+	if got := access(reads); len(got) != 1 || got["Acme"] != openapi.ApplicationAccessOpen {
+		t.Errorf("spaces: %v", got)
+	}
+
+	// Somebody else sees none of it and ends none of it.
+	if others := list(bob).Items; len(others) != 0 {
+		t.Errorf("somebody else sees %+v", others)
+	}
+	one := path + "/" + writes.Id.String()
+	for name, got := range map[string]answer{
+		"somebody else's": a.call(t, bob, http.MethodDelete, one, nil),
+		"none at all":     a.call(t, ada, http.MethodDelete, path+"/"+uuid.NewString(), nil),
+	} {
+		if !got.failed(t, http.StatusNotFound, "not_found") {
+			t.Errorf("disconnect %s: %d %s", name, got.status, got.body)
+		}
+	}
+	if n := a.connections(t); n != 2 {
+		t.Fatalf("%d connections, want both", n)
+	}
+
+	if got := a.call(t, ada, http.MethodDelete, one, nil); got.status != http.StatusNoContent {
+		t.Fatalf("disconnect: %d %s", got.status, got.body)
+	}
+	for token, want := range map[string]int{second.AccessToken: http.StatusUnauthorized, first.AccessToken: http.StatusOK} {
+		got := a.request(t, a.script(), http.MethodPost, "/mcp", map[string]string{
+			"Authorization": "Bearer " + token, "Content-Type": "application/json", "Accept": "application/json, text/event-stream", "MCP-Protocol-Version": "2025-11-25",
+		}, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_spaces","arguments":{}}}`))
+		if got.status != want {
+			t.Errorf("the next request: %d %s, want %d", got.status, got.body, want)
+		}
+	}
+	got, tokens := a.exchange(t, refreshForm(second.RefreshToken))
+	refused(t, "after the end", got, tokens, "invalid_grant")
+	if left := list(ada).Items; len(left) != 1 || left[0].Id != reads.Id {
+		t.Errorf("left: %+v", left)
+	}
+	if got := a.call(t, ada, http.MethodDelete, one, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a second time: %d %s", got.status, got.body)
+	}
+	// Every Space it reached reads it in its log, the closed one as well.
+	for _, space := range []openapi.Space{acme, beta} {
+		ended := entry(t, a.allAuditEvents(t, ada, space, "", 100), "connection.ended")
+		if ended.Data["reason"] != "disconnected" || ended.Actor == nil || ended.Actor.Id != space.Membership.MemberId {
+			t.Errorf("audit log of %s: %+v", space.Slug, ended)
+		}
+	}
+}
+
+// What the profile says of a connection near its end, of one that has run out, and of one in a Space where the person
+// has become a guest.
+func TestTheProfileSaysHowAConnectionStands(t *testing.T) {
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme, gone := a.space(t, ada, "acme"), a.space(t, ada, "gone")
+	bobInAcme := a.join(t, ada, acme, bob, "member")
+	for _, space := range []openapi.Space{acme, gone} {
+		a.openToApps(t, space, true)
+	}
+	const path = "/api/v1/account/connected-applications"
+	only := func(who *person) openapi.ConnectedApplication {
+		t.Helper()
+		items := into[openapi.ConnectedApplicationList](t, a.call(t, who, http.MethodGet, path, nil), http.StatusOK).Items
+		if len(items) != 1 {
+			t.Fatalf("%d applications, want one", len(items))
+		}
+		return items[0]
+	}
+
+	a.connected(t, bob, false, acme)
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobInAcme.Id), object{"role": "guest"}); got.status != http.StatusOK {
+		t.Fatalf("make a guest: %d %s", got.status, got.body)
+	}
+	if shown := only(bob); len(shown.Spaces) != 1 || shown.Spaces[0].Access != openapi.ApplicationAccessGuest {
+		t.Errorf("a guest reads %+v", shown.Spaces)
+	}
+
+	a.connected(t, ada, false, acme, gone)
+	// Named in the values, an application has no host.
+	a.sql(t, "update app_connections set host = '' where account_id = $1", ada.id)
+	if shown := only(ada); shown.Host != nil || !shown.Renews {
+		t.Errorf("a new one: %+v", shown)
+	}
+	// Used every day, it ends 90 days after it was made all the same.
+	a.sql(t, `update app_connections set created_at = now() - interval '70 days',
+		expires_at = now() - interval '70 days' + interval '2160 hours' where account_id = $1`, ada.id)
+	if shown := only(ada); shown.Renews {
+		t.Errorf("at its last end: %+v", shown)
+	}
+
+	// The access request names a Space that is deleted and can still be restored.
+	a.sql(t, "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1", gone.Id)
+	export := exported[openapi.AccountExport](t, a, ada, "/api/v1/account/export", "nacho-account")
+	if apps := export.ConnectedApplications; apps == nil || len(*apps) != 1 || len((*apps)[0].Spaces) != 2 {
+		t.Errorf("the access request says %+v", apps)
+	}
+	if shown := only(ada); len(shown.Spaces) != 1 {
+		t.Errorf("the profile shows %+v", shown.Spaces)
+	}
+
+	// Run out, it has ended, although its row waits for the job that removes it.
+	one := path + "/" + only(ada).Id.String()
+	a.sql(t, "update app_connections set expires_at = now() where account_id = $1", ada.id)
+	if left := into[openapi.ConnectedApplicationList](t, a.call(t, ada, http.MethodGet, path, nil), http.StatusOK).Items; len(left) != 0 {
+		t.Errorf("one that ran out is shown: %+v", left)
+	}
+	if got := a.call(t, ada, http.MethodDelete, one, nil); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("disconnect one that ran out: %d %s", got.status, got.body)
+	}
+	if n := a.connections(t); n != 2 {
+		t.Errorf("%d connections are left, want both rows", n)
+	}
+}
+
+// A Space is closed to applications until an owner opens it: an admin changes every other setting, not this one.
+func TestOnlyAnOwnerOpensASpaceToApplications(t *testing.T) {
+	a := newApp(t)
+	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, eve, "member")
+	member := a.join(t, ada, acme, bob, "member")
+	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, member.Id), object{"role": "admin"}); got.status != http.StatusOK {
+		t.Fatalf("role: %d %s", got.status, got.body)
+	}
+	change := func(who *person, settings object) answer {
+		t.Helper()
+		current := into[openapi.Space](t, a.call(t, who, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+		return a.call(t, who, http.MethodPatch, spacePath(acme), object{"settings": settings}, ifMatch(current.Etag))
+	}
+	setting := func() bool {
+		t.Helper()
+		return into[openapi.Space](t, a.call(t, eve, http.MethodGet, spacePath(acme), nil), http.StatusOK).Settings.MembersMayConnectApps
+	}
+	if setting() {
+		t.Fatal("a new Space is open to applications")
+	}
+	for name, settings := range map[string]object{
+		"alone": {"membersMayConnectApps": true}, "among others": {"membersMayConnectApps": true, "membersMayInvite": true},
+	} {
+		if got := change(bob, settings); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("an admin opens it, %s: %d %s", name, got.status, got.body)
+		}
+	}
+	if setting() || into[openapi.Space](t, a.call(t, eve, http.MethodGet, spacePath(acme), nil), http.StatusOK).Settings.MembersMayInvite {
+		t.Error("a refused change left something behind")
+	}
+	if got := change(ada, object{"membersMayConnectApps": true}); got.status != http.StatusOK || !setting() {
+		t.Fatalf("an owner opens it: %d %s", got.status, got.body)
+	}
+	changed := entry(t, a.allAuditEvents(t, ada, acme, "", 100), "space.updated")
+	if fields, ok := changed.Data["changed"].([]any); !ok || len(fields) != 1 || fields[0] != "settings.membersMayConnectApps" {
+		t.Errorf("audit log: %+v", changed)
+	}
+	// Named with the value it has, it is no change: an admin's client may send all it knows.
+	if got := change(bob, object{"membersMayConnectApps": true, "membersMayInvite": true}); got.status != http.StatusOK {
+		t.Errorf("an admin changes another setting: %d %s", got.status, got.body)
+	}
+	if got := change(bob, object{"membersMayConnectApps": false}); !got.failed(t, http.StatusForbidden, "forbidden") || !setting() {
+		t.Errorf("an admin closes it: %d %s", got.status, got.body)
+	}
+	if got := change(ada, object{"membersMayConnectApps": false}); got.status != http.StatusOK || setting() {
+		t.Errorf("an owner closes it: %d %s", got.status, got.body)
 	}
 }
 

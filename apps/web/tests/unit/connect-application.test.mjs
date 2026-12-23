@@ -8,6 +8,7 @@ import {
   keptChoice,
   missing,
   rememberedChoice,
+  removeConnection,
   shownAtTheEnd,
   toggled,
 } from "../../src/lib/connect-application.ts";
@@ -48,6 +49,13 @@ test("allowing needs a space, and the password where it confirms", () => {
   assert.deepEqual(missing(["a"], "password", ""), { spaces: false, password: true });
   assert.deepEqual(missing(["a"], "password", "secret"), { spaces: false, password: false });
   assert.deepEqual(missing(["a"], "none", ""), { spaces: false, password: false });
+});
+
+test("an application that was disconnected leaves the list, and nothing else changes", () => {
+  const list = { endpoint: "https://nacho.example/mcp", items: [{ id: "a" }, { id: "b" }] };
+  assert.deepEqual(removeConnection(list, "a"), { endpoint: list.endpoint, items: [{ id: "b" }] });
+  assert.deepEqual(removeConnection(list, "gone"), list);
+  assert.equal(removeConnection(undefined, "a"), undefined);
 });
 
 test("a problem that has a place of its own on the page is not said again at the end", () => {

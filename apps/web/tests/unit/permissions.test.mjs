@@ -21,6 +21,7 @@ import {
   canManageMember,
   canMentionChannel,
   canMentionGroup,
+  canOpenToApplications,
   canReadAuditLog,
   canRemoveEmoji,
   canRemoveFile,
@@ -367,6 +368,10 @@ test("the member list offers nothing on somebody of another space, not even to a
 
 test("owners and admins share channels with other spaces, as the server's ShareChannels says", () => {
   assert.deepEqual(ANY_ROLE.map(canShareChannels), [true, true, false, false, false]);
+});
+
+test("only owners open a space to applications, as the server's OpenToApps says", () => {
+  assert.deepEqual(ANY_ROLE.map(canOpenToApplications), [true, false, false, false, false]);
 });
 
 test("owners and admins add emoji, members while the space allows it; whoever added one removes it, a guest none", () => {

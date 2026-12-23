@@ -210,6 +210,7 @@ func runAPI(ctx context.Context) error {
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
 		Captcha: builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
 		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
+		ConnectedApplications: cfg.MCP.Enabled,
 	}, assets)
 	if err != nil {
 		return err

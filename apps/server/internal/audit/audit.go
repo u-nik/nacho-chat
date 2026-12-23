@@ -134,6 +134,8 @@ var Actions = []string{
 // Why a connected application lost its access, as an entry of ConnectionEnded tells it under reason. The schema adds
 // expired, for a connection that ran out (nacho_remove_expired_connections).
 const (
+	// ConnectionDisconnected: the person ended it in their settings.
+	ConnectionDisconnected = "disconnected"
 	// ConnectionRevoked: the application gave its access back.
 	ConnectionRevoked = "revoked"
 	// ConnectionReused: a code or a refresh token came a second time, so somebody else has it.

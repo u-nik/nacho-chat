@@ -80,6 +80,9 @@ type PublicConfig struct {
 	// Calls says whether the installation has a media server for audio and video calls; without, the client offers
 	// none.
 	Calls bool `json:"calls"`
+	// ConnectedApplications says whether people may connect applications (docs/specification.md 3.30); without, the
+	// client shows nothing of it.
+	ConnectedApplications bool `json:"connectedApplications"`
 }
 
 // SignInProvider is a button of the sign-in page: the provider's ID, for its address, and its name.
@@ -99,6 +102,8 @@ type Features struct {
 	Providers      []SignInProvider
 	// Calls is where browsers reach the media server of calls, nil where the installation has none.
 	Calls *url.URL
+	// ConnectedApplications: people may connect applications.
+	ConnectedApplications bool
 }
 
 type Site struct {
@@ -161,15 +166,16 @@ func NewSite(dir string, public *urls.Public, fileOrigin string, registration in
 	}
 	// encoding/json escapes <, > and & by default, so the value is safe inside a script element.
 	config, err := json.Marshal(PublicConfig{
-		Build:                buildinfo.Build,
-		Registration:         registration.Offered(),
-		AppName:              name,
-		LinkPreviews:         features.LinkPreviews,
-		OutboundIntegrations: features.OutboundIntegrations,
-		Captcha:              features.Captcha,
-		PasswordSignIn:       features.PasswordSignIn,
-		Providers:            append([]SignInProvider{}, features.Providers...),
-		Calls:                features.Calls != nil,
+		Build:                 buildinfo.Build,
+		Registration:          registration.Offered(),
+		AppName:               name,
+		LinkPreviews:          features.LinkPreviews,
+		OutboundIntegrations:  features.OutboundIntegrations,
+		Captcha:               features.Captcha,
+		PasswordSignIn:        features.PasswordSignIn,
+		Providers:             append([]SignInProvider{}, features.Providers...),
+		Calls:                 features.Calls != nil,
+		ConnectedApplications: features.ConnectedApplications,
 	})
 	if err != nil {
 		return nil, err

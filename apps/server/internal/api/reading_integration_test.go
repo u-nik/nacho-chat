@@ -548,10 +548,18 @@ func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
 			}
 		}
 	}
+	setting := func(open bool) {
+		t.Helper()
+		current := into[openapi.Space](t, a.call(t, ada, http.MethodGet, spacePath(acme), nil), http.StatusOK)
+		body := object{"settings": object{"membersMayConnectApps": open}}
+		if got := a.call(t, ada, http.MethodPatch, spacePath(acme), body, ifMatch(current.Etag)); got.status != http.StatusOK {
+			t.Fatalf("setting: %d %s", got.status, got.body)
+		}
+	}
 	reaches("at first", true)
-	a.openToApps(t, acme, false)
+	setting(false)
 	reaches("while the Space is closed", false)
-	a.openToApps(t, acme, true)
+	setting(true)
 	reaches("when it is open again", true)
 
 	a.setStatus(t, ada, acme, member.Id, "deactivated")
@@ -575,7 +583,14 @@ func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
 	a.join(t, ada, acme, bob, "member")
 	reaches("after coming back", false)
 
-	a.sql(t, "select nacho_end_connections($1, null, null, 'disconnected', true)", bob.id)
+	const path = "/api/v1/account/connected-applications"
+	connected := into[openapi.ConnectedApplicationList](t, a.call(t, bob, http.MethodGet, path, nil), http.StatusOK).Items
+	if len(connected) != 1 || len(connected[0].Spaces) != 0 {
+		t.Fatalf("connected: %+v", connected)
+	}
+	if got := a.call(t, bob, http.MethodDelete, path+"/"+connected[0].Id.String(), nil); got.status != http.StatusNoContent {
+		t.Fatalf("disconnect: %d %s", got.status, got.body)
+	}
 	if _, err := assistant.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_spaces"}); err == nil {
 		t.Error("the connection answers after its end")
 	}

@@ -75,6 +75,8 @@ const withHost = (application: string, host: string) => (host === "" ? applicati
 // Warum eine verbundene Anwendung endete (apps/server/internal/audit); null für einen Grund, den dieser Stand nicht kennt.
 function connectionEnd(reason: string): string | null {
   switch (reason) {
+    case "disconnected":
+      return "Das Mitglied hat sie getrennt";
     case "revoked":
       return "Sie hat ihren Zugriff zurückgegeben";
     case "reused":
@@ -196,7 +198,7 @@ export const de = {
     signIn: "Anmelden",
     allow: "Erlauben",
     refuse: "Nicht erlauben",
-    ends: "Der Zugriff endet nach 30 Tagen ohne Nutzung, spätestens nach 90 Tagen, und wenn du dein Passwort änderst.",
+    ends: "Der Zugriff endet nach 30 Tagen ohne Nutzung, spätestens nach 90 Tagen, wenn du dein Passwort änderst, und jederzeit in deinem Profil unter „Verbundene Anwendungen“.",
     signedOut: "Du bist in diesem Browser nicht angemeldet.",
     home: "Zur Startseite",
     problems: {
@@ -214,7 +216,7 @@ export const de = {
       password_required: "Gib dein Passwort ein, um das zu erlauben.",
       sign_in: "Deine Anmeldung ist eine Weile her. Melde dich noch einmal an, dann kannst du es erlauben.",
       spaces: "Wähle mindestens einen Space, der für Anwendungen offen ist.",
-      limit: "Du hast so viele Anwendungen verbunden wie möglich. Eine davon muss zuerst enden.",
+      limit: "Du hast so viele Anwendungen verbunden wie möglich. Trenne zuerst eine davon in deinem Profil.",
     } satisfies Record<ConnectEnding | ConnectProblem, string>,
   },
   signedOut: {
@@ -1865,12 +1867,21 @@ export const de = {
         label: "Mitglieder dürfen Bots verwalten",
         hint: "Sonst legen nur Owner und Admins Bots an, entfernen sie und geben ihnen Tokens.",
       },
+      membersMayConnectApps: {
+        label: "Diesen Space für Anwendungen öffnen",
+        hint: "Mitglieder, Admins und Owner dürfen dann eine Anwendung verbinden. Wer sie anbietet, erhält, was sie liest: alles, was ihre Person hier sieht, auch private Channels und Direktnachrichten. Solange das aus ist, erreicht keine Anwendung diesen Space.",
+      },
       guestsMayMentionChannel: {
         label: "Gäste dürfen @channel und @here verwenden",
         hint: "Nur zusammen mit dem Schalter für Mitglieder. In Direktnachrichten darf es jede Person.",
       },
     },
     guestsMentionLock: "Das gilt erst, wenn auch Mitglieder @channel und @here verwenden dürfen.",
+    applications: {
+      title: "Verbundene Anwendungen",
+      text: "Eine Anwendung, etwa ein KI-Assistent, die hier als das Mitglied handelt, das sie verbunden hat.",
+      ownersOnly: "Das ändern nur Owner.",
+    },
     usage: {
       title: "Mitglieder und Gäste",
       members: "Aktive Mitglieder",
@@ -2055,6 +2066,7 @@ export const de = {
       "settings.membersMayMentionChannel": "@channel und @here für Mitglieder",
       "settings.membersMayManageGroups": "Mitglieder dürfen Gruppen verwalten",
       "settings.membersMayAddEmoji": "Mitglieder dürfen Emoji hinzufügen",
+      "settings.membersMayConnectApps": "Offen für Anwendungen",
       "settings.membersMayManageBots": "Mitglieder dürfen Bots verwalten",
       picture: "Bild",
       "settings.linkPreviews": "Link-Vorschauen",
@@ -3883,6 +3895,8 @@ export const de = {
         button: "Passwort ändern",
         title: "Passwort ändern",
         text: "Mit dem neuen Passwort enden deine Anmeldungen auf anderen Geräten; diese bleibt.",
+        textWithApplications:
+          "Mit dem neuen Passwort enden deine Anmeldungen auf anderen Geräten, und verbundene Anwendungen verlieren ihren Zugriff; diese Anmeldung bleibt.",
         label: "Neues Passwort",
         submit: "Passwort speichern",
         submitting: "Wird gespeichert …",
@@ -3938,6 +3952,8 @@ export const de = {
           title: (name: string) => `${name} trennen`,
           text: (name: string) =>
             `Danach meldest du dich nicht mehr mit ${name} an; deine anderen Anmeldungen darüber enden.`,
+          textWithApplications: (name: string) =>
+            `Danach meldest du dich nicht mehr mit ${name} an; deine anderen Anmeldungen darüber enden, ebenso der Zugriff der Anwendungen, die du in einer solchen verbunden hast.`,
           submit: "Trennen",
           submitting: "Wird getrennt …",
           done: (name: string) => `${name} ist getrennt.`,
@@ -3950,6 +3966,42 @@ export const de = {
         submit: "Ausschalten",
         submitting: "Wird ausgeschaltet …",
         done: "Die Einmalcodes sind ausgeschaltet.",
+      },
+    },
+    applications: {
+      title: "Verbundene Anwendungen",
+      text: "Anwendungen, die hier als du handeln, etwa ein KI-Assistent, in den Spaces, die du dafür gewählt hast.",
+      endpoint: "Adresse für Anwendungen",
+      endpointHint:
+        "Trage sie in der Anwendung ein. Die öffnet dann Nacho in deinem Browser, und dort entscheidest du, was sie darf.",
+      copy: "Kopieren",
+      copied: "Adresse kopiert",
+      copyFailed: "Kopieren war nicht möglich. Kopiere die markierte Adresse von Hand.",
+      loading: "Wird geladen …",
+      empty: "Du hast keine Anwendung verbunden.",
+      from: (host: string) => `Von ${host}`,
+      // Für eine Anwendung ohne eigene Angaben im Netz, die in den Werten der Installation steht.
+      named: "Vom Betreiber dieser Installation benannt",
+      reads: "Darf lesen",
+      writes: "Darf lesen und schreiben",
+      spaces: "Spaces, in denen sie erlaubt ist",
+      noSpaces: "Sie erreicht keinen deiner Spaces.",
+      closed: "(zurzeit für Anwendungen geschlossen)",
+      guest: "(für Anwendungen geschlossen, weil du dort Gast bist)",
+      connectedSince: (date: string) => `Verbunden seit ${date}`,
+      // Die letzte Nutzung ist nur auf die Stunde genau bekannt.
+      lastUsed: (hour: string) => `zuletzt genutzt gegen ${hour}`,
+      neverUsed: "noch nicht genutzt",
+      expires: (date: string) => `endet am ${date}, wenn sie nicht genutzt wird`,
+      // Nach 90 Tagen endet eine Verbindung auf jeden Fall, auch wenn sie genutzt wird.
+      ends: (date: string) => `endet am ${date}`,
+      disconnect: {
+        button: "Trennen",
+        label: (name: string) => `${name} trennen`,
+        title: (name: string) => `${name} trennen?`,
+        text: "Ab sofort erhält sie nichts mehr von Nacho. Was sie gelesen hat, bleibt bei dem, der sie anbietet.",
+        done: (name: string) => `${name} ist getrennt`,
+        failed: "Die Anwendung wurde nicht getrennt",
       },
     },
     export: {

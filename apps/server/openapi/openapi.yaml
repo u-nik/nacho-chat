@@ -934,6 +934,57 @@ paths:
                 $ref: "#/components/schemas/ApplicationRequest"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/connected-applications:
+    get:
+      operationId: listConnectedApplications
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: The applications the person connected
+      description: |
+        For the settings of the account (specification 3.30): every connection that has not ended, the newest first, at
+        most 50, with the address to enter in an application. No secret. `not_found` where the installation has no
+        connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, forbidden, not_found, internal]
+      responses:
+        "200":
+          description: The connected applications
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectedApplicationList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/connected-applications/{connectionId}:
+    delete:
+      operationId: deleteConnectedApplication
+      x-stability: internal
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [account]
+      summary: Disconnect an application
+      description: |
+        Ends the connection (specification 3.30): from the next request on, the application gets nothing any more. The
+        audit log of every Space it reached says so. `not_found` for a connection that is not the account's or has ended
+        already, and where the installation has no connected applications.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, forbidden, not_found, internal]
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Disconnected
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/recovery-codes:
     post:
       operationId: createRecoveryCodes
@@ -1026,8 +1077,8 @@ paths:
       summary: Export of what is stored about the account
       description: |
         What Nacho stores about the person, as one JSON file (`AccountExport`): the profile with picture, the
-        sessions and the Web Push registrations without tokens and addresses, the settings the web client keeps
-        with the account, and for each Space in which the
+        sessions, the connected applications and the Web Push registrations without tokens and addresses, the settings
+        the web client keeps with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
         their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
@@ -7004,6 +7055,7 @@ components:
             installation names itself.
     ApplicationRequestSpace:
       type: object
+      description: A Space of the person, and whether an application may act there as them at the moment.
       required: [id, name, icon, iconUrl, access]
       properties:
         id:
@@ -7025,6 +7077,60 @@ components:
           description: |
             `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
             guest there, and guests connect none.
+    ConnectedApplicationList:
+      type: object
+      required: [endpoint, items]
+      properties:
+        endpoint:
+          type: string
+          description: The address of the installation for applications, which a person enters in the one they connect.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConnectedApplication"
+    ConnectedApplication:
+      type: object
+      description: An application that acts in Nacho as the person who allowed it (specification 3.30).
+      required: [id, name, host, write, spaces, connectedAt, lastUsedAt, expiresAt, renews]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The connection; connecting an application again makes another one.
+        name:
+          type: string
+          description: The name the application gives itself; it proves nothing.
+        host:
+          type: string
+          nullable: true
+          description: As in `RequestingApplication`.
+        write:
+          type: boolean
+          description: Whether it may write as well as read.
+        spaces:
+          type: array
+          description: |
+            The Spaces the person allowed it in and still belongs to, by name. It reaches those that are `open`; the
+            others keep it out for as long as they are not.
+          items:
+            $ref: "#/components/schemas/ApplicationRequestSpace"
+        connectedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: The hour of the last use; `null` until the first.
+        expiresAt:
+          type: string
+          format: date-time
+          description: When the connection ends if it is not used any more.
+        renews:
+          type: boolean
+          description: |
+            Whether a use moves `expiresAt` on. `false` once it has reached the longest a connection holds; then it ends
+            there in any case.
     AccountSecurity:
       type: object
       required: [emailConfirmedAt, password, oneTimeCodes, providers]
@@ -7463,6 +7569,7 @@ components:
         - membersMayManageBots
         - membersMayManageGroups
         - membersMayAddEmoji
+        - membersMayConnectApps
         - invitationLinksEnabled
         - searchLanguage
         - linkPreviews
@@ -7488,6 +7595,14 @@ components:
             Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
             Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
             earlier release; a client then takes it as on.
+        membersMayConnectApps:
+          type: boolean
+          description: |
+            The Space is open to connected applications (specification 3.30): owners, admins and members may let one act
+            in it as them, and its provider then receives what it reads. Off by default; only owners change it. While it
+            is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
+            earlier release; a client then takes it as off. Where the installation has no connected applications
+            (`connectedApplications` in the public configuration), the setting has no effect.
         guestsMayMentionChannel:
           type: boolean
           description: Guests may also use `@channel` and `@here`; only where `membersMayMentionChannel` is on.
@@ -7518,6 +7633,9 @@ components:
           type: boolean
         membersMayAddEmoji:
           type: boolean
+        membersMayConnectApps:
+          type: boolean
+          description: Only an owner changes it; anybody else gets `forbidden`.
         guestsMayMentionChannel:
           type: boolean
         invitationLinksEnabled:
@@ -7618,6 +7736,10 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedSession"
+        connectedApplications:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedConnectedApplication"
         pushSubscriptions:
           type: array
           items:
@@ -7725,6 +7847,51 @@ components:
         since:
           type: string
           format: date-time
+    ExportedConnectedApplication:
+      type: object
+      description: |
+        An application the person connected (specification 3.30), without its tokens. `clientId` is how it introduces
+        itself, `identityProvider` as in the sessions the provider of the sign-in it was allowed in.
+      required: [clientId, name, host, scopes, spaces, identityProvider, connectedAt, lastUsedAt, expiresAt]
+      properties:
+        clientId:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+          nullable: true
+        scopes:
+          type: array
+          items:
+            type: string
+        spaces:
+          type: array
+          description: The Spaces it was allowed in and the person still belongs to, by name.
+          items:
+            $ref: "#/components/schemas/ExportedSpaceReference"
+        identityProvider:
+          type: string
+        connectedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: To the hour.
+        expiresAt:
+          type: string
+          format: date-time
+    ExportedSpaceReference:
+      type: object
+      required: [id, name]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
     ExportedPushSubscription:
       type: object
       description: |

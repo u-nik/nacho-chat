@@ -54,7 +54,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   the React Query cache (`setQueryData`, otherwise invalidate). Components open no connection, read no frames and know
   no event names. Unknown event types and extra fields are ignored so that old tabs survive new servers.
 - After every reconnect and on a gap in the sequence numbers, the conversation list and the visible history are
-  reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries. Queries that fetch nothing from the
+  reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries but the connected applications: no event
+  tells of them, and the person connects one in another tab. Queries that fetch nothing from the
   server (syntax highlighting, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded
   then.
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
