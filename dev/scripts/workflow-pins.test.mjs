@@ -29,6 +29,7 @@ const accepted = {
   "a step with a name": `        uses: actions/checkout@${commit} # v5.1.0`,
   "an action in a folder of its repository": `      - uses: owner/actions/setup.go@${commit} # v2`,
   "a workflow of this repository": "    uses: ./.github/workflows/desktop-build.yml",
+  "an action of this repository": "      - uses: ./.github/actions/setup",
 };
 for (const [name, line] of Object.entries(accepted)) {
   test(`accepts ${name}`, () => {
@@ -47,6 +48,7 @@ const refused = {
   "a commit with another comment": `      - uses: actions/checkout@${commit} # latest`,
   "an image": "      - uses: docker://alpine:3.23",
   "a path outside .github": "      - uses: ./dev/action",
+  "a path that leaves .github": "      - uses: ./.github/../dev/action",
   "a quoted value": `      - uses: "actions/checkout@v5"`,
   "a quoted key": `      - "uses": actions/checkout@v5`,
   "a flow mapping": "      - { name: Checkout, uses: actions/checkout@v5 }",
@@ -76,6 +78,11 @@ test("reads every workflow and the actions of the repository", () => {
 test("passes over comments", () => {
   const result = check({ "workflows/ci.yml": ["# uses: actions/checkout@v5", pinned] });
   assert.equal(result.status, 0, result.stderr);
+});
+
+test("ends a comment at every line break of YAML", () => {
+  const result = check({ "workflows/ci.yml": [pinned, "# a comment\r      - uses: actions/checkout@v5"] });
+  assert.equal(result.status, 1);
 });
 
 test("fails where it finds no action", () => {

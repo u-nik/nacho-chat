@@ -4,14 +4,16 @@
 // path outside it is refused as well, because nothing would check that one.
 //
 // It reads lines, not YAML, and accepts one spelling only. Every other line with a key `uses` is refused rather than
-// passed over, a line of a script that looks like one included.
+// passed over, a line of a script that looks like one included. A key spelled so that no line shows it (`? uses`, or
+// with an escape) gets past it: that is no oversight but somebody hiding an action, which the review has to find.
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const comment = /^\s*#/;
 const key = /(?:^|[\s{,"'-])uses["']?\s*:/;
 const pinned = /^\s*(?:- )?uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+(?:\.\d+)*$/;
-const local = /^\s*(?:- )?uses: \.\/\.github\/[\w./-]+$/;
+// No dots but that of the file: `./.github/../dev/action` lies outside.
+const local = /^\s*(?:- )?uses: \.\/\.github\/[\w/-]+(?:\.ya?ml)?$/;
 
 const folder = process.argv[2];
 if (!folder) {
@@ -24,7 +26,7 @@ let refused = 0;
 for (const name of readdirSync(folder, { recursive: true }).sort()) {
   if (!/\.ya?ml$/.test(name)) continue;
   const path = join(folder, name);
-  for (const [index, line] of readFileSync(path, "utf8").split(/\r?\n/).entries()) {
+  for (const [index, line] of readFileSync(path, "utf8").split(/\r\n|\r|\n/).entries()) {
     if (comment.test(line) || !key.test(line)) continue;
     found += 1;
     if (pinned.test(line) || local.test(line)) continue;
@@ -34,7 +36,7 @@ for (const name of readdirSync(folder, { recursive: true }).sort()) {
 }
 
 if (refused > 0) {
-  console.error("Not pinned: every action is written as `uses: owner/action@<40-digit commit> # v1.2.3` (docs/repository.md)");
+  console.error("Not pinned: write every action as `uses: owner/action@<commit, 40 digits> # v1.2.3` (docs/repository.md)");
   process.exit(1);
 }
 // No action at all means a wrong folder, not workflows in order.

@@ -6,33 +6,38 @@ through on purpose.
 
 ## Settings
 
-Only the maintainer changes them (Settings of the repository), never an unattended agent. Each command shows the
-current state; the comment says what it prints once the setting is on. They need `gh` signed in as an account that
-administers the repository.
+Only the maintainer changes them (Settings of the repository), never an unattended agent (AGENTS.md). Each command shows
+the current state. They need `gh` signed in as an account that administers the repository, and once:
 
 ```sh
 repo=repos/u-nik/nacho-chat
+```
 
-# Actions → General: a pull request from a fork runs a workflow only once the maintainer approves it.
-gh api $repo/actions/permissions/fork-pr-contributor-approval --jq .approval_policy    # all_external_contributors
+| Setting | Command | Prints once it is set |
+|---|---|---|
+| Actions → General: a pull request from a fork runs a workflow only once the maintainer approves it ("all external contributors") | `gh api $repo/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` | `all_external_contributors` |
+| Actions → General: `GITHUB_TOKEN` only reads, unless a workflow asks for more | `gh api $repo/actions/permissions/workflow --jq .default_workflow_permissions` | `read` |
+| Actions → Runners: none, except while a run needs one (below) | `gh api $repo/actions/runners --jq .total_count` | `0` |
+| Advanced Security: private vulnerability reporting, where `.github/SECURITY.md` leads | `gh api $repo/private-vulnerability-reporting --jq .enabled` | `true` |
+| Advanced Security: secret scanning | `gh api $repo --jq .security_and_analysis.secret_scanning.status` | `enabled` |
+| Advanced Security: push protection, which refuses a push with a credential | `gh api $repo --jq .security_and_analysis.secret_scanning_push_protection.status` | `enabled` |
+| Advanced Security: Dependabot alerts | `gh api $repo/vulnerability-alerts --silent && echo enabled` | `enabled`, otherwise a 404 |
+| Rules → Rulesets | Below | The three rulesets below |
 
-# Actions → General: GITHUB_TOKEN only reads, unless a workflow asks for more.
-gh api $repo/actions/permissions/workflow --jq .default_workflow_permissions           # read
+### Rulesets
 
-# Advanced Security: private vulnerability reporting (.github/SECURITY.md leads there).
-gh api $repo/private-vulnerability-reporting --jq .enabled                             # true
+All three are active.
 
-# Advanced Security: secret scanning, and push protection, which refuses a push with a credential.
-gh api $repo --jq '.security_and_analysis | .secret_scanning.status, .secret_scanning_push_protection.status'
-                                                                                       # enabled, enabled
+| Applies to | Rules | Who may bypass it |
+|---|---|---|
+| The default branch, `~DEFAULT_BRANCH` | `pull_request` with 0 approvals; `required_status_checks` with "Checks without a cluster" and "Integration tests", both from GitHub Actions (15368), not strict; `non_fast_forward`; `deletion` | Nobody |
+| The tags `refs/tags/v*` | `creation` | release-please's app (`Integration`) and the repository's administrator (`RepositoryRole 5`) |
+| The tags `refs/tags/v*` | `update`, `deletion` | Nobody |
 
-# Advanced Security: Dependabot alerts.
-gh api $repo/vulnerability-alerts --silent && echo enabled                             # enabled; otherwise a 404
+The tags need two rulesets, because a bypass applies to every rule of its ruleset: in one, whoever creates a tag could
+move it as well. This shows them as they are:
 
-# Actions → Runners: none, except while a run needs one (below).
-gh api $repo/actions/runners --jq '.runners[].name'                                    # nothing
-
-# Rules → Rulesets: the three below.
+```sh
 gh api $repo/rulesets --jq '.[].id' | while read -r id; do
   gh api "$repo/rulesets/$id" --jq '{name, enforcement, target,
     refs: .conditions.ref_name.include,
@@ -47,22 +52,9 @@ gh api $repo/rulesets --jq '.[].id' | while read -r id; do
 done
 ```
 
-### Rulesets
-
-All three are active.
-
-| Applies to | Rules | Who may bypass it |
-|---|---|---|
-| The default branch, `~DEFAULT_BRANCH` | `pull_request` with 0 approvals; `required_status_checks` with "Checks without a cluster" and "Integration tests", both from GitHub Actions (15368), not strict; `non_fast_forward`; `deletion` | Nobody |
-| The tags `refs/tags/v*` | `creation` | release-please's app (`Integration`) and the repository's administrator (`RepositoryRole 5`) |
-| The tags `refs/tags/v*` | `update`, `deletion` | Nobody |
-
-The tags need two rulesets, because a bypass applies to every rule of its ruleset: in one, whoever creates a tag could
-move it as well.
-
-The rulesets do not tell the maintainer from the agents, which work with the maintainer's account. They keep an agent
-from pushing to `main`, but not from creating a tag or from changing the rulesets: that is up to its instructions
-(`agentic-worker.yaml`).
+GitHub does not tell the maintainer from the agents, which work with the maintainer's account. The rulesets keep an
+agent from pushing to `main`, but only AGENTS.md keeps it from creating a version tag, changing a setting or approving a
+run from outside.
 
 ### What has to keep working
 
@@ -86,14 +78,19 @@ A pull request runs the workflows as it contains them, changes to them included.
 the secrets of the repository.
 
 Before approving a run, read what the pull request changes in `.github/`, in `Taskfile.yml` and in the scripts they
-call. Never approve one that sends another job to `self-hosted`: it would wait for the runner, for up to 24 hours, and
-get the machine.
+call. Approve it only if every job it adds or changes runs on a hosted runner, by a label such as `ubuntu-24.04`. Any
+other label can mean the self-hosted runner, which also takes a job that asks for `[macOS, ARM64]` and never mentions
+`self-hosted`. Such a job would wait for it, for up to 24 hours.
 
 ## Actions
 
 Every workflow names its actions by commit, with the version as a comment, because a tag can be moved.
-`task workflows:check`, part of `task check`, refuses any other. Dependabot raises no alerts for actions pinned this
-way, so whoever maintains the workflows looks for new versions by hand. The commit of a version:
+`task workflows:check`, part of `task check`, refuses any other. A pull request can change that check along with the
+workflow. GitHub's own setting for it, which no pull request changes, is optional here (Actions → General, "Require
+actions to be pinned to a full-length commit SHA").
+
+Dependabot raises no alerts for actions pinned this way, so whoever maintains the workflows looks for new versions by
+hand. The commit of a version:
 
 ```sh
 gh api repos/actions/checkout/commits/v5.1.0 --jq .sha
@@ -108,8 +105,8 @@ and in a personal repository a runner cannot be limited to a branch or a workflo
 runner is there to take such a job:
 
 - Every workflow run from outside waits for the maintainer's approval (above).
-- The runner is registered for one job (`--ephemeral`), only when that job is the only one waiting, and never installed
-  as a service.
+- The runner is registered for one job (`--ephemeral`), only when that job is waiting and no pull request has a run that
+  could take its place, and never installed as a service.
 - The job finds nothing worth taking, because the runner has a machine, or at least an account, of its own.
 
 A script in `ACTIONS_RUNNER_HOOK_JOB_STARTED` that refuses other jobs is no substitute: the runner treats it as a step,
@@ -117,16 +114,17 @@ and steps with `if: always()` run even after it has failed.
 
 ### The machine
 
-Best is a Mac that holds nothing else and is erased when in doubt. On the maintainer's own Mac, it is at least a separate
-account:
+Best is a Mac that holds nothing else and is erased when in doubt. On the maintainer's own Mac, it is at least a
+separate account, which still shares the machine's network with the others, `localhost` included:
 
 - a standard account without administrator rights, not signed in to iCloud, `gh`, a registry or a cloud, with no SSH
   key and nothing in its keychain;
 - the home folders of the other accounts closed to it (`chmod 700`): macOS may let every account read them;
 - Docker Desktop started in this account and no other Docker within reach, because whoever controls a Docker mounts
   whatever its account can read;
-- `mkcert -install` once, as the job requires (`ci.yml`). The whole machine then trusts this certificate authority,
-  whose key the job can read: one more reason for a Mac of its own.
+- the certificate authority of mkcert that the job checks (`ci.yml`): created in this account, and trusted in the system
+  keychain by an administrator, which `mkcert -install` cannot do from a standard account. The whole machine then trusts
+  an authority whose key the job can read: one more reason for a Mac of its own.
 
 A virtual machine that is reset after each run would be stronger, but does not fit the job as it is: it needs macOS and
 Docker, Docker Desktop needs virtualization, and Apple's framework offers that only to Linux guests. In a Linux machine,
@@ -135,18 +133,18 @@ the certificate authority.
 
 ### A run
 
-1. Start the run, or wait for the push to `main`. Right before the next step, list the jobs that wait for the runner:
-   it has to be this one alone, with the event `push` or `workflow_dispatch`.
+1. Start the run, or wait for the push to `main`, until "Browser tests in the cluster" is waiting for a runner. Then
+   list every run that has not finished:
 
    ```sh
-   repo=repos/u-nik/nacho-chat
-   for status in queued in_progress; do
-     gh api "$repo/actions/runs?status=$status" --jq '.workflow_runs[] | "\(.id) \(.event) \(.head_branch)"'
-   done | while read -r id event branch; do
-     gh api "$repo/actions/runs/$id/jobs" --jq '.jobs[]
-       | select(.status == "queued" and (.labels | index("self-hosted"))) | .name' | sed "s|^|$event $branch $id: |"
+   for state in queued in_progress requested waiting pending; do
+     gh api --paginate "repos/u-nik/nacho-chat/actions/runs?status=$state&per_page=100" \
+       --jq '.workflow_runs[] | [.event, .head_branch, .name, .html_url] | @tsv'
    done
    ```
+
+   Go on only if every line begins with `push` or `workflow_dispatch`. Wait for any other run to finish, or cancel it,
+   whatever labels its jobs show: one of them may only be queued later.
 
 2. Create a registration token in the maintainer's account; it is valid for one hour. The runner's account gets only
    this token, never a login.
@@ -164,6 +162,8 @@ the certificate authority.
    ```
 
 4. Delete the folder and log the account out. `--ephemeral` ends only the registration: files and processes of the job
-   would stay, and so would changes it made to the runner itself.
+   would stay, and so would changes it made to the runner itself. What a job left to start with the account, such as a
+   launch agent or a line in `~/.zshenv`, goes only with the account: delete and recreate it, or erase the Mac, whenever
+   a run is in doubt.
 
 Without a runner, the job waits and ends after 24 hours. The required checks of a pull request do not depend on it.
