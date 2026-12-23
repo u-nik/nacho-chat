@@ -182,13 +182,14 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker)"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), pinned actions"
     cmds:
       - task: server:check
       - task: web:check
       - task: e2e:check
       - task: chart:check
       - task: desktop:version
+      - task: workflows:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -309,6 +310,12 @@ tasks:
           }
           process.exit(missing.length ? 1 : 0);
         '
+
+  workflows:check:
+    desc: Check that the workflows pin every action to a commit (part of check)
+    cmds:
+      - node --test dev/scripts/workflow-pins.test.mjs
+      - node dev/scripts/workflow-pins.mjs .github
 
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)

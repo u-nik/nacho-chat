@@ -19,7 +19,7 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack |
 | `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
-| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values |
+| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values; [Repository](docs/repository.md), how this repository is set up on GitHub |
 
 ## Run locally
 
@@ -70,7 +70,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 | Command | Effect |
 |---|---|
-| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container; without a cluster |
+| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container, actions of the workflows pinned to commits; without a cluster |
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
@@ -140,6 +140,11 @@ on; specification 7.6) before the draft is published.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
   version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
   `release.yml` publishes it only from the commit on `main` that raises `.github/release-please-manifest.json` to it.
+
+## Security
+
+Please report a vulnerability privately, as the [security policy](.github/SECURITY.md) describes. What protects `main`,
+the version tags and the self-hosted runner of this public repository is in [Repository](docs/repository.md).
 
 ## License
 
