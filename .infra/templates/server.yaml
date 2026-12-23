@@ -50,7 +50,8 @@ spec:
       {{- include "nacho.podSpec" (dict "root" $ "component" $role "values" $cfg "spread" true) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" $ | nindent 8 }}
-      # preStop, then 20 s for running requests (shutdownGrace in the server), with headroom.
+      # preStop, then 20 s for running requests (shutdownGrace in the server) or 32 s for running jobs (StopTime in
+      # internal/worker, which a test compares with the time here), with headroom.
       terminationGracePeriodSeconds: 45
       initContainers:
         {{- /*

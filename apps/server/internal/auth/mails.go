@@ -14,6 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -97,12 +98,15 @@ func (w *EmailNoticeWorker) Work(ctx context.Context, job *river.Job[EmailNotice
 	built.To = notice.Email
 	if err := deliverSignInMail(ctx, w.sender, built); err != nil {
 		var cancel *river.JobCancelError
-		if errors.As(err, &cancel) || job.Attempt >= job.MaxAttempts {
+		if errors.As(err, &cancel) || queue.LastAttempt(ctx, job.JobRow) {
 			return w.giveUp(ctx, job.Args.NoticeID, err)
 		}
 		return err
 	}
-	if err := w.queries.DeleteEmailNotice(ctx, job.Args.NoticeID); err != nil {
+	// Also while the pod stops: a notice that is still there goes out a second time.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	if err := w.queries.DeleteEmailNotice(noteCtx, job.Args.NoticeID); err != nil {
 		return fmt.Errorf("remove notice: %w", err)
 	}
 	return nil

@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base32"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -15,6 +16,8 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
 // signedIn signs an account in once more and returns the token and the session's ID.
@@ -546,4 +549,36 @@ func TestANoticeThatCannotGoLeavesNoAddress(t *testing.T) {
 	if err := work(unreachable, 25); err == nil || left(unreachable) {
 		t.Errorf("the last failed attempt: %v, left %v", err, left(unreachable))
 	}
+
+	// A pod that stops costs no attempt (docs/specification.md 5.9): the notice waits for another, also at the last one,
+	// and one that went out while the pod stopped does not go out again.
+	f.outbox.SetFail(false)
+	stopping := moved("old@example.com", "new@example.com")
+	f.outbox.SetFail(true)
+	atLast := func(ctx context.Context, sender mail.Sender) error {
+		worker := auth.NewEmailNoticeWorker(f.db.Pool, urls.New(&url.URL{Scheme: "https", Host: "chat.example"}), sender)
+		return worker.Work(ctx, &river.Job[auth.EmailNoticeArgs]{
+			JobRow: &rivertype.JobRow{Attempt: 25, MaxAttempts: 25}, Args: auth.EmailNoticeArgs{NoticeID: stopping},
+		})
+	}
+	stopped, stop := context.WithCancel(ctx)
+	if err := atLast(stopped, stoppingMail{Sender: f.outbox, stop: stop}); err == nil || !left(stopping) {
+		t.Errorf("an attempt that the stop cut off: %v, left %v", err, left(stopping))
+	}
+	f.outbox.SetFail(false)
+	stopped, stop = context.WithCancel(ctx)
+	if err := atLast(stopped, stoppingMail{Sender: f.outbox, stop: stop}); err != nil || left(stopping) {
+		t.Errorf("a notice that went out while the pod stopped: %v, left %v", err, left(stopping))
+	}
+}
+
+// stoppingMail is a mail server during whose answer the pod stops.
+type stoppingMail struct {
+	mail.Sender
+	stop func()
+}
+
+func (m stoppingMail) Send(ctx context.Context, message mail.Message) error {
+	defer m.stop()
+	return m.Sender.Send(ctx, message)
 }

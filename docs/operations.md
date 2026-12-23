@@ -1319,6 +1319,13 @@ job an old `worker` pod takes while the rollout runs, and for a job that waits d
 it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
 on thumbnails of such images.
 
+From the release on that gives the jobs that clean up a queue of their own (specification v0.94, 5.9), `worker` works them
+in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:
+the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
+deleted Space wait until the next upgrade. To have them done before that, move them as the owner of the database, once
+the rollout of the older `worker` has finished:
+`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
+
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is
 enough to update the version as the owner of the database: `ALTER COLLATION name_order REFRESH VERSION;`. Until then,

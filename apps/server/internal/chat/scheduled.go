@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -569,7 +570,7 @@ func (w *ScheduledSendWorker) Timeout(*river.Job[ScheduledSendArgs]) time.Durati
 func (w *ScheduledSendWorker) Work(ctx context.Context, job *river.Job[ScheduledSendArgs]) error {
 	failure, err := w.service.sendScheduled(ctx, job.Args, job.ID)
 	if err != nil {
-		if job.Attempt < job.MaxAttempts {
+		if !queue.LastAttempt(ctx, job.JobRow) {
 			return err
 		}
 		// The last attempt: the author learns that the message did not go out instead of waiting for it.
