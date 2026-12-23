@@ -31,8 +31,8 @@ env:
   MKCERT_VERSION: v1.4.4
 
 jobs:
-  # The ruleset of main requires this check and the next one by their names (docs/repository.md): under a new name, every
-  # pull request would wait for the old one.
+  # The ruleset of main requires this check and the next one by their names (docs/repository.md): under a new name,
+  # every pull request would wait for the old one.
   check:
     name: Checks without a cluster
     runs-on: ubuntu-24.04
@@ -109,11 +109,11 @@ jobs:
           chmod 0755 "$bin/kind" "$bin/mkcert"
           echo "$bin" >> "$GITHUB_PATH"
           # The tests' browser trusts the local certificate authority only if it is in the system keychain. On
-          # macOS, only an admin password in a dialog adds it there, so it is done once by hand on the runner with
-          # `mkcert -install`, never in the run. If it is missing, the run fails here instead of only in the
+          # macOS, only an administrator adds it there, so it is done once by hand for the runner's account
+          # (docs/repository.md), never in the run. If it is missing, the run fails here instead of only in the
           # tests.
           if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
-            echo "::error::The mkcert certificate authority is missing from the runner's keychain. Run this there once: mkcert -install"
+            echo "::error::The certificate authority of mkcert in the runner's account is not trusted by the system: docs/repository.md, The machine"
             exit 1
           fi
       # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data, and it

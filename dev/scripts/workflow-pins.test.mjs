@@ -80,9 +80,11 @@ test("passes over comments", () => {
   assert.equal(result.status, 0, result.stderr);
 });
 
-test("ends a comment at every line break of YAML", () => {
-  const result = check({ "workflows/ci.yml": [pinned, "# a comment\r      - uses: actions/checkout@v5"] });
-  assert.equal(result.status, 1);
+test("ends a comment at every line break the runner's YAML parser knows", () => {
+  for (const end of ["\r", "\r\n", "\u0085", "\u2028", "\u2029"]) {
+    const result = check({ "workflows/ci.yml": [pinned, `# a comment${end}      - uses: actions/checkout@v5`] });
+    assert.equal(result.status, 1, JSON.stringify(end));
+  }
 });
 
 test("fails where it finds no action", () => {

@@ -26,7 +26,7 @@ let refused = 0;
 for (const name of readdirSync(folder, { recursive: true }).sort()) {
   if (!/\.ya?ml$/.test(name)) continue;
   const path = join(folder, name);
-  for (const [index, line] of readFileSync(path, "utf8").split(/\r\n|\r|\n/).entries()) {
+  for (const [index, line] of readFileSync(path, "utf8").split(/\r\n|[\r\n\u0085\u2028\u2029]/).entries()) {
     if (comment.test(line) || !key.test(line)) continue;
     found += 1;
     if (pinned.test(line) || local.test(line)) continue;

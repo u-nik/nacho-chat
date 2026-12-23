@@ -86,8 +86,8 @@ other label can mean the self-hosted runner, which also takes a job that asks fo
 
 Every workflow names its actions by commit, with the version as a comment, because a tag can be moved.
 `task workflows:check`, part of `task check`, refuses any other. A pull request can change that check along with the
-workflow. GitHub's own setting for it, which no pull request changes, is optional here (Actions → General, "Require
-actions to be pinned to a full-length commit SHA").
+workflow. GitHub's own setting, which no pull request changes, is optional here (Actions → General, "Require actions to
+be pinned to a full-length commit SHA"); it leaves out reusable workflows of other repositories.
 
 Dependabot raises no alerts for actions pinned this way, so whoever maintains the workflows looks for new versions by
 hand. The commit of a version:
@@ -122,9 +122,23 @@ separate account, which still shares the machine's network with the others, `loc
 - the home folders of the other accounts closed to it (`chmod 700`): macOS may let every account read them;
 - Docker Desktop started in this account and no other Docker within reach, because whoever controls a Docker mounts
   whatever its account can read;
-- the certificate authority of mkcert that the job checks (`ci.yml`): created in this account, and trusted in the system
-  keychain by an administrator, which `mkcert -install` cannot do from a standard account. The whole machine then trusts
-  an authority whose key the job can read: one more reason for a Mac of its own.
+- the certificate authority of mkcert that the job checks (`ci.yml`), created in this account and trusted in the system
+  keychain (below).
+
+`mkcert -install` needs an administrator, and in another account it would create another authority. In the runner's
+account, `mkcert localhost` creates it, and the two files it writes can go; an administrator then has the system trust
+the `rootCA.pem` in the folder that `mkcert -CAROOT` names there, and keeps a copy of it:
+
+```sh
+sudo security add-trusted-cert -d -k /Library/Keychains/System.keychain rootCA.pem
+```
+
+The whole machine then trusts an authority whose key the job can read: one more reason for a Mac of its own. The trust
+outlives the account, so whoever deletes the account takes it back first, with that copy:
+
+```sh
+sudo security remove-trusted-cert -d rootCA.pem
+```
 
 A virtual machine that is reset after each run would be stronger, but does not fit the job as it is: it needs macOS and
 Docker, Docker Desktop needs virtualization, and Apple's framework offers that only to Linux guests. In a Linux machine,
@@ -163,7 +177,7 @@ the certificate authority.
 
 4. Delete the folder and log the account out. `--ephemeral` ends only the registration: files and processes of the job
    would stay, and so would changes it made to the runner itself. What a job left to start with the account, such as a
-   launch agent or a line in `~/.zshenv`, goes only with the account: delete and recreate it, or erase the Mac, whenever
-   a run is in doubt.
+   launch agent or a line in `~/.zshenv`, goes only with the account. Whenever a run is in doubt, erase the Mac, or take
+   back the trust in the authority of mkcert (above), delete the account and set it up again.
 
 Without a runner, the job waits and ends after 24 hours. The required checks of a pull request do not depend on it.
