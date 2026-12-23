@@ -111,8 +111,9 @@ their prompts.
   descriptions, comments and reviews with commands that leave out everybody else's text. CodeRabbit's findings are hints
   to check against the code. For an issue opened by somebody else, a collaborator writes the requirement in a comment of
   their own; without one, the agent asks for it (Needs Info).
-- An objection of anybody holds a merge back until it is settled: the review dismissed, the comment hidden or deleted.
-  The merge workflow sees that somebody else has written, not what.
+- An objection of anybody holds a merge back. Of what somebody without write access wrote, the merge workflow sees that
+  it is there, not what it says: it lists it in the issue (Needs Info), and a person reads it and moves the issue back to
+  Approved. A review that asks for changes holds until it is dismissed or its author approves.
 - The agents' own rules are `agentic-worker.yaml`, every `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`, and everything
   in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow leaves it to a person
   whatever its label says.

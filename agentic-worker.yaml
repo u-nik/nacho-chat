@@ -33,7 +33,7 @@ github:
           options:
             effort: medium        # the main workflow's xhigh is too much for a rating
           # The pull request's branch belongs to the main workflow's worktree.
-          branch: "classify/{{.issue.number}}-{{.issue.slug}}"
+          branch: "classify/{{.issue.number}}{{if eq .issue.author .project.owner}}-{{.issue.slug}}{{end}}"
       prompt: |
         You are working unattended. Your only job is to rate the risk of exactly one pull request, so that its review goes as deep as the risk calls for. Nobody answers questions in this chat. Do not review the code, do not change code, do not push, never merge.
 
@@ -143,7 +143,7 @@ github:
       dispatcher:
         cli:
           # The pull request's branch belongs to the main workflow's worktree.
-          branch: "review/{{.issue.number}}-{{.issue.slug}}"
+          branch: "review/{{.issue.number}}{{if eq .issue.author .project.owner}}-{{.issue.slug}}{{end}}"
       prompt: |
         You are working unattended as a code reviewer for exactly one GitHub issue. Nobody answers questions in this chat. Do not change code, do not push, never merge.
 
@@ -293,7 +293,7 @@ github:
           options:
             effort: medium        # checks and one command; xhigh is too much
           # The pull request's branch belongs to the main workflow's worktree.
-          branch: "merge/{{.issue.number}}-{{.issue.slug}}"
+          branch: "merge/{{.issue.number}}{{if eq .issue.author .project.owner}}-{{.issue.slug}}{{end}}"
       prompt: &merge |
         You are working unattended. Your only job is to merge exactly one pull request that its review approved, and only if every check below passes. Nobody answers questions in this chat. Do not change code, do not push.
 
@@ -353,16 +353,16 @@ github:
            - `risk:medium` or `risk:high` (the highest, if there are several): a person merges it. Put the same label on the issue and remove the other two (`gh issue edit {{.issue.number}} --repo {{.issue.repository}} --add-label <label> --remove-label <the other two, comma-separated>`), so that this workflow does not take it again, say in your comment that it waits for a person, and set "{{.status.ready}}".
         4. **Review:** the latest review of your account whose body starts with `Review:` starts with `Review: **approved**`, and its commit (`reviews[].commit.oid`) is the pull request's current head (`headRefOid`). Otherwise the change is not reviewed as it is now: "{{.status.classify}}".
         5. **Draft:** the pull request is not a draft. Otherwise someone put it back: "{{.status.question}}".
-        6. **Objections:** nobody objects, whoever it is. Otherwise "{{.status.question}}": a person decides whether the objection still stands. Say in your comment whose it is, and that this workflow merges only once the review is dismissed, the objection withdrawn or the comment hidden or deleted.
-           - No account's latest verdict, that of a bot such as CodeRabbit included, asks for changes. This prints those that do:
+        6. **Objections:** nobody objects, whoever it is. Otherwise "{{.status.question}}": a person decides whether the objection still stands. Say in your comment whose it is and what settles it.
+           - No account's latest verdict, that of a bot such as CodeRabbit included, asks for changes. The review has to be dismissed, or its author approves. This prints those that ask for changes:
 
                  gh pr view <number> --repo {{.issue.repository}} --json reviews --jq '[.reviews[] | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "DISMISSED"))] | group_by(.author.login) | map(max_by(.submittedAt))[] | select(.state == "CHANGES_REQUESTED") | "\(.author.login), \(.submittedAt)"'
 
            - Since the approving review, no collaborator has asked in the pull request or the issue to hold it back or to change something, unless they withdrew it later.
-           - Nobody else has written in the pull request, or in the issue since the pull request was opened. You do not get to see what they wrote; that they did is enough to hold the merge back. These print author, time and link, `<createdAt>` being the pull request's:
+           - Nobody else has written in the pull request, or in the issue since the pull request was opened. You do not get to see what they wrote; that they did is enough to hold the merge back. List each in your comment with author, time and link, and say that a person reads them and moves the issue back to "{{.status.ready}}" to have it merged. What an earlier comment of yours lists that way is settled: a person has moved the issue on since. These print them, `<createdAt>` being the pull request's:
 
-                 gh pr view <number> --repo {{.issue.repository}} --json comments,reviews --jq '.comments[], .reviews[] | select((.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR") | not) and .author.login != "coderabbitai" and .isMinimized != true and (.state | IN("APPROVED", "DISMISSED") | not)) | "\(.author.login), \(.submittedAt // .createdAt) \(.url // "review")"'
-                 gh issue view {{.issue.number}} --repo {{.issue.repository}} --json comments --jq '.comments[] | select((.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR") | not) and .author.login != "coderabbitai" and .isMinimized != true and .createdAt > "<createdAt>") | "\(.author.login), \(.createdAt) \(.url)"'
+                 gh pr view <number> --repo {{.issue.repository}} --json comments,reviews --jq '.comments[], .reviews[] | select((.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR") | not) and .author.login != "coderabbitai" and (.state // "COMMENTED") == "COMMENTED") | "\(.author.login), \(.submittedAt // .createdAt) \(.url // "review")"'
+                 gh issue view {{.issue.number}} --repo {{.issue.repository}} --json comments --jq '.comments[] | select((.authorAssociation | IN("OWNER", "MEMBER", "COLLABORATOR") | not) and .author.login != "coderabbitai" and .createdAt > "<createdAt>") | "\(.author.login), \(.createdAt) \(.url)"'
 
         7. **Checks:** wait until they have finished: `gh pr checks <number> --repo {{.issue.repository}} --watch`. Every check passed or was skipped. A failed or cancelled check: "{{.status.changes}}", naming the checks. No checks at all: "{{.status.question}}".
         8. **Mergeable:** read `mergeable` and `mergeStateStatus` again. `UNKNOWN` means GitHub is still computing it: wait 30 seconds and read again, at most five times. `CONFLICTING` or `DIRTY`: "{{.status.changes}}", the branch has to be brought up to date with the default branch. Anything but `MERGEABLE` and `CLEAN`: "{{.status.question}}".
@@ -430,7 +430,8 @@ dispatcher:
     options:
       effort: xhigh
     worktree: origin/main        # each session gets its own worktree
-    branch: "feature/{{.issue.number}}-{{.issue.slug}}"
+    # The slug comes from the title, which whoever opened the issue writes: only the owner's gets into a branch's name.
+    branch: "feature/{{.issue.number}}{{if eq .issue.author .project.owner}}-{{.issue.slug}}{{end}}"
     title: "#{{.issue.number}} {{.issue.title}}"
 
 # Go template (https://pkg.go.dev/text/template) for the session prompt.
@@ -491,7 +492,7 @@ prompt: |
   ## 1. Understand the requirement
   Read the title, the description AND all comments of the issue. Earlier questions may already be answered there.
   If somebody else opened it and no collaborator has written the requirement in a comment: ask for it on the issue, set the status to "{{.status.question}}" and stop.
-  Check whether a branch or pull request for this issue already exists; if so, continue there, and read the pull request's comments and reviews. Only a pull request of your account and a branch of this repository count, never a fork: `gh pr list --repo {{.issue.repository}} --author @me --state open --search '"Closes #{{.issue.number}}" in:body'` and `git branch --remotes --list 'origin/feature/{{.issue.number}}-*'`.
+  Check whether a branch or pull request for this issue already exists; if so, continue there, and read the pull request's comments and reviews. Only a pull request of your account and a branch of this repository count, never a fork: `gh pr list --repo {{.issue.repository}} --author @me --state open --search '"Closes #{{.issue.number}}" in:body'` and `git branch --remotes --list 'origin/feature/{{.issue.number}}' 'origin/feature/{{.issue.number}}-*'`.
 
   ## 2. Open questions
   If acceptance criteria are missing, the requirement is ambiguous or you would have to guess a product decision:
@@ -500,7 +501,7 @@ prompt: |
   3. Stop. Do not guess.
 
   ## 3. Implement
-  - Branch: the one of this worktree, `feature/{{.issue.number}}-…`, from the up-to-date default branch.
+  - Branch: the one this worktree is on, from the up-to-date default branch.
   - Change only what the issue asks for. No drive-by refactoring.
   - Add tests for new or changed behaviour.
   - Build, tests and linters must pass before you push.
