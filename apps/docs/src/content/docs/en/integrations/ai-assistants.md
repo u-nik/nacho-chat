@@ -21,12 +21,12 @@ Whoever provides the application receives everything it reads, private channels 
 1. Open your profile and go to **Connected applications**.
 2. Copy the **Address for applications** with **Copy**. It ends in `/mcp` and is the same for all your spaces.
 3. Enter the address in the application: [Where the address goes](#where-the-address-goes).
-4. The application opens Nacho in your browser. Sign in if you are asked to.
+4. The application opens Nacho in your browser. Sign in if you are asked to. If you have no password and signed in more than ten minutes ago, choose **Sign in** and do so once more; only then does the page show your spaces.
 5. Check **The application comes from** and **Your browser goes back to**. Both have to belong to the application you started from. Its name proves nothing.
-   - With an application on your own computer, such as Claude Code, your browser goes back to “A program on this device”. Any program there could ask, so allow it only if you started this just now.
+   - With a program that connects from your own computer, such as Claude Code, your browser goes back to “A program on this device”. Any program there could ask, so allow it only if you started this just now.
 6. Select the **Spaces it may reach**.
 7. Switch on **May also write** only if it is to write for you.
-8. Choose **Allow**. If you signed in more than ten minutes ago, you enter your password first or, if you have none, sign in once more.
+8. Choose **Allow**. If you signed in more than ten minutes ago, you enter your password first.
 
 ![The page on which Nacho asks whether an application may act as you, with the choice of spaces and the switch for writing](../../../../assets/screenshots/en/integrations/assistant-ask.webp)
 
@@ -69,13 +69,11 @@ What you ask is up to you, for example:
 
 A message it sends or edits for you carries “via” and the name of the application next to your name, for everybody. The mark stays when you end the connection. Reactions carry none.
 
-Nobody sees that an application reads. Only owners find in the audit log who connected which one.
-
 ![A message by Anna Berger with the mark via Assistant next to her name](../../../../assets/screenshots/en/integrations/assistant-via.webp)
 
-Otherwise it is your message: it notifies others, and you can edit and delete it. Only its links get no preview.
+Otherwise it is your message: it notifies others, and you can edit and delete it. Only new links in it get no preview.
 
-An application never makes you appear online.
+An application never makes you appear online. Nobody sees that an application reads. Only owners find in the audit log who connected which one.
 
 ## See and end connections
 
@@ -83,18 +81,18 @@ Your profile lists under **Connected applications** what each one may do, which 
 
 ![The connected applications in the profile, with the address to copy and one application that may read and write](../../../../assets/screenshots/en/integrations/assistant-connected.webp)
 
-Choose **Disconnect** to end one. It gets nothing from Nacho any more from then on. What it has read stays with whoever provides it. What it has scheduled for you still goes out: look under **Scheduled** in the sidebar and delete what you do not want.
+Choose **Disconnect** to end one. It gets nothing from Nacho any more from then on. What it has read stays with whoever provides it. What it has scheduled for you still goes out: look under **Scheduled** in the sidebar of each space it reached and delete what you do not want.
 
 A connection also ends
 
 - after 30 days without use, and after 90 days in any case,
 - when you set, change or reset your password,
 - when you unlink the provider you were signed in with when you allowed it,
-- when that provider or the administrators of your installation end your sessions,
+- when the administrators of your installation end your sessions, or that provider reports that all your sign-ins have ended, not just one,
 - when the application gives up its access, or Nacho suspects that somebody else has it too, and
 - when you delete your account.
 
-If you leave a space, the application no longer reaches that space. If you come back, allow it there again. Signing out in the browser does not end a connection.
+If you leave a space, the application no longer reaches that space. If you come back, connect it once more to allow it there. Signing out in the browser, or at the provider you sign in with, does not end a connection.
 
 You can have up to 50 connections. Connecting the same application again, for example on a second computer, makes another one.
 
@@ -110,7 +108,7 @@ Only owners can do this.
 
 From then on, every member can let an application of their own choice read what they can read there. Agree in your team which ones are allowed, and tell everybody, including people from other spaces in [shared channels](../channels/shared-channels.md).
 
-If you switch it off again, no application reaches the space any more, not even one connected before. The connections stay, though: if you open the space again, they work there again. You cannot end the connection of a single member; ask them to disconnect it, or close the space. The [audit log](../space/audit-log.md) shows who connected which application and when that ended.
+If you switch it off again, no application reaches the space any more, not even one connected before. The connections stay, though: if you open the space again, they work there again. You cannot end the connection of a single member; ask them to disconnect it, or close the space. If you deactivate or remove the member, their application no longer reaches the space either. The [audit log](../space/audit-log.md) shows who connected which application and when that ended.
 
 ## Stay careful
 

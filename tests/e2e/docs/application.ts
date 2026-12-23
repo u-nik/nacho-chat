@@ -35,14 +35,16 @@ export async function askForAccess(page: Page): Promise<Request> {
 
 /**
  * The application calls Nacho itself, without the browser and its cookies. What it sends is secret: a call that gets no
- * answer fails without Playwright's log, which has the headers.
+ * answer fails with the first line of Playwright's error only, because its log has the headers.
  */
 async function post<T>(address: string, what: string, options: Parameters<APIRequestContext["post"]>[1]): Promise<T> {
   const client = await playwrightRequest.newContext();
   try {
-    const response = await client.post(address, options).catch(() => null);
-    expect(response?.status(), what).toBe(200);
-    return (await response?.json()) as T;
+    const response = await client.post(address, options).catch((error: Error) => {
+      throw new Error(`${what}: ${error.message.split("\n", 1)[0]}`);
+    });
+    expect(response.status(), what).toBe(200);
+    return (await response.json()) as T;
   } finally {
     await client.dispose();
   }
