@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -32,10 +31,16 @@ type Route struct {
 // Check says whether a role is ready as far as something besides its database is concerned: nil, or why not.
 type Check func() error
 
+// Database answers whether the database of a role can be reached: a db.Probe, and not the pool, which has no answer while
+// it is busy.
+type Database interface {
+	Ping(ctx context.Context) error
+}
+
 // Server answers /healthz, /readyz and /metrics, and the routes a role adds. A role is ready while it
 // reaches its database, meets ready (nil: nothing besides) and has not been told to stop. NATS is
 // deliberately not part of readiness: without it, sending and reading go on and only live delivery pauses.
-func Server(ctx context.Context, addr string, registry *prometheus.Registry, pool *pgxpool.Pool, ready Check, routes ...Route) *http.Server {
+func Server(ctx context.Context, addr string, registry *prometheus.Registry, database Database, ready Check, routes ...Route) *http.Server {
 	mux := http.NewServeMux()
 	for _, route := range routes {
 		mux.Handle(route.Pattern, route.Handler)
@@ -56,7 +61,7 @@ func Server(ctx context.Context, addr string, registry *prometheus.Registry, poo
 		}
 		pingCtx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 		defer cancel()
-		if err := pool.Ping(pingCtx); err != nil {
+		if err := database.Ping(pingCtx); err != nil {
 			slog.WarnContext(r.Context(), "not ready: database unreachable", "error", err)
 			http.Error(w, "database unreachable", http.StatusServiceUnavailable)
 			return

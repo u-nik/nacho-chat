@@ -166,6 +166,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			Permalink:      s.public.Message(scope.Space.Slug, message.ConversationID.String(), message.ID.String()),
 			Label:          labelView(message),
 		}
+		// A pod of the previous release deletes the message and leaves the mark.
+		if message.DeletedAt == nil {
+			view.Via = message.Via
+		}
 		for _, id := range named[i].members {
 			// An id nobody in the space answers to stays text, and so does one the reader does not see.
 			if member, ok := members[id]; ok && seen[id] {
@@ -363,6 +367,9 @@ type Post struct {
 	Actions *Actions
 	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
 	scheduled *uuid.UUID
+	// via is the application a scheduled message was written through; what is sent now has it from who sends it
+	// (tenant.Scope).
+	via *string
 }
 
 // Label is a name, an emoji, or both, that a message shows next to its author and never instead of it.
@@ -403,8 +410,8 @@ func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, space
 
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
 // MaxGroupMentionsPerMessage groups, and everybody at once, or a group so large that it is a broadcast, only
-// for those the space lets. In a direct message everybody is a handful of people, and anybody may address
-// them. It returns whom the text mentions: a guest names only whom they see and no group, and the id of
+// for those the space lets. In a direct message everybody is a handful of people, and anybody but a connected
+// application may address them. It returns whom the text mentions: a guest names only whom they see and no group, and the id of
 // anybody else stays text that notifies nobody.
 func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, named mentioned, broadcast *bool) (mentioned, error) {
 	if len(named.members) > MaxMentionsPerMessage || len(named.groups) > MaxGroupMentionsPerMessage {
@@ -423,7 +430,12 @@ func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Con
 		}
 		named = kept
 	}
-	allowed := scope.Member.Can(authz.MentionChannel, scope.Settings())
+	// An application calls nobody together, whatever the person may do, not even the few of a direct message
+	// (docs/specification.md 3.30).
+	if scope.Via != nil && named.everyone {
+		return named, apierror.Forbidden()
+	}
+	allowed := scope.Via == nil && scope.Member.Can(authz.MentionChannel, scope.Settings())
 	if broadcast != nil {
 		allowed = *broadcast
 	}
@@ -686,6 +698,10 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	} else if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
 		return openapi.Message{}, false, fmt.Errorf("assign sequence number: %w", err)
 	}
+	via := scope.Via
+	if post.via != nil {
+		via = post.via
+	}
 	message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
 		SpaceID:        spaceID,
 		ID:             post.id,
@@ -698,6 +714,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		ThreadRootID:   post.ThreadRootID,
 		LabelName:      post.labelName(),
 		LabelEmoji:     post.labelEmoji(),
+		Via:            via,
 	})
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
@@ -727,7 +744,15 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
 		return openapi.Message{}, false, fmt.Errorf("queue notifications: %w", err)
 	}
-	if root == nil && !post.unread {
+	if root == nil && via != nil {
+		// What an application says tells nothing about what the person has read.
+		err = scope.Queries.PassOwnMessage(ctx, dbgen.PassOwnMessageParams{
+			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: seq,
+		})
+		if err != nil {
+			return openapi.Message{}, false, fmt.Errorf("pass own message: %w", err)
+		}
+	} else if root == nil && !post.unread {
 		// Whoever says something has read what came before.
 		err = scope.Queries.SetLastReadSeq(ctx, dbgen.SetLastReadSeqParams{
 			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, LastReadSeq: seq,
@@ -912,7 +937,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 			if named, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
-			if message, err = s.rewrite(ctx, scope, messageID, text, named, before); err != nil {
+			if message, err = s.rewrite(ctx, scope, messageID, text, scope.Via, named, before); err != nil {
 				return err
 			}
 		}
@@ -1044,9 +1069,9 @@ func (s *Service) announceErased(ctx context.Context, scope *tenant.Scope, delet
 }
 
 // rewrite stores the new text of a message whose lock the caller holds, after whatever checks its path makes, with
-// whom it mentions now and before.
-func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, text string, named, before mentioned) (dbgen.Message, error) {
-	message, err := scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: scope.Space.ID, ID: messageID, Body: text})
+// whom it mentions now and before. via is the application the edit came through; nil leaves the message the one it has.
+func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID, text string, via *string, named, before mentioned) (dbgen.Message, error) {
+	message, err := scope.Queries.UpdateMessageBody(ctx, dbgen.UpdateMessageBodyParams{SpaceID: scope.Space.ID, ID: messageID, Body: text, Via: via})
 	if err != nil {
 		return message, fmt.Errorf("update message: %w", err)
 	}

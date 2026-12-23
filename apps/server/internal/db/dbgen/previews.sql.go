@@ -380,7 +380,7 @@ func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedCo
 }
 
 const lockMessageOfPreviews = `-- name: LockMessageOfPreviews :one
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via
 from messages m
          join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
 where m.space_id = $1
@@ -423,6 +423,7 @@ func (q *Queries) LockMessageOfPreviews(ctx context.Context, arg LockMessageOfPr
 		&i.LabelEmoji,
 		&i.PeerRevision,
 		&i.PeerMessageID,
+		&i.Via,
 	)
 	return i, err
 }

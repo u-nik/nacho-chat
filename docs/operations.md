@@ -95,6 +95,7 @@ marked "production profile" apply with it, the others where the environment's va
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
+| An S3 service at another provider or location, with versioning switched on, with `backup.offsite.enabled` | The copy of the backup outside the cluster (7.4; The target outside the cluster) | a bucket in the backup storage, without versioning |
 | External Secrets with a ClusterSecretStore for OpenBao, optional | All Secrets (Secrets); otherwise the chart's job generates those that need only random values, and the others are created another way before the installation | `dev/manifests/secrets.yaml` with fixed development values |
 | Prometheus Operator, kube-state-metrics, Alertmanager, Grafana with the sidecar for dashboards | `observability` (4.4), for example kube-prometheus-stack in the namespace `monitoring` | nothing |
 | metrics-server and prometheus-adapter | Autoscaling by CPU, connections and backlog (7.1) | nothing |
@@ -302,6 +303,18 @@ backs it up there; the chart's backup covers only what it runs itself.
   create database nacho owner nacho_migrate encoding 'UTF8' template template0;
   ```
 
+  It needs enough connections for every pod ("Database connections" below); the chart cannot check that here. A pooler
+  in between, such as PgBouncer, has to run in session mode, because `worker` listens for new jobs, and has to pass on
+  the settings a connection starts with: `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`.
+  PgBouncer refuses such a connection by default (what follows is from its documentation, not tested with Nacho):
+
+  - From version 1.26 on, list the three in its `track_extra_parameters`. Every role and the migration keep their limits.
+  - Before that, only `ignore_startup_parameters` is left, which drops them. Set limits for the login `nacho_app` in the
+    database instead (`alter role nacho_app set statement_timeout = …`). All roles share it, so take the values of
+    `worker`; `api` then waits longer for a lock than a browser waits for its answer. Set none for `nacho_migrate`, or
+    pods that start together fail while one of them migrates. A migration then waits for a table in use without a limit,
+    with the requests that need the table behind it: upgrade at a quiet time.
+
   With an external PostgreSQL, the chart backs up only the files (with
   `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
   the service.
@@ -318,6 +331,47 @@ backs it up there; the chart's backup covers only what it runs itself.
   `externalNats.replicas`.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
+
+## Database connections
+
+Every pod of a role keeps its own pool of connections to PostgreSQL, whose size the values set
+(`<role>.database.poolSize`, specification 7.1). When all of them are in use, requests and jobs wait for one. How many
+connections PostgreSQL needs follows from the largest number of pods, not from the usual one:
+
+```
+max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
+                   + (realtime pods + 1) × (realtime.database.poolSize + 1)
+                   + (worker pods + 1)   × (worker.database.poolSize + 2)
+                   + reserve
+```
+
+- The pods of a role are `<role>.replicas`, or with autoscaling `autoscaling.<role>.maxReplicas`. The one added to them
+  is the new pod of a rollout.
+- What is added to the pool is the connection of the readiness check, and in `worker` also the one it listens on for new
+  jobs.
+- The reserve is for migration, backup, operator and administration, 20 in the chart. PostgreSQL keeps three of them for
+  superusers.
+- A pod that is stopping keeps the connections it has open for up to 45 seconds next to its replacement, and is not in
+  the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
+  a rollout because PostgreSQL accepts no more connections.
+
+The production profile needs 3 × 16 + 3 × 9 + 3 × 37 + 20 = 206, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 37 + 20 = 454; the minimal defaults need 128.
+
+- **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
+  `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
+- **External PostgreSQL:** compare the result with `show max_connections`, less what other applications on the server
+  use. PostgreSQL's own default is 100, less than even the minimal defaults need. If the server cannot give more, lower
+  the pools of `api` and `realtime` or the number of pods first.
+- `worker.database.poolSize` follows from the queues of a pod (specification 5.9). With fewer connections, jobs wait for
+  each other, and `worker` logs a warning at its start.
+- More connections do not make PostgreSQL faster: it works on as many statements at a time as it has CPUs and disks for.
+  If requests wait for connections, look for the slow statements first (`NachoDatabasePoolBusy` under Alerts).
+
+How long a connection, a statement, a wait for a lock and an idle transaction may take is set next to the pool
+(`connectTimeoutSeconds`, `statementTimeoutSeconds`, `lockTimeoutSeconds`, `idleInTransactionTimeoutSeconds`;
+specification 5.5). A request that runs into one of the limits for statements or locks gets
+`503 temporarily_unavailable`, and `api` logs it as "request ran into a limit of the database".
 
 ## Sign-in
 
@@ -433,7 +487,8 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.c
 # Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
 # address gets a notice. Make sure first that it is really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
-# A device was lost or stolen: every session of the account ends, the desktop app's too.
+# A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
+# person connected (mcp) lose their access.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
 ```
 
@@ -464,7 +519,8 @@ To be decided before the first installation:
 
 - `hosts`: the domain is open (specification 10, question 3).
 - `backup.offsite`: the target is open (10, question 1). Without a target, it stays at `enabled: false`, and the backup
-  exists only in the cluster (7.4).
+  exists only in the cluster (7.4). With one, its bucket is prepared before the installation (The target outside the
+  cluster).
 - `signIn.google` and `signIn.microsoft`: only once the applications have been created there (10, question 4).
 - `smtp`: host, port and sender of the provider.
 
@@ -655,6 +711,82 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
   calls, usually because many systems answer slowly; more pods help.
 - The log names the host and the status of a call, never its path, its query, its data or its answer.
 
+## Connected applications
+
+People let an application they already use, such as an AI assistant, work in Nacho as them, over the Model Context
+Protocol (MCP) at `<publicUrl>/mcp` (specification 3.30). It sees what the person sees, in the Spaces they chose, and
+its provider receives what it reads. Three have to agree:
+
+1. The installation: `mcp.enabled`, on by default. With `false`, neither the address nor the settings below exist, and
+   connections made before reach nothing.
+2. An owner of each Space, in its settings: "Open this space to applications", off by default. Tell the owners what it
+   means before they do: every member may then hand everything they can read there to a provider of their choice.
+3. The person, on Nacho's page, with their password unless they have just signed in: which of these Spaces, and whether
+   the application may also write.
+
+```yaml
+mcp:
+  enabled: true
+  applications: []              # applications Nacho cannot ask about themselves, see below
+```
+
+- An application introduces itself with an address, behind which its provider describes it. `api` reads that document
+  through the same guard and with the same `outbound` values as custom commands: with `outbound.allowHosts`, the host of
+  that address has to be listed. `nacho_outbound_requests_total` counts it with the purpose `application`, and the log
+  names the host and the result.
+- `nacho_mcp_calls_total` counts the calls by tool and result, without person, application or content.
+- A connection ends after 30 days without use, after 90 days in any case, when the person disconnects it in their
+  profile, and with a new password. `nacho account end-sessions` ends all of an account (What whoever runs the
+  installation does). The audit log of a Space names who connected which application and why it ended.
+- `signInRateLimit` covers `/auth/token` too, where applications renew their access: those of one provider come from few
+  addresses and share the limit of 20 requests a second.
+- What others write in Nacho can mislead the model behind an application. Nacho limits what comes of it to the Spaces
+  and rights the person chose; it cannot rule it out. What an application writes carries "via" and its name for
+  everybody, calls nobody together (`@channel`, `@here`) and gets no link previews.
+
+### Connecting an application
+
+The person finds the address in their profile under "Connected applications", with a button that copies it, and enters
+it in the application, which then opens Nacho in the browser. The steps below follow the documentation of the providers
+as of December 2026; their menus change.
+
+| Application | Where the address goes | What has to reach what |
+|---|---|---|
+| Claude on the web, on the desktop and on the phone | Settings, Connectors, "Add custom connector"; in a Team or Enterprise plan an owner adds it for the organization first, then each person connects | Anthropic's servers call the installation: `hosts.app` has to be reachable from the internet, on port 443 |
+| Claude Code | `claude mcp add --transport http nacho https://app.nacho.example/mcp`, then `/mcp` in Claude Code to sign in | Only the person's computer calls the installation, so one that is reachable in the company's network alone works |
+| ChatGPT | Plugins, "+", "Add custom MCP server", with OAuth and, for the client, the Client ID Metadata Document (CIMD), not dynamic registration | OpenAI's servers call the installation, as above |
+| Any other | Where it takes the address of a remote MCP server over HTTP | It has to support OAuth 2.1 with a Client ID Metadata Document, or be named in the values |
+
+Nacho does not let applications register themselves (Dynamic Client Registration). One without a document about itself,
+and every one where `api` has no way to the internet, is named in the values, with the addresses the browser may go back
+to; its provider's documentation names them. The person then enters the name as the "client ID" and leaves the secret
+empty. Claude Code, for example, in an installation without a way out:
+
+```yaml
+mcp:
+  applications:
+    - clientId: claude-code
+      name: Claude Code
+      redirectUris: [http://localhost/callback]   # on the person's own computer, any port fits
+```
+
+```sh
+claude mcp add --transport http --client-id claude-code nacho https://app.nacho.example/mcp
+```
+
+When it does not work:
+
+- *Nacho says that the application could not be verified:* `api` could not read its document, or the document names
+  another address. The line `outbound call` in the log of `api` has the host and the result; `refused` means that
+  `outbound` does not let it through, `ok` that the document came and does not fit. Without such a line, the
+  application introduced itself with a name that `mcp.applications` does not have, or with an address that is no
+  `https` one; `application not recognized` is all the log has then.
+- *A Space cannot be chosen:* it is closed to applications, or the person is a guest there. The page says which.
+- *The application asks to sign in again and again:* its access has ended. Connecting it again helps.
+- *The application finds the address, but no sign-in:* everything under `/mcp`, `/auth/` and
+  `/.well-known/oauth-` has to reach `api`. The chart's Ingress and routes do that; one of your own, or a proxy in front,
+  may not.
+
 ## Calls
 
 Audio and video calls with screen sharing go through a media server, LiveKit (specification 3.29, 5.15): every
@@ -832,6 +964,9 @@ to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with promethe
 (above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
 10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
+A connection in use costs PostgreSQL a few MiB of memory. The limit of 2 GiB is meant for the pools of the two profiles;
+whoever raises pools, pods and `postgres.maxConnections` far beyond them raises `postgres.resources` as well.
+
 ## Secrets
 
 The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default), a
@@ -923,10 +1058,48 @@ kubectl get externalsecrets
 
 `SecretSynced` in every row means all Secrets are in place.
 
+## The target outside the cluster
+
+With `backup.offsite.enabled`, a job copies both buckets of the backup hourly to an S3 service at another provider or
+location (specification 7.4). An emptied backup storage does not empty the target: the job then refuses to delete
+anything there (The backup storage was emptied). Against the rest only earlier versions help: an object that was cut off
+or replaced in the cluster is overwritten at the target, and whoever gets hold of the job's credentials can delete
+everything there. A bucket that keeps them is therefore part of the installation, not an option. With the AWS CLI, which
+talks to any S3 service, and an administrator's credentials for it:
+
+```sh
+export AWS_ENDPOINT_URL=https://s3.offsite.example
+aws s3api put-bucket-versioning --bucket nacho-backup --versioning-configuration Status=Enabled
+# Otherwise every version stays forever: earlier ones go 30 days after they were overwritten or deleted, and with the
+# last of them the mark that the deletion left.
+aws s3api put-bucket-lifecycle-configuration --bucket nacho-backup --lifecycle-configuration '{"Rules": [{
+  "ID": "earlier-versions", "Status": "Enabled", "Filter": {"Prefix": ""},
+  "NoncurrentVersionExpiration": {"NoncurrentDays": 30}, "Expiration": {"ExpiredObjectDeleteMarker": true}}]}'
+```
+
+Check it before the first run, and again after every change to the bucket:
+
+```sh
+aws s3api get-bucket-versioning --bucket nacho-backup                # "Status": "Enabled"
+aws s3api get-bucket-lifecycle-configuration --bucket nacho-backup   # the rule above
+```
+
+- The job's own credentials (`nacho-backup-offsite`) must not be able to delete versions (`s3:DeleteObjectVersion`) or
+  to change versioning and lifecycle; with those rights, whoever takes over the cluster removes the earlier versions
+  too. They do need to read the versioning (`s3:GetBucketVersioning`): every run does and writes a line with `WARNING`
+  to its log if it is off or cannot be read. The run still succeeds, and no alert fires for it.
+- Object lock goes further: until the retention period ends, nobody deletes a version. It switches versioning on and
+  usually has to be chosen when the bucket is created (`aws s3api create-bucket … --object-lock-enabled-for-bucket`);
+  `aws s3api get-object-lock-configuration --bucket nacho-backup` shows it. A default retention period works with
+  services that accept uploads without a checksum, as RustFS and MinIO do. AWS S3 requires one in such a bucket
+  according to its documentation, and rclone sends none for encrypted objects up to 200 MiB: there, stay with
+  versioning (not tried against AWS).
+
 ## First installation
 
 1. Cluster and namespace as above; create the entries in OpenBao, or the Secrets in another way. Without External
-   Secrets, the chart's job generates those that need only random values; create only the others (Secrets).
+   Secrets, the chart's job generates those that need only random values; create only the others (Secrets). With
+   `backup.offsite.enabled`, prepare the bucket outside the cluster and check its versioning (above).
 2. Put the values of the environment in its repository and create the Application in ArgoCD with the chart from the
    registry and `values-production.yaml` under `valueFiles`, before the environment's values (Getting a release).
    Without ArgoCD, `helm install` as shown there.
@@ -963,7 +1136,16 @@ kubectl get externalsecrets
    kubectl wait job/nacho-restore-check-first --for=condition=complete --timeout=1h
    ```
 
-   With `backup.offsite.enabled`, likewise `cronjob/nacho-backup-offsite`.
+   Every later full backup made this way needs a name of its own: `kubectl apply` does not repeat one that exists.
+
+   With `backup.offsite.enabled`, likewise `cronjob/nacho-backup-offsite`, once the full backup is there: until then
+   every hourly run fails, and `NachoBackupJobFailed` fires. Its log must not contain `WARNING`:
+
+   ```sh
+   kubectl create job --from=cronjob/nacho-backup-offsite nacho-backup-offsite-first
+   kubectl wait job/nacho-backup-offsite-first --for=condition=complete --timeout=1h
+   kubectl logs job/nacho-backup-offsite-first
+   ```
 6. Open the dashboard "Nacho" in Grafana; in Prometheus, the rules of the group `nacho.*` are listed under Alerts.
 
 ## Upgrades
@@ -1003,6 +1185,22 @@ edit, a reaction, a reply), such a pod shows the people of the other Space as pe
 `worker` of the release before it takes jobs of the new kinds as well, fails them as unknown and logs that; the queue
 tries them again later, until a new `worker` takes them. A new name or picture of an account queues such a job for every
 Space of the account, so these failures show up during the rollout even where nobody shares a channel.
+
+The release that sets the database connections of every role (its release notes say "database connections";
+specification 7.1) needs a look at the number of pods before the upgrade. Until then, a pool had as many connections as
+its node has CPUs, but at least four.
+
+- With the bundled PostgreSQL, the chart refuses values with more pods than `postgres.maxConnections` allows, and
+  names the number that is needed. The defaults of both profiles pass, and the production profile also with
+  autoscaling of every role up to the default of six pods. With autoscaling on the minimal defaults, raise
+  `postgres.maxConnections` first. The upgrade sets `max_connections`, for which CloudNativePG restarts PostgreSQL
+  once, with a standby too. Before that, it waits up to three minutes for the connections to end. During this time the
+  running pods work with the connections they have, but nobody gets a new one: requests that need one fail, and new
+  pods wait in their init container. Upgrade at a quiet time; with `--wait`, give Helm more than its five minutes
+  (`--timeout 15m`).
+- With an external PostgreSQL, calculate what the pods can need ("Database connections") and raise `max_connections`
+  before the upgrade. A PgBouncer in between has to know the new settings first ("External data stores"), or the
+  migration of the new pods cannot connect and the rollout stops there.
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
@@ -1092,6 +1290,23 @@ takes it, and nothing waits for it (specification, section 9).
 
 The release that brings the built-in sign-in (its release notes say "built-in sign-in"; specification 5.3) removes the
 bundled Keycloak in the same step and asks more of the upgrade than any other: Upgrading to the built-in sign-in, below.
+
+The release that brings connected applications (its release notes say "connected applications"; specification 3.30)
+switches them on: `mcp.enabled` is `true` by default. That gives no application access to anything, because every Space
+stays closed until an owner opens it. Without anybody opening one, `/mcp`, `/auth/authorize`, `/auth/token`,
+`/auth/revoke` and `/.well-known/oauth-…` answer, the profile names the address, and `api` calls the host an application
+introduces itself with as soon as somebody who is signed in begins to connect one, through `outbound` (Link
+previews), also in an installation that has `outboundIntegrations.enabled` and `linkPreviews.enabled` off. To keep all
+of it away, set `mcp.enabled: false` in the same upgrade. Let the rollout of `api` finish (`kubectl rollout status
+deployment/nacho-api`) before an owner opens a Space: a pod of the release before does not know the setting, so that a
+change of it through such a pod is lost although the form says it was saved, and an attempt to connect that reaches one
+ends with "This request is no longer valid" (specification, section 9).
+
+The release that lets connected applications write (its release notes say "via"; specification 3.30, v0.81) asks for the
+same patience once more: let `api` and `worker` finish the rollout before anybody allows an application to write.
+Meanwhile a `worker` of the release before sends what an application scheduled, and copies what it wrote into a shared
+channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
+write in a release before this one does so as soon as a new `api` pod answers it.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
@@ -1242,8 +1457,9 @@ Every alert says in its description what it means; this section says where to lo
 | NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready. For `nacho-livekit`, its log: an invalid setting stops it at the start; calls break off while it is gone |
 | NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (or `backup-store`) and the events of the pods. Kubernetes replaces a pod on a failed node only once the node carries the taint `node.kubernetes.io/out-of-service` or has been removed. Whatever a pod of a distributed setup missed, it catches up on by itself after it returns. If its volume lives only on the lost node (node-local StorageClass), the new pod stays `Pending` until the PVC and PV have been deleted (`kubectl delete pvc data-nacho-object-store-<n>`); it then starts with an empty drive, and the distributed setup fills it again |
 | NachoMetricsMissing | Is the pod running? Does the NetworkPolicy let Prometheus in (`networkPolicies.monitoring`)? |
-| NachoServerErrors | Logs of `api` with the level `ERROR`; the `requestId` from an error message in the client leads to the request |
+| NachoServerErrors | Logs of `api` with the level `ERROR`, and `WARN` for "request ran into a limit of the database" (`503`, "Database connections"); the `requestId` from an error message in the client leads to the request |
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
+| NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
 | NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
 | NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
@@ -1254,7 +1470,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
 | NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
-| NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
+| NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If the log of `nacho-backup-offsite` says `REFUSED`, the backup storage in the cluster has lost what the copy outside it still holds: do not repeat the run, look at the storage first (The backup storage was emptied). New backups still reach the target. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
@@ -1262,7 +1478,7 @@ Every alert says in its description what it means; this section says where to lo
 
 ## Restore
 
-What the backup contains and how often is in 7.4. Three cases:
+What the backup contains and how often is in 7.4. Four cases:
 
 ### The database is wrong or lost
 
@@ -1318,50 +1534,170 @@ the backup then no longer takes effect, because it applies only at creation.
 5. Run a full backup right away, as during the first installation: otherwise the new folder has none until the night,
    and `NachoDatabaseBackupOverdue` fires. Then the restore check.
 6. The values under `postgres.recovery` stay in place; they take effect only at creation. Delete the old folder of the
-   backup (`s3://nacho-db/nacho-postgres/`) only once the new one covers 30 days.
+   backup (`s3://nacho-db/nacho-postgres/`) only once the new one covers 30 days. The copy outside the cluster then
+   refuses to follow; let this deletion pass once (The backup storage was emptied, step 3).
 
 ### The file storage is lost
 
 The sync has every file in `nacho-files/current` and whatever disappeared since then in `nacho-files/deleted/<day>`.
-With rclone, from a pod that reaches both storages, copy everything back into the bucket of the files, first the deleted
-objects, then the latest state; existing objects stay as they are:
+Suspend the sync first and wait until no run of it is under way: it would move whatever is not back yet to
+`deleted/<day>`, and what it moves after that day was copied would be missing without an error. With rclone, from a pod
+that reaches both storages, copy everything back into the bucket of the files, first the deleted objects, then the
+latest state; existing objects stay as they are:
 
 ```sh
+kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":true}}'
+kubectl get jobs   # go on once every nacho-backup-files-… is Complete or Failed
+# In the pod:
 rclone copy backup:nacho-files/deleted/<day> files:nacho --ignore-existing   # per day
 rclone copy backup:nacho-files/current files:nacho --ignore-existing
+rclone check backup:nacho-files/current files:nacho --one-way --size-only    # 0 differences found
+# Afterwards:
+kubectl delete job nacho-backup-shell
+kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":false}}'
 ```
 
-The remotes `backup:` and `files:` are set up as in the CronJob `nacho-backup-files`; use it as a template
-(`kubectl get cronjob nacho-backup-files -o yaml`). Files that were uploaded after the last sync are lost; their
+The remotes `backup:` and `files:` are those of the CronJob `nacho-backup-files`: start a pod from it as under "The
+backup storage was emptied" (step 2), with `--from=cronjob/nacho-backup-files` and without suspending
+`nacho-backup-offsite`; no passwords are needed there. Files that were uploaded after the last sync are lost; their
 messages show them as unavailable. If one of them was still waiting for its scan, `file_scan` keeps trying, and
 NachoJobsDiscarded fires until the message has been deleted. Objects that no row points to anymore do no harm.
+
+### The backup storage was emptied
+
+`nacho-backup-offsite` fails with `REFUSED` in its log. Either the backup storage in the cluster holds no completed
+full backup of the database, or more than `backup.offsite.maxDeletePercent` percent (20) of what the target holds in one
+folder are gone from it: the log names the folder, for example `nacho-postgres/base` (full backups),
+`nacho-postgres/wals`, `current/spaces` or `deleted/<day>`. The target still has all of it. New objects go on arriving
+there, and nothing is deleted in either bucket until the cause is settled. Do not leave it at that: what is new counts
+too, so within a month the share of what was lost can fall below the limit, and a run then deletes it at the target.
+
+1. Look at the storage: `kubectl get pods,pvc -l app.kubernetes.io/component=backup-store`. A new volume means that it
+   came back empty, and the backup in the cluster starts over: until it is filled again, only the target reaches back.
+2. If it was lost or emptied, fill it again from the target. First suspend the CronJob and wait until no run of it is
+   under way (`kubectl get jobs`): once most of it is back, a run would take what is still missing for expired and
+   delete it at the target. A pod with the settings of the CronJob reaches both storages:
+
+   ```sh
+   kubectl patch cronjob nacho-backup-offsite -p '{"spec":{"suspend":true}}'
+   kubectl create job nacho-backup-shell --from=cronjob/nacho-backup-offsite --dry-run=client -o yaml \
+     | kubectl patch --local -f - --type json -o yaml \
+       -p '[{"op": "replace", "path": "/spec/template/spec/containers/0/command", "value": ["sleep", "21600"]}]' \
+     | kubectl create -f -
+   kubectl wait pod -l job-name=nacho-backup-shell --for=condition=Ready
+   kubectl exec -it job/nacho-backup-shell -- sh
+   ```
+
+   and in it, with the passwords in the form rclone expects:
+
+   ```sh
+   export RCLONE_CONFIG_OFFSITE_PASSWORD=$(rclone obscure "$CRYPT_PASSWORD")
+   export RCLONE_CONFIG_OFFSITE_PASSWORD2=$(rclone obscure "$CRYPT_SALT")
+   rclone copy offsite:nacho-db backup:nacho-db --ignore-existing
+   rclone copy offsite:nacho-files backup:nacho-files --ignore-existing
+   rclone check offsite:nacho-db backup:nacho-db --one-way --size-only         # both: 0 differences found
+   rclone check offsite:nacho-files backup:nacho-files --one-way --size-only
+   ```
+
+   The pod ends after six hours; then delete the job and start it again, and the copy continues where it stopped. Only
+   when nothing is missing anymore, let the CronJob run again:
+
+   ```sh
+   kubectl delete job nacho-backup-shell
+   kubectl patch cronjob nacho-backup-offsite -p '{"spec":{"suspend":false}}'
+   ```
+
+   Then make a full backup under a new name, as during the first installation. The next run finds everything in place
+   and passes.
+3. If the deletion is on purpose, let it pass with one run; the values stay as they are, and the next run is guarded
+   again:
+
+   ```sh
+   kubectl delete job nacho-backup-offsite-once --ignore-not-found   # from an earlier time
+   kubectl create job nacho-backup-offsite-once --from=cronjob/nacho-backup-offsite --dry-run=client -o yaml \
+     | kubectl set env --local -f - MAX_DELETE_PERCENT=100 -o yaml | kubectl create -f -
+   ```
+
+   This is the case after `backup.retentionDays` was lowered and after an old folder of the database was deleted. It is
+   also the case when much expires at once: the target could not be reached for more than six days, the storage was
+   filled again more than six days after its loss, or one day had far more WAL (a large import, `REINDEX`) or full
+   backups than the others. Without a completed full backup this run fails as well: make one first.
 
 ### The cluster is lost
 
 Only the copy outside the cluster helps (`backup.offsite`). It is encrypted with rclone crypt; CloudNativePG cannot read
-it like that. The procedure, proposed and not rehearsed:
+it like that.
 
-1. From an operations machine, fetch the copy, decrypted, into an S3 storage that the new cluster reaches. The remote
-   `offsite:` is set up as in the CronJob `nacho-backup-offsite` (crypt on top of the target, with `cryptPassword` and
-   `cryptSalt` from the vault), `restore:` is the new storage:
+1. From an operations machine, fetch the copy, decrypted, into an S3 storage that the new cluster reaches. The remotes
+   `offsites3:` (the target) and `offsite:` (crypt on top of it) are those of the CronJob `nacho-backup-offsite`, with
+   the fields of the Secret `nacho-backup-offsite` from the vault; `restore:` is the new storage:
+
    ```sh
+   export RCLONE_CONFIG_OFFSITES3_TYPE=s3 RCLONE_CONFIG_OFFSITES3_PROVIDER=Other
+   export RCLONE_CONFIG_OFFSITES3_ENDPOINT=https://s3.offsite.example RCLONE_CONFIG_OFFSITES3_REGION=eu-central-1
+   export RCLONE_CONFIG_OFFSITES3_FORCE_PATH_STYLE=true   # backup.offsite.pathStyle
+   export RCLONE_CONFIG_OFFSITES3_ACCESS_KEY_ID='<accessKey>' RCLONE_CONFIG_OFFSITES3_SECRET_ACCESS_KEY='<secretKey>'
+   export RCLONE_CONFIG_OFFSITE_TYPE=crypt RCLONE_CONFIG_OFFSITE_REMOTE=offsites3:nacho-backup   # backup.offsite.bucket
+   export RCLONE_CONFIG_OFFSITE_PASSWORD="$(rclone obscure '<cryptPassword>')"
+   export RCLONE_CONFIG_OFFSITE_PASSWORD2="$(rclone obscure '<cryptSalt>')"
+   export RCLONE_CONFIG_RESTORE_TYPE=s3 RCLONE_CONFIG_RESTORE_PROVIDER=Other
+   export RCLONE_CONFIG_RESTORE_ENDPOINT=https://s3.restore.example RCLONE_CONFIG_RESTORE_REGION=us-east-1
+   export RCLONE_CONFIG_RESTORE_FORCE_PATH_STYLE=true
+   export RCLONE_CONFIG_RESTORE_ACCESS_KEY_ID='<its key>' RCLONE_CONFIG_RESTORE_SECRET_ACCESS_KEY='<its secret>'
+   rclone lsf offsite:   # nacho-db/ and nacho-files/: the crypt keys fit
    rclone copy offsite:nacho-db restore:nacho-db
    rclone copy offsite:nacho-files restore:nacho-files
    ```
 
-   The copy is a mirror: if the backup in the cluster was emptied or damaged before the loss, the next run has carried
-   that over, and only the object lock still keeps the old states, as earlier versions. In that case copy with
-   `--s3-version-at "<point in time before the damage>"`; rclone then reads the versions that were current at that
-   point in time.
-2. Set up a new cluster as during the first installation, with the same entries in OpenBao, or with the copies of the
-   generated Secrets created before the installation (Secrets). The backup initially points
-   to the storage from step 1 (`backup.store.enabled: false`, `backup.store.external.endpoint`, its credentials in
-   `nacho/nacho-backup-store`), and the database cluster is created from it as above from step 3 on, without
-   `targetTime`: CloudNativePG replays all the WAL that the copy has. At most the last hour is missing.
-3. Fetch the files from `nacho-files` into the new file storage as above.
+   If the backup in the cluster was emptied before the loss, the copy still has everything (The backup storage was
+   emptied). Objects damaged there, or deleted at the target itself, only its earlier versions still hold. Then set a
+   point in time before the damage, for the target alone, and copy as above: rclone reads the versions that were current
+   then. The option `--s3-version-at` does not do: it applies to `restore:` too, and rclone refuses to write there.
+   Reading versions takes rights that the job's credentials do not need otherwise (`s3:ListBucketVersions` and
+   `s3:GetObjectVersion`): use an administrator's.
 
-Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `task test:restore`) and, once by hand,
-the cluster that the chart creates with `postgres.recovery`, as a copy next to the running one. It held the state up to
-the point in time and nothing after it, the three logins of the time, Keycloak's among them, logged in with the
-passwords from their Secrets, the Keycloak realm was there, and WAL and full backup went to the new folder. Not
-rehearsed are removing and recreating `nacho-postgres` itself and the path from the copy outside the cluster.
+   ```sh
+   export RCLONE_CONFIG_OFFSITES3_VERSION_AT=2026-12-20T00:00:00Z
+   ```
+
+2. Set up a new cluster as during the first installation, with the same entries in OpenBao, or with the copies of the
+   Secrets created before the installation (Secrets). Only `nacho-backup-store` gets the keys of the storage from
+   step 1. The values name that storage as the backup, and the database is created from it:
+
+   ```yaml
+   postgres:
+     recovery:
+       enabled: true
+       serverName: nacho-postgres      # where the lost cluster wrote: its backup.serverName
+   backup:
+     serverName: nacho-postgres-2
+     store:
+       enabled: false
+       external:
+         endpoint: https://s3.restore.example
+         region: us-east-1
+   ```
+
+   Without `targetTime`, CloudNativePG replays all the WAL that the copy has: at most the last hour is missing.
+3. Fetch the files from `nacho-files` into the new file storage as above (The file storage is lost), before the next
+   sync of the files at night. If it has already moved `current` to `deleted/<day>`, that day holds them.
+4. Run a full backup, `nacho-backup-files` and `nacho-backup-offsite` right away, as during the first installation. The
+   storage from step 1 stays the backup storage. To go back to the one in the cluster, set `backup.store.enabled: true`
+   again: it starts empty, so fill it from the target (The backup storage was emptied, step 2).
+
+Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `task test:restore`) and, by hand:
+
+- Once the cluster that the chart creates with `postgres.recovery`, as a copy next to the running one. It held the state
+  up to the point in time and nothing after it, the three logins of the time, Keycloak's among them, logged in with the
+  passwords from their Secrets, the Keycloak realm was there, and WAL and full backup went to the new folder.
+- Once the loss of the cluster (v0.86), with an S3 storage outside it as the target: the cluster was deleted and built
+  anew from the target alone, steps 1 to 4, including the way back to the backup storage in the cluster. An account,
+  its message and its two files were there again, and its password still signed in. The Secrets were the fixed ones of
+  the local cluster, not ones from a vault. `task test:restore:offsite` repeats the way from the target to a database,
+  with a mark that only the WAL has, and to the files.
+- Once the emptied backup storage (v0.86), after its volume was deleted: the job refused, the alert fired, the target
+  kept every object, and it was filled again from there.
+- Once the way back from earlier versions at the target (v0.86), between two storages without a cluster: an overwritten
+  object and deleted ones were there again as before the damage.
+
+Not rehearsed is removing and recreating `nacho-postgres` itself in a running cluster.

@@ -132,6 +132,20 @@ api:
     limits: { memory: 512Mi }
   # Multiplies the rate limits of the frequent actions per account (burst and refill); 1 in production.
   rateLimitFactor: 1
+  # The connections of a pod to PostgreSQL and how long each may take (docs/specification.md 5.5, 7.1). A request that
+  # finds every connection in use waits for one. Every pod needs one connection more than its pool, for the readiness
+  # check. The chart checks that postgres.maxConnections is enough for all pods together; for an external PostgreSQL,
+  # docs/operations.md has the formula.
+  database:
+    poolSize: 10
+    # Opening a connection.
+    connectTimeoutSeconds: 5
+    # One statement, its wait for locks included. A request that runs into it gets 503 and can be tried again.
+    statementTimeoutSeconds: 15
+    # The wait for one lock; the same answer.
+    lockTimeoutSeconds: 5
+    # A transaction that does nothing; PostgreSQL then ends the connection.
+    idleInTransactionTimeoutSeconds: 30
   # Pod settings and additions (above).
   nodeSelector: {}
   tolerations: []
@@ -157,6 +171,13 @@ realtime:
   # 600 MB and leave room under the limit of 1 GiB. Whoever changes the limit changes this as well.
   # 0: no limit.
   maxConnections: 5000
+  # The connections to PostgreSQL, as in api. realtime only reads, when a browser connects and when channels change.
+  database:
+    poolSize: 5
+    connectTimeoutSeconds: 5
+    statementTimeoutSeconds: 15
+    lockTimeoutSeconds: 5
+    idleInTransactionTimeoutSeconds: 30
   # Pod settings and additions (above).
   nodeSelector: {}
   tolerations: []
@@ -181,6 +202,17 @@ worker:
   resources:
     requests: { cpu: 100m, memory: 384Mi }
     limits: { memory: 768Mi }
+  # The connections to PostgreSQL, as in api. The pool is enough for the queues of a pod together (docs/specification.md
+  # 5.9); with fewer, jobs wait for each other, and worker says so at its start. Next to it, a pod holds two
+  # connections: one for the readiness check and one the job queue listens on. The limits are longer than in api:
+  # nobody waits for a job. Those that take long for a good reason (removing for good, retention) set a limit of
+  # their own.
+  database:
+    poolSize: 35
+    connectTimeoutSeconds: 5
+    statementTimeoutSeconds: 60
+    lockTimeoutSeconds: 30
+    idleInTransactionTimeoutSeconds: 60
   # Pod settings and additions (above).
   nodeSelector: {}
   tolerations: []
@@ -305,6 +337,19 @@ postgres:
     requests: { cpu: 250m, memory: 512Mi }
     limits: { memory: 2Gi }
   sslmode: require
+  # The connections PostgreSQL accepts (max_connections). The chart refuses values where the pods can open more: for
+  # each role the most pods (replicas, or autoscaling's maxReplicas) and one more during a rollout, times its pool and
+  # the connections next to it, plus reservedConnections. Pods that are stopping are not counted (docs/operations.md,
+  # Database connections). A change restarts PostgreSQL. Every connection in use costs memory: with far more of them,
+  # raise resources.limits.memory as well.
+  maxConnections: 150
+  # What is left for the migration, the backup, the operator and whoever administers the database; the three that
+  # PostgreSQL itself keeps for superusers are part of it.
+  reservedConnections: 20
+  # How long a migration waits for a table that is in use. Requests that need the table wait behind it, so it is
+  # below api.database.lockTimeoutSeconds; a migration that does not get its lock is tried again with the next start of
+  # the pod. Also applies to an external PostgreSQL.
+  migrationLockTimeoutSeconds: 3
   # Pod settings of the instances (above); CloudNativePG passes labels and annotations to everything it creates for
   # the cluster.
   nodeSelector: {}
@@ -449,6 +494,19 @@ outbound:
   # An HTTP proxy for every call, for example http://proxy.internal:3128; empty for direct calls. With a
   # proxy, it resolves names and connects: then it must refuse addresses inside the network itself.
   proxy: ""
+
+# Connected applications (docs/specification.md 3.30): people let an application they use, such as an AI assistant, act
+# in Nacho as them, over the Model Context Protocol at <publicUrl>/mcp. Even where it is on, a Space stays closed to
+# applications until one of its owners opens it. How people connect one: docs/operations.md, Connected applications.
+mcp:
+  enabled: true
+  # An application introduces itself with the address of a document about itself, which api reads (outbound above
+  # applies). Applications without one, and every one where api has no way out, are named here instead:
+  #   - clientId: intranet-assistant        # letters, digits, dots, underscores and hyphens
+  #     name: Intranet assistant            # what people read when they are asked
+  #     redirectUris:                       # where the browser goes back to: https, or http at localhost or 127.0.0.1
+  #       - https://assistant.example.com/callback
+  applications: []
 
 # Audio and video calls with screen sharing (docs/specification.md 3.29, 5.15) through LiveKit as the media server:
 # the chart's own (enabled) or one that runs already (external.publicURL), never both; with neither, conversations
@@ -743,7 +801,8 @@ backup:
     # How long the restore may take until the copy is checked.
     maxSeconds: 3600
   # The copy outside the cluster, encrypted with rclone crypt: an S3 service at another provider or at another
-  # location. It mirrors the backup buckets hourly.
+  # location. It follows the backup buckets hourly. The target keeps earlier versions of its objects: versioning is
+  # switched on there before the first run (docs/operations.md, The target outside the cluster).
   offsite:
     enabled: false
     schedule: "15 * * * *"
@@ -752,6 +811,15 @@ backup:
     bucket: ""
     # Bucket in the path instead of the host name; most services other than AWS require this.
     pathStyle: true
+    # So that an emptied backup storage does not empty the copy: a run that would delete more than this share of the
+    # full backups, the WAL, the files or the deleted files at the target (each folder counted by itself) deletes
+    # nothing there and fails (NachoBackupJobFailed); what is new is copied all the same. 20 lets ordinary expiry pass:
+    # of the database, one day goes at a time, with 30 retentionDays one of 31 (3 percent), and after six days without
+    # a run six of 31 (19 percent), as long as the days are about equally large. Of the files, what moved to
+    # deleted/<day> or stayed there for retentionDays does not count. With retentionDays below 5, one day of the
+    # database is 20 percent or more: raise it. To let a larger deletion pass once, leave this value as it is
+    # (docs/operations.md, The backup storage was emptied). At most 99: 100 would switch the guard off.
+    maxDeletePercent: 20
   jobResources:
     requests: { cpu: 50m, memory: 64Mi }
     limits: { memory: 512Mi }

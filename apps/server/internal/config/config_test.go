@@ -32,7 +32,9 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_S3_ACCESS_KEY": "object-store-key",
 		"NACHO_S3_SECRET_KEY": "object-store-secret",
 		// Defaults apply when these are unset; an empty value counts as unset.
-		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
+		"NACHO_DB_PORT": "", "NACHO_DB_SSLMODE": "", "NACHO_DB_POOL_SIZE": "", "NACHO_DB_CONNECT_TIMEOUT": "",
+		"NACHO_DB_STATEMENT_TIMEOUT": "", "NACHO_DB_LOCK_TIMEOUT": "", "NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT": "",
+		"NACHO_MIGRATE_DB_LOCK_TIMEOUT": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
 		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
@@ -41,7 +43,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
 		"NACHO_SIGN_IN_PASSWORD": "", "NACHO_SIGN_IN_PROVIDERS": "",
 		"NACHO_CALLS_PUBLIC_URL": "", "NACHO_CALLS_API_URL": "", "NACHO_CALLS_API_KEY": "", "NACHO_CALLS_API_SECRET": "",
-		"NACHO_CALLS_MAX_PARTICIPANTS": "",
+		"NACHO_CALLS_MAX_PARTICIPANTS": "", "NACHO_MCP_ENABLED": "", "NACHO_MCP_APPLICATIONS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -600,6 +602,59 @@ func TestLoadMigrateUsesItsOwnLogin(t *testing.T) {
 	}
 	if cfg.Database.User != "nacho_migrate" || cfg.Database.Password != "migrate-password" {
 		t.Errorf("migrate runs as %q, want its own login", cfg.Database.User)
+	}
+}
+
+// Every role has a pool and limits without being told, worker the largest pool and the most time, and a migration no
+// limit for a statement. A value in the environment replaces that of the role that reads it.
+func TestDatabaseLimits(t *testing.T) {
+	migrateLogin := map[string]string{"NACHO_MIGRATE_DB_USER": "nacho_migrate", "NACHO_MIGRATE_DB_PASSWORD": "migrate-password"}
+	load := map[string]func() (Database, error){
+		"api":      func() (Database, error) { cfg, err := LoadAPI(); return cfg.Database, err },
+		"realtime": func() (Database, error) { cfg, err := LoadRealtime(); return cfg.Database, err },
+		"worker":   func() (Database, error) { cfg, err := LoadWorker(); return cfg.Database, err },
+		"migrate":  func() (Database, error) { cfg, err := LoadMigrate(); return cfg.Database, err },
+	}
+	set := DatabaseTimeouts{Connect: 2 * time.Second, Statement: 3 * time.Second, Lock: 4 * time.Second, IdleInTransaction: 6 * time.Second}
+	for role, want := range map[string]struct {
+		size         int32
+		timeouts     DatabaseTimeouts
+		sizeAfter    int32
+		timeoutAfter DatabaseTimeouts
+	}{
+		"api":      {10, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
+		"realtime": {5, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
+		"worker":   {35, DatabaseTimeouts{5 * time.Second, time.Minute, 30 * time.Second, time.Minute}, 42, set},
+		"migrate":  {2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 3 * time.Second}, 2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 7 * time.Second}},
+	} {
+		setAPIEnv(t, migrateLogin)
+		if got, err := load[role](); err != nil || got.PoolSize != want.size || got.Timeouts != want.timeouts {
+			t.Errorf("%s by default: pool %d, %+v, %v; want %d, %+v", role, got.PoolSize, got.Timeouts, err, want.size, want.timeouts)
+		}
+		changed := maps.Clone(migrateLogin)
+		maps.Copy(changed, map[string]string{
+			"NACHO_DB_POOL_SIZE": "42", "NACHO_DB_CONNECT_TIMEOUT": "2", "NACHO_DB_STATEMENT_TIMEOUT": "3",
+			"NACHO_DB_LOCK_TIMEOUT": "4", "NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT": "6", "NACHO_MIGRATE_DB_LOCK_TIMEOUT": "7",
+		})
+		setAPIEnv(t, changed)
+		if got, err := load[role](); err != nil || got.PoolSize != want.sizeAfter || got.Timeouts != want.timeoutAfter {
+			t.Errorf("%s as set: pool %d, %+v, %v; want %d, %+v", role, got.PoolSize, got.Timeouts, err, want.sizeAfter, want.timeoutAfter)
+		}
+	}
+	// None can be switched off, and a unit is a mistake.
+	for _, name := range []string{
+		"NACHO_DB_POOL_SIZE", "NACHO_DB_CONNECT_TIMEOUT", "NACHO_DB_STATEMENT_TIMEOUT", "NACHO_DB_LOCK_TIMEOUT",
+		"NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT",
+	} {
+		for _, value := range []string{"0", "-1", "15s", "1.5", "3601", "99999999999"} {
+			if name == "NACHO_DB_POOL_SIZE" && value == "3601" {
+				value = "1001"
+			}
+			setAPIEnv(t, map[string]string{name: value})
+			if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), name) {
+				t.Errorf("%s=%q: err = %v, want it rejected", name, value, err)
+			}
+		}
 	}
 }
 

@@ -62,8 +62,8 @@ backup:
   store:
     storage:
       size: 500Gi
-  # The target outside the cluster: an S3 service at another provider or at another location, with object lock
-  # (specification 10, question 1).
+  # The target outside the cluster: an S3 service at another provider or at another location, with versioning
+  # switched on (docs/operations.md, The target outside the cluster; specification 10, question 1).
   offsite:
     enabled: true
     endpoint: https://s3.offsite.example

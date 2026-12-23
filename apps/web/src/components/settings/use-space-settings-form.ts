@@ -5,6 +5,7 @@ import { type RecordForm, useRecordForm } from "@/components/form/use-record-for
 import { useUnsavedGuard } from "@/components/form/use-unsaved-guard";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
+import { canOpenToApplications } from "@/lib/permissions";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { settingsDraft, settingsUpdate } from "@/lib/space-settings";
 import { withKnownUsage, withSpace } from "@/lib/spaces";
@@ -21,6 +22,7 @@ interface SpaceSettingsForm {
   iconError: FieldErrorCode | null;
   // The icon for the preview: empty as long as the input is not an emoji, even before an error appears at the field.
   previewIcon: string;
+  mayOpenToApplications: boolean;
   error: unknown;
 }
 
@@ -108,6 +110,7 @@ export function useSpaceSettingsForm(spaceId: string): SpaceSettingsForm {
     nameError: checked ? (local.name ?? server.name) : null,
     iconError: checked ? (local.icon ?? server.icon) : null,
     previewIcon: local.icon === null ? icon : "",
+    mayOpenToApplications: canOpenToApplications(space.membership.role),
     error: mutation.isError && !fieldOnly && !conflictShown ? mutation.error : null,
   };
 }

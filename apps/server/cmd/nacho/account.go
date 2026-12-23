@@ -19,7 +19,8 @@ import (
 // (`kubectl exec deploy/<prefix>-api -c api -- /app/nacho account …`), and names the account in its output by its ID.
 const accountUsage = `usage: nacho account create <address>                create an account that gets a link to set its password
        nacho account remove-second-factor <address>  remove the one-time codes and recovery codes of an account
-       nacho account end-sessions <address>          end every session of an account`
+       nacho account end-sessions <address>          end every session of an account, and the access of the
+                                                     applications connected to it`
 
 // runAccount runs what whoever runs the installation does with an account (docs/specification.md 5.3) and returns the
 // exit code.

@@ -17,6 +17,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -809,7 +810,10 @@ func (w *NotificationCleanupWorker) Work(ctx context.Context, _ *river.Job[Notif
 	for range notificationCleanupRounds {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, notificationCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveOldNotifications(ctx, dbgen.RemoveOldNotificationsParams{CreatedBefore: before, MaxRows: notificationCleanupBatch})
 			return err

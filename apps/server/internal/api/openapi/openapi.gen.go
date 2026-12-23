@@ -64,6 +64,48 @@ func (e ActivitySignalType) Valid() bool {
 	}
 }
 
+// Defines values for ApplicationRequestConfirmation.
+const (
+	ApplicationRequestConfirmationNone     ApplicationRequestConfirmation = "none"
+	ApplicationRequestConfirmationPassword ApplicationRequestConfirmation = "password"
+	ApplicationRequestConfirmationSignIn   ApplicationRequestConfirmation = "sign_in"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationRequestConfirmation enum.
+func (e ApplicationRequestConfirmation) Valid() bool {
+	switch e {
+	case ApplicationRequestConfirmationNone:
+		return true
+	case ApplicationRequestConfirmationPassword:
+		return true
+	case ApplicationRequestConfirmationSignIn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplicationRequestSpaceAccess.
+const (
+	ApplicationAccessClosed ApplicationRequestSpaceAccess = "closed"
+	ApplicationAccessGuest  ApplicationRequestSpaceAccess = "guest"
+	ApplicationAccessOpen   ApplicationRequestSpaceAccess = "open"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationRequestSpaceAccess enum.
+func (e ApplicationRequestSpaceAccess) Valid() bool {
+	switch e {
+	case ApplicationAccessClosed:
+		return true
+	case ApplicationAccessGuest:
+		return true
+	case ApplicationAccessOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditAction.
 const (
 	AuditActionBotCreated              AuditAction = "bot.created"
@@ -81,6 +123,8 @@ const (
 	AuditActionCommandCreated          AuditAction = "command.created"
 	AuditActionCommandRemoved          AuditAction = "command.removed"
 	AuditActionCommandUpdated          AuditAction = "command.updated"
+	AuditActionConnectionCreated       AuditAction = "connection.created"
+	AuditActionConnectionEnded         AuditAction = "connection.ended"
 	AuditActionEmojiCreated            AuditAction = "emoji.created"
 	AuditActionEmojiRemoved            AuditAction = "emoji.removed"
 	AuditActionFileBlocked             AuditAction = "file.blocked"
@@ -159,6 +203,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionCommandRemoved:
 		return true
 	case AuditActionCommandUpdated:
+		return true
+	case AuditActionConnectionCreated:
+		return true
+	case AuditActionConnectionEnded:
 		return true
 	case AuditActionEmojiCreated:
 		return true
@@ -255,6 +303,7 @@ func (e AuditAction) Valid() bool {
 
 // Defines values for AuditObjectType.
 const (
+	AuditObjectTypeConnection   AuditObjectType = "connection"
 	AuditObjectTypeConversation AuditObjectType = "conversation"
 	AuditObjectTypeEmoji        AuditObjectType = "emoji"
 	AuditObjectTypeFile         AuditObjectType = "file"
@@ -270,6 +319,8 @@ const (
 // Valid indicates whether the value is a known member of the AuditObjectType enum.
 func (e AuditObjectType) Valid() bool {
 	switch e {
+	case AuditObjectTypeConnection:
+		return true
 	case AuditObjectTypeConversation:
 		return true
 	case AuditObjectTypeEmoji:
@@ -2215,11 +2266,12 @@ type AccountExport struct {
 	Account ExportedAccount `json:"account"`
 
 	// ClientSettings What the web client keeps with the account (`putClientSetting`), by key.
-	ClientSettings    []ExportedClientSetting    `json:"clientSettings"`
-	ExportedAt        time.Time                  `json:"exportedAt"`
-	Format            AccountExportFormat        `json:"format"`
-	PushSubscriptions []ExportedPushSubscription `json:"pushSubscriptions"`
-	Sessions          []ExportedSession          `json:"sessions"`
+	ClientSettings        []ExportedClientSetting         `json:"clientSettings"`
+	ConnectedApplications *[]ExportedConnectedApplication `json:"connectedApplications,omitempty"`
+	ExportedAt            time.Time                       `json:"exportedAt"`
+	Format                AccountExportFormat             `json:"format"`
+	PushSubscriptions     []ExportedPushSubscription      `json:"pushSubscriptions"`
+	Sessions              []ExportedSession               `json:"sessions"`
 
 	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
@@ -2345,6 +2397,48 @@ type ActivitySignal struct {
 
 // ActivitySignalType defines model for ActivitySignal.Type.
 type ActivitySignalType string
+
+// ApplicationRequest What an application asks for that wants to act in Nacho as a person, checked by the server.
+type ApplicationRequest struct {
+	Application RequestingApplication `json:"application"`
+
+	// Confirmation What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+	// password; or sign in again, where the account has no password.
+	Confirmation ApplicationRequestConfirmation `json:"confirmation"`
+
+	// ReturnHost The host the browser goes back to with the answer, with its port if it has one.
+	ReturnHost string `json:"returnHost"`
+
+	// ReturnsToDevice Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+	// check.
+	ReturnsToDevice bool `json:"returnsToDevice"`
+
+	// Spaces The Spaces of the account that are not deleted, by name.
+	Spaces []ApplicationRequestSpace `json:"spaces"`
+}
+
+// ApplicationRequestConfirmation What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+// password; or sign in again, where the account has no password.
+type ApplicationRequestConfirmation string
+
+// ApplicationRequestSpace A Space of the person, and whether an application may act there as them at the moment.
+type ApplicationRequestSpace struct {
+	// Access `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+	// guest there, and guests connect none.
+	Access ApplicationRequestSpaceAccess `json:"access"`
+
+	// Icon As in `Space`.
+	Icon string `json:"icon"`
+
+	// IconUrl As in `Space`.
+	IconUrl *string            `json:"iconUrl"`
+	Id      openapi_types.UUID `json:"id"`
+	Name    string             `json:"name"`
+}
+
+// ApplicationRequestSpaceAccess `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+// guest there, and guests connect none.
+type ApplicationRequestSpaceAccess string
 
 // AuditAction What an entry of the audit log records. The list grows with the application; a client shows an action
 // it does not know by its code.
@@ -2847,6 +2941,44 @@ type CommandRun struct {
 	// ThreadRootId The root message if the command was in the composer of a thread: a message it sends is then a
 	// reply there.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId,omitempty"`
+}
+
+// ConnectedApplication An application that acts in Nacho as the person who allowed it (specification 3.30).
+type ConnectedApplication struct {
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ExpiresAt When the connection ends if it is not used any more.
+	ExpiresAt time.Time `json:"expiresAt"`
+
+	// Host As in `RequestingApplication`.
+	Host *string `json:"host"`
+
+	// Id The connection; connecting an application again makes another one.
+	Id openapi_types.UUID `json:"id"`
+
+	// LastUsedAt The hour of the last use; `null` until the first.
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+
+	// Name The name the application gives itself; it proves nothing.
+	Name string `json:"name"`
+
+	// Renews Whether a use moves `expiresAt` on. `false` once it has reached the longest a connection holds; then it ends
+	// there in any case.
+	Renews bool `json:"renews"`
+
+	// Spaces The Spaces the person allowed it in and still belongs to, by name. It reaches those that are `open`; the
+	// others keep it out for as long as they are not.
+	Spaces []ApplicationRequestSpace `json:"spaces"`
+
+	// Write Whether it may write as well as read.
+	Write bool `json:"write"`
+}
+
+// ConnectedApplicationList defines model for ConnectedApplicationList.
+type ConnectedApplicationList struct {
+	// Endpoint The address of the installation for applications, which a person enters in the one they connect.
+	Endpoint string                 `json:"endpoint"`
+	Items    []ConnectedApplication `json:"items"`
 }
 
 // Conversation defines model for Conversation.
@@ -3616,6 +3748,24 @@ type ExportedClientSetting struct {
 	Value json.RawMessage `json:"value"`
 }
 
+// ExportedConnectedApplication An application the person connected (specification 3.30), without its tokens. `clientId` is how it introduces
+// itself, `identityProvider` as in the sessions the provider of the sign-in it was allowed in.
+type ExportedConnectedApplication struct {
+	ClientId         string    `json:"clientId"`
+	ConnectedAt      time.Time `json:"connectedAt"`
+	ExpiresAt        time.Time `json:"expiresAt"`
+	Host             *string   `json:"host"`
+	IdentityProvider string    `json:"identityProvider"`
+
+	// LastUsedAt To the hour.
+	LastUsedAt *time.Time `json:"lastUsedAt"`
+	Name       string     `json:"name"`
+	Scopes     []string   `json:"scopes"`
+
+	// Spaces The Spaces it was allowed in and the person still belongs to, by name.
+	Spaces []ExportedSpaceReference `json:"spaces"`
+}
+
 // ExportedConversation defines model for ExportedConversation.
 type ExportedConversation struct {
 	ArchivedAt  *time.Time          `json:"archivedAt"`
@@ -3790,6 +3940,10 @@ type ExportedMessage struct {
 
 	// ThreadRootId For a reply, the message the thread hangs on.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
+	// of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ExportedOwnChoice defines model for ExportedOwnChoice.
@@ -3868,6 +4022,9 @@ type ExportedScheduledMessage struct {
 	// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
 	State        ScheduledMessageState `json:"state"`
 	ThreadRootId *openapi_types.UUID   `json:"threadRootId"`
+
+	// Via As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ExportedSession A sign-in in a browser that is still valid.
@@ -3914,6 +4071,12 @@ type ExportedSpace struct {
 	Name      string             `json:"name"`
 	Settings  SpaceSettings      `json:"settings"`
 	Slug      string             `json:"slug"`
+}
+
+// ExportedSpaceReference defines model for ExportedSpaceReference.
+type ExportedSpaceReference struct {
+	Id   openapi_types.UUID `json:"id"`
+	Name string             `json:"name"`
 }
 
 // ExportedWorkflow A workflow in the export of a Space, with trigger and steps as `Workflow` carries them; its runs are not in the file.
@@ -4699,6 +4862,11 @@ type Message struct {
 
 	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The name of the connected application through which the author sent the message or edited it last
+	// (specification 3.30), as the application calls itself: a model may have written the text. `null` for every
+	// other message and for a deleted one. Missing in the answers and events of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
@@ -5172,7 +5340,8 @@ type ReadState struct {
 }
 
 // ReadStateEvent The read state of the member has changed, on this or another device. Goes only to this member. Whoever
-// sends has read up to that point and gets none for it. `mentionCount` counts the mentions that are
+// sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
+// where nothing before it was unread. `mentionCount` counts the mentions that are
 // unread after the new state; it is missing in events from an older server.
 type ReadStateEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -5206,6 +5375,16 @@ type RegistrationRequest struct {
 	// it in the cookie `__Host-nacho-return` for an hour, and `createPassword` leads there once the link has
 	// signed in, in the same browser.
 	ReturnTo *string `json:"returnTo,omitempty"`
+}
+
+// RequestingApplication defines model for RequestingApplication.
+type RequestingApplication struct {
+	// Host The host its identity comes from, which published the document about it; `null` for an application that the
+	// installation names itself.
+	Host *string `json:"host"`
+
+	// Name The name the application gives itself; it proves nothing.
+	Name string `json:"name"`
 }
 
 // ResyncEvent The connection may have missed events: the whole `realtime` pod, for example after an interruption of
@@ -5345,6 +5524,10 @@ type ScheduledMessage struct {
 
 	// ThreadRootId For a reply, the message it replies to.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Via The connected application the message was scheduled through, as in `Message.via`; `null` without one. Missing
+	// in the answers of a pod of an earlier release.
+	Via *string `json:"via"`
 }
 
 // ScheduledMessageCreate defines model for ScheduledMessageCreate.
@@ -5657,7 +5840,14 @@ type SpaceSettings struct {
 	// MembersMayAddEmoji Members without the admin role may also add emoji to the Space (`createCustomEmoji`). On by default.
 	// Whoever added an emoji may remove it whatever the setting says. Missing in the answers of a pod of an
 	// earlier release; a client then takes it as on.
-	MembersMayAddEmoji       bool `json:"membersMayAddEmoji"`
+	MembersMayAddEmoji bool `json:"membersMayAddEmoji"`
+
+	// MembersMayConnectApps The Space is open to connected applications (specification 3.30): owners, admins and members may let one act
+	// in it as them, and its provider then receives what it reads. Off by default; only owners change it. While it
+	// is off, no application reaches the Space, whatever was allowed before. Missing in the answers of a pod of an
+	// earlier release; a client then takes it as off. Where the installation has no connected applications
+	// (`connectedApplications` in the public configuration), the setting has no effect.
+	MembersMayConnectApps    bool `json:"membersMayConnectApps"`
 	MembersMayCreateChannels bool `json:"membersMayCreateChannels"`
 
 	// MembersMayInvite Members without the admin role may also invite.
@@ -5679,10 +5869,13 @@ type SpaceSettings struct {
 
 // SpaceSettingsUpdate defines model for SpaceSettingsUpdate.
 type SpaceSettingsUpdate struct {
-	GuestsMayMentionChannel  *bool `json:"guestsMayMentionChannel,omitempty"`
-	InvitationLinksEnabled   *bool `json:"invitationLinksEnabled,omitempty"`
-	LinkPreviews             *bool `json:"linkPreviews,omitempty"`
-	MembersMayAddEmoji       *bool `json:"membersMayAddEmoji,omitempty"`
+	GuestsMayMentionChannel *bool `json:"guestsMayMentionChannel,omitempty"`
+	InvitationLinksEnabled  *bool `json:"invitationLinksEnabled,omitempty"`
+	LinkPreviews            *bool `json:"linkPreviews,omitempty"`
+	MembersMayAddEmoji      *bool `json:"membersMayAddEmoji,omitempty"`
+
+	// MembersMayConnectApps Only an owner changes it; anybody else gets `forbidden`.
+	MembersMayConnectApps    *bool `json:"membersMayConnectApps,omitempty"`
 	MembersMayCreateChannels *bool `json:"membersMayCreateChannels,omitempty"`
 	MembersMayInvite         *bool `json:"membersMayInvite,omitempty"`
 	MembersMayManageBots     *bool `json:"membersMayManageBots,omitempty"`
@@ -7017,6 +7210,11 @@ type UpdateAccountParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// GetApplicationRequestParams defines parameters for GetApplicationRequest.
+type GetApplicationRequestParams struct {
+	Request string `form:"request" json:"request"`
+}
+
 // GetAccountAvatarParams defines parameters for GetAccountAvatar.
 type GetAccountAvatarParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -8224,6 +8422,9 @@ type ServerInterface interface {
 	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(w http.ResponseWriter, r *http.Request, params UpdateAccountParams)
+	// GetApplicationRequest What an application asks for that wants to be connected
+	// (GET /api/v1/account/application-request)
+	GetApplicationRequest(w http.ResponseWriter, r *http.Request, params GetApplicationRequestParams)
 	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(w http.ResponseWriter, r *http.Request)
@@ -8239,6 +8440,12 @@ type ServerInterface interface {
 	// PutClientSetting Keep a setting of the web client with the account
 	// (PUT /api/v1/account/client-settings/{key})
 	PutClientSetting(w http.ResponseWriter, r *http.Request, key ClientSettingKey, params PutClientSettingParams)
+	// ListConnectedApplications The applications the person connected
+	// (GET /api/v1/account/connected-applications)
+	ListConnectedApplications(w http.ResponseWriter, r *http.Request)
+	// DeleteConnectedApplication Disconnect an application
+	// (DELETE /api/v1/account/connected-applications/{connectionId})
+	DeleteConnectedApplication(w http.ResponseWriter, r *http.Request, connectionId openapi_types.UUID)
 	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(w http.ResponseWriter, r *http.Request)
@@ -8884,6 +9091,39 @@ func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// GetApplicationRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetApplicationRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetApplicationRequestParams
+
+	// ------------- Required query parameter "request" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "request", r.URL.Query(), &params.Request, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "request"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApplicationRequest(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteAccountAvatar operation middleware
 func (siw *ServerInterfaceWrapper) DeleteAccountAvatar(w http.ResponseWriter, r *http.Request) {
 
@@ -9012,6 +9252,46 @@ func (siw *ServerInterfaceWrapper) PutClientSetting(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutClientSetting(w, r, key, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListConnectedApplications operation middleware
+func (siw *ServerInterfaceWrapper) ListConnectedApplications(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConnectedApplications(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteConnectedApplication operation middleware
+func (siw *ServerInterfaceWrapper) DeleteConnectedApplication(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "connectionId" -------------
+	var connectionId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "connectionId", r.PathValue("connectionId"), &connectionId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "connectionId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteConnectedApplication(w, r, connectionId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16780,6 +17060,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.PutOneTimeCodes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/identity-links", wrapper.CreateIdentityLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/identities/{provider}", wrapper.DeleteAccountIdentity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/application-request", wrapper.GetApplicationRequest)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/connected-applications", wrapper.ListConnectedApplications)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/connected-applications/{connectionId}", wrapper.DeleteConnectedApplication)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/recovery-codes", wrapper.CreateRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
@@ -17084,6 +17367,45 @@ func (response UpdateAccountdefaultJSONResponse) VisitUpdateAccountResponse(w ht
 	return err
 }
 
+type GetApplicationRequestRequestObject struct {
+	Params GetApplicationRequestParams
+}
+
+type GetApplicationRequestResponseObject interface {
+	VisitGetApplicationRequestResponse(w http.ResponseWriter) error
+}
+
+type GetApplicationRequest200JSONResponse ApplicationRequest
+
+func (response GetApplicationRequest200JSONResponse) VisitGetApplicationRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApplicationRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetApplicationRequestdefaultJSONResponse) VisitGetApplicationRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteAccountAvatarRequestObject struct {
 }
 
@@ -17302,6 +17624,77 @@ type PutClientSettingdefaultJSONResponse struct {
 }
 
 func (response PutClientSettingdefaultJSONResponse) VisitPutClientSettingResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectedApplicationsRequestObject struct {
+}
+
+type ListConnectedApplicationsResponseObject interface {
+	VisitListConnectedApplicationsResponse(w http.ResponseWriter) error
+}
+
+type ListConnectedApplications200JSONResponse ConnectedApplicationList
+
+func (response ListConnectedApplications200JSONResponse) VisitListConnectedApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConnectedApplicationsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListConnectedApplicationsdefaultJSONResponse) VisitListConnectedApplicationsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConnectedApplicationRequestObject struct {
+	ConnectionId openapi_types.UUID `json:"connectionId"`
+}
+
+type DeleteConnectedApplicationResponseObject interface {
+	VisitDeleteConnectedApplicationResponse(w http.ResponseWriter) error
+}
+
+type DeleteConnectedApplication204Response struct {
+}
+
+func (response DeleteConnectedApplication204Response) VisitDeleteConnectedApplicationResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteConnectedApplicationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteConnectedApplicationdefaultJSONResponse) VisitDeleteConnectedApplicationResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25881,6 +26274,9 @@ type StrictServerInterface interface {
 	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
+	// GetApplicationRequest What an application asks for that wants to be connected
+	// (GET /api/v1/account/application-request)
+	GetApplicationRequest(ctx context.Context, request GetApplicationRequestRequestObject) (GetApplicationRequestResponseObject, error)
 	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(ctx context.Context, request DeleteAccountAvatarRequestObject) (DeleteAccountAvatarResponseObject, error)
@@ -25896,6 +26292,12 @@ type StrictServerInterface interface {
 	// PutClientSetting Keep a setting of the web client with the account
 	// (PUT /api/v1/account/client-settings/{key})
 	PutClientSetting(ctx context.Context, request PutClientSettingRequestObject) (PutClientSettingResponseObject, error)
+	// ListConnectedApplications The applications the person connected
+	// (GET /api/v1/account/connected-applications)
+	ListConnectedApplications(ctx context.Context, request ListConnectedApplicationsRequestObject) (ListConnectedApplicationsResponseObject, error)
+	// DeleteConnectedApplication Disconnect an application
+	// (DELETE /api/v1/account/connected-applications/{connectionId})
+	DeleteConnectedApplication(ctx context.Context, request DeleteConnectedApplicationRequestObject) (DeleteConnectedApplicationResponseObject, error)
 	// GetAccountDeletion Whether the account can be deleted
 	// (GET /api/v1/account/deletion)
 	GetAccountDeletion(ctx context.Context, request GetAccountDeletionRequestObject) (GetAccountDeletionResponseObject, error)
@@ -26576,6 +26978,32 @@ func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, p
 	}
 }
 
+// GetApplicationRequest operation middleware
+func (sh *strictHandler) GetApplicationRequest(w http.ResponseWriter, r *http.Request, params GetApplicationRequestParams) {
+	var request GetApplicationRequestRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetApplicationRequest(ctx, request.(GetApplicationRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetApplicationRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetApplicationRequestResponseObject); ok {
+		if err := validResponse.VisitGetApplicationRequestResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // DeleteAccountAvatar operation middleware
 func (sh *strictHandler) DeleteAccountAvatar(w http.ResponseWriter, r *http.Request) {
 	var request DeleteAccountAvatarRequestObject
@@ -26705,6 +27133,56 @@ func (sh *strictHandler) PutClientSetting(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutClientSettingResponseObject); ok {
 		if err := validResponse.VisitPutClientSettingResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConnectedApplications operation middleware
+func (sh *strictHandler) ListConnectedApplications(w http.ResponseWriter, r *http.Request) {
+	var request ListConnectedApplicationsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListConnectedApplications(ctx, request.(ListConnectedApplicationsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConnectedApplications")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConnectedApplicationsResponseObject); ok {
+		if err := validResponse.VisitListConnectedApplicationsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteConnectedApplication operation middleware
+func (sh *strictHandler) DeleteConnectedApplication(w http.ResponseWriter, r *http.Request, connectionId openapi_types.UUID) {
+	var request DeleteConnectedApplicationRequestObject
+
+	request.ConnectionId = connectionId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteConnectedApplication(ctx, request.(DeleteConnectedApplicationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteConnectedApplication")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteConnectedApplicationResponseObject); ok {
+		if err := validResponse.VisitDeleteConnectedApplicationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

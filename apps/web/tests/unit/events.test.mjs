@@ -26,6 +26,7 @@ function message(overrides = {}) {
     createdAt: "2030-03-05T12:00:00Z",
     permalink: "https://app.example/s/space/c/c1/m/n1",
     label: null,
+    via: null,
     pinned: null,
     actions: null,
     call: null,
@@ -70,6 +71,14 @@ test("a new or changed message arrives complete and without extra fields", () =>
     });
     assert.deepEqual(event, { type, spaceId: "s1", conversationId: "c1", message: message() });
   }
+});
+
+test("a message names the application that wrote it; one of a server of the previous release names none", () => {
+  const arrived = (overrides) =>
+    parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message(overrides) }).message.via;
+  assert.equal(arrived({ via: "Claude" }), "Claude");
+  assert.equal(arrived({ via: undefined }), null);
+  assert.equal(arrived({ via: 7 }), null);
 });
 
 test("a deleted message arrives with empty text and a timestamp, a deleted account without a name", () => {

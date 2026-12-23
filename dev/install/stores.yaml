@@ -36,6 +36,10 @@ spec:
             - ssl_cert_file=/etc/postgres-tls/tls.crt
             - -c
             - ssl_key_file=/etc/postgres-tls/tls.key
+            # What docs/operations.md, "Database connections", gives for one pod per role with the pools of the
+            # production profile: 144.
+            - -c
+            - max_connections=150
           envFrom:
             # POSTGRES_PASSWORD for the administrator, and the logins the init script creates.
             - secretRef: { name: postgres }

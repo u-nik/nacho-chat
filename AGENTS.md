@@ -36,9 +36,11 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
   `keycloak-provider.yaml`, the sign-in of an installation of its own).
-- `docs/`: specification, domain documentation and the changelog of the releases.
+- `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
+  changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows and release-please's configuration.
+- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
+  actions by commit (`task workflows:check`).
 
 ## Configuration and secrets
 
@@ -59,6 +61,7 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
   provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
   bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
@@ -119,12 +122,16 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
+  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
   `internal/tenant` opens such transactions: `InSpace` for everything a member does in a Space (checks the
   membership; a person through their account, a bot through its member ID, `tenant.Principal`, and a bot's
-  transaction knows no account), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
+  transaction knows no account; a person through an application they connected only where the connection reaches),
+  `AsAccount` for what an account sees across Spaces, which leaves out what a connection does not reach
+  (`Account.Reaches`) where an application can call it. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
@@ -134,6 +141,9 @@ findings:
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
   (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
+- Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
+  for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
+  one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
@@ -189,9 +199,15 @@ findings:
   writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
   message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
   locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more.
+  its entry any more. Joining a call holds the call (`for share`) and then the session it is joined with (`for key
+  share`) before it notes the two (`call_joins`). Whatever ends a session deletes it first and then calls
+  `chat.LeaveCallsOfSessions` in the same transaction, so that the person leaves the calls joined with it
+  (specification 3.29); a new way to end a session does the same.
+  Connecting an application (specification 5.3) locks the account (`for no key update`), then its
+  password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
+  connections comes after the account and its sessions, and locks the connection before its tokens.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
-  subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
@@ -204,7 +220,8 @@ findings:
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
   (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
   queues the job that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14).
+  (`chat.SharedMemberShownArgs`, specification 5.14). So does `internal/auth`: the end of a session takes the person out
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
@@ -282,6 +299,11 @@ findings:
   `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
   both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- A connected application (specification 3.30) works through the tools of `internal/mcpserver`, and a tool only through
+  the operations of the API (`api.Connected`): no query, no check of permissions, no text of a message in a log or a
+  metric. `connectionOperations` in `internal/api/scopes.go` lists what tools may call; tests pin that list and the
+  tools with their operations and scopes. An operation that enters the list takes its Space through `InSpace`, and one
+  that answers across Spaces leaves out what the connection does not reach. The isolation test knows every tool.
 - Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the

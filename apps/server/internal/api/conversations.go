@@ -34,7 +34,7 @@ func (s *Server) GetBootstrap(ctx context.Context, request openapi.GetBootstrapR
 	if err != nil {
 		return nil, err
 	}
-	unread, err := s.chat.Unread(ctx, who.AccountID)
+	unread, err := s.chat.Unread(ctx, who.Principal())
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func (s *Server) GetUnread(ctx context.Context, _ openapi.GetUnreadRequestObject
 	if err != nil {
 		return nil, err
 	}
-	unread, err := s.chat.Unread(ctx, who.AccountID)
+	unread, err := s.chat.Unread(ctx, who.Principal())
 	if err != nil {
 		return nil, err
 	}

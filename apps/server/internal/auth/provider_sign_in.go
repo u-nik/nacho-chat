@@ -455,6 +455,9 @@ func (b *BuiltIn) UnlinkIdentity(ctx context.Context, accountID, sessionID uuid.
 		if ended, err = b.sessions.endThroughTx(ctx, tx, accountID, providerID, sessionID); err != nil {
 			return err
 		}
+		if err := endConnectionsTx(ctx, tx, accountID, &providerID, true); err != nil {
+			return err
+		}
 		if err := queries.DetachSessionFromProvider(ctx, dbgen.DetachSessionFromProviderParams{ID: sessionID, Provider: providerID}); err != nil {
 			return fmt.Errorf("detach session: %w", err)
 		}

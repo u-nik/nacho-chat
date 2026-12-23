@@ -64,9 +64,10 @@ returning s.id, s.refresh_token, s.identity_provider, (s.id = @id)::boolean as o
 -- name: SessionIsActive :one
 select exists (select 1 from sessions where id = @id and expires_at > now());
 
--- name: DeleteExpiredSessions :execrows
+-- name: DeleteExpiredSessions :many
 delete from sessions
-where expires_at <= now();
+where expires_at <= now()
+returning id;
 
 -- name: LockSessionsOfProviderSession :many
 -- Before DeleteSessionsOfProviderSession, in its transaction: waits for a copy of one of these sessions that is

@@ -33,6 +33,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
@@ -40,6 +41,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
@@ -99,6 +101,11 @@ type app struct {
 	chats *chat.Service
 	// installation is who may register and who may create spaces, for api and worker alike.
 	installation installation.Settings
+	// applications are the documents connected applications publish about themselves, by address; the installation
+	// itself names one application, namedApplication.
+	applications *applicationDocuments
+	// secondPod is another pod of api for the same installation.
+	secondPod *httptest.Server
 	// previews calls the pages of links for the worker; without one, worker leaves every link without a
 	// preview, as where the installation switched them off.
 	previews chat.Fetcher
@@ -310,9 +317,18 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
 const testProvider = "test"
 
-func newAppOf(t *testing.T, settings installation.Settings, integrations, withProvider bool) *app {
+// newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
+func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
 	t.Helper()
-	database := testenv.Database(t)
+	return newAppOf(t, installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	}, true, true, func(cfg *config.Database) { cfg.PoolSize, cfg.Timeouts = poolSize, timeouts })
+}
+
+func newAppOf(t *testing.T, settings installation.Settings, integrations, withProvider bool, configure ...func(*config.Database)) *app {
+	t.Helper()
+	database := testenv.Database(t, configure...)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 	var providers *auth.Providers
 	if withProvider {
@@ -390,7 +406,21 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
 	tenants.Subscribe(workflowService)
 	workflowService.WebRequests(calls, box, integrations)
-	api.Register(mux, sessions, signInBuiltIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	documents := &applicationDocuments{}
+	connections := auth.NewConnections(tenants, signInBuiltIn)
+	authorization := auth.NewAuthorization(signIn, connections,
+		auth.NewApplications([]auth.Application{namedApplication}, documents), limits, "Nacho")
+	authorization.Register(mux)
+	// Every pod of api puts its routes together like this, from the same database and nothing else they share.
+	pod := func() *http.ServeMux {
+		mux := http.NewServeMux()
+		connected := api.Register(mux, sessions, signInBuiltIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, "Nacho", prometheus.NewRegistry()))
+		return mux
+	}
+	mux.Handle("/", pod())
+	secondPod := httptest.NewServer(httpx.Wrap(pod(), httpx.NewMetrics(prometheus.NewRegistry(), "api"), http.NotFound))
+	t.Cleanup(secondPod.Close)
 	onPanic := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) }
 	metrics := httpx.NewMetrics(prometheus.NewRegistry(), "api")
 	handler = httpx.Wrap(mux, metrics, onPanic)
@@ -403,7 +433,7 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 		outbox: &mailtest.Outbox{}, box: box, public: public, bus: bus, store: store,
 		pushes: pushes, pusher: pusher, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: settings, commands: calls,
-		integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
+		applications: documents, secondPod: secondPod, integrations: integrations, livekit: livekit, media: mediaServer, chats: chatService,
 		thumbnails: &countingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
 		},

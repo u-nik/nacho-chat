@@ -1399,6 +1399,33 @@ func (q *Queries) MarkConversationDeleted(ctx context.Context, arg MarkConversat
 	return err
 }
 
+const passOwnMessage = `-- name: PassOwnMessage :exec
+update conversation_members
+set last_read_seq = $1
+where space_id = $2
+  and conversation_id = $3
+  and member_id = $4
+  and last_read_seq + 1 = $1
+`
+
+type PassOwnMessageParams struct {
+	Seq            int64
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	MemberID       uuid.UUID
+}
+
+// As PassOwnReply, for a message in the conversation itself.
+func (q *Queries) PassOwnMessage(ctx context.Context, arg PassOwnMessageParams) error {
+	_, err := q.db.Exec(ctx, passOwnMessage,
+		arg.Seq,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.MemberID,
+	)
+	return err
+}
+
 const purgeConversation = `-- name: PurgeConversation :execrows
 delete from conversations
 where space_id = $1

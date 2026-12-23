@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
@@ -27,6 +28,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -146,6 +148,21 @@ func openDatabase(ctx context.Context, cfg config.Database, name string) (*pgxpo
 	return pool, nil
 }
 
+// readiness gives the readiness check of a role its own connection to the database, next to the pool, and reports the
+// pool to the registry (docs/specification.md 4.4). closeProbe ends the connection.
+func readiness(cfg config.Database, pool *pgxpool.Pool, registry *prometheus.Registry, role string) (probe *db.Probe, closeProbe func(), err error) {
+	probe, err = db.NewProbe(cfg, "nacho-"+role+"-ready")
+	if err != nil {
+		return nil, nil, err
+	}
+	registry.MustRegister(db.PoolMetrics(pool, role))
+	return probe, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		probe.Close(ctx)
+	}, nil
+}
+
 // serve runs the public server of a role next to its internal one until ctx ends or one of them fails.
 func serve(ctx context.Context, public, internal *http.Server) error {
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -174,6 +191,11 @@ func runAPI(ctx context.Context) error {
 	defer pool.Close()
 
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "api")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-api", registry)
 	if err != nil {
 		return err
@@ -209,6 +231,7 @@ func runAPI(ctx context.Context) error {
 		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
 		Captcha: builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
 		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
+		ConnectedApplications: cfg.MCP.Enabled,
 	}, assets)
 	if err != nil {
 		return err
@@ -267,6 +290,15 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
+	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
+	// page that asks the person. api reads the document of an application through the guard of outbound calls.
+	var authorization *auth.Authorization
+	connections := auth.NewConnections(tenants, builtIn)
+	if cfg.MCP.Enabled {
+		authorization = auth.NewAuthorization(signIn, connections,
+			auth.NewApplications(namedApplications(cfg.MCP), calls), limits, site.AppName())
+		authorization.Register(mux)
+	}
 	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
 	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
@@ -275,7 +307,11 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	api.Register(mux, sessions, builtIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	if cfg.MCP.Enabled {
+		// Its tools call the operations of the API in this process, through the guard of the API.
+		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, site.AppName(), registry))
+	}
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -303,7 +339,7 @@ func runAPI(ctx context.Context) error {
 	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
 	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, routes...))
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, site.Ready, routes...))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -326,6 +362,11 @@ func runRealtime(ctx context.Context) error {
 	defer pool.Close()
 
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "realtime")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-realtime", registry)
 	if err != nil {
 		return err
@@ -364,7 +405,9 @@ func runRealtime(ctx context.Context) error {
 
 	// Shutdown of the HTTP server does not touch upgraded connections; they are closed here.
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error { return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)) })
+	group.Go(func() error {
+		return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, nil))
+	})
 	group.Go(func() error {
 		<-groupCtx.Done()
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(groupCtx), shutdownGrace)
@@ -394,6 +437,10 @@ func runWorker(ctx context.Context) error {
 	}
 	defer stopTraces()
 
+	if needed := worker.PoolSize(); cfg.Database.PoolSize < needed {
+		slog.Warn("the database pool of worker is smaller than its queues need together; jobs can wait for a connection",
+			"poolSize", cfg.Database.PoolSize, "needed", needed)
+	}
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-worker")
 	if err != nil {
 		return err
@@ -405,6 +452,11 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "worker")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
 	if err != nil {
 		return err
@@ -493,7 +545,7 @@ func runWorker(ctx context.Context) error {
 	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what an alert watches:
 	// the jobs the queue gave up on (5.9).
 	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
-	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)
+	internal := ops.Server(ctx, cfg.InternalAddr, registry, database, nil)
 	slog.Info("worker started")
 
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -550,6 +602,15 @@ func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, 
 		slog.Warn("no captcha before registration")
 	}
 	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
+}
+
+// namedApplications are the applications the installation names in its values.
+func namedApplications(cfg config.MCP) []auth.Application {
+	named := make([]auth.Application, 0, len(cfg.Applications))
+	for _, application := range cfg.Applications {
+		named = append(named, auth.Application{ClientID: application.ClientID, Name: application.Name, RedirectURIs: application.RedirectURIs})
+	}
+	return named
 }
 
 // signInProviders builds the identity providers of the built-in sign-in (docs/specification.md 5.3). public is nil in

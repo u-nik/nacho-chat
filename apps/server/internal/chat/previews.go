@@ -17,6 +17,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
@@ -84,8 +85,10 @@ func (LinkPreviewArgs) InsertOpts() river.InsertOpts {
 
 // notePreviews sets the previews of a message to the first links of its text. What it keeps stays as it is,
 // removed ones included, at the place of its link now; what the text no longer has goes; a new link waits
-// for worker, as long as the installation and the Space let it. fresh says that the message is new and has
-// none yet. The caller holds the lock of the message.
+// for worker, as long as the installation and the Space let it and the message came through no connected application:
+// a preview calls the address, and a text that a model wrote could carry off what it read in one
+// (docs/specification.md 3.30). fresh says that the message is new and has none yet. The caller holds the lock of the
+// message.
 func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, fresh bool) error {
 	links := linkpreview.Links(message.Body, s.public.Owns, MaxPreviewsPerMessage)
 	if fresh && len(links) == 0 {
@@ -99,6 +102,7 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 			return fmt.Errorf("take previews: %w", err)
 		}
 	}
+	fetches := s.previews && scope.Space.LinkPreviews && message.Via == nil
 	waiting := false
 	for position, link := range links {
 		row := dbgen.InsertPreviewParams{SpaceID: message.SpaceID, MessageID: message.ID, Position: int16(position), Url: link, State: statePending}
@@ -118,11 +122,11 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 			}
 		}
 		switch {
-		case !found && (!s.previews || !scope.Space.LinkPreviews):
+		case !found && !fetches:
 			continue
 		case !found:
 			waiting = true
-		case row.State == statePending && s.previews && scope.Space.LinkPreviews:
+		case row.State == statePending && fetches:
 			// Still waiting, perhaps for a job the queue gave up: the edit brings it another, which leaves it
 			// alone while a job still holds it.
 			waiting = true
@@ -618,6 +622,9 @@ func (s *Service) removeRemovedPreviewImages(ctx context.Context, spaceID uuid.U
 		keys = append(keys, image.ObjectKey)
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		if err := db.AllowLonger(ctx, scope.Tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		return scope.Queries.ForgetPreviewImagesRemovedBefore(ctx, dbgen.ForgetPreviewImagesRemovedBeforeParams{SpaceID: spaceID, ObjectKeys: keys, RemovedBefore: removedBefore})
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
