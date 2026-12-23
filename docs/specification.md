@@ -2,11 +2,20 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.77, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls and the built-in sign-in, which replaces Keycloak (5.3, #155); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-22
+Status: v0.87, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls and the built-in sign-in, which replaces Keycloak (5.3, #155); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-23
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.87** (database connections: a pool per role, timeouts, readiness on a connection of its own; breaking for installations with more pods than the defaults expect). The rules come from issue #178; the details marked as proposed were decided during implementation, without checking back.
+
+- Every role has a pool of a size the installation sets (`<role>.database.poolSize`), instead of one that followed the CPUs of the node: `api` 10 connections per pod, `realtime` 5, `worker` 35; 15, 8 and 35 in the production profile (7.1, proposed). The pool of `worker` follows from its queues; a test holds the chart to it (5.9).
+- The chart sets `max_connections` of the bundled PostgreSQL (`postgres.maxConnections`: 150, 500 in the production profile) and refuses values with which the pods could open more (7.1). `docs/operations.md` gives the formula for a PostgreSQL outside the chart. The upgrade restarts the bundled PostgreSQL once.
+- Connecting, statements, waiting for locks and idle transactions have limits per role (5.5). Jobs that take long for a good reason, and exports, set one of their own in their transaction (`db.AllowLonger`). A migration has none for a statement and three seconds for a lock.
+- A request whose statement ran into its limit gets `503 temporarily_unavailable` with `Retry-After`, instead of `500 internal` (5.7).
+- The readiness check asks the database on a connection of its own (`db.Probe`): a busy pool no longer takes a pod out of the Service (4.4).
+- New metrics `nacho_db_connections`, `nacho_db_connections_max` and `nacho_db_connection_wait_seconds_total`, the alert `NachoDatabasePoolBusy` (group `nacho.database`) and a row "Database" on the dashboard (4.4).
 
 **v0.77** (built-in sign-in, phase 5: Keycloak leaves chart, images and repository; breaking). The rules come from issue #155 (5.3); the details marked as proposed were decided during implementation, without checking back.
 
@@ -1811,6 +1820,14 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
   | After, a workflow that answers every message in its thread | 6 / 18 ms | 23 / 45 / 59 ms | at most 34 ms |
 
   Sending in a channel without workflows costs what it cost before: the hook asks one read by an index and finds nothing. Where a keyword workflow listens, the hook also reads the message it compares; one whose keyword does not match queues no job. The two rows with a workflow were measured last, on the final build, while the machine was still settling after the browser tests. Where every message starts a run, each also starts a job and the bot's reply doubles the messages of the channel; all 600 runs succeeded, and every target still held.
+- **Slow queries on every connection of the pods** (v0.87, 4.4, 5.5), measured on December 23, 2026 in the same setup: 200 connections, 2 `api` pods, 5 messages and 40 read calls per second for 58 seconds, the build of `main` before and of the change after. From second 8 to 43, a lock on the table `messages` made every statement on it wait, which soon held every connection of both pools.
+
+  | Run | `api` pods ready | Read calls answered / failed | Messages sent / failed | Answer to what failed |
+  |---|---|---|---|---|
+  | Before | 2, then none from second 25 to 44, 17 seconds after the lock | 1452 / 868 | 176 / 115 | `503` of the Ingress, which had no pod left |
+  | After | 2 all the time | 2171 / 150 | 264 / 27 | `503 temporarily_unavailable` for 168 of the 177, none within the 30 seconds the program waits for the others |
+
+  The delivery and response times of the table do not hold while every connection waits, in either run: what comes in stands in line for a connection until the lock is gone. What changed is that the pods stay in the Service, and that each statement gives its connection back after five seconds, so that some requests still get their turn and the others hear that they may try again. No message was stored twice.
 - A connection costs `realtime` around 120 KB of memory (485 MB in use at 4000 connections, a good 8000 goroutines). Of this, only about 30 KB and two stacks are live, as a heap profile in the test shows; the largest item is the buffer for 256 pending events. The garbage collector keeps the rest as headroom as long as no limit pushes it. Hence the limit of 5000 per pod, with room for bursts, and the autoscaling target of 2000 in the production example (5.8, 7.1).
 - `message_notify` takes 32 ms on average for an ordinary message; for `@channel` to 10,000 members, 1.2 to 2.2 s, in 20 transactions of 500 (5.9). The presence store never failed at 10,000 connections, and no browser was disconnected as too slow.
 - Not measured: large data volumes (the search ran over a few hundred messages), threads with many followers, joins and leaves under load, files, multiple nodes and real networks. The targets of the table count as proven only once a production environment shows them (9).
@@ -1866,7 +1883,7 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 ### 4.4 Operations
 
 - Nacho brings no observability stack. The hosted service uses an existing one (Prometheus, Grafana, Loki, Tempo); a self-hosted installation uses its own or none. Nacho supplies only what such a stack collects: metrics under `/metrics` with a PodMonitor, alert rules and dashboards in the chart, traces via OpenTelemetry, logs on stdout.
-- Health and readiness endpoints; graceful shutdown of all roles.
+- Health and readiness endpoints; graceful shutdown of all roles. A pod is ready while it reaches its database, which it asks on a connection of its own, next to its pool (`db.Probe`, since v0.87). "The database is gone" and "every connection of the pool is in use" thus stay apart: only the first takes the pod out of the Service. If a busy pod left it, its requests would go to the others, which would follow. A database that answers but has no connection left counts as reached, for the same reason (proposed). The check waits two seconds at most.
 - If NATS fails, sending and reading remain possible; live delivery pauses, and clients catch up as soon as they are connected again.
 - Backup and rehearsed restore of all persistent data (7.4).
 - Schema and format changes follow expand/contract, so that old and new pods run side by side during a rollout.
@@ -1881,6 +1898,7 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 | Metrics missing | Prometheus cannot reach a pod for ten minutes | warning |
 | Server errors | more than 5% of requests to `api` end with 5xx for ten minutes; only at one request every ten seconds or more | critical |
 | Slow API | p95 above one second for a quarter of an hour; exports do not count, they take as long as they are large | warning |
+| Database pool busy (since v0.87) | for five minutes, more than one request or job at a time waits in a pod for a connection to PostgreSQL (7.1) | warning |
 | Throttled actions | more than one per second in a class, for a quarter of an hour (5.7) | info |
 | Without NATS | a pod is without a connection for five minutes | warning |
 | Events lost | for ten minutes, events do not reach NATS (5.8) | warning |
@@ -1900,6 +1918,7 @@ Measured on December 6, 2026, locally: one kind node under Docker Desktop, load 
 - Every rule has cases in `.infra/files/prometheus-rules.test.yaml`, including those in which it must stay silent. `task chart:rules` checks the rules with `promtool`, runs through the cases and checks the dashboard's expressions; it is part of `task check` and needs Docker.
 - The deadlines of the CronJobs follow their schedule: kube-state-metrics states the last and the next scheduled run, and the gap between them is the interval (proposed, M5). If it states none, because the CronJob is suspended or has never run on schedule, 26 hours apply, and eight days for the rehearsal: a forgotten suspension does not go silent. A ScheduledBackup does not state its schedule; the chart therefore accepts only schedules that run at least daily for the full backup of the database. The dashboard colors the age of the backups by the default deadlines.
 - `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, as `nacho_sign_in_failures_total`, without address or person; the sign-in alert (`NachoSignInErrors`, group `nacho.sign-in`) depends on it, and the dashboard shows it as "Refused sign-ins" (since v0.77, 5.3; before, Keycloak's `keycloak_user_events_total`).
+- Each role reports its pool of database connections (since v0.87, proposed): `nacho_db_connections` by `state` (`in_use`, those being opened included, or `idle`), `nacho_db_connections_max`, and `nacho_db_connection_wait_seconds_total`, the time everyone has spent waiting for a connection, added up. The last one also counts those who are still waiting or gave up: in a pool that is stuck, nobody else is left. Its rate is how many wait at a time, which the alert `NachoDatabasePoolBusy` (group `nacho.database`) and the dashboard's row "Database" show per pod.
 - Per namespace, the dashboard shows pods, the API's requests, errors and duration, `realtime`'s connections and disruptions including rejected connections, backlog, abandoned jobs and virus scan, sign-ins and throttled actions, and the age of the backups; since v0.70 the calls, the people in them, the media server's traffic and the requests between it and `api`.
 - `nacho_workflow_runs_total` counts the runs of workflows that end at a pod, by the trigger that started them and how they ended (`succeeded`, `failed`, `cancelled`; since v0.43, `expired` since v0.51, and `stopped` since v0.56, 3.25): `worker` counts those the engine ends, `api` those somebody cancels. Since v0.52 it also counts, as `capped`, the runs a trigger did not start because of the caps, at the `worker` whose job decided it, and since v0.59 at the `api` pod that refused the call of a workflow's address (`trigger="webhook"`). The queues `workflows` and, since v0.57, `workflow_requests` are in `nacho_jobs_waiting` like every queue, and so in the alert on a backlog and in the scaling of `worker` (5.9, 7.1). The calls of web request steps count in `nacho_outbound_requests_total` with the purpose `workflow` (3.20). There is no alert of its own: a workflow that keeps failing is switched off and in the audit log, and an address that fails is the Space's matter.
 
@@ -2140,6 +2159,22 @@ This is how it is implemented (M1):
 - The database policies are the second line, not the business logic: whether an invitation is still valid is decided by the application, and the policy for it is deliberately coarser. The database lets a Space be deleted permanently only once its grace period has expired.
 - The application's login owns no table and cannot bypass the policies; otherwise no role starts (7.4).
 
+Limits of the database connections (since v0.87; the values proposed). Without them, one slow statement holds its connection for as long as it likes, and a few of them hold up a whole pod. PostgreSQL enforces them; the server sets them when it opens a connection (`NACHO_DB_*_TIMEOUT`, `<role>.database` in the chart, 7.1):
+
+| | `api`, `realtime` | `worker` | Migration |
+|---|---|---|---|
+| Opening a connection | 5 s | 5 s | 5 s |
+| One statement, its wait for locks included | 15 s | 60 s | none |
+| Waiting for one lock | 5 s | 30 s | 3 s (`postgres.migrationLockTimeoutSeconds`) |
+| A transaction that does nothing | 30 s | 60 s | none |
+
+- `worker` has more time: nobody waits for a job, and an attempt that is broken off counts toward the attempts it has (5.9).
+- What takes long for a good reason sets a limit of its own for its transaction (`db.AllowLonger`), which ends with it: permanently removing a Space, a channel or an account, the retention jobs (files, notifications, runs of workflows, invitations, answer addresses of commands, emoji, what remains of left channels) up to the time limit of the job, and every page of an export up to one minute. It never shortens the limit of a role that has more. The limits for locks and idle transactions apply to them as well.
+- A migration takes as long as it needs, but does not wait long for a table: whoever wants the table next waits behind it, and `api` gives up after five seconds. If it does not get its lock, the init container fails, and Kubernetes starts it again. The lock with which pods let each other's migration go first has no limit.
+- A request whose statement or lock ran into its limit gets `503 temporarily_unavailable` (5.7). Its transaction is rolled back, and its connection goes back to the pool.
+- The web client gives up on an answer after 15 seconds by itself, with `timeout`, which it treats the same way: a person sees `temporarily_unavailable` mostly for locks, and bots and programs for slow statements as well.
+- Waiting for a connection of the pool has no limit of its own: what holds the connections ends at these limits, and the alert says when requests stand in line (4.4).
+
 Added with M2:
 
 - The database policies show conversations, their members and messages only in the Space of the transaction. Whether a member may read a conversation is checked by the application: that depends on the type of the conversation and on membership in it, and would be expensive as a policy in every query.
@@ -2261,6 +2296,7 @@ If an account is deleted, its membership remains as an anonymized entry without 
 - The OpenAPI description lives in the repository and is the source: the server's Go interfaces are generated from it and, with `openapi-typescript`, the client's TypeScript types. The types of the WebSocket events are in the same file.
 - Since v0.34, `/api/v1` is a contract with third parties (proposed): bots use it with a token (3.22), and the description names that as a second security scheme (`bot`) next to the session cookie. Every operation that needs a session declares the scope a token needs (`x-scope`) or that it is closed to tokens (`x-token: forbidden`); a test fails for one that declares neither (5.4). Operations marked `x-stability: internal` are there for the web client alone (so far `getBootstrap`, which bundles several routes for its start) and stay out of the description published with every release; `task server:openapi:published` writes that one. The comparison against the last release (7.5) guards the rest against breaking changes.
 - Errors have a uniform format (`code`, `error`, `requestId`, `fields`); the possible codes per operation are listed as `x-error-codes` in the description.
+- Since v0.87, every operation can answer `503 temporarily_unavailable` (proposed): the database broke off a statement that took too long or waited too long for a lock (5.5). The answer names no cause and carries `Retry-After`, two seconds. The code is listed with those every route can return, not at each operation. The web client treats it like `rate_limited`: it repeats fetches on its own, and otherwise says that the server is busy. A database that cannot be reached at all stays `500 internal`.
 - All writes go through REST, including sending messages and running slash commands. That way there is exactly one path for validation, permission checks, rate limits and idempotency.
 - Lists are paged by cursor, not by page number. A page has 50 entries, on request up to 100. To the client, a cursor is an opaque string of at most 1000 characters; the server rejects a longer one, or one that no list has issued, as an invalid request.
 - The history of a conversation and the replies of a thread are paged by sequence number instead (5.6): `before` and `after` return the page before or after one, neither the newest page. The sequences have no gaps, so the client knows from the numbers whether there is more, and computes the page that holds a linked message or reply in its middle (`before` half a page behind it) without a parameter of its own (3.16).
@@ -2573,6 +2609,8 @@ Jobs of the built-in sign-in (since v0.74, 5.3), in a queue of their own (`sign_
 | `sign_in_link` | a registration, a request for a new password; since v0.75 a new address and an account made with `nacho account create`; since v0.76 a sign-in through a provider that links an identity or confirms a new address | Make the link's 32 random bytes, store their hash with the request and send the email with the link. The job carries only the request's ID; a request that was replaced, used or ran out meanwhile sends nothing |
 | `sign_in_notice` | a registration for an address that has an account, a new password; since v0.75 one-time codes turned on or off, new recovery codes | Send the notice to the account's address, in its language |
 | `sign_in_email_notice` | an account's new address is confirmed (since v0.75) | Send the notice of `email_notices` to the old address, and remove it, also when it cannot be sent (5.3) |
+
+**Database connections** (proposed, v0.87). The pool of a `worker` pod has to be enough for its queues together, or jobs wait for each other's connections. Together they run up to 98 jobs at once, of which most wait for something outside without holding a connection. `worker.PoolSize` therefore counts one connection for each job of the queues that work in the database all along (`default`, `workflows`, `triggers`, `buttons`), one for every ten jobs of each other queue, rounded up, and two for River itself, which fetches and finishes jobs: 35. That is the default of the chart (`worker.database.poolSize`), and a test fails when a queue gets more workers than the chart's pool covers. With a smaller pool, `worker` says so at its start. In addition, River listens for new jobs on a connection it takes out of the pool for good, and the readiness check has its own (4.4): a pod holds up to 37.
 
 **Backlog** (proposed, M4). Every `worker` pod reports as `nacho_jobs_waiting` how many jobs are ready and waiting for a worker, per queue (`default`, `images`, `digests`, `push`, since M5 `scans`, since v0.31 `previews`, since v0.43 `workflows`, since v0.45 `webhooks`, since v0.51 `buttons`, since v0.52 `triggers`, since v0.57 `workflow_requests`, since v0.70 `calls`, since v0.74 `sign_in`). What is running and what is waiting for its scheduled time or its next attempt does not count. The role scales by this (7.1).
 
@@ -3016,6 +3054,19 @@ What follows describes an installation with the chart's production profile, as t
   - `worker` scales by CPU and, if the cluster offers `nacho_jobs_waiting` (5.9) as an external metric, by the backlog: the number of waiting jobs divided by the number of pods (`autoscaling.worker.targetWaitingJobs`; 0 leaves out the metric). CPU shows the jobs that compute (thumbnails, search index); jobs that wait for a push service or the mail server show up only in the backlog. Every queue counts, the runs of workflows in `workflows` since v0.43 among them.
   - The backlog applies to the whole queue, not to one pod; that is why it is an external metric (`external.metrics.k8s.io`) for the autoscaler and not a per-pod one. The adapter for it (such as prometheus-adapter) belongs, like the one for `realtime`, to the observability stack. Its rule returns one number for the namespace: per queue the highest value among the pods, summed over the queues, for example `sum(max by (queue) (nacho_jobs_waiting))`. If it summed the pods, the value would grow with every new pod, and the role would scale up to its maximum.
   - If the metric is missing, because the adapter is missing or the database does not respond, the autoscaler removes no pods and otherwise scales by CPU.
+- Database connections (since v0.87, the values proposed): each role has a pool of its own size per pod (`<role>.database.poolSize`), and its limits (5.5) are next to it.
+
+  | | Pool, minimal defaults | Pool, production profile | Held next to the pool |
+  |---|---|---|---|
+  | `api` | 10 | 15 | 1, for the readiness check |
+  | `realtime` | 5 | 8 | 1, for the readiness check |
+  | `worker` | 35 | 35 | 2, for the readiness check and for listening for new jobs (5.9) |
+  | `postgres.maxConnections` | 150 | 500 | |
+
+  - With the bundled PostgreSQL, the chart sets `max_connections` and refuses values where it is too small: for each role, the most pods it can have (`replicas`, or autoscaling's `maxReplicas`) plus the one a rollout adds, times its pool and what it holds next to it; all roles together, plus `postgres.reservedConnections` (20) for migration, backup, operator and administration. The message names the sum. The minimal defaults need 128, the production profile 206, with autoscaling of all roles up to the default of six pods 454.
+  - The copy of the restore rehearsal (7.4) gets the same `max_connections`: PostgreSQL replays the WAL of a cluster only with at least as many.
+  - A pod that is stopping keeps the connections its pool has open until it has finished its requests, for up to 45 seconds next to the pod that replaces it. The formula does not count it: that all pools are full at once during a rollout is unlikely, and both profiles leave room beyond their sum. A connection PostgreSQL refuses then costs a request `500 internal`; `docs/operations.md` says how much to leave where the pools are that busy.
+  - How many connections a PostgreSQL outside the chart accepts is not known to the chart; `docs/operations.md` gives the formula.
 - PodDisruptionBudgets, NetworkPolicies and spreading across nodes for all roles.
 - NetworkPolicies in detail (proposed, M5; `networkPolicies`):
   - Only what a rule allows gets into the namespace. `api` and `realtime` accept HTTP only from the Ingress controller; the internal port of `api` is reached by the peers of `signIn.backchannelFrom`, for the back channel of the providers that sessions follow (5.3, since v0.76; until v0.77 also by Keycloak), by the pod of `helm test` and by Prometheus, that of the other roles only by Prometheus. The solver that cert-manager creates in the namespace for HTTP-01 is reached by the Ingress controller.

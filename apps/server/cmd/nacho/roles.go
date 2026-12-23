@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
@@ -146,6 +147,21 @@ func openDatabase(ctx context.Context, cfg config.Database, name string) (*pgxpo
 	return pool, nil
 }
 
+// readiness gives the readiness check of a role its own connection to the database, next to the pool, and reports the
+// pool to the registry (docs/specification.md 4.4). closeProbe ends the connection.
+func readiness(cfg config.Database, pool *pgxpool.Pool, registry *prometheus.Registry, role string) (probe *db.Probe, closeProbe func(), err error) {
+	probe, err = db.NewProbe(cfg, "nacho-"+role+"-ready")
+	if err != nil {
+		return nil, nil, err
+	}
+	registry.MustRegister(db.PoolMetrics(pool, role))
+	return probe, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		probe.Close(ctx)
+	}, nil
+}
+
 // serve runs the public server of a role next to its internal one until ctx ends or one of them fails.
 func serve(ctx context.Context, public, internal *http.Server) error {
 	group, groupCtx := errgroup.WithContext(ctx)
@@ -174,6 +190,11 @@ func runAPI(ctx context.Context) error {
 	defer pool.Close()
 
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "api")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-api", registry)
 	if err != nil {
 		return err
@@ -303,7 +324,7 @@ func runAPI(ctx context.Context) error {
 	}
 	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
 	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, site.Ready, routes...))
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, site.Ready, routes...))
 }
 
 func runRealtime(ctx context.Context) error {
@@ -326,6 +347,11 @@ func runRealtime(ctx context.Context) error {
 	defer pool.Close()
 
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "realtime")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-realtime", registry)
 	if err != nil {
 		return err
@@ -364,7 +390,9 @@ func runRealtime(ctx context.Context) error {
 
 	// Shutdown of the HTTP server does not touch upgraded connections; they are closed here.
 	group, groupCtx := errgroup.WithContext(ctx)
-	group.Go(func() error { return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)) })
+	group.Go(func() error {
+		return serve(groupCtx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, nil))
+	})
 	group.Go(func() error {
 		<-groupCtx.Done()
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(groupCtx), shutdownGrace)
@@ -394,6 +422,10 @@ func runWorker(ctx context.Context) error {
 	}
 	defer stopTraces()
 
+	if needed := worker.PoolSize(); cfg.Database.PoolSize < needed {
+		slog.Warn("the database pool of worker is smaller than its queues need together; jobs can wait for a connection",
+			"poolSize", cfg.Database.PoolSize, "needed", needed)
+	}
 	pool, err := openDatabase(ctx, cfg.Database, "nacho-worker")
 	if err != nil {
 		return err
@@ -405,6 +437,11 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	registry := ops.NewRegistry()
+	database, closeDatabase, err := readiness(cfg.Database, pool, registry, "worker")
+	if err != nil {
+		return err
+	}
+	defer closeDatabase()
 	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
 	if err != nil {
 		return err
@@ -493,7 +530,7 @@ func runWorker(ctx context.Context) error {
 	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what an alert watches:
 	// the jobs the queue gave up on (5.9).
 	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
-	internal := ops.Server(ctx, cfg.InternalAddr, registry, pool, nil)
+	internal := ops.Server(ctx, cfg.InternalAddr, registry, database, nil)
 	slog.Info("worker started")
 
 	group, groupCtx := errgroup.WithContext(ctx)

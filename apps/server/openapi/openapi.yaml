@@ -7,7 +7,9 @@ info:
     the TypeScript types of the web client (`npm run api:generate`) are generated from it.
 
     Errors always have the shape of the schema `Error`. Which codes an operation can return is listed in
-    `x-error-codes`; `internal` is possible for every operation.
+    `x-error-codes`; `internal` is possible for every operation, and so is `503 temporarily_unavailable`: the database
+    broke off a statement that took too long or waited too long for a lock, and rolled its transaction back. The same
+    call can succeed after the number of seconds in the header `Retry-After`.
 
     Sign-in in the browser starts at the routes `/auth/login` and `/auth/register` of the role `api`. They lead to the
     pages of the web client (specification 5.3), which use the operations of the tag `sign-in` under `/auth/`: they
@@ -149,7 +151,7 @@ info:
 servers:
   - url: /
 # Codes that every route can return, even an unknown one.
-x-error-codes: [internal, invalid_request, not_found]
+x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # Limits that server and client must both know. The server enforces them (apps/server/internal/spaces).
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the

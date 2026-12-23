@@ -267,6 +267,16 @@ http://{{ include "nacho.fullname" . }}-object-store:9000
   value: {{ .Values.postgres.sslmode | quote }}
 {{- end }}
 
+{{- /*
+The settings of PostgreSQL. The copy of the restore check has them as well: PostgreSQL replays the WAL of a cluster only
+with at least as many connections as that cluster had.
+*/}}
+{{- define "nacho.postgresParameters" -}}
+postgresql:
+  parameters:
+    max_connections: {{ .Values.postgres.maxConnections | quote }}
+{{- end }}
+
 {{- /* Where worker reaches clamd; empty without a virus scan. */}}
 {{- define "nacho.clamdAddress" -}}
 {{- if .Values.clamav.enabled -}}

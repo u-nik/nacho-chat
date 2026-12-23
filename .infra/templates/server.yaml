@@ -29,7 +29,7 @@ spec:
   {{- if not $scale.enabled }}
   replicas: {{ $cfg.replicas }}
   {{- end }}
-  # The new pod is ready before an old one goes.
+  # The new pod is ready before an old one goes. The check of the database connections counts it (templates/checks.yaml).
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -77,6 +77,8 @@ spec:
             - name: NACHO_MIGRATE_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "dbMigrate" | quote }}, key: password }
+            - name: NACHO_MIGRATE_DB_LOCK_TIMEOUT
+              value: {{ $.Values.postgres.migrationLockTimeoutSeconds | quote }}
           securityContext:
             {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
           resources:
@@ -105,6 +107,17 @@ spec:
             - name: NACHO_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "dbApp" | quote }}, key: password }
+            # How many connections a pod opens at most, and how long each may take (docs/specification.md 5.5, 7.1).
+            - name: NACHO_DB_POOL_SIZE
+              value: {{ $cfg.database.poolSize | quote }}
+            - name: NACHO_DB_CONNECT_TIMEOUT
+              value: {{ $cfg.database.connectTimeoutSeconds | quote }}
+            - name: NACHO_DB_STATEMENT_TIMEOUT
+              value: {{ $cfg.database.statementTimeoutSeconds | quote }}
+            - name: NACHO_DB_LOCK_TIMEOUT
+              value: {{ $cfg.database.lockTimeoutSeconds | quote }}
+            - name: NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT
+              value: {{ $cfg.database.idleInTransactionTimeoutSeconds | quote }}
             # The application's address: api and realtime check the origin of requests against it, worker
             # builds the links in emails with it.
             - name: NACHO_PUBLIC_URL
@@ -346,6 +359,8 @@ spec:
           startupProbe:
             httpGet: { path: /readyz, port: internal }
             periodSeconds: 2
+            # As for the readiness probe: the check opens its connection to the database first.
+            timeoutSeconds: 3
             failureThreshold: 30
           readinessProbe:
             httpGet: { path: /readyz, port: internal }

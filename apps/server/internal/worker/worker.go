@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -185,6 +186,38 @@ func queues() map[string]river.QueueConfig {
 		chat.QueueCalls:         {MaxWorkers: callWorkers},
 		auth.QueueSignIn:        {MaxWorkers: signInWorkers},
 	}
+}
+
+// waitingOutside names the queues whose jobs spend their time without a connection to the database: they wait for an
+// address outside, the object store, the scanner, the media server or the mail server, or compute, and come to the
+// database for a few short transactions. The jobs of every other queue work in the database all along.
+func waitingOutside() []string {
+	return []string{
+		chat.QueueImages, chat.QueueScans, chat.QueueDigests, push.Queue, chat.QueuePreviews, workflows.QueueRequests,
+		spaces.QueueWebhooks, chat.QueueCalls, auth.QueueSignIn,
+	}
+}
+
+const (
+	// outsideShare is how many jobs of a queue in waitingOutside get by with one connection.
+	outsideShare = 10
+	// queueConnections is what the job queue itself uses next to the jobs, to fetch and to finish them.
+	queueConnections = 2
+)
+
+// PoolSize is how many connections the pool of a pod of the worker role needs for its queues together: one for every
+// job that works in the database, one for every ten that mostly wait elsewhere, and two for the job queue itself. The
+// connection it listens on is not in it: the queue takes that out of the pool for good (docs/specification.md 5.9).
+func PoolSize() int32 {
+	size, outside := queueConnections, waitingOutside()
+	for name, queue := range queues() {
+		if slices.Contains(outside, name) {
+			size += (queue.MaxWorkers + outsideShare - 1) / outsideShare
+			continue
+		}
+		size += queue.MaxWorkers
+	}
+	return int32(size)
 }
 
 // periodic queues a job at a fixed interval. Several worker pods and restarts must not queue the same run

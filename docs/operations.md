@@ -302,6 +302,18 @@ backs it up there; the chart's backup covers only what it runs itself.
   create database nacho owner nacho_migrate encoding 'UTF8' template template0;
   ```
 
+  It needs enough connections for every pod ("Database connections" below); the chart cannot check that here. A pooler
+  in between, such as PgBouncer, has to run in session mode, because `worker` listens for new jobs, and has to pass on
+  the settings a connection starts with: `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout`.
+  PgBouncer refuses such a connection by default (what follows is from its documentation, not tested with Nacho):
+
+  - From version 1.26 on, list the three in its `track_extra_parameters`. Every role and the migration keep their limits.
+  - Before that, only `ignore_startup_parameters` is left, which drops them. Set limits for the login `nacho_app` in the
+    database instead (`alter role nacho_app set statement_timeout = …`). All roles share it, so take the values of
+    `worker`; `api` then waits longer for a lock than a browser waits for its answer. Set none for `nacho_migrate`, or
+    pods that start together fail while one of them migrates. A migration then waits for a table in use without a limit,
+    with the requests that need the table behind it: upgrade at a quiet time.
+
   With an external PostgreSQL, the chart backs up only the files (with
   `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
   the service.
@@ -318,6 +330,47 @@ backs it up there; the chart's backup covers only what it runs itself.
   `externalNats.replicas`.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
+
+## Database connections
+
+Every pod of a role keeps its own pool of connections to PostgreSQL, whose size the values set
+(`<role>.database.poolSize`, specification 7.1). When all of them are in use, requests and jobs wait for one. How many
+connections PostgreSQL needs follows from the largest number of pods, not from the usual one:
+
+```
+max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
+                   + (realtime pods + 1) × (realtime.database.poolSize + 1)
+                   + (worker pods + 1)   × (worker.database.poolSize + 2)
+                   + reserve
+```
+
+- The pods of a role are `<role>.replicas`, or with autoscaling `autoscaling.<role>.maxReplicas`. The one added to them
+  is the new pod of a rollout.
+- What is added to the pool is the connection of the readiness check, and in `worker` also the one it listens on for new
+  jobs.
+- The reserve is for migration, backup, operator and administration, 20 in the chart. PostgreSQL keeps three of them for
+  superusers.
+- A pod that is stopping keeps the connections it has open for up to 45 seconds next to its replacement, and is not in
+  the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
+  a rollout because PostgreSQL accepts no more connections.
+
+The production profile needs 3 × 16 + 3 × 9 + 3 × 37 + 20 = 206, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 37 + 20 = 454; the minimal defaults need 128.
+
+- **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
+  `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
+- **External PostgreSQL:** compare the result with `show max_connections`, less what other applications on the server
+  use. PostgreSQL's own default is 100, less than even the minimal defaults need. If the server cannot give more, lower
+  the pools of `api` and `realtime` or the number of pods first.
+- `worker.database.poolSize` follows from the queues of a pod (specification 5.9). With fewer connections, jobs wait for
+  each other, and `worker` logs a warning at its start.
+- More connections do not make PostgreSQL faster: it works on as many statements at a time as it has CPUs and disks for.
+  If requests wait for connections, look for the slow statements first (`NachoDatabasePoolBusy` under Alerts).
+
+How long a connection, a statement, a wait for a lock and an idle transaction may take is set next to the pool
+(`connectTimeoutSeconds`, `statementTimeoutSeconds`, `lockTimeoutSeconds`, `idleInTransactionTimeoutSeconds`;
+specification 5.5). A request that runs into one of the limits for statements or locks gets
+`503 temporarily_unavailable`, and `api` logs it as "request ran into a limit of the database".
 
 ## Sign-in
 
@@ -832,6 +885,9 @@ to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with promethe
 (above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
 10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
+A connection in use costs PostgreSQL a few MiB of memory. The limit of 2 GiB is meant for the pools of the two profiles;
+whoever raises pools, pods and `postgres.maxConnections` far beyond them raises `postgres.resources` as well.
+
 ## Secrets
 
 The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default), a
@@ -1003,6 +1059,22 @@ edit, a reaction, a reply), such a pod shows the people of the other Space as pe
 `worker` of the release before it takes jobs of the new kinds as well, fails them as unknown and logs that; the queue
 tries them again later, until a new `worker` takes them. A new name or picture of an account queues such a job for every
 Space of the account, so these failures show up during the rollout even where nobody shares a channel.
+
+The release that sets the database connections of every role (its release notes say "database connections";
+specification 7.1) needs a look at the number of pods before the upgrade. Until then, a pool had as many connections as
+its node has CPUs, but at least four.
+
+- With the bundled PostgreSQL, the chart refuses values with more pods than `postgres.maxConnections` allows, and
+  names the number that is needed. The defaults of both profiles pass, and the production profile also with
+  autoscaling of every role up to the default of six pods. With autoscaling on the minimal defaults, raise
+  `postgres.maxConnections` first. The upgrade sets `max_connections`, for which CloudNativePG restarts PostgreSQL
+  once, with a standby too. Before that, it waits up to three minutes for the connections to end. During this time the
+  running pods work with the connections they have, but nobody gets a new one: requests that need one fail, and new
+  pods wait in their init container. Upgrade at a quiet time; with `--wait`, give Helm more than its five minutes
+  (`--timeout 15m`).
+- With an external PostgreSQL, calculate what the pods can need ("Database connections") and raise `max_connections`
+  before the upgrade. A PgBouncer in between has to know the new settings first ("External data stores"), or the
+  migration of the new pods cannot connect and the rollout stops there.
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
@@ -1242,8 +1314,9 @@ Every alert says in its description what it means; this section says where to lo
 | NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready. For `nacho-livekit`, its log: an invalid setting stops it at the start; calls break off while it is gone |
 | NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (or `backup-store`) and the events of the pods. Kubernetes replaces a pod on a failed node only once the node carries the taint `node.kubernetes.io/out-of-service` or has been removed. Whatever a pod of a distributed setup missed, it catches up on by itself after it returns. If its volume lives only on the lost node (node-local StorageClass), the new pod stays `Pending` until the PVC and PV have been deleted (`kubectl delete pvc data-nacho-object-store-<n>`); it then starts with an empty drive, and the distributed setup fills it again |
 | NachoMetricsMissing | Is the pod running? Does the NetworkPolicy let Prometheus in (`networkPolicies.monitoring`)? |
-| NachoServerErrors | Logs of `api` with the level `ERROR`; the `requestId` from an error message in the client leads to the request |
+| NachoServerErrors | Logs of `api` with the level `ERROR`, and `WARN` for "request ran into a limit of the database" (`503`, "Database connections"); the `requestId` from an error message in the client leads to the request |
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
+| NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
 | NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
 | NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |

@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"testing"
@@ -43,6 +44,43 @@ func TestPodsThatStartTogetherMigrateOneAfterTheOther(t *testing.T) {
 		if err := <-failures; err != nil {
 			t.Errorf("concurrent run: %v", err)
 		}
+	}
+}
+
+// A migration does not wait long for a table the application uses, since whoever wants the table next waits behind it;
+// the pod starts over and tries again. Waiting for the migration of another pod holds up nobody and has no limit.
+func TestAMigrationWaitsForAnotherPodButNotForATable(t *testing.T) {
+	ctx := context.Background()
+	database := testenv.Database(t)
+	cfg := database.Migrate
+	cfg.Timeouts.Lock = 300 * time.Millisecond
+	owner := database.Owner(t)
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	exec("begin")
+	exec("lock table goose_db_version in access exclusive mode")
+	var refused *pgconn.PgError
+	if err := migrate.Run(ctx, cfg); !errors.As(err, &refused) || refused.Code != "55P03" {
+		t.Errorf("behind a locked table: %v, want the end of the wait for the lock", err)
+	}
+	exec("rollback")
+
+	exec(fmt.Sprintf("select pg_advisory_lock(%d)", migrate.Lock))
+	done := make(chan error, 1)
+	go func() { done <- migrate.Run(ctx, cfg) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the migration did not wait for that of another pod: %v", err)
+	case <-time.After(3 * cfg.Timeouts.Lock):
+	}
+	exec(fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
+	if err := <-done; err != nil {
+		t.Errorf("after the migration of the other pod: %v", err)
 	}
 }
 

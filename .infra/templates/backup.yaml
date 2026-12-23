@@ -249,6 +249,7 @@ data:
       instances: 1
       imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
       {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-restore-copy" $fullname)) | nindent 6 }}
+      {{- include "nacho.postgresParameters" . | nindent 6 }}
       storage:
         size: {{ .Values.postgres.storage.size }}
         {{- with .Values.postgres.storage.storageClass }}

@@ -134,6 +134,9 @@ findings:
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
   (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
+- Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
+  for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
+  one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then

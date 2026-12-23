@@ -386,6 +386,8 @@ tasks:
         --api-versions postgresql.cnpg.io/v1/Cluster > /dev/null
       # How the extension points combine with what the chart sets itself (specification 7.6).
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
+      # The database connections of the roles, and that values that need more than PostgreSQL has are refused (7.1).
+      - dev/scripts/chart-connections.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please

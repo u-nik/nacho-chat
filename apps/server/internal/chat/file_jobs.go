@@ -19,6 +19,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
@@ -431,7 +432,10 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 	for range maxFileCleanupRounds {
 		var marked int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+				return err
+			}
 			var err error
 			marked, err = queries.AbandonFiles(ctx, dbgen.AbandonFilesParams{CreatedBefore: unsentBefore, MaxRows: fileCleanupBatch})
 			return err
@@ -453,7 +457,10 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 
 	deletedBefore := s.now().Add(-DeletedFileRetention)
 	var due []uuid.UUID
-	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		var err error
 		due, err = queries.SpacesWithFilesToRemove(ctx, dbgen.SpacesWithFilesToRemoveParams{DeletedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
 		return err
@@ -472,7 +479,10 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 	}
 	// The pictures of link previews that went with their message or link stay as long as deleted files.
 	var withPictures []uuid.UUID
-	err = s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err = s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		var err error
 		withPictures, err = queries.SpacesWithPreviewImagesToRemove(ctx, dbgen.SpacesWithPreviewImagesToRemoveParams{RemovedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
 		return err
@@ -573,6 +583,9 @@ func (s *Service) removeDeletedFiles(ctx context.Context, spaceID uuid.UUID, del
 		ids = append(ids, file.ID)
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		if err := db.AllowLonger(ctx, scope.Tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		_, err := scope.Queries.RemoveFiles(ctx, dbgen.RemoveFilesParams{SpaceID: spaceID, Ids: ids})
 		return err
 	})

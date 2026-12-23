@@ -293,6 +293,7 @@ export const en: Messages = {
     last_way_in: "Without this link you could not sign in any more. Link another provider first.",
     sign_in_expired: "Signing in took too long. Please start again.",
     slug_taken: "This address is already taken.",
+    temporarily_unavailable: "The server is very busy right now. Please try again in a moment.",
     unauthenticated: "You are no longer signed in.",
     unknown_command: "There is no such command. /help shows them all.",
     upload_incomplete: "The file did not arrive completely.",

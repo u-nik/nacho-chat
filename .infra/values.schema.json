@@ -130,6 +130,50 @@
       "type": "string",
       "description": "Digest of the image (sha256:…); the runtime then pulls exactly that image.",
       "pattern": "^(sha256:[a-f0-9]{64})?$"
+    },
+    "database": {
+      "type": "object",
+      "description": "The connections of a pod to PostgreSQL and how long each may take.",
+      "properties": {
+        "poolSize": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 1000,
+          "description": "The most connections in the pool of a pod."
+        },
+        "connectTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long opening a connection may take."
+        },
+        "statementTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long one statement may take."
+        },
+        "lockTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a statement may wait for one lock."
+        },
+        "idleInTransactionTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a transaction may do nothing."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "poolSize",
+        "connectTimeoutSeconds",
+        "statementTimeoutSeconds",
+        "lockTimeoutSeconds",
+        "idleInTransactionTimeoutSeconds"
+      ]
     }
   },
   "properties": {
@@ -432,6 +476,9 @@
           "minimum": 1,
           "maximum": 1000
         },
+        "database": {
+          "$ref": "#/definitions/database"
+        },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
         },
@@ -478,7 +525,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "realtime": {
@@ -496,6 +544,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "database": {
+          "$ref": "#/definitions/database"
+        },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
         },
@@ -542,7 +593,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "worker": {
@@ -555,6 +607,9 @@
         "resources": {
           "type": "object",
           "description": "Kubernetes resources: requests and limits."
+        },
+        "database": {
+          "$ref": "#/definitions/database"
         },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
@@ -599,7 +654,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "autoscaling": {
@@ -901,6 +957,23 @@
             "verify-full"
           ]
         },
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 10000,
+          "description": "max_connections of the bundled PostgreSQL."
+        },
+        "reservedConnections": {
+          "type": "integer",
+          "minimum": 10,
+          "description": "Connections left for migration, backup, operator and administration."
+        },
+        "migrationLockTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a migration waits for one lock."
+        },
         "recovery": {
           "type": "object",
           "properties": {
@@ -966,7 +1039,10 @@
       },
       "additionalProperties": false,
       "required": [
-        "enabled"
+        "enabled",
+        "maxConnections",
+        "reservedConnections",
+        "migrationLockTimeoutSeconds"
       ]
     },
     "signIn": {
