@@ -1,0 +1,39 @@
+---
+title: Audit log
+description: Where owners see who changed members, roles, channels, settings and integrations, and what the log does not contain.
+---
+
+The audit log records changes to the space: who did what, and when. Only owners can read it.
+
+![The audit log with filters and the latest entries](../../../../assets/screenshots/en/space/audit-log.webp)
+
+## Open the log
+
+Open the **Settings** of the space and choose **Open audit log**. The newest entries are at the top. Choose **Refresh** to load what has happened since.
+
+## Narrow the log
+
+- **Action** – one kind of change, or a whole subject such as members or channels.
+- **Done by** – only changes made by one person.
+- **From** and **To** – a range of days.
+
+## What is recorded
+
+| Subject | Examples |
+| --- | --- |
+| Space | settings changed, exported, deleted, restored |
+| Members | role changed, deactivated, removed, left |
+| Invitations | sent, accepted, revoked |
+| Channels | created, archived, deleted, shared; people added and removed |
+| Messages and files | messages of others deleted, files blocked |
+| Groups and emoji | created, changed, removed |
+| Integrations | bots, tokens, webhooks, commands, subscriptions and workflows created, changed and removed |
+
+## What is not recorded
+
+- The text of messages, also of deleted ones.
+- Sign-ins.
+- Who read what. Reading the log is not recorded either.
+- The names of private channels and direct messages that you do not belong to. They appear only with their ID.
+
+The log is kept as long as the space exists and is part of its [export](./export-and-deletion.md).

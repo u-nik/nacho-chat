@@ -28,7 +28,8 @@ The root holds only these folders and the files that operate from there (`Taskfi
 AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, not into the root.
 
 - `apps/`: everything that ships: `server`, `web`, and `desktop`, the desktop client (Tauri, Rust), which shows an
-  installation's own web client in a window of its own.
+  installation's own web client in a window of its own; and `docs`, the user documentation in English and German,
+  published to GitHub Pages. Its rules are in `apps/docs/AGENTS.md`.
 - `.infra/`: Helm chart for every installation. ArgoCD expects it at this path; releases publish it from here.
 - `dev/`: only for local development, never in production: kind configuration, values, manifests (mailbox, development
   secrets), and scripts for the local cluster; under `dev/install/`, what the test installations run outside the chart.
@@ -115,6 +116,8 @@ findings:
 - Always commit with `git commit --no-gpg-sign`. Signing happens only at review by a human.
 - Documentation in English; code, identifiers, and commit types in English. Code comments in English as well
   (proposed, specification decision 30). User-facing texts live in the language catalogs.
+- A change that people using Nacho see (a feature, a label, a limit, a right) also updates the user documentation in
+  `apps/docs/`, in both languages, with new screenshots where the picture has changed (`apps/docs/AGENTS.md`).
 - Keep the existing structure and versions; new dependencies and new building blocks in the cluster only with a
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):

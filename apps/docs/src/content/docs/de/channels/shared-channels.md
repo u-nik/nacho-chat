@@ -1,0 +1,46 @@
+---
+title: Geteilte Channels
+description: Wie zwei Spaces derselben Installation in einem Channel zusammenarbeiten, wie du ihn teilst, annimmst und das Teilen beendest und was kopiert wird.
+---
+
+Zwei Teams mit je einem Space können sich einen Channel teilen. Alle bleiben in ihrem eigenen Space: Jeder Space hat seinen eigenen Channel, und was in einem geschrieben wird, erscheint im anderen. Das passt zu einer längeren Zusammenarbeit mit einer anderen Firma oder Abteilung. Für einzelne Personen von außen sind [Gäste](../space/guests.md) einfacher.
+
+Beide Spaces müssen auf derselben Nacho-Installation liegen. Teilen, annehmen und beenden können Owner und Admins; mitmachen dann alle im Channel.
+
+## Einen Channel teilen
+
+![Der Abschnitt der Channel-Einstellungen, der einen Einladungslink für einen anderen Space erstellt](../../../../assets/screenshots/de/channels/share.webp)
+
+1. Öffne das Menü des Channels, wähle **Einstellungen** und geh zu **Mit einem anderen Space teilen**.
+2. Wähle **Einladungslink erstellen** und kopiere den Link. Er wird nur einmal angezeigt.
+3. Schick ihn an Owner oder Admins des anderen Space.
+
+Der Link gilt einmal und 7 Tage lang. Der Haupt-Channel, archivierte und schon geteilte Channels lassen sich nicht teilen.
+
+## Eine Einladung annehmen
+
+1. Öffne den Link und melde dich an. Du siehst, welcher Space dich in welchen Channel einlädt.
+2. Wähle **Dein Space** und fülle **Name in deinem Space** aus.
+3. Wähle unter **Wer außer dir beitritt** die Personen aus. Gäste und Bots können nicht beitreten.
+4. Wähle **Annehmen**.
+
+Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachrichten werden nicht kopiert.
+
+## So funktioniert es
+
+- Kopiert werden Nachrichten, Antworten, Änderungen, Löschungen, Dateien und Reaktionen, in beide Richtungen.
+- Nicht kopiert werden angeheftete Nachrichten, Vorschauen von Links, wer einem Thread folgt und geplante Nachrichten.
+- Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.
+- `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
+- Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
+- Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
+- [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
+- Im Space, der angenommen hat, fügen nur Owner und Admins weitere Personen hinzu.
+
+## Alle geteilten Channels sehen
+
+Owner und Admins finden sie zusammen mit offenen Einladungen im Menü des Space unter **Geteilte Channels**. Eine offene Einladung lässt sich dort mit **Zurückziehen** aufheben.
+
+## Das Teilen beenden
+
+Wähle **Teilen beenden** in den Einstellungen des Channels oder unter **Geteilte Channels**. Das können Owner und Admins beider Spaces. Jeder Space behält seinen Channel mit allem, was bis dahin gesagt wurde; danach wird nichts mehr kopiert.

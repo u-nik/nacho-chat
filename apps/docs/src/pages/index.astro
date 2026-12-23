@@ -1,0 +1,23 @@
+---
+import { pagePath } from "../lib/site.ts";
+
+const en = pagePath("en", "index");
+const de = pagePath("de", "index");
+---
+
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta name="robots" content="noindex" />
+    <title>Nacho Docs</title>
+    <noscript><meta http-equiv="refresh" content={`0;url=${en}`} /></noscript>
+    <script is:inline define:vars={{ en, de }}>
+      location.replace(navigator.language.toLowerCase().startsWith("de") ? de : en);
+    </script>
+  </head>
+  <body>
+    <p><a href={en}>English</a> · <a href={de} lang="de">Deutsch</a></p>
+  </body>
+</html>

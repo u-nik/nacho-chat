@@ -1,0 +1,83 @@
+---
+title: Limits
+description: All limits of Nacho in one place – messages, files, channels, spaces, invitations, calls and integrations.
+---
+
+These limits are the same for every space. Only the number of people in a call can be changed by an administrator of your installation.
+
+## Messages
+
+| What | Limit |
+| --- | --- |
+| Length of a message | 10,000 characters |
+| People mentioned per message | 50 |
+| Groups mentioned per message | 5 |
+| Different emoji per message | 20 |
+| Pinned messages per conversation | 100 |
+| Scheduled messages per person and space | 100 |
+| How far ahead a message can be scheduled | 1 minute to 120 days |
+| Length of a search term | 200 characters |
+
+## Files and pictures
+
+| What | Limit |
+| --- | --- |
+| Files per message | 10 |
+| Size of a file | 100 MB |
+| Files per person and hour in a space | 200 |
+| Storage per space | 5 GiB |
+| Emoji per space | 500 |
+| Size of an emoji | 256 KiB |
+
+## Channels and direct messages
+
+| What | Limit |
+| --- | --- |
+| Channels per space | 1,000 |
+| Name of a channel | 80 characters |
+| Topic | 250 characters |
+| Description | 1,000 characters |
+| People in a direct message | 8, including you |
+| Groups in your sidebar | 50 per space |
+| People in a call | 50 |
+
+## Spaces and people
+
+| What | Limit |
+| --- | --- |
+| Spaces per account | 50 |
+| New spaces per account and day | 5 |
+| Address of a space | 2 to 63 characters |
+| Restore a deleted space | within 30 days |
+| Invitations by email per space and day | 200 |
+| Invitation by email valid for | 7 days |
+| Invitation link valid for | 1 to 30 days, 1 to 1,000 people |
+| Channels per invitation of a guest | 1 to 20 |
+| Groups per space | 200 |
+| People per group | 1,000 |
+
+## Integrations
+
+| What | Limit |
+| --- | --- |
+| Bots per space | 50 |
+| Tokens per bot | 10 |
+| Event subscriptions per bot | 5 |
+| Commands of a space | 100 |
+| Webhooks per channel | 10 |
+| Workflows per space | 50 |
+| Workflows per channel | 20 |
+
+More about workflows is in the [Workflow reference](../integrations/workflow-reference.md#limits).
+
+## Sign-in
+
+| What | Limit |
+| --- | --- |
+| Length of a password | at least 10 characters |
+| Links in emails for registration and password | 30 minutes, once |
+| Failed attempts to sign in | after 10, the account is locked for a few minutes |
+
+## “That was too much in a short time”
+
+Nacho also limits how fast somebody sends, searches or reacts. In daily use you do not notice. If the message appears, wait a moment and try again. Scripts get the answer `429` with the time to wait.

@@ -1,0 +1,51 @@
+---
+title: Guests
+description: How to bring customers, partners or freelancers into selected channels, what guests see and may do, and how to limit their access in time.
+---
+
+A guest is somebody from outside who takes part in a few channels: a customer in the project channel, a freelancer in a team. They see nothing else of the space. Others see the mark **Guest** next to the name.
+
+## Invite a guest
+
+Only owners and admins can invite guests, and only by email.
+
+![The form for inviting a guest, with the selection of channels and the end date](../../../../assets/screenshots/en/space/guest.webp)
+
+1. Open the menu behind the name of the space and choose **Invitations**.
+2. Enter the email address.
+3. Choose **Guest** under **Invite as**.
+4. Select 1 to 20 **Channels**. The main channel and archived channels are not available.
+5. If you like, set a day under **Guest until**. After that day the guest is deactivated automatically.
+6. Choose **Invite**.
+
+## What a guest sees
+
+- the channels they were added to, with their full history,
+- the people in these channels, without their email addresses, and
+- their direct messages with these people.
+
+They do not see other channels, the list of channels, groups, invitations or settings.
+
+## What a guest may do
+
+| Allowed | Not allowed |
+| --- | --- |
+| write, react, reply in threads | join channels or create them |
+| send files, search, pin, schedule messages | invite or add others |
+| start and join calls | mention groups |
+| write direct messages to people they see | use commands and workflows of the space |
+| use the built-in slash commands | see the audit log or settings |
+| leave a channel or the space | belong to the main channel |
+
+`@channel` and `@here` are off for guests. In the [settings](./settings.md) you can allow them, together with the switch for members.
+
+## Change access later
+
+- Another channel: open the channel, choose **Members** and **Add**. Only owners and admins can add guests.
+- End access: choose **Deactivate** or **Remove from space** in the [list of members](./members-and-roles.md#deactivate-or-remove-somebody).
+- Let them back in: choose **Reactivate**. An end date no longer applies then.
+- Make them a member: change the role in the list of members.
+
+:::tip
+Create a separate channel for the work with guests. They can read the history from before they came, so do not put them into a channel in which internal matters were discussed.
+:::

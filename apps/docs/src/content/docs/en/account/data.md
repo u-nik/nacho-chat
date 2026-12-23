@@ -1,0 +1,36 @@
+---
+title: Your data and deleting your account
+description: How to download everything Nacho stores about you, how to delete your account and what stays in the spaces afterwards.
+---
+
+## Download your data
+
+Open your profile, go to **Your data** and choose **Download data**. You get a JSON file with
+
+- your profile, your picture and your settings,
+- your current sessions and the browsers that receive web push,
+- for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, and your scheduled messages.
+
+Not included are messages of other people, passwords and spaces you have left. The files themselves are not in it either, only their details.
+
+## Delete your account
+
+1. Open your profile and go to **Delete account**.
+2. Choose **Delete account …**.
+3. Enter your email address to confirm and choose **Delete account**.
+
+You are signed out on all devices at once. Within a few minutes your sign-in, your profile and your memberships are gone. This cannot be undone.
+
+If you are the only owner of a space, Nacho names it first. Make somebody else an owner there or [delete the space](../space/export-and-deletion.md#delete-a-space).
+
+## What stays
+
+Your messages and files stay in the spaces, so that conversations remain readable. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account.
+
+You can register again with the same address later, as a new account without spaces.
+
+## What others see about you
+
+- Members of a space see your name, your picture, your role, your email address and whether you are online. Guests do not see your email address.
+- Nobody sees which other spaces you belong to, except in [shared channels](../channels/shared-channels.md).
+- Owners and admins cannot read direct messages or private channels they do not belong to.

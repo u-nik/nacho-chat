@@ -1,0 +1,67 @@
+---
+title: Einen Channel verwalten
+description: Wie du einen Channel umbenennst, Personen hinzufügst und entfernst, ihn privat, zum Standard- oder Haupt-Channel machst, archivierst und löschst.
+---
+
+Alles zu einem Channel liegt hinter den drei Punkten in seiner Kopfzeile.
+
+![Das Menü eines Channels mit Einstellungen, Mitgliedern, Webhooks, Workflows, Verschieben in eine Gruppe, Verlassen und Löschen](../../../../assets/screenshots/de/channels/menu.webp)
+
+Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
+
+## Wer was darf
+
+| Aktion | Owner und Admins | Mitglieder |
+| --- | --- | --- |
+| Thema und Beschreibung ändern | ja | in Channels, denen sie angehören |
+| Umbenennen | ja | wer ihn angelegt hat |
+| Privat machen | in Channels, denen sie angehören | wer ihn angelegt hat |
+| Personen hinzufügen | ja | in Channels, denen sie angehören, außer Gäste |
+| Personen entfernen | ja | nein |
+| Standard- und Haupt-Channel festlegen | ja | nein |
+| Archivieren, zurückholen, löschen | ja | nein |
+
+Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Channel ist auch für Owner und Admins verschlossen, die ihm nicht angehören.
+
+## Die Einstellungen ändern
+
+Öffne das Menü und wähle **Einstellungen**.
+
+![Die Einstellungen eines Channels mit Name, Thema, Beschreibung und Eigenschaften](../../../../assets/screenshots/de/channels/settings.webp)
+
+Ändere, was du brauchst, und wähle **Speichern**. Links in den Channel gelten auch nach dem Umbenennen weiter.
+
+## Personen hinzufügen und entfernen
+
+1. Öffne das Menü und wähle **Mitglieder**.
+2. Wähle **Hinzufügen**, markiere Personen oder ganze [Gruppen](../space/groups.md) und bestätige.
+
+Wer dazukommt, sieht den ganzen Verlauf. Um jemanden herauszunehmen, wähle in der Zeile der Person **Entfernen**. Einem öffentlichen Channel kann sie wieder beitreten.
+
+`/invite @mitglied` und `/remove @mitglied` tun dasselbe aus dem Eingabefeld. Gäste können nur Owner und Admins hinzufügen, und nie zum Haupt-Channel.
+
+## Einen Channel privat machen
+
+Schalte in den Einstellungen **Privat** ein. Von da an sehen nur noch die jetzigen Mitglieder den Channel. Das lässt sich nicht zurücknehmen. Ein Standard-Channel kann nicht privat werden.
+
+## Standard-Channels und der Haupt-Channel
+
+- **Standard-Channel** nimmt alle auf, die dem Space künftig beitreten. Mit **Auch alle jetzigen Mitglieder des Space hinzufügen** kommen die Personen dazu, die schon da sind.
+- **Haupt-Channel** macht diesen Channel zu dem, dem alle angehören und in dem der Space öffnet. Der bisherige Haupt-Channel bleibt ein Standard-Channel.
+
+Ein Standard-Channel lässt sich weder archivieren noch löschen noch privat machen. Nimm ihm zuerst diese Eigenschaft.
+
+## Einen Channel archivieren
+
+Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Schalte es wieder aus, um weiterzumachen.
+
+Archiviere einen Channel, wenn ein Projekt vorbei ist: Nichts geht verloren, und in der Seitenleiste steht er in blasser Schrift.
+
+## Einen Channel löschen
+
+Öffne das Menü und wähle **Channel löschen**. Der Channel und alles darin sind sofort für alle weg. Es gibt keinen Weg zurück; im Zweifel archiviere ihn.
+
+## Verwandte Seiten
+
+- [Webhooks](../integrations/webhooks.md) und [Workflows](../integrations/workflows.md) eines Channels
+- [Einen Channel mit einem anderen Space teilen](./shared-channels.md)

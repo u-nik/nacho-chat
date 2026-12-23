@@ -1,0 +1,36 @@
+---
+title: Deine Daten und das Löschen deines Accounts
+description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du deinen Account löschst und was danach in den Spaces bleibt.
+---
+
+## Deine Daten herunterladen
+
+Öffne dein Profil, geh zu **Deine Daten** und wähle **Daten herunterladen**. Du bekommst eine JSON-Datei mit
+
+- deinem Profil, deinem Bild und deinen Einstellungen,
+- deinen laufenden Sitzungen und den Browsern, die Web Push empfangen,
+- für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten und deinen geplanten Nachrichten.
+
+Nicht enthalten sind Nachrichten anderer, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.
+
+## Deinen Account löschen
+
+1. Öffne dein Profil und geh zu **Account löschen**.
+2. Wähle **Account löschen …**.
+3. Gib zur Bestätigung deine E-Mail-Adresse ein und wähle **Account löschen**.
+
+Du wirst sofort auf allen Geräten abgemeldet. Innerhalb weniger Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften weg. Das lässt sich nicht rückgängig machen.
+
+Bist du der einzige Owner eines Space, nennt Nacho ihn vorher. Mach dort jemand anderen zum Owner oder [lösche den Space](../space/export-and-deletion.md#einen-space-löschen).
+
+## Was bleibt
+
+Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst.
+
+Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account ohne Spaces.
+
+## Was andere über dich sehen
+
+- Mitglieder eines Space sehen deinen Namen, dein Bild, deine Rolle, deine E-Mail-Adresse und ob du online bist. Gäste sehen deine E-Mail-Adresse nicht.
+- Niemand sieht, welchen anderen Spaces du angehörst, außer in [geteilten Channels](../channels/shared-channels.md).
+- Owner und Admins können keine Direktnachrichten und privaten Channels lesen, denen sie nicht angehören.

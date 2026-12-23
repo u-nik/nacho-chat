@@ -1,0 +1,43 @@
+---
+title: Export and delete a space
+description: How owners download the content of a space as a file, delete the space and restore it within 30 days.
+---
+
+Both are open to owners only and are at the end of the **Settings** of the space.
+
+## Export a space
+
+Choose **Export space**. You get a JSON file with
+
+- settings, emoji, workflows and the audit log,
+- all members with their email addresses, former ones included,
+- all public channels and the conversations you belong to yourself, with messages, replies, reactions and pins.
+
+Not included are
+
+- private channels and direct messages of other people,
+- the content of files; they appear with name, size and a link that works as long as the space exists,
+- deleted messages and channels, and scheduled messages.
+
+Every export is recorded in the [audit log](./audit-log.md).
+
+## Delete a space
+
+1. Go to **Danger zone** in the settings and choose **Delete space …**.
+2. Enter the address of the space to confirm.
+3. Choose **Delete space**.
+
+All members lose access at once, and all owners are told by email. The address stays reserved.
+
+:::tip
+If you only want to leave the space yourself, you do not need to delete it: [Leave a space](../start/spaces.md#leave-a-space).
+:::
+
+## Restore a deleted space
+
+For 30 days, every owner still sees the space in the space rail, marked as deleted.
+
+1. Open the space.
+2. Choose **Restore**. Everything is back as before.
+
+Until then you can also choose **Export first**. After 30 days the space is removed for good, with all messages and files.
