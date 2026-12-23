@@ -678,6 +678,23 @@ test("on a phone, a step branch with another inside fits the window and opens by
   await expectTouchTargets(editor.getByTestId("workflow-steps"));
 });
 
+test("on a phone, a code block has its colors, also with an emoji before it or a dash in it", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  // Safari compiles the rules of a language once for narrow and once for wide text: neither may cost a block its time.
+  const code = "const answer: number = 42;";
+  await postMessages(page, main, [
+    `Schaust du mal? \u{1f64f}\n\`\`\`ts\n${code}\n\`\`\``,
+    `\`\`\`ts\n// eins \u2014 zwei\n${code}\n\`\`\``,
+  ]);
+  for (const seq of [1, 2]) {
+    const block = messageAt(page, seq).getByTestId("code-block");
+    await expect(block).toContainText(code);
+    await expect(block).toHaveAttribute("data-highlighted", "true");
+  }
+});
+
 test("on a phone, the buttons of a message take a finger and choose by touch", async ({ page }) => {
   const anna = newPerson();
   await signUpOnPhone(page, anna);

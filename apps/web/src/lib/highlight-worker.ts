@@ -1,4 +1,4 @@
-import { addLanguage, type CodeLine, highlightCode } from "./highlight.ts";
+import { addLanguage, type CodeLine, highlightCode, narrowed } from "./highlight.ts";
 import { type HighlightReply, parseHighlightRequest } from "./highlight-protocol.ts";
 
 // The worker that highlights code (src/lib/highlight-runner.ts). If it gets stuck on a block, the page terminates it:
@@ -64,8 +64,9 @@ const WARMUP = [
   "+ added",
   "- removed",
 ];
-// Browsers compile a regular expression once more for text with a character outside Latin-1.
-const WIDE = " \u2014";
+// Browsers store text in one byte per character, or in two if one of them is outside Latin-1, and compile a regular
+// expression for each of the two on its own. This makes a line one of the second kind.
+const WIDE_END = " \u2014";
 
 scope.onmessage = (event) => {
   const request = parseHighlightRequest(event.data);
@@ -75,14 +76,14 @@ scope.onmessage = (event) => {
   if (request.type === "language") {
     addLanguage(request.language, request.rules);
     for (const line of WARMUP) {
-      highlightCode(request.wide ? line + WIDE : line, request.language);
+      highlightCode(request.wide ? line + WIDE_END : line, request.language);
     }
     scope.postMessage({ type: "ready" });
     return;
   }
   let lines: CodeLine[] | null;
   try {
-    lines = highlightCode(request.code, request.language);
+    lines = highlightCode(narrowed(request.code), request.language);
   } catch {
     // The rules fail on this code: it stays plain.
     lines = null;

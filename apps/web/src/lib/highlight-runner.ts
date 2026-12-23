@@ -17,7 +17,7 @@ interface Job {
   fail: (error: Error) => void;
 }
 
-// Text a browser compiles the regular expressions for once more.
+// Text with such a character is stored in two bytes per character (WIDE_END in src/lib/highlight-worker.ts).
 const WIDE = /[\u0100-\uffff]/;
 
 // What is waiting for the worker, in the order of the requests; the last one is next.
@@ -25,7 +25,7 @@ const queue: Job[] = [];
 let worker: Worker | null = null;
 // The worker accepts requests: it has started and knows the languages it was given.
 let ready = false;
-// The languages this worker has been given, those for wide text apart.
+// The languages this worker has been given, each on its own for narrow and for wide text.
 const given = new Set<string>();
 let sequence = 0;
 // The block the worker is highlighting right now, and the timer that terminates it.
@@ -61,13 +61,15 @@ function next(): void {
   }
   // The rules of the language go first and on their own: taking them in does not count toward the block's time.
   const { language, code, rules } = job;
-  const wide = WIDE.test(code);
-  const kind = wide ? `${language} wide` : language;
-  if (!given.has(kind)) {
-    given.add(kind);
-    ready = false;
-    worker.postMessage({ type: "language", language, wide, rules } satisfies HighlightRequest);
-    return;
+  // A wide block has narrow lines too: it needs both.
+  for (const wide of WIDE.test(code) ? [false, true] : [false]) {
+    const kind = wide ? `${language} wide` : language;
+    if (!given.has(kind)) {
+      given.add(kind);
+      ready = false;
+      worker.postMessage({ type: "language", language, wide, rules } satisfies HighlightRequest);
+      return;
+    }
   }
   queue.pop();
   sequence += 1;

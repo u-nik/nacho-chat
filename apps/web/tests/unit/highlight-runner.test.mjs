@@ -125,6 +125,13 @@ test("text outside Latin-1 is prepared for on its own, and only once it comes", 
     sent.map((message) => (message.type === "language" ? `language ${message.wide}` : message.code)),
     ["language false", codes[0], codes[1], "language true", codes[2], codes[3], codes[4]],
   );
+  // A wide block has narrow lines too: in a new language it needs both.
+  sent = [];
+  assert.ok(hasColors(await highlight("# a \u2014 b\na: 1", "yaml")));
+  assert.deepEqual(
+    sent.map((message) => message.wide),
+    [false, true, undefined],
+  );
 });
 
 test("if no worker can be started, the blocks stay plain, and the next one tries again", async () => {
