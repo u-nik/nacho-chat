@@ -4,7 +4,8 @@ Backup and rehearsed restore (docs/specification.md 7.4), each name after the pr
   backup-store    object storage of its own, not on the nodes of the database and of the single files pod
   backup          WAL continuously and a full backup of the database daily (Barman Cloud plugin)
   backup-files    daily sync of the files; what disappears stays for retentionDays days
-  backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled)
+  backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled); a guard keeps
+                  an emptied backup-store from emptying the target
   restore-check   weekly a throwaway copy of the database from the backup (restore-copy), checked and timed
 */}}
 {{- $fullname := include "nacho.fullname" . }}
@@ -118,7 +119,10 @@ data:
     (dict "name" "RETENTION_DAYS" "value" (toString $b.retentionDays))) }}
 {{ include "nacho.backupCronJob" (dict "root" . "component" "backup-files" "schedule" $b.filesSchedule "script" "backup-files.sh" "env" $files) }}
 {{- if $b.offsite.enabled }}
-{{- /* The offsite copy: both backup buckets, encrypted. */}}
+{{- /*
+The offsite copy: both backup buckets, encrypted. The guard looks for a full backup only where the chart runs
+PostgreSQL: for an external one, the bucket of the database stays empty.
+*/}}
 {{- $offsite := concat
   (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" $secrets.backupStore "pathStyle" true) | fromYamlArray)
   (include "nacho.rcloneRemote" (dict "name" "OFFSITES3" "endpoint" (required "backup.offsite.endpoint is missing" $b.offsite.endpoint) "region" $b.offsite.region "secret" $secrets.backupOffsite "pathStyle" $b.offsite.pathStyle) | fromYamlArray)
@@ -127,7 +131,10 @@ data:
     (dict "name" "RCLONE_CONFIG_OFFSITE_REMOTE" "value" (printf "offsites3:%s" (required "backup.offsite.bucket is missing" $b.offsite.bucket)))
     (dict "name" "CRYPT_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptPassword")))
     (dict "name" "CRYPT_SALT" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptSalt")))
-    (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))) }}
+    (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))
+    (dict "name" "DATABASE_BUCKET" "value" (ternary $b.store.databaseBucket "" .Values.postgres.enabled))
+    (dict "name" "RETENTION_DAYS" "value" (toString $b.retentionDays))
+    (dict "name" "MAX_DELETE_PERCENT" "value" (toString $b.offsite.maxDeletePercent))) }}
 {{ include "nacho.backupCronJob" (dict "root" . "component" "backup-offsite" "schedule" $b.offsite.schedule "script" "backup-offsite.sh" "env" $offsite) }}
 {{- end }}
 {{- if .Values.postgres.enabled }}
