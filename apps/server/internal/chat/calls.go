@@ -904,8 +904,13 @@ func (s *Service) reconcile(ctx context.Context, scope *tenant.Scope, call dbgen
 			// Out of the call already, also while the media server has yet to take them out of its room.
 			out = append(out, who)
 			if row, ok := noted[id]; ok && row.Present {
+				session := row.Session
+				if who.join != nil {
+					// Only the one the ended session joined with: they may have joined with another since the room was asked.
+					session = inRoom[id].Session
+				}
 				left, err := scope.Queries.LeaveCall(ctx, dbgen.LeaveCallParams{
-					SpaceID: call.SpaceID, CallID: call.ID, MemberID: id, Session: row.Session, At: now,
+					SpaceID: call.SpaceID, CallID: call.ID, MemberID: id, Session: session, At: now,
 				})
 				if err != nil {
 					return nil, 0, time.Time{}, fmt.Errorf("note departure from call: %w", err)

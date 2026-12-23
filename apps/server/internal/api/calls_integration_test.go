@@ -713,6 +713,121 @@ func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
 	}
 }
 
+// A session belongs to no Space: its end takes the person out of the calls of all of them, and only of the calls joined
+// with it.
+func TestTheEndOfASessionReachesTheCallsOfEverySpace(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	laptop, phone := a.device(t, mia, "laptop"), a.device(t, mia, "phone")
+
+	type joined struct {
+		name  string
+		stays mediatest.Participant
+	}
+	var left []joined
+	for _, slug := range []string{"acme", "bolt"} {
+		space := a.space(t, ada, slug)
+		a.join(t, ada, space, mia, "member")
+		general := a.mainChannel(t, ada, space)
+		call := a.startCall(t, ada, space, general.Id)
+		adaIn := a.joinCall(t, ada, space, general.Id, call.Id)
+		a.joinCall(t, laptop, space, general.Id, call.Id)
+		left = append(left, joined{name: room(space, general.Id, call.Id), stays: adaIn})
+	}
+	other := a.space(t, ada, "corp")
+	a.join(t, ada, other, mia, "member")
+	general := a.mainChannel(t, ada, other)
+	call := a.startCall(t, ada, other, general.Id)
+	onPhone := a.joinCall(t, phone, other, general.Id, call.Id)
+
+	// The function passes over a session that has not ended, whoever asks.
+	ctx := context.Background()
+	rows, err := a.database.Pool.Query(ctx, "select id from sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended, err := dbgen.New(a.database.Pool).EndCallJoins(ctx, live); err != nil || len(ended) != 0 {
+		t.Errorf("joins ended for sessions that go on: %v, %v", ended, err)
+	}
+	if n := a.count(t, "select count(*) from call_joins"); n != 5 {
+		t.Errorf("%d joins noted, want 5", n)
+	}
+
+	if got := a.call(t, laptop, http.MethodDelete, "/api/v1/session", nil); got.status != http.StatusNoContent {
+		t.Fatalf("sign out: status %d, body %q", got.status, got.body)
+	}
+	for _, in := range left {
+		eventually(t, "mia out of "+in.name, func() bool {
+			return slices.Equal(a.livekit.In(in.name), []mediatest.Participant{in.stays})
+		})
+	}
+	a.leavesDone(t)
+	if got := a.livekit.In(room(other, general.Id, call.Id)); !slices.Equal(got, []mediatest.Participant{onPhone}) {
+		t.Errorf("in the call joined with the other session: %v", got)
+	}
+	if n := a.count(t, "select count(*) from call_joins"); n != 3 {
+		t.Errorf("%d joins noted after the end of the session, want 3", n)
+	}
+}
+
+// Somebody whose session ended joins with another one while a comparison is under way, after it has asked who is in the
+// room: they stay in the call, and the conversation goes on showing them.
+func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	laptop, phone := a.device(t, mia, "laptop"), a.device(t, mia, "phone")
+	a.joinCall(t, laptop, acme, general.Id, call.Id)
+	token := into[openapi.CallToken](t, a.callToken(t, phone, acme, general.Id, call.Id), http.StatusOK).Token
+	// The session has run out; nothing has cleaned it up yet.
+	a.sql(t, "update sessions set expires_at = now() - interval '1 second' where keycloak_session_id = 'test:laptop'")
+
+	// The call is held, so that the comparison asks the media server and then waits.
+	ctx := context.Background()
+	joining, err := a.database.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = joining.Rollback(ctx) }()
+	if err := tenant.Enter(ctx, joining, acme.Id); err != nil {
+		t.Fatal(err)
+	}
+	queries := dbgen.New(joining)
+	if _, err := queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: acme.Id, ID: call.Id}); err != nil {
+		t.Fatal(err)
+	}
+	a.checkCallsNow(t)
+	eventually(t, "the comparison waiting for the call", func() bool {
+		return a.count(t, "select count(*) from pg_locks where not granted") > 0
+	})
+	_, onPhone := a.livekit.JoinWith(t, token)
+	if err := queries.JoinCall(ctx, dbgen.JoinCallParams{
+		SpaceID: acme.Id, CallID: call.Id, MemberID: miaMember, Session: onPhone.Session, At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := joining.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.callsChecked(t)
+	if got := a.livekit.In(name); !slices.Equal(got, []mediatest.Participant{onPhone}) {
+		t.Errorf("in the room: %v", got)
+	}
+	if got := presentIDs(a.conversation(t, ada, acme, general.Id).Call); !slices.Equal(got, []uuid.UUID{miaMember}) {
+		t.Errorf("present after the comparison: %v", got)
+	}
+}
+
 // Worker compares a running call with its room every minute: it notes who joined or left without a report, takes out
 // who may not be there, and ends a call whose room is gone or that nobody joined.
 func TestWorkerComparesACallWithItsRoom(t *testing.T) {
