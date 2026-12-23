@@ -33,11 +33,13 @@ publicPort: ""
 
 # Registry for all images of the chart, for a mirror or a cluster without internet access: it replaces the
 # registry of every image below (ghcr.io, docker.io), for example registry.example.com/mirror. NATS takes
-# its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
+# its own (nats.global.image.registry).
 imageRegistry: ""
 
 # Every image but postgres takes a digest as well (sha256:…): the runtime then pulls exactly that image, and the tag
-# only names it. postgres is one reference, which may end in @sha256:… itself.
+# only names it. postgres is one reference, which may end in @sha256:… itself. What stays empty comes from
+# files/image-values.yaml, which names the chart's images with their digests; the digest there counts only for its own
+# repository and tag, so whoever sets one of the two sets the digest too, or goes without.
 image:
   server:
     repository: ghcr.io/u-nik/nacho-chat/server
@@ -45,32 +47,30 @@ image:
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
-  postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
+  postgres: ""
   objectStore:
-    repository: docker.io/rustfs/rustfs
-    tag: 1.0.7
+    repository: ""
+    tag: ""
     digest: ""
-  # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
-  # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
-  # clamav.signatures=test.
+  # The tag with `_base` has no signatures and suffices for clamav.signatures=test.
   clamav:
-    repository: docker.io/clamav/clamav-debian
-    tag: 1.5.5
+    repository: ""
+    tag: ""
     digest: ""
   # Syncs files and backups between S3 storages (backup).
   rclone:
-    repository: docker.io/rclone/rclone
-    tag: 1.71.2
+    repository: ""
+    tag: ""
     digest: ""
   # Only the kubectl program from it, for the rehearsed restore (backup.restoreCheck).
   kubectl:
-    repository: docker.io/alpine/kubectl
-    tag: 1.36.4
+    repository: ""
+    tag: ""
     digest: ""
   # The media server of calls (calls.enabled).
   livekit:
-    repository: docker.io/livekit/livekit-server
-    tag: v1.13.11
+    repository: ""
+    tag: ""
     digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore

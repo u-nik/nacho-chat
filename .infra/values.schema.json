@@ -257,113 +257,82 @@
           ]
         },
         "postgres": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "objectStore": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "clamav": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "rclone": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "kubectl": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "livekit": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,
