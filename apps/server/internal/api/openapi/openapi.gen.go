@@ -4646,6 +4646,11 @@ type Member struct {
 	// Empty for a deleted account.
 	Name string `json:"name"`
 
+	// OpenInvitations How many open invitations, by email and as links, the member created or renewed last:
+	// `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+	// `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
+	OpenInvitations *int `json:"openInvitations,omitempty"`
+
 	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
 	// deactivating the member leaves them without an active member, and owners can then delete them
 	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
@@ -7521,6 +7526,14 @@ type ListMembersParams struct {
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
 
+// DeleteMemberParams defines parameters for DeleteMember.
+type DeleteMemberParams struct {
+	// RevokeInvitations `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+	// `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+	// earlier release ignores it: the member goes, the invitations stay.
+	RevokeInvitations *bool `form:"revokeInvitations,omitempty" json:"revokeInvitations,omitempty"`
+}
+
 // GetMemberAvatarParams defines parameters for GetMemberAvatar.
 type GetMemberAvatarParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -8868,7 +8881,7 @@ type ServerInterface interface {
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
-	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams)
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
@@ -14802,8 +14815,24 @@ func (siw *ServerInterfaceWrapper) DeleteMember(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteMemberParams
+
+	// ------------- Optional query parameter "revokeInvitations" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "revokeInvitations", r.URL.Query(), &params.RevokeInvitations, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revokeInvitations"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revokeInvitations", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteMember(w, r, spaceId, memberId)
+		siw.Handler.DeleteMember(w, r, spaceId, memberId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -24052,6 +24081,7 @@ func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.R
 type DeleteMemberRequestObject struct {
 	SpaceId  SpaceId  `json:"spaceId"`
 	MemberId MemberId `json:"memberId"`
+	Params   DeleteMemberParams
 }
 
 type DeleteMemberResponseObject interface {
@@ -31230,11 +31260,12 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 }
 
 // DeleteMember operation middleware
-func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId) {
+func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams) {
 	var request DeleteMemberRequestObject
 
 	request.SpaceId = spaceId
 	request.MemberId = memberId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeleteMember(ctx, request.(DeleteMemberRequestObject))

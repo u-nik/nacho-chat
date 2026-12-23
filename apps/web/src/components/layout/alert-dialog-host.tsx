@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useId, useRef } from "react";
 import { toast } from "sonner";
 import { useStore } from "zustand";
 import {
@@ -11,7 +11,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { alertStore, cancelAlerts, settleAlert } from "@/lib/alertdialog";
+import { Checkbox } from "@/components/ui/checkbox";
+import { alertStore, cancelAlerts, checkAlertChoice, settleAlert } from "@/lib/alertdialog";
 import { useMessages } from "@/messages";
 import { Area } from "./area";
 
@@ -41,6 +42,8 @@ function AlertDialogFailure({ onRecovered }: { onRecovered: () => void }) {
 function AlertDialogs() {
   const messages = useMessages();
   const request = useStore(alertStore, (state) => state.requests[0]);
+  const choiceId = useId();
+  const choice = useRef<HTMLButtonElement>(null);
   return (
     <AlertDialog
       open={request !== undefined}
@@ -52,11 +55,38 @@ function AlertDialogs() {
       }}
     >
       {request !== undefined && (
-        <AlertDialogContent data-testid="alert-dialog">
+        <AlertDialogContent
+          // On "Cancel", where the focus starts otherwise, a screen reader would already be past the choice: nobody would
+          // hear of it, nor whether it is checked.
+          onOpenAutoFocus={(event) => {
+            if (choice.current !== null) {
+              event.preventDefault();
+              choice.current.focus({ preventScroll: true });
+            }
+          }}
+          data-testid="alert-dialog"
+        >
           <AlertDialogHeader>
             <AlertDialogTitle>{request.title}</AlertDialogTitle>
             <AlertDialogDescription>{request.description}</AlertDialogDescription>
           </AlertDialogHeader>
+          {request.choice !== undefined && (
+            <div className="flex items-center gap-3">
+              <Checkbox
+                ref={choice}
+                id={choiceId}
+                checked={request.choice.checked}
+                onCheckedChange={(checked) => checkAlertChoice(request.id, checked === true)}
+                data-testid="alert-choice"
+              />
+              <label
+                htmlFor={choiceId}
+                className="flex min-h-10 min-w-0 flex-1 items-center text-label pointer-coarse:min-h-touch"
+              >
+                {request.choice.label}
+              </label>
+            </div>
+          )}
           <AlertDialogFooter>
             <AlertDialogCancel data-testid="alert-cancel">{request.cancel ?? messages.common.cancel}</AlertDialogCancel>
             <AlertDialogAction
