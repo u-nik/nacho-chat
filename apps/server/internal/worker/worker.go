@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
@@ -37,14 +38,17 @@ const (
 )
 
 // SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out and the links
-// in emails that have. Nothing accepts them any more; the job only keeps the tables small.
+// in emails that have. Nothing accepts them any more; the job keeps the tables small. Whoever joined a call with such a
+// session is out of it with this at the latest (docs/specification.md 3.29).
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
 
 type sessionCleanupWorker struct {
 	river.WorkerDefaults[SessionCleanupArgs]
+	pool    *pgxpool.Pool
 	queries *dbgen.Queries
+	jobs    chat.Inserter
 }
 
 func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Duration {
@@ -52,12 +56,19 @@ func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Dura
 }
 
 func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCleanupArgs]) error {
-	removed, err := w.queries.DeleteExpiredSessions(ctx)
+	var removed []uuid.UUID
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		var err error
+		if removed, err = w.queries.WithTx(tx).DeleteExpiredSessions(ctx); err != nil {
+			return err
+		}
+		return chat.LeaveCallsOfSessions(ctx, tx, w.jobs, removed)
+	})
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
 	}
-	if removed > 0 {
-		slog.InfoContext(ctx, "expired sessions removed", "count", removed)
+	if len(removed) > 0 {
+		slog.InfoContext(ctx, "expired sessions removed", "count", len(removed))
 	}
 	// The codes of an app's sign-in that nobody exchanged (docs/specification.md 5.3).
 	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
@@ -234,7 +245,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		deps.Metrics.MustRegister(workflowService, calls)
 	}
 	workers := river.NewWorkers()
-	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
+	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{pool: pool, queries: dbgen.New(pool), jobs: jobs}); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.Box).WithProviders(deps.Providers)); err != nil {

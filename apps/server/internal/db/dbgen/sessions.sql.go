@@ -153,17 +153,30 @@ func (q *Queries) DeleteExpiredEmailLinks(ctx context.Context) (int64, error) {
 	return result.RowsAffected(), nil
 }
 
-const deleteExpiredSessions = `-- name: DeleteExpiredSessions :execrows
+const deleteExpiredSessions = `-- name: DeleteExpiredSessions :many
 delete from sessions
 where expires_at <= now()
+returning id
 `
 
-func (q *Queries) DeleteExpiredSessions(ctx context.Context) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteExpiredSessions)
+func (q *Queries) DeleteExpiredSessions(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, deleteExpiredSessions)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	return result.RowsAffected(), nil
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const deleteSession = `-- name: DeleteSession :one

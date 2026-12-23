@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
@@ -128,6 +129,9 @@ func (m *Manager) EndByIdentityProvider(ctx context.Context, provider string, to
 			ended, err = queries.DeleteSessionsOfIdentity(ctx, dbgen.DeleteSessionsOfIdentityParams(params))
 		}
 	}
+	if err == nil {
+		err = chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ended)
+	}
 	if err != nil {
 		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
 	}
@@ -159,6 +163,9 @@ func (m *Manager) endThroughTx(ctx context.Context, tx pgx.Tx, accountID uuid.UU
 		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: row.RefreshToken, Provider: row.IdentityProvider}, nil); err != nil {
 			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
+	}
+	if err := chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ids); err != nil {
+		return nil, err
 	}
 	return ids, nil
 }

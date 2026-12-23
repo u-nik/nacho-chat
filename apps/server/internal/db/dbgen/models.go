@@ -118,6 +118,14 @@ type Call struct {
 	EndedAt        *time.Time
 }
 
+type CallJoin struct {
+	SpaceID   uuid.UUID
+	CallID    uuid.UUID
+	SessionID uuid.UUID
+	ID        uuid.UUID
+	MemberID  uuid.UUID
+}
+
 type CallParticipant struct {
 	SpaceID   uuid.UUID
 	CallID    uuid.UUID

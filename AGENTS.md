@@ -189,7 +189,10 @@ findings:
   writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
   message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
   locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more.
+  its entry any more. Joining a call holds the call (`for share`) and then the session it is joined with (`for key
+  share`) before it notes the two (`call_joins`). Whatever ends a session deletes it first and then calls
+  `chat.LeaveCallsOfSessions` in the same transaction, so that the person leaves the calls joined with it
+  (specification 3.29); a new way to end a session does the same.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
@@ -204,7 +207,8 @@ findings:
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
   (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
   queues the job that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14).
+  (`chat.SharedMemberShownArgs`, specification 5.14). So does `internal/auth`: the end of a session takes the person out
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
