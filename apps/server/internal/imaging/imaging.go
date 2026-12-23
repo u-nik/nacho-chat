@@ -137,15 +137,18 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int
 			perPixel, channels = 4, 4
 		case color.RGBAModel, color.NRGBAModel:
 			perPixel, channels = 4, 4
-			if mediaType == TypeJPEG {
-				// Stored as red, green and blue: decoded as three planes first, then converted.
-				perPixel, channels = 7, 3
-			}
 		case color.CMYKModel:
 			// Decoded as YCbCr and black first, then converted.
 			perPixel, channels = 8, 4
 		case color.RGBA64Model, color.NRGBA64Model:
 			perPixel, channels = 8, 4
+		}
+	}
+	if mediaType == TypeJPEG && (model == color.YCbCrModel || model == color.RGBAModel) {
+		// Three components, decoded as planes; what is stored as red, green and blue is converted afterwards.
+		perPixel, channels = 3, 3
+		if storedAsRGB(data) {
+			perPixel = 7
 		}
 	}
 	if mediaType == TypePNG && channels == 1 && namesTransparent(data) {
@@ -217,6 +220,31 @@ func webpBytesPerPixel(data []byte) (int, error) {
 // has a fixed layout; its last byte says so.
 func interlaced(data []byte) bool {
 	return len(data) > 28 && data[28] != 0
+}
+
+// storedAsRGB reports whether the decoder takes a JPEG of three components for one stored as red, green and blue. It
+// decides at the end of the image, by the names of the components and the last blocks of JFIF and Adobe it has met;
+// the colour model of the header is decided before the first scan and may differ.
+func storedAsRGB(data []byte) bool {
+	jfif, adobe, named := false, false, false
+	jpegSegments(data, func(marker byte, segment []byte) bool {
+		switch marker {
+		case markerAPP0:
+			if len(segment) >= 5 {
+				jfif = bytes.HasPrefix(segment, []byte("JFIF\x00"))
+			}
+		case markerAPP14:
+			// Its last byte names the transformation of the colours, 0 for none.
+			if len(segment) >= 12 && bytes.HasPrefix(segment, []byte("Adobe")) {
+				adobe = segment[11] == 0
+			}
+		case markerSOF0, markerSOF1, markerSOF2:
+			// Precision, height, width and number of the components, then three bytes for each, the name first.
+			named = len(segment) >= 15 && segment[6] == 'R' && segment[9] == 'G' && segment[12] == 'B'
+		}
+		return false
+	})
+	return !jfif && (adobe || named)
 }
 
 // namesTransparent reports whether a PNG names a colour that stands for transparent pixels (tRNS). The decoder
@@ -537,10 +565,13 @@ func turned(img *image.NRGBA, turn int) *image.NRGBA {
 }
 
 const (
-	markerSOI  = 0xd8
-	markerEOI  = 0xd9
-	markerAPP1 = 0xe1
-	markerSOS  = 0xda
+	markerSOI = 0xd8
+	markerEOI = 0xd9
+	markerSOS = 0xda
+	// The blocks of JFIF, of the camera (Exif) and of Adobe.
+	markerAPP0  = 0xe0
+	markerAPP1  = 0xe1
+	markerAPP14 = 0xee
 	// Restart markers stand between parts of the image data and carry no length.
 	markerRST0 = 0xd0
 	markerRST7 = 0xd7

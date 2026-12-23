@@ -178,14 +178,27 @@ func namingTransparent(data []byte) []byte {
 	return append(append(bytes.Clone(data[:33]), chunk...), data[33:]...)
 }
 
-// asRGB marks a JPEG as stored in red, green and blue: with the block of Adobe that names no transformation.
-func asRGB(data []byte) []byte {
-	block := []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0}
-	return append(append(bytes.Clone(data[:2]), block...), data[2:]...)
+// Blocks of a JPEG that say how its colours are stored: Adobe's without a transformation names red, green and blue,
+// the one of JFIF names luma and chroma whatever Adobe's says, and another in its place takes that back.
+var (
+	adobeRGB = []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0}
+	jfif     = []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'I', 'F', 0}
+	jfxx     = []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'X', 'X', 0}
+)
+
+// withBlocks puts blocks in front of the first segment of a JPEG with the given marker.
+func withBlocks(t *testing.T, data []byte, marker byte, blocks ...[]byte) []byte {
+	t.Helper()
+	at := bytes.Index(data, []byte{0xff, marker})
+	if at < 0 {
+		t.Fatalf("the JPEG has no marker %x", marker)
+	}
+	return append(append(bytes.Clone(data[:at]), bytes.Join(blocks, nil)...), data[at:]...)
 }
 
 // What the header calls grey is decoded with four channels where the PNG names a transparent colour, and a JPEG
-// of red, green and blue is held twice, as it is stored and converted: the bound counts what decoding takes.
+// of red, green and blue is held twice, as it is stored and converted: the bound counts what decoding takes. Which of
+// the two a JPEG is, the decoder decides at its end, after the header has named a colour model.
 func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T) {
 	const side = 512
 	grey, deep := image.NewGray(image.Rect(0, 0, side, side)), image.NewGray16(image.Rect(0, 0, side, side))
@@ -194,6 +207,14 @@ func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T)
 	}
 	for i := range deep.Pix {
 		deep.Pix[i] = byte(i * i >> 7)
+	}
+	const quantization, frame, scan, end = 0xdb, markerSOF0, markerSOS, markerEOI
+	colours := encodeJPEG(t, filled(side, side, color.NRGBA{R: 200, A: 255}))
+	named := bytes.Clone(colours)
+	for i, name := range []byte("RGB") {
+		// The components of the frame, three bytes each, and of the scan, two each.
+		named[bytes.Index(colours, []byte{0xff, frame})+10+3*i] = name
+		named[bytes.Index(colours, []byte{0xff, scan})+5+2*i] = name
 	}
 	for _, c := range []struct {
 		name      string
@@ -205,8 +226,13 @@ func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T)
 		{"a grey PNG that names a transparent colour", TypePNG, namingTransparent(encodePNG(t, grey)), 4},
 		{"a grey PNG of 16 bits", TypePNG, encodePNG(t, deep), 2},
 		{"a grey PNG of 16 bits that names a transparent colour", TypePNG, namingTransparent(encodePNG(t, deep)), 8},
-		{"a JPEG", TypeJPEG, encodeJPEG(t, filled(side, side, color.NRGBA{R: 200, A: 255})), 3},
-		{"a JPEG of red, green and blue", TypeJPEG, asRGB(encodeJPEG(t, filled(side, side, color.NRGBA{R: 200, A: 255}))), 7},
+		{"a JPEG", TypeJPEG, colours, 3},
+		{"a JPEG with components named R, G and B", TypeJPEG, named, 7},
+		{"the same with a block of JFIF", TypeJPEG, withBlocks(t, named, quantization, jfif), 3},
+		{"a JPEG that says it is red, green and blue", TypeJPEG, withBlocks(t, colours, quantization, adobeRGB), 7},
+		{"a JPEG that says so only at its end", TypeJPEG, withBlocks(t, colours, end, adobeRGB), 7},
+		{"a JPEG that says so once the header has been read", TypeJPEG, withBlocks(t, withBlocks(t, colours, quantization, jfif), scan, jfxx, adobeRGB), 7},
+		{"a JPEG that takes it back at its end", TypeJPEG, withBlocks(t, withBlocks(t, colours, quantization, adobeRGB), end, jfif), 3},
 	} {
 		config, err := decodeConfig(c.mediaType, c.data)
 		if err != nil {
