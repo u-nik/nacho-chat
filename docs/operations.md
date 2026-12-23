@@ -1591,12 +1591,14 @@ release before no longer needs. Hence:
 |---|---|
 | The release directly before | Yes. The old build runs with the newer schema and reads what the newer one wrote, and nothing written gets lost. What the new release added is out of sight until it returns, and what depends on it stands still: a job of a kind that the old build does not know is tried again later, but a workflow with a step it does not know starts no run (Upgrades names it for each release) |
 | One further back | Only if none of the releases after the one that follows the target has a contract step. Otherwise the target looks for something that is gone. The same applies as when skipping releases in an upgrade (specification 7.6) |
-| One before a new major version of PostgreSQL, or before a volume was made larger in the values | Not with `helm rollback`. Go back with the values instead: the chart of the target, with the current `image.postgres`, `backup.serverName`, `postgres.storage.size`, `objectStore.storage.size` and `backup.store.storage.size` |
+| One before a new major version of PostgreSQL, before the database was restored from the backup, or before a volume was made larger in the values | Not with `helm rollback`. Go back with the values instead: the chart of the target, with the current `image.postgres`, `backup.serverName`, `postgres.storage.size`, `objectStore.storage.size` and `backup.store.storage.size` |
 
-In the last case, `helm rollback` fails (`can't downgrade from major 18 to 17`, `can't shrink existing storage`, or
-`updates to statefulset spec … are forbidden`), but only for that one resource. Everything else has gone back already,
-`api`, `realtime` and `worker` included, and the revision counts as `failed`. The second row then holds for them, so
-decide right away: forward again, or on with the values. An upgrade that fails in this way leaves the same half.
+After a restore, `helm rollback` would go through and set `backup.serverName` back: the new cluster would then write
+its backup into the folder of the old one, unnoticed. In the other two cases, it fails (`can't downgrade from major 18
+to 17`, `can't shrink existing storage`, or `updates to statefulset spec … are forbidden`), but only for that one
+resource. Everything else has gone back already, `api`, `realtime` and `worker` included, and the revision counts as
+`failed`. The second row then holds for them, so decide right away: forward again, or on with the values. An upgrade
+that fails in this way leaves the same half.
 
 A rollback that went too far looks successful: Helm reports success, and the pods are ready, because they only ask
 whether the database answers. No Space loads, and the log of `api` says `column … does not exist` (`42703`) or `relation
@@ -1645,6 +1647,7 @@ kubectl get storageclass   # ALLOWVOLUMEEXPANSION of the one that the volume use
 ```
 
 ```sql
+-- Only while PostgreSQL runs; once it has stopped, `kubectl get cluster` alone says that the volume is full.
 -- WAL: with CloudNativePG's settings, half a GiB to one and a half is normal. More than that is waiting for something:
 select pg_size_pretty(sum(size)) from pg_ls_waldir();
 select last_archived_time, last_failed_time from pg_stat_archiver;   -- for the backup storage
@@ -1657,8 +1660,9 @@ order by pg_total_relation_size(oid) desc limit 10;
 
 **Decision.** Expand first and look for the reason afterwards: it takes a minute or two, nothing restarts that still
 runs, and nothing gets lost. Deleting is no way out of a full object storage: at 100%, it answers a deletion with `503`
-as well. Only if WAL fills the volume of the database because the backup storage is full or gone, the backup storage
-comes first: PostgreSQL removes the WAL by itself once it is archived.
+as well. If WAL fills the volume of the database because the backup storage is full or gone, expand or repair the
+backup storage first: PostgreSQL removes the WAL by itself once it is archived. That takes a running PostgreSQL; if it
+has stopped, expand its volume as well.
 
 - *Database, still running.* Raise `postgres.storage.size` in the values and roll out. CloudNativePG expands the volume
   of every instance.
@@ -1678,12 +1682,16 @@ comes first: PostgreSQL removes the WAL by itself once it is archived.
   kubectl delete statefulset nacho-object-store --cascade=orphan
   ```
 
-If the StorageClass cannot expand, the way for the database is a new cluster with a larger volume from the backup (The
-database is wrong or lost, without a point in time), and for the files a new, larger storage that is filled from the
-backup (The file storage is lost). Both lose what the backup does not have. For the database, that is everything since
-`last_archived_time`: if archiving had stopped because the backup storage was full, that can be days, and it exists
-only in the volume that goes with the old cluster. Bring archiving back first, or copy the volume, before you delete
-anything.
+If the StorageClass cannot expand, a new, larger volume takes over:
+
+- *Database:* a new cluster with a larger volume from the backup (The database is wrong or lost, without a point in
+  time). It lacks what the backup does not have, everything since `last_archived_time`: if archiving had stopped because
+  the backup storage was full, that can be days, and it exists only in the volume that goes with the old cluster. Bring
+  archiving back first, or copy the volume, before you delete anything.
+- *File storage:* a new storage, filled from the backup (The file storage is lost).
+- *Backup storage:* a new storage, filled from the copy outside the cluster (The backup storage was emptied, step 2), or
+  one outside the chart (`backup.store.enabled: false`). Without such a copy, the earlier backups end with the old
+  volume. Make a full backup right away; until then, no restore is possible.
 
 **What may be deleted, and what never.**
 
@@ -1717,16 +1725,16 @@ passed.
 
 **First commands.**
 
-1. Stop the application, with autoscaling as under "The database is wrong or lost" (step 1). It saves time as well:
-   PostgreSQL otherwise waits up to three minutes for the connections to end.
+1. Stop the application. It saves time as well: PostgreSQL otherwise waits up to three minutes for the connections to
+   end.
 
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    ```
 2. Make a full backup under a new name and wait for it (First installation, step 5). It is the last one of the old
    version, and the only way back once the new one has run: go on only if `kubectl get backups` shows it as `completed`.
-3. Change the image and the folder of the backup together, and roll out. The new version starts its WAL from the
-   beginning and must not write between the old one's:
+3. Change the image and the folder of the backup together, and roll out. The new version is a new cluster to the backup,
+   and its WAL must not get between the old one's:
 
    ```yaml
    image:
@@ -1736,11 +1744,13 @@ passed.
    ```
 4. Watch it. The rollout also brings back the pods of the application. Until the database is there, their init container
    fails and is tried again, at first after seconds and later after up to five minutes (`Init:Error`,
-   `Init:CrashLoopBackOff`); delete the pods if that takes too long afterwards.
+   `Init:CrashLoopBackOff`); delete the pods if that takes too long afterwards. A role with autoscaling stays at zero:
+   scale it to one pod once the database is there, and the autoscaler goes on from there.
 
    ```sh
-   kubectl get cluster nacho-postgres -w               # Upgrading Postgres major version … Cluster in healthy state
-   kubectl logs -l cnpg.io/jobRole=major-upgrade -f    # what pg_upgrade says; the job goes once it is done
+   kubectl get cluster nacho-postgres -w   # Upgrading Postgres major version … Cluster in healthy state
+   # What pg_upgrade says; the job goes once it is done:
+   kubectl logs -l cnpg.io/jobRole=major-upgrade --tail=-1 -f
    kubectl get deployment nacho-api nacho-realtime nacho-worker
    ```
 
@@ -1796,8 +1806,7 @@ the backup then no longer takes effect, because it applies only at creation.
    ```sh
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    ```
-   With autoscaling, first set `autoscaling.<role>.enabled: false` and `replicas: 0` in the values of the environment
-   and roll out; otherwise the autoscaler starts the pods again.
+   This does with autoscaling as well: an autoscaler leaves a Deployment alone that has been scaled to zero.
 
    If the database still runs and the point in time is less than ten minutes ago, let the WAL up to it reach the backup
    first: `select pg_switch_wal();`, and wait until `last_archived_time` in `pg_stat_archiver` is later than that (SQL as
@@ -1823,8 +1832,11 @@ the backup then no longer takes effect, because it applies only at creation.
    `nacho-postgres-1-full-recovery-…` ends with `no target backup found`. Without `targetTime`, the recovery goes up to
    the end of the WAL, so remove one that an earlier restore left in the values.
 4. Roll out and wait until the cluster is ready (`kubectl get cluster nacho-postgres`). The rollout brings back the
-   application with the number of pods from the values, all at once; with autoscaling, revert the values from
-   step 1 and roll out once more. Whatever happened after the point in time no longer applies: messages,
+   application with the number of pods from the values, all at once. A role with autoscaling stays at zero, because its
+   number is not in the values: scale it to one pod (`kubectl scale deployment <name> --replicas=1`), and the autoscaler
+   goes on from there.
+
+   Whatever happened after the point in time no longer applies: messages,
    registrations, sign-ins, including deleted Spaces. Deleted accounts stay deleted: a marker in the file storage
    records every deletion, and on start `worker` restarts every deletion that the database has forgotten
    (specification 7.4). In the seconds until then, such an account can still sign in; the restarted deletion
