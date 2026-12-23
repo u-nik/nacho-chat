@@ -191,6 +191,7 @@ tasks:
       - task: desktop:version
       - task: agents:check
       - task: workflows:check
+      - task: workflows:test
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -322,6 +323,11 @@ tasks:
     cmds:
       - node --test dev/scripts/workflow-pins.test.mjs
       - node dev/scripts/workflow-pins.mjs .github
+
+  workflows:test:
+    desc: Test the script with which the workflows look up the runs of CI (part of check)
+    cmds:
+      - node --test .github/scripts/ci-run.test.mjs
 
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
