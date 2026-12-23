@@ -246,7 +246,7 @@ func (q *Queries) GetAppConnection(ctx context.Context, arg GetAppConnectionPara
 }
 
 const getConnectedMembership = `-- name: GetConnectedMembership :one
-select m.id, m.role, m.away, m.colors
+select m.id, m.role, m.away, m.colors, c.application
 from memberships m
 join app_connection_spaces r on r.space_id = m.space_id and r.account_id = m.account_id
 join app_connections c on c.account_id = r.account_id and c.id = r.connection_id
@@ -264,14 +264,15 @@ type GetConnectedMembershipParams struct {
 }
 
 type GetConnectedMembershipRow struct {
-	ID     uuid.UUID
-	Role   string
-	Away   bool
-	Colors *string
+	ID          uuid.UUID
+	Role        string
+	Away        bool
+	Colors      *string
+	Application string
 }
 
 // The person as a member of a Space their connection reaches: what GetActiveMembership says, for a connection that was
-// allowed there and has not ended (specification 3.30).
+// allowed there and has not ended (specification 3.30), with the name of the application.
 func (q *Queries) GetConnectedMembership(ctx context.Context, arg GetConnectedMembershipParams) (GetConnectedMembershipRow, error) {
 	row := q.db.QueryRow(ctx, getConnectedMembership, arg.SpaceID, arg.AccountID, arg.ConnectionID)
 	var i GetConnectedMembershipRow
@@ -280,6 +281,7 @@ func (q *Queries) GetConnectedMembership(ctx context.Context, arg GetConnectedMe
 		&i.Role,
 		&i.Away,
 		&i.Colors,
+		&i.Application,
 	)
 	return i, err
 }

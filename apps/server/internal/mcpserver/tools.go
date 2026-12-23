@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -31,6 +32,15 @@ type Operations interface {
 	GetThread(ctx context.Context, request openapi.GetThreadRequestObject) (openapi.Thread, error)
 	ListReplies(ctx context.Context, request openapi.ListRepliesRequestObject) (openapi.MessageList, error)
 	SearchMessages(ctx context.Context, request openapi.SearchMessagesRequestObject) (openapi.SearchResultList, error)
+
+	// The first three report whether what they return is new: the same clientId a second time returns what there is.
+	CreateMessage(ctx context.Context, request openapi.CreateMessageRequestObject) (openapi.Message, bool, error)
+	CreateReply(ctx context.Context, request openapi.CreateReplyRequestObject) (openapi.Message, bool, error)
+	CreateScheduledMessage(ctx context.Context, request openapi.CreateScheduledMessageRequestObject) (openapi.ScheduledMessage, bool, error)
+	UpdateMessage(ctx context.Context, request openapi.UpdateMessageRequestObject) (openapi.Message, error)
+	PutReaction(ctx context.Context, request openapi.PutReactionRequestObject) (openapi.Message, error)
+	DeleteReaction(ctx context.Context, request openapi.DeleteReactionRequestObject) error
+	OpenDirectConversation(ctx context.Context, request openapi.OpenDirectConversationRequestObject) (openapi.Conversation, error)
 }
 
 // tool is one thing an application can do. operations are the operations of the API it calls, scopes what they need
@@ -39,6 +49,9 @@ type tool struct {
 	name, title, description string
 	operations               []string
 	scopes                   []openapi.Scope
+	// writes says that the tool changes what others see; without it, it reads. replaces says that it takes away what was
+	// there before.
+	writes, replaces bool
 	// add gives the tool to the server of one request.
 	add func(server *mcp.Server, who *caller)
 }
@@ -53,6 +66,12 @@ var tools = []tool{
 	define(readMessagesTool, readMessages),
 	define(readThreadTool, readThread),
 	define(searchMessagesTool, searchMessages),
+	define(sendMessageTool, sendMessage),
+	define(editMessageTool, editMessage),
+	define(scheduleMessageTool, scheduleMessage),
+	define(addReactionTool, addReaction),
+	define(removeReactionTool, removeReaction),
+	define(openDirectMessageTool, openDirectMessage),
 }
 
 // Needs is what a tool calls and what it needs for it.
@@ -81,8 +100,11 @@ func define[In, Out any](t tool, run func(ctx context.Context, who *caller, in I
 		})
 		return &mcp.Tool{
 			Name: t.name, Title: t.title, Description: t.description, InputSchema: schemaOf[In](), OutputSchema: output,
-			// Every tool here reads what Nacho has and reaches nobody.
-			Annotations: &mcp.ToolAnnotations{Title: t.title, ReadOnlyHint: true, OpenWorldHint: new(bool)},
+			// An application goes by these when it asks the person before a call. Whoever writes reaches others; a second
+			// call that is the same changes nothing more.
+			Annotations: &mcp.ToolAnnotations{
+				Title: t.title, ReadOnlyHint: !t.writes, DestructiveHint: new(t.replaces), IdempotentHint: true, OpenWorldHint: new(t.writes),
+			},
 		}
 	})
 	t.add = func(server *mcp.Server, who *caller) {
@@ -148,6 +170,11 @@ type failure struct {
 	RetryAfterSeconds int `json:"retryAfterSeconds,omitempty"`
 }
 
+// argumentNames are the fields of the API that the tools call something else: an error names the argument.
+var argumentNames = map[string]string{
+	"body": "text", "memberIds": "members", "before": "olderThan", "after": "newerThan",
+}
+
 // refuse is the result of a call that failed. What went wrong inside stays in the log.
 func (c *caller) refuse(tool string, err error) *mcp.CallToolResult {
 	var refusal *apierror.Error
@@ -156,8 +183,14 @@ func (c *caller) refuse(tool string, err error) *mcp.CallToolResult {
 		refusal = &apierror.Error{Code: apierror.CodeInternal, Message: "internal error"}
 	}
 	c.result = string(refusal.Code)
+	fields := slices.Clone(refusal.Fields)
+	for i, field := range fields {
+		if name, ok := argumentNames[field.Field]; ok {
+			fields[i].Field = name
+		}
+	}
 	return failed(failure{
-		Code: refusal.Code, Message: refusal.Message, Fields: refusal.Fields,
+		Code: refusal.Code, Message: refusal.Message, Fields: fields,
 		RetryAfterSeconds: int(math.Ceil(refusal.RetryAfter.Seconds())),
 	})
 }

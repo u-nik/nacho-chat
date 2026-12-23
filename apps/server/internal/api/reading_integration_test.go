@@ -127,6 +127,7 @@ type (
 		Replies int    `json:"replies"`
 		ReplyTo string `json:"replyTo"`
 		Deleted bool   `json:"deleted"`
+		Via     string `json:"via"`
 	}
 	readConversation struct {
 		ID, URL, Kind, Name string
@@ -445,7 +446,8 @@ func TestAnApplicationReachesNothingElse(t *testing.T) {
 		"a direct message of others":   hide(ada, acme, a.direct(t, ada, acme, inAcme.Id)),
 		"a public channel not entered": hide(ada, acme, a.channel(t, ada, acme, "open", nil)),
 	}
-	assistant := a.application(t, a.connected(t, bob, false, acme).AccessToken, "")
+	eveInOther := other.Membership.MemberId.String()
+	assistant := a.application(t, a.connected(t, bob, true, acme).AccessToken, "")
 	before := a.fingerprint(t)
 	covered := map[string]bool{}
 	for what, at := range places {
@@ -485,6 +487,36 @@ func TestAnApplicationReachesNothingElse(t *testing.T) {
 				if elsewhere {
 					asked = append(asked, object{"query": "hush", "space": at.space.Slug})
 				}
+			case "send_message", "schedule_message":
+				asked = []object{
+					{"space": at.space.Slug, "conversation": at.channel.Id.String()}, {"replyTo": at.message.Permalink},
+					{"conversation": at.channel.Id.String()}, {"conversation": at.channel.Id.String(), "replyTo": at.message.Id.String()},
+				}
+				for _, arguments := range asked {
+					arguments["text"], arguments["clientId"] = "hello", uuid.NewString()
+					if tool == "schedule_message" {
+						arguments["sendAt"] = time.Now().Add(time.Hour).Format(time.RFC3339)
+					}
+				}
+			case "edit_message", "add_reaction", "remove_reaction":
+				asked = []object{
+					{"message": at.message.Permalink}, {"conversation": at.channel.Id.String(), "message": at.message.Id.String()},
+				}
+				for _, arguments := range asked {
+					if tool == "edit_message" {
+						arguments["text"] = "changed"
+					} else {
+						arguments["emoji"] = "👍"
+					}
+				}
+			case "open_direct_message":
+				// It names members, not a place: those of another Space are nobody here, and their Space is not there.
+				if elsewhere {
+					asked = []object{{"space": at.space.Slug, "members": []string{eveInOther}}}
+				}
+				if answer, code := assistant.use(t, tool, object{"members": []string{eveInOther}}); code != "invalid_request" {
+					t.Errorf("%s with a member of another Space: %s", tool, answer)
+				}
 			default:
 				t.Fatalf("%s: this test does not know what the tool reaches", tool)
 			}
@@ -503,7 +535,7 @@ func TestAnApplicationReachesNothingElse(t *testing.T) {
 				case public && arguments["conversation"] != nil:
 					want = "forbidden"
 				}
-				if named := arguments["space"] != nil || arguments["conversation"] != nil || arguments["message"] != nil; named && code != want {
+				if named := arguments["space"] != nil || arguments["conversation"] != nil || arguments["message"] != nil || arguments["replyTo"] != nil; named && code != want {
 					t.Errorf("%s on %s %v: %s, want %s", tool, what, arguments, answer, want)
 				} else if !named && code != "" {
 					t.Errorf("%s %v: %s", tool, arguments, answer)
@@ -515,7 +547,7 @@ func TestAnApplicationReachesNothingElse(t *testing.T) {
 		t.Errorf("covered %v", covered)
 	}
 	if after := a.fingerprint(t); after != before {
-		t.Error("reading changed something in the database")
+		t.Error("something changed in the database")
 	}
 }
 
@@ -527,10 +559,17 @@ func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
 	a.openToApps(t, acme, true)
 	member := a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
-	a.say(t, ada, acme, general.Id, "hush")
-	assistant := a.application(t, a.connected(t, bob, false, acme).AccessToken, "")
+	mine := a.say(t, bob, acme, general.Id, "mine")
+	hush := a.say(t, ada, acme, general.Id, "hush")
+	assistant := a.application(t, a.connected(t, bob, true, acme).AccessToken, "")
 	every := map[string]object{
-		"list_conversations": {"space": "acme"}, "list_unread": {"space": "acme"}, "find_members": {"space": "acme"},
+		"send_message":        {"conversation": general.Id.String(), "space": "acme", "text": "hello", "clientId": uuid.NewString()},
+		"schedule_message":    {"replyTo": hush.Permalink, "text": "hello", "clientId": uuid.NewString(), "sendAt": time.Now().Add(time.Hour).Format(time.RFC3339)},
+		"edit_message":        {"message": mine.Permalink, "text": "mine, better"},
+		"add_reaction":        {"message": hush.Permalink, "emoji": "👍"},
+		"remove_reaction":     {"message": hush.Permalink, "emoji": "👍"},
+		"open_direct_message": {"space": "acme", "members": []string{acme.Membership.MemberId.String()}},
+		"list_conversations":  {"space": "acme"}, "list_unread": {"space": "acme"}, "find_members": {"space": "acme"},
 		"read_messages": {"conversation": general.Id.String(), "space": "acme"}, "search_messages": {"query": "hush", "space": "acme"},
 		"read_thread": {"message": a.history(t, ada, acme, general.Id, "")[0].Permalink},
 	}

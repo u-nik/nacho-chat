@@ -190,7 +190,7 @@ export const de = {
     noneOpen: "Keiner deiner Spaces ist für Anwendungen offen.",
     write: "Darf auch schreiben",
     writeHint:
-      "Nachrichten senden und bearbeiten, reagieren und Direktnachrichten beginnen, in deinem Namen. Was andere schreiben, kann eine Anwendung in die Irre führen: Lass das aus, wenn sie nur lesen muss.",
+      "Nachrichten senden und bearbeiten, reagieren und Direktnachrichten beginnen, in deinem Namen. Andere sehen neben deinem Namen „via“ und den Namen der Anwendung. Was andere schreiben, kann eine Anwendung in die Irre führen: Lass das aus, wenn sie nur lesen muss.",
     reads: (name: string) =>
       `Wer ${name} anbietet, erhält, was die Anwendung liest. Sie kann alles lesen, was du in den gewählten Spaces siehst, auch private Channels und Direktnachrichten.`,
     password: "Dein Passwort",
@@ -862,6 +862,9 @@ export const de = {
   message: {
     edited: "(bearbeitet)",
     label: "Vom Webhook für diese Nachricht angegeben",
+    // Neben dem Namen, wenn eine verbundene Anwendung die Nachricht für die Person geschrieben hat: „via Claude“.
+    via: (application: string) => `via ${application}`,
+    viaHint: (application: string) => `Über die verbundene Anwendung ${application} geschrieben oder bearbeitet`,
     deleted: "Nachricht gelöscht",
     actionsFor: (author: string) => `Aktionen für die Nachricht von ${author}`,
     copyLink: "Link kopieren",

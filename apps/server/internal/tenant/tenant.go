@@ -99,6 +99,9 @@ type Scope struct {
 	Space  dbgen.Space
 	// Outbox takes the events of the change (Emit).
 	Outbox *Outbox
+	// Via is the name of the application the person acts through; nil without one. What they write then carries it
+	// (docs/specification.md 3.30).
+	Via    *string
 	access Access
 	// who is whom the transaction was opened for; Lock reads their membership again.
 	who Principal
@@ -202,6 +205,8 @@ type membershipRow struct {
 	Away bool
 	// A bot has no colors of its own.
 	Colors *string
+	// Application is the name of the one the person acts through; nil without.
+	Application *string
 }
 
 // membership reads the active membership of the principal in the space: a person's by their account, a
@@ -219,7 +224,7 @@ func (p Principal) membership(ctx context.Context, queries *dbgen.Queries, space
 		row, err := queries.GetConnectedMembership(ctx, dbgen.GetConnectedMembershipParams{
 			SpaceID: spaceID, AccountID: &p.AccountID, ConnectionID: p.Connection,
 		})
-		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
+		return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors, Application: &row.Application}, err
 	}
 	row, err := queries.GetActiveMembership(ctx, dbgen.GetActiveMembershipParams{SpaceID: spaceID, AccountID: &p.AccountID})
 	return membershipRow{ID: row.ID, Role: row.Role, Away: row.Away, Colors: row.Colors}, err
@@ -407,7 +412,9 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 			ID: membership.ID, SpaceID: spaceID, AccountID: who.AccountID, Role: authz.Role(membership.Role),
 			Away: membership.Away, Bot: who.IsBot(), Colors: membership.Colors,
 		}
-		scope := &Scope{Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, access: access, who: who}
+		scope := &Scope{
+			Tx: tx, Queries: queries, Member: member, Space: space, Outbox: outbox, Via: membership.Application, access: access, who: who,
+		}
 		if !admits(space, member, access) || !scope.open() {
 			return apierror.NotFound()
 		}

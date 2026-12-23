@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { type APIResponse, type Page, request as playwrightRequest } from "@playwright/test";
@@ -12,6 +12,7 @@ import {
   roleOption,
   signUp,
 } from "./support/app.ts";
+import { conversationLink, history, messageAt, ownMemberId, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { expectSignInPage, newPerson, signIn } from "./support/sign-in.ts";
 
@@ -93,7 +94,12 @@ class Application {
 }
 
 /** Calls a tool as an application does: without a cookie, with nothing but the token. */
-async function callTool(origin: string, token: string, name: string): Promise<{ status: number; answer: unknown }> {
+async function callTool(
+  origin: string,
+  token: string,
+  name: string,
+  given: Record<string, unknown> = {},
+): Promise<{ status: number; answer: unknown }> {
   const client = await playwrightRequest.newContext({ baseURL: origin });
   const response: APIResponse = await client.post("/mcp", {
     headers: {
@@ -101,7 +107,7 @@ async function callTool(origin: string, token: string, name: string): Promise<{ 
       Authorization: `Bearer ${token}`,
       "MCP-Protocol-Version": "2025-11-25",
     },
-    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: {} } },
+    data: { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: given } },
   });
   const status = response.status();
   const body = (await response.json()) as { result?: { structuredContent?: unknown } };
@@ -335,3 +341,80 @@ test("only an owner opens a space to applications: an admin sees the switch lock
   await expect(bensPage.getByTestId("setting-membersMayConnectApps-lock")).toHaveAttribute("data-lock", "owner");
   await expect(bensPage.getByTestId("setting-membersMayInvite")).toBeEnabled();
 });
+
+applicationTest(
+  "an application writes for a person: everybody reads via whom at once, and what they had not read stays unread",
+  async ({ page, newSession, application, baseURL }) => {
+    const origin = baseURL ?? "";
+    const { ben, space: shared, bensPage, main } = await spaceWithTwo(page, newSession);
+    await openToApplications(page);
+    await conversationLink(page, main.name).click();
+
+    // Ben allows it to write, which is off until he says so.
+    const asked = await bensPage.context().newPage();
+    await asked.goto(application.asks(origin));
+    await asked.getByTestId("connect-application-write").click();
+    await asked.getByTestId("connect-application-allow").click();
+    await expect(asked).toHaveTitle("Test assistant");
+    const token = await application.exchange(origin);
+    await asked.close();
+
+    // Ben is elsewhere in the space while Anna asks. The application reads what is unread and answers in the thread.
+    await openView(bensPage, "members");
+    await sendMessage(page, "Who brings the cake?");
+    await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "1");
+    expect((await callTool(origin, token, "list_unread")).answer).toMatchObject({
+      spaces: [{ name: shared.name, conversations: [{ id: main.id, unread: 1 }] }],
+    });
+    const read = await callTool(origin, token, "read_messages", { conversation: main.id });
+    const unread = read.answer as { messages: { url: string }[] };
+    expect(unread).toMatchObject({ messages: [{ text: "Who brings the cake?" }] });
+    const clientId = randomUUID();
+    const reply = { replyTo: unread.messages[0]?.url, text: "I do", clientId };
+    expect((await callTool(origin, token, "send_message", reply)).answer).toMatchObject({ message: { text: "I do" } });
+    // The same call once more, as after a lost answer: nothing is sent twice.
+    expect((await callTool(origin, token, "send_message", reply)).answer).toMatchObject({ alreadySent: true });
+
+    await expect(messageAt(page, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
+    await messageAt(page, 1).getByTestId("thread-summary").click();
+    const answer = page.getByTestId("thread-replies").getByTestId("message");
+    await expect(answer).toHaveCount(1);
+    await expect(answer.getByTestId("message-author")).toHaveText(ben.name);
+    await expect(answer.getByTestId("message-via")).toHaveText("via Test assistant");
+    await expect(answer.getByTestId("message-body")).toHaveText("I do");
+    await page.getByTestId("thread-close").click();
+
+    // Into the channel, with a mention: the model's text next to one by hand gets a header of its own.
+    const anna = await ownMemberId(page, shared);
+    await callTool(origin, token, "send_message", {
+      conversation: main.id,
+      text: `<@${anna}> and the coffee as well`,
+      clientId: randomUUID(),
+    });
+    await expect(messageAt(page, 2).getByTestId("message-via")).toHaveText("via Test assistant");
+    await expect(messageAt(page, 1).getByTestId("message-via")).toHaveCount(0);
+
+    // Ben has seen none of it: both count, until he opens the channel. There he reads the mark on his message as well.
+    await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "2");
+    await conversationLink(bensPage, main.name).click();
+    await expect(messageAt(bensPage, 2).getByTestId("message-via")).toHaveText("via Test assistant");
+    await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
+    await sendMessage(bensPage, "And this is me");
+    await expect(messageAt(page, 3)).toHaveAttribute("data-grouped", "false");
+    await expect(messageAt(page, 3).getByTestId("message-via")).toHaveCount(0);
+    await expect(history(page).getByTestId("message-via")).toHaveCount(1);
+
+    // What it schedules waits in the person's list, with the mark; there the person can take it back.
+    const sendAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+    await callTool(origin, token, "schedule_message", {
+      conversation: main.id,
+      text: "See you tomorrow",
+      sendAt,
+      clientId: randomUUID(),
+    });
+    await bensPage.getByTestId("nav-scheduled").click();
+    const waiting = bensPage.getByTestId("scheduled-row");
+    await expect(waiting).toHaveCount(1);
+    await expect(waiting.getByTestId("message-via")).toHaveText("via Test assistant");
+  },
+);

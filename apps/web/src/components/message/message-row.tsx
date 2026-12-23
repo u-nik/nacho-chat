@@ -33,6 +33,7 @@ import { PinnedMark } from "./pinned-mark";
 import { ThreadSummary } from "./thread-summary";
 import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
+import { ViaMark } from "./via-mark";
 
 interface MessageRowProps {
   row: MessageRowData;
@@ -227,6 +228,7 @@ export const MessageRow = memo(function MessageRow({
             <GuestMark guest={message.author.guest} />
             <ExternalMark space={externalSpaceOf(message.author)} />
             <MessageLabel label={message.label} />
+            <ViaMark via={message.via} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
         )}

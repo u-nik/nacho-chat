@@ -9,6 +9,7 @@ import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MessageLabel } from "@/components/message/message-label";
 import { MessageTime } from "@/components/message/message-time";
+import { ViaMark } from "@/components/message/via-mark";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
@@ -93,6 +94,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                   <GuestMark guest={message.author.guest} />
                   <ExternalMark space={externalSpaceOf(message.author)} />
                   <MessageLabel label={message.label} />
+                  <ViaMark via={message.via} />
                   <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}

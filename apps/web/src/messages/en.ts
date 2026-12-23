@@ -151,7 +151,7 @@ export const en: Messages = {
     noneOpen: "None of your spaces is open to applications.",
     write: "May also write",
     writeHint:
-      "Send and edit messages, react and start direct messages in your name. What others write can mislead an application: leave this off if it only needs to read.",
+      "Send and edit messages, react and start direct messages in your name. Others see “via” and the application’s name next to yours. What others write can mislead an application: leave this off if it only needs to read.",
     reads: (name) =>
       `Whoever provides ${name} receives what it reads. It can read everything you can see in the chosen spaces, private channels and direct messages included.`,
     password: "Your password",
@@ -809,6 +809,8 @@ export const en: Messages = {
   message: {
     edited: "(edited)",
     label: "Given by the webhook for this message",
+    via: (application) => `via ${application}`,
+    viaHint: (application) => `Written or edited through the connected application ${application}`,
     deleted: "Message deleted",
     actionsFor: (author) => `Actions for the message from ${author}`,
     copyLink: "Copy link",
