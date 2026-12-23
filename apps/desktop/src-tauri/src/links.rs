@@ -12,7 +12,7 @@ pub const SCHEME: &str = "nacho";
 
 /// The paths of an installation that are no page of the web client (apps/server/internal/urls, notPages): a link must
 /// not lead the window there, where it would trigger a sign-out or show raw data.
-const NOT_PAGES: [&str; 4] = ["/auth/", "/api/", "/ws/", "/hooks/"];
+const NOT_PAGES: [&str; 6] = ["/auth/", "/api/", "/ws/", "/hooks/", "/mcp/", "/.well-known/"];
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum DeepLink {
@@ -147,6 +147,8 @@ mod tests {
             "nacho://chat.example.com/s/../api/v1/me",
             "nacho://chat.example.com/ws/",
             "nacho://chat.example.com/hooks/abc",
+            "nacho://chat.example.com/mcp",
+            "nacho://chat.example.com/.well-known/oauth-authorization-server",
             "nacho://chat.example.com/api",
             "nacho://chat.example.com/%61pi/v1/me",
             "nacho://chat.example.com/%61uth/logout",

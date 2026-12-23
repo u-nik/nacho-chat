@@ -20,6 +20,21 @@ import (
 // iconImage is the name of the picture of a space in the audit log, next to the fields of an update.
 const iconImage = "iconImage"
 
+// mayStorePicture runs check, the right to store a picture somewhere in the space, in a transaction of its own
+// before the upload is decoded: whoever lacks the right costs the server no decoding (docs/specification.md
+// 5.10). It holds no lock, and the right may go while the picture is made: the transaction that stores the
+// picture checks it again behind the lock of the space, and that check decides.
+func (s *Service) mayStorePicture(ctx context.Context, actor Actor, spaceID uuid.UUID, check func(*tenant.Scope) error) error {
+	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, check)
+}
+
+func mayUpdateSpace(scope *tenant.Scope) error {
+	if !scope.Member.Can(authz.UpdateSpace, scope.Settings()) {
+		return apierror.Forbidden()
+	}
+	return nil
+}
+
 // noteIcon says at the space which picture counts, nil for none, and lets change store or remove the
 // picture itself. Whoever may change the space may; like every change to it, this one waits its turn.
 func (s *Service) noteIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, picture *uuid.UUID, change func(*tenant.Scope) error) (openapi.Space, error) {
@@ -28,8 +43,8 @@ func (s *Service) noteIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, 
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.UpdateSpace, scope.Settings()) {
-			return apierror.Forbidden()
+		if err := mayUpdateSpace(scope); err != nil {
+			return err
 		}
 		if picture == nil && scope.Space.IconImageID == nil {
 			view = scopeView(scope)
@@ -61,7 +76,10 @@ func (s *Service) noteIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, 
 
 // SetIcon makes the uploaded image the icon of the space. It takes precedence over the emoji, which stays.
 func (s *Service) SetIcon(ctx context.Context, actor Actor, spaceID uuid.UUID, upload []byte) (openapi.Space, error) {
-	picture, err := pictures.New(upload)
+	if err := s.mayStorePicture(ctx, actor, spaceID, mayUpdateSpace); err != nil {
+		return openapi.Space{}, err
+	}
+	picture, err := pictures.New(ctx, upload)
 	if err != nil {
 		return openapi.Space{}, err
 	}

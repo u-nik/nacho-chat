@@ -81,6 +81,52 @@ type ApiToken struct {
 	LastUsedAt *time.Time
 }
 
+type AppConnection struct {
+	ID               uuid.UUID
+	AccountID        uuid.UUID
+	ClientID         string
+	Application      string
+	Host             string
+	Scopes           []string
+	IdentityProvider string
+	CodeHash         []byte
+	CreatedAt        time.Time
+	LastUsedAt       *time.Time
+	ExpiresAt        time.Time
+}
+
+type AppConnectionCode struct {
+	CodeHash         []byte
+	AccountID        uuid.UUID
+	ClientID         string
+	Application      string
+	Host             string
+	RedirectUri      string
+	Resource         string
+	Challenge        []byte
+	Scopes           []string
+	SpaceIds         []uuid.UUID
+	IdentityProvider string
+	ExpiresAt        time.Time
+	CreatedAt        time.Time
+}
+
+type AppConnectionSpace struct {
+	SpaceID      uuid.UUID
+	ConnectionID uuid.UUID
+	AccountID    uuid.UUID
+}
+
+type AppConnectionToken struct {
+	TokenHash    []byte
+	ConnectionID uuid.UUID
+	AccountID    uuid.UUID
+	Kind         string
+	ExpiresAt    time.Time
+	UsedAt       *time.Time
+	CreatedAt    time.Time
+}
+
 type AppSignInCode struct {
 	CodeHash  []byte
 	SessionID uuid.UUID
@@ -474,6 +520,7 @@ type Message struct {
 	LabelEmoji     *string
 	PeerRevision   *int32
 	PeerMessageID  *uuid.UUID
+	Via            *string
 }
 
 type MessageAction struct {
@@ -583,6 +630,7 @@ type ScheduledMessage struct {
 	JobID          *int64
 	Version        int32
 	CreatedAt      time.Time
+	Via            *string
 }
 
 type Session struct {
@@ -643,6 +691,7 @@ type Space struct {
 	MembersMayManageBots     bool
 	GuestsMayMentionChannel  bool
 	MembersMayAddEmoji       bool
+	MembersMayConnectApps    bool
 }
 
 type SpaceIcon struct {

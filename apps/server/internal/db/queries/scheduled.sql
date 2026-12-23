@@ -1,6 +1,6 @@
 -- name: CreateScheduledMessage :one
-insert into scheduled_messages (space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, job_id)
-values (@space_id, @id, @conversation_id, @thread_root_id, @author_id, @client_id, @body, @send_at, @job_id)
+insert into scheduled_messages (space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, job_id, via)
+values (@space_id, @id, @conversation_id, @thread_root_id, @author_id, @client_id, @body, @send_at, @job_id, sqlc.narg('via'))
 returning *;
 
 -- name: GetScheduledMessageByClientID :one

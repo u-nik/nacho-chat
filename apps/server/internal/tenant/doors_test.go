@@ -16,8 +16,11 @@ import (
 // decision somebody made and a reviewer saw, not a line that slipped in.
 var doors = map[string][]string{
 	// Into a space the account is about to join or has just created; into the spaces it owns, to count
-	// their owners before it is deleted.
+	// their owners before it is deleted. Into the spaces an account lets an application into, to note it in the
+	// audit log of each: the spaces come from the account's own active memberships, listed in the same transaction (openSpaces) and then held.
 	"Enter": {
+		"internal/auth/connections.go: Connections.connect",
+		"internal/auth/connections.go: hold",
 		"internal/spaces/account_deletion.go: lastOwnerOf",
 		"internal/spaces/invitations.go: AcceptAccountInvitation",
 		"internal/spaces/invitations.go: AcceptInvitation",
@@ -115,8 +118,13 @@ var doors = map[string][]string{
 	// everything the bot does then goes through InSpace as the bot. The answer address of a custom command
 	// names its space once it is found (nacho_command_response); its post then goes through InSpace as the
 	// person who ran the command. The address of a workflow that starts from a webhook names its space once it is
-	// found (nacho_workflow_hook); its start then goes through InSpaceAsSystem.
+	// found (nacho_workflow_hook); its start then goes through InSpaceAsSystem. The code and the tokens of a connected
+	// application name their account once they are found (nacho_connection_code, nacho_connection_of_code,
+	// nacho_connection_token); what follows goes through AsAccount.
 	"Unbound": {
+		"internal/auth/connections.go: Connections.accountOfCode",
+		"internal/auth/connections.go: Connections.codeReused",
+		"internal/auth/connections.go: Connections.presented",
 		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/chat/file_jobs.go: queueWaitingScans",

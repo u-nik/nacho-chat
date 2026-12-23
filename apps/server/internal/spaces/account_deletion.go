@@ -97,8 +97,8 @@ func (s *Service) redoAccountDeletion(ctx context.Context, accountID uuid.UUID) 
 	})
 }
 
-// endAndQueue ends every session of an account whose deletion has begun and queues account_delete: Every
-// browser of the person is signed out at once.
+// endAndQueue ends every session and every connected application of an account whose deletion has begun and queues
+// account_delete: Every browser of the person is signed out at once.
 func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, accountID uuid.UUID) error {
 	ended, err := work.Queries.DeleteSessionsOfAccount(ctx, accountID)
 	if err != nil {
@@ -106,6 +106,12 @@ func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, account
 	}
 	for _, sessionID := range ended {
 		work.Outbox.Emit(events.SessionEnded(sessionID), nil)
+	}
+	_, err = work.Queries.EndAppConnections(ctx, dbgen.EndAppConnectionsParams{
+		AccountID: accountID, Reason: audit.ConnectionAccountDeleted, ByPerson: true,
+	})
+	if err != nil {
+		return fmt.Errorf("end connected applications: %w", err)
 	}
 	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
 		return err

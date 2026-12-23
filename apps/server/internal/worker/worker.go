@@ -35,11 +35,14 @@ const (
 	sessionCleanupInterval = time.Hour
 	sessionCleanupTimeout  = time.Minute
 	stopTimeout            = 30 * time.Second
+	// connectionCleanupBatch is how many connected applications one run removes at most.
+	connectionCleanupBatch = 1000
 )
 
-// SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out and the links
-// in emails that have. Nothing accepts them any more; the job keeps the tables small. Whoever joined a call with such a
-// session is out of it with this at the latest (docs/specification.md 3.29).
+// SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out, the links in
+// emails that have, and the connected applications nobody used or that reached their latest end. Nothing accepts them
+// any more; the job keeps the tables small. Whoever joined a call with such a session is out of it with this at the
+// latest (docs/specification.md 3.29).
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
@@ -73,6 +76,15 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	// The codes of an app's sign-in that nobody exchanged (docs/specification.md 5.3).
 	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
 		return fmt.Errorf("delete expired codes of the desktop sign-in: %w", err)
+	}
+	// Connected applications whose time is over, and their codes and tokens (docs/specification.md 3.30). What one run
+	// leaves waits for the next: nothing accepts it any more.
+	expired, err := w.queries.RemoveExpiredAppConnections(ctx, connectionCleanupBatch)
+	if err != nil {
+		return fmt.Errorf("remove expired connections: %w", err)
+	}
+	if expired > 0 {
+		slog.InfoContext(ctx, "expired connected applications removed", "count", expired)
 	}
 	// The links in emails that nobody used in time, and what the captcha and the limit on emails no longer need.
 	if _, err := w.queries.DeleteExpiredEmailLinks(ctx); err != nil {

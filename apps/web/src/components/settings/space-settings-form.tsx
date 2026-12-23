@@ -7,7 +7,7 @@ import { SpaceIcon } from "@/components/space/space-icon";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import { ICON_INPUT_MAX_LENGTH, NAME_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { MESSAGE_SWITCHES, RIGHT_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
+import { APPLICATION_SWITCHES, MESSAGE_SWITCHES, RIGHT_SWITCHES, SEARCH_LANGUAGES } from "@/constants/space";
 import { publicConfig } from "@/lib/public-config";
 import { useMessages } from "@/messages";
 import { SettingSwitches } from "./setting-switches";
@@ -17,7 +17,8 @@ import { useSpaceSettingsForm } from "./use-space-settings-form";
 // A Space's name, icon, switches and search language, saved as one form.
 export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: string }) {
   const messages = useMessages();
-  const { form, submit, busy, nameError, iconError, previewIcon, error } = useSpaceSettingsForm(spaceId);
+  const { form, submit, busy, nameError, iconError, previewIcon, mayOpenToApplications, error } =
+    useSpaceSettingsForm(spaceId);
   const texts = messages.settings;
   return (
     <form
@@ -85,6 +86,16 @@ export function SpaceSettingsForm({ spaceId, slug }: { spaceId: string; slug: st
             onChange={(key, checked) => form.setField(key, checked)}
           />
         </Section>
+        {publicConfig.connectedApplications && (
+          <Section title={texts.applications.title} description={texts.applications.text}>
+            <SettingSwitches
+              keys={APPLICATION_SWITCHES}
+              values={form.draft}
+              onChange={(key, checked) => form.setField(key, checked)}
+              lock={mayOpenToApplications ? null : { text: texts.applications.ownersOnly, code: "owner" }}
+            />
+          </Section>
+        )}
         {publicConfig.linkPreviews && (
           <Section title={texts.messages}>
             <SettingSwitches

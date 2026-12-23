@@ -20,8 +20,11 @@ export const RIGHT_SWITCHES = [
 // The switches about what messages show; the form leaves them out where the installation does not offer them.
 export const MESSAGE_SWITCHES = ["linkPreviews"] as const satisfies readonly SwitchKey[];
 
+// The switch that opens the Space to connected applications; the form leaves it out where the installation has none.
+export const APPLICATION_SWITCHES = ["membersMayConnectApps"] as const satisfies readonly SwitchKey[];
+
 // Every switch the form saves.
-export const SETTING_SWITCHES = [...RIGHT_SWITCHES, ...MESSAGE_SWITCHES] as const;
+export const SETTING_SWITCHES = [...RIGHT_SWITCHES, ...MESSAGE_SWITCHES, ...APPLICATION_SWITCHES] as const;
 
 export type SettingSwitch = (typeof SETTING_SWITCHES)[number];
 

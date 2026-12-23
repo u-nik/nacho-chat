@@ -6,6 +6,7 @@ import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MessageBody } from "@/components/message/message-body";
 import { MessageLabel } from "@/components/message/message-label";
+import { ViaMark } from "@/components/message/via-mark";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { useLocale, useMessages } from "@/messages";
@@ -54,6 +55,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
           <GuestMark guest={message.author.guest} />
           <ExternalMark space={externalSpaceOf(message.author)} />
           <MessageLabel label={message.label} />
+          <ViaMark via={message.via} />
           <time dateTime={message.createdAt} title={formatDateTime(locale, message.createdAt)}>
             {formatRecent(locale, message.createdAt, now)}
           </time>
