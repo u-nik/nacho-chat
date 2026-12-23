@@ -61,6 +61,7 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
   provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
   bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
@@ -140,6 +141,9 @@ findings:
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
   (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
+- Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
+  for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
+  one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
@@ -195,7 +199,11 @@ findings:
   writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
   message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
   locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more. Connecting an application (specification 5.3) locks the account (`for no key update`), then its
+  its entry any more. Joining a call holds the call (`for share`) and then the session it is joined with (`for key
+  share`) before it notes the two (`call_joins`). Whatever ends a session deletes it first and then calls
+  `chat.LeaveCallsOfSessions` in the same transaction, so that the person leaves the calls joined with it
+  (specification 3.29); a new way to end a session does the same.
+  Connecting an application (specification 5.3) locks the account (`for no key update`), then its
   password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
   connections comes after the account and its sessions, and locks the connection before its tokens.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
@@ -212,7 +220,8 @@ findings:
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
   (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
   queues the job that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14).
+  (`chat.SharedMemberShownArgs`, specification 5.14). So does `internal/auth`: the end of a session takes the person out
+  of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a

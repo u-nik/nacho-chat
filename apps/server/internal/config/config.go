@@ -32,6 +32,46 @@ type Database struct {
 	User     string
 	Password string
 	SSLMode  string
+	// PoolSize is how many connections the pool of a role opens at most; 0 leaves it to pgx, which goes by the CPUs
+	// of the node. What a role opens next to its pool is not in it (docs/specification.md 7.1).
+	PoolSize int32
+	Timeouts DatabaseTimeouts
+}
+
+// DatabaseTimeouts bound what a connection may take, 0 for no limit (docs/specification.md 5.5). A job that takes
+// longer for a good reason sets a limit of its own in its transaction (db.AllowLonger).
+type DatabaseTimeouts struct {
+	// Connect is for opening a connection, up to the end of its sign-in.
+	Connect time.Duration
+	// Statement is for one statement, the wait for its locks included.
+	Statement time.Duration
+	// Lock is for the wait for one lock.
+	Lock time.Duration
+	// IdleInTransaction is for how long a transaction may do nothing; PostgreSQL then ends the connection.
+	IdleInTransaction time.Duration
+}
+
+// The defaults of the roles; the chart sets every value itself (.infra/values.yaml). worker has more connections, for
+// its queues together (worker.PoolSize), and more time: nobody waits for a job, and an attempt that breaks off costs
+// one of its few.
+var (
+	apiDatabase = databaseDefaults{poolSize: 10, timeouts: DatabaseTimeouts{
+		Connect: 5 * time.Second, Statement: 15 * time.Second, Lock: 5 * time.Second, IdleInTransaction: 30 * time.Second,
+	}}
+	realtimeDatabase = databaseDefaults{poolSize: 5, timeouts: apiDatabase.timeouts}
+	workerDatabase   = databaseDefaults{poolSize: 35, timeouts: DatabaseTimeouts{
+		Connect: 5 * time.Second, Statement: time.Minute, Lock: 30 * time.Second, IdleInTransaction: time.Minute,
+	}}
+	// migrate takes as long as a migration needs, but does not wait long for a lock: whoever wants the table after it
+	// waits behind it, and api gives up after five seconds. It runs on one connection after the other.
+	migrateDatabase = databaseDefaults{poolSize: 2, timeouts: DatabaseTimeouts{
+		Connect: 5 * time.Second, Lock: 3 * time.Second,
+	}}
+)
+
+type databaseDefaults struct {
+	poolSize int32
+	timeouts DatabaseTimeouts
 }
 
 type Common struct {
@@ -279,11 +319,49 @@ func (r *reader) database(userVar, passwordVar string) Database {
 	return db
 }
 
-func (r *reader) common() Common {
+// Bounds of the pool: with one connection a single slow query would stop the whole role, and PostgreSQL is not made for
+// thousands.
+const (
+	minPoolSize = 2
+	maxPoolSize = 1000
+	// maxDatabaseTimeout bounds each timeout, in seconds.
+	maxDatabaseTimeout = 3600
+)
+
+// roleDatabase reads the login of the application with the pool and the timeouts of a role.
+func (r *reader) roleDatabase(defaults databaseDefaults) Database {
+	const sizeName = "NACHO_DB_POOL_SIZE"
+	db := r.database("NACHO_DB_USER", "NACHO_DB_PASSWORD")
+	size, err := strconv.ParseInt(r.optional(sizeName, strconv.Itoa(int(defaults.poolSize))), 10, 32)
+	if err != nil || size < minPoolSize || size > maxPoolSize {
+		r.fail(sizeName, fmt.Sprintf("expected a whole number from %d to %d", minPoolSize, maxPoolSize))
+	}
+	db.PoolSize = int32(size)
+	db.Timeouts = DatabaseTimeouts{
+		Connect:           r.databaseTimeout("NACHO_DB_CONNECT_TIMEOUT", defaults.timeouts.Connect),
+		Statement:         r.databaseTimeout("NACHO_DB_STATEMENT_TIMEOUT", defaults.timeouts.Statement),
+		Lock:              r.databaseTimeout("NACHO_DB_LOCK_TIMEOUT", defaults.timeouts.Lock),
+		IdleInTransaction: r.databaseTimeout("NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT", defaults.timeouts.IdleInTransaction),
+	}
+	return db
+}
+
+// databaseTimeout reads a timeout in whole seconds. None can be switched off: without one, a single statement holds a
+// connection for as long as it likes.
+func (r *reader) databaseTimeout(name string, fallback time.Duration) time.Duration {
+	seconds, err := strconv.Atoi(r.optional(name, strconv.Itoa(int(fallback/time.Second))))
+	if err != nil || seconds < 1 || seconds > maxDatabaseTimeout {
+		r.fail(name, fmt.Sprintf("expected a whole number of seconds from 1 to %d", maxDatabaseTimeout))
+		return fallback
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+func (r *reader) common(database databaseDefaults) Common {
 	return Common{
 		LogLevel:     r.logLevel(),
 		InternalAddr: r.optional("NACHO_INTERNAL_ADDR", ":9090"),
-		Database:     r.database("NACHO_DB_USER", "NACHO_DB_PASSWORD"),
+		Database:     r.roleDatabase(database),
 		Traces:       r.traces(),
 		MemoryLimit:  r.count("NACHO_MEMORY_LIMIT"),
 	}
@@ -567,7 +645,7 @@ func (r *reader) outbound() Outbound {
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
-		Common:      r.common(),
+		Common:      r.common(apiDatabase),
 		HTTPAddr:    r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL:   r.publicURL(),
 		NATSURL:     r.required("NACHO_NATS_URL"),
@@ -648,7 +726,7 @@ func (r *reader) appName() string {
 func LoadRealtime() (Realtime, error) {
 	r := newReader()
 	cfg := Realtime{
-		Common:    r.common(),
+		Common:    r.common(realtimeDatabase),
 		HTTPAddr:  r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL: r.publicURL(),
 		NATSURL:   r.required("NACHO_NATS_URL"),
@@ -667,7 +745,7 @@ func LoadRealtime() (Realtime, error) {
 func LoadWorker() (Worker, error) {
 	r := newReader()
 	cfg := Worker{
-		Common:       r.common(),
+		Common:       r.common(workerDatabase),
 		PublicURL:    r.publicURL(),
 		NATSURL:      r.required("NACHO_NATS_URL"),
 		SecretKeys:   r.secretKeys(),
@@ -845,6 +923,9 @@ func LoadMigrate() (Migrate, error) {
 		LogLevel: r.logLevel(),
 		Database: r.database("NACHO_MIGRATE_DB_USER", "NACHO_MIGRATE_DB_PASSWORD"),
 	}
+	cfg.Database.PoolSize = migrateDatabase.poolSize
+	cfg.Database.Timeouts = migrateDatabase.timeouts
+	cfg.Database.Timeouts.Lock = r.databaseTimeout("NACHO_MIGRATE_DB_LOCK_TIMEOUT", migrateDatabase.timeouts.Lock)
 	return cfg, r.err()
 }
 

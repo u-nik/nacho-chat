@@ -292,6 +292,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'pin ' || t::text from pinned_messages t
 			union all select 'call ' || t::text from calls t
 			union all select 'call participant ' || t::text from call_participants t
+			union all select 'call join ' || t::text from call_joins t
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t

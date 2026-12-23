@@ -409,6 +409,7 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
     upload_incomplete: "Die Datei ist nicht vollständig angekommen.",
@@ -1144,7 +1145,7 @@ export const de = {
     },
     screenTaken: (name: string) => `${name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.`,
     end: {
-      removed: "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr.",
+      removed: "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
       ended: "Der Anruf ist beendet.",
       lost: "Die Verbindung zum Anruf ist abgebrochen.",
     } satisfies Record<CallEnd, string>,

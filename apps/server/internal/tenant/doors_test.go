@@ -145,6 +145,11 @@ var doors = map[string][]string{
 		"internal/workflows/engine.go: RunCleanupWorker.Work",
 		"internal/workflows/hooks.go: VerifyHook",
 	},
+	// Which running calls ended sessions had joined, in every space: a session belongs to none (nacho_end_call_joins).
+	// The caller queues with it that their people are taken out, and hands it to nobody.
+	"EndCallJoins": {
+		"internal/chat/calls.go: LeaveCallsOfSessions",
+	},
 }
 
 // glimpses are the queries of the owners' cleanup of private channels and of the warning before a member

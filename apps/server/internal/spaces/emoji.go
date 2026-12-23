@@ -147,6 +147,13 @@ func (s *Service) GetCustomEmoji(ctx context.Context, actor Actor, spaceID, emoj
 	return view, err
 }
 
+func mayAddEmoji(scope *tenant.Scope) error {
+	if !scope.Member.Can(authz.AddEmoji, scope.Settings()) {
+		return apierror.Forbidden()
+	}
+	return nil
+}
+
 // CreateCustomEmoji adds an emoji with the uploaded picture, which the server writes anew as a PNG. Owners and admins
 // add emoji, members while the space lets them.
 func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uuid.UUID, name string, upload []byte) (openapi.CustomEmoji, error) {
@@ -155,7 +162,10 @@ func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uu
 	if err := fields.Err(); err != nil {
 		return openapi.CustomEmoji{}, err
 	}
-	picture, err := pictures.NewEmoji(upload)
+	if err := s.mayStorePicture(ctx, actor, spaceID, mayAddEmoji); err != nil {
+		return openapi.CustomEmoji{}, err
+	}
+	picture, err := pictures.NewEmoji(ctx, upload)
 	if err != nil {
 		return openapi.CustomEmoji{}, err
 	}
@@ -169,8 +179,8 @@ func (s *Service) CreateCustomEmoji(ctx context.Context, actor Actor, spaceID uu
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if !scope.Member.Can(authz.AddEmoji, scope.Settings()) {
-			return apierror.Forbidden()
+		if err := mayAddEmoji(scope); err != nil {
+			return err
 		}
 		count, err := scope.Queries.CountCustomEmoji(ctx, spaceID)
 		if err != nil {

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 )
 
@@ -57,7 +58,10 @@ func (w *LeftChannelCleanupWorker) Work(ctx context.Context, _ *river.Job[LeftCh
 	for range w.rounds {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.service.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.service.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, leftChannelCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.ForgetLeftChannels(ctx, w.batch)
 			return err

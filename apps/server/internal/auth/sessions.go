@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
@@ -420,6 +421,9 @@ func (m *Manager) endOthersTx(ctx context.Context, tx pgx.Tx, accountID, keep uu
 			return nil, fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
+	if err := chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ids); err != nil {
+		return nil, err
+	}
 	return ids, nil
 }
 
@@ -453,7 +457,12 @@ func (m *Manager) announceEnd(ctx context.Context, sessionID uuid.UUID) {
 // remove deletes a session that its provider has ended already, or that can no longer be renewed. A session that is
 // gone already is not an error.
 func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
-	_, err := m.queries.DeleteSession(ctx, sessionID)
+	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
+		if _, err := m.queries.WithTx(tx).DeleteSession(ctx, sessionID); err != nil {
+			return err
+		}
+		return chat.LeaveCallsOfSessions(ctx, tx, m.jobs, []uuid.UUID{sessionID})
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -493,12 +502,17 @@ func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
 			return fmt.Errorf("queue sign-out at identity provider: %w", err)
 		}
 	}
+	ids := make([]uuid.UUID, 0, len(ended))
+	for _, row := range ended {
+		ids = append(ids, row.ID)
+	}
+	if err := chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ids); err != nil {
+		return err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("end session: %w", err)
 	}
-	for _, row := range ended {
-		m.announceEnd(ctx, row.ID)
-	}
+	m.announceEnded(ctx, ids)
 	return nil
 }
 

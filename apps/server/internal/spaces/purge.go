@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -60,6 +61,9 @@ func (w *PurgeWorker) Work(ctx context.Context, _ *river.Job[PurgeArgs]) error {
 		// One transaction per space: each is bound to the space it removes, and one that fails does not
 		// take the others back.
 		err := w.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			if err := db.AllowLonger(ctx, scope.Tx, purgeTimeout); err != nil {
+				return err
+			}
 			// The statement checks the deadline again: an owner may have restored the space since the list.
 			removed, err := scope.Queries.PurgeSpace(ctx, spaceID)
 			if err != nil {

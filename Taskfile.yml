@@ -191,6 +191,7 @@ tasks:
       - task: desktop:version
       - task: agents:check
       - task: workflows:check
+      - task: workflows:test
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -323,6 +324,11 @@ tasks:
       - node --test dev/scripts/workflow-pins.test.mjs
       - node dev/scripts/workflow-pins.mjs .github
 
+  workflows:test:
+    desc: Test the script with which the workflows look up the runs of CI (part of check)
+    cmds:
+      - node --test .github/scripts/ci-run.test.mjs
+
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
@@ -404,8 +410,23 @@ tasks:
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example
         --api-versions postgresql.cnpg.io/v1/Cluster > /dev/null
+      # The guard of the offsite copy looks for a full backup of the database only where the chart runs PostgreSQL
+      # (specification 7.4): an external one never writes one, and every run would fail.
+      - |
+        guarded() {
+          {{.HELM}} template nacho .infra --set checkAPIs=false --values .infra/values-production.yaml "$@" \
+            --show-only templates/backup.yaml | grep -F -A1 'name: DATABASE_BUCKET' | sed -n 's/^ *value: //p'
+        }
+        bundled=$(guarded --values docs/values.example.yaml)
+        external=$(guarded --values tests/chart/external.yaml)
+        if [ "$bundled" != nacho-db ] || [ "$external" != '""' ]; then
+          echo "DATABASE_BUCKET of the offsite copy is '$bundled' with the chart's PostgreSQL and '$external' with an external one, want 'nacho-db' and '\"\"'" >&2
+          exit 1
+        fi
       # How the extension points combine with what the chart sets itself (specification 7.6).
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
+      # The database connections of the roles, and that values that need more than PostgreSQL has are refused (7.1).
+      - dev/scripts/chart-connections.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
@@ -442,6 +463,7 @@ tasks:
         fi
       - task: chart:validate
       - task: chart:rules
+      - task: chart:offsite
 
   chart:validate:
     desc: Render the chart with every value set and validate it against the oldest and newest Kubernetes (needs Docker)
@@ -461,6 +483,19 @@ tasks:
       - "{{.PROMTOOL}} test rules prometheus-rules.test.yaml"
       # The dashboard's expressions, as recording rules.
       - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
+
+  chart:offsite:
+    desc: Run the script of the copy outside the cluster against directories, in the chart's rclone image (needs Docker)
+    vars:
+      RCLONE_IMAGE:
+        sh: >-
+          awk '/^  rclone:$/ { found = 1; next } found && /repository:/ { repository = $2 }
+          found && /tag:/ { print repository ":" $2; exit }' .infra/values.yaml
+    cmds:
+      - >-
+        docker run --rm --network none -v "{{.ROOT_DIR}}/.infra/files:/files:ro"
+        -v "{{.ROOT_DIR}}/dev/scripts:/tests:ro" --entrypoint sh {{.RCLONE_IMAGE}}
+        /tests/backup-offsite-test.sh /files/backup-offsite.sh
 
   # Loads the subcharts (NATS) as soon as they are missing or Chart.yaml changes.
   chart:deps:
@@ -503,6 +538,11 @@ tasks:
     desc: Rehearses backup and restore in the running local cluster with the chart's jobs
     cmds:
       - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
+
+  test:restore:offsite:
+    desc: Rehearses the restore from the copy outside the cluster in the running local cluster, with a second object storage as its target
+    cmds:
+      - dev/scripts/restore.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} offsite
 
   test:rollout:
     desc: Rolls out a second build with other client files in the running local cluster while browsers of both builds load their files (needs Docker)

@@ -71,12 +71,13 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 | Command | Effect |
 |---|---|
-| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container, the prompts of the unattended agents with `jq`, actions of the workflows pinned to commits; without a cluster |
+| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` and the script of the copy outside the cluster with `rclone`, each from a container, the prompts of the unattended agents with `jq`, actions of the workflows pinned to commits; without a cluster |
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
 | `task test:chart` | The chart's own test (`helm test`) against the cluster from `task up`: `api` is ready |
 | `task test:restore` | Backup and restore in the cluster from `task up` with the chart's jobs (specification 7.4) |
+| `task test:restore:offsite` | The restore from the copy outside the cluster, with a second object storage in the cluster from `task up` as its target (specification 7.4) |
 | `task test:rollout` | Rolls out a second build with other client files in the cluster from `task up` while requests for the files of both builds run (specification 5.12); `api` runs with two pods meanwhile, and afterwards the first build runs again; needs Docker |
 | `task test:install:minimal` | The chart's minimal defaults in a kind cluster of their own, without the production profile and with the Secrets from the chart's job: every pod ready and `helm test` (specification 7.6); needs Docker and the cluster from `task up` stopped |
 | `task test:install:external`, `task test:install:keycloak`, `task test:install:oldest` | The chart in a kind cluster of its own with every data store outside it, with a Keycloak as the only identity provider, or bundled on the oldest supported Kubernetes, each with the network check and browser tests (specification 7.5); needs Docker and the cluster from `task up` stopped, because they take the same port. After success the cluster is deleted, after a failure it stays: `task test:install:down` deletes them all |
@@ -86,8 +87,14 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill
 `nacho-review` run (AGENTS.md); after changes to NetworkPolicies or the backup, also `task test:network` and
-`task test:restore`; after changes to how `api` serves the web client, to when it reports ready or to the names of the
-client's built files, also `task test:rollout`. CI runs all of these tasks except `task test:rollout`.
+`task test:restore`, and for the copy outside the cluster `task test:restore:offsite`; after changes to how `api`
+serves the web client, to when it reports ready or to the names of the client's built files, also `task test:rollout`.
+CI runs all of these tasks except `task test:restore:offsite` and `task test:rollout`.
+
+`task test:install:minimal`, `test:network`, `test:chart`, `test:e2e` and `test:restore` run in CI on every push to
+`main` and by hand (Actions → CI → Run workflow), not on a pull request. They need the self-hosted runner; without one
+they wait and end as cancelled after 24 hours. The workflow "CI gap" fails every morning on which the last passed run on
+`main` is more than three days old and `main` has moved on since (specification 7.5).
 
 ## Agentic worker
 
@@ -141,7 +148,10 @@ on; specification 7.6) before the draft is published.
 
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
   `release.yml`, follows the merge at once.
-
+- `release.yml` builds nothing before CI has passed for the commit of the tag, browser tests included, a pre-release's
+  as well. It waits up to two hours for the run that the merge has started, which needs the self-hosted runner. If that
+  run failed, was cancelled or is missing, the release run fails: start CI on the tag with
+  `gh workflow run ci.yml --ref vX.Y.Z` and, once it has passed, repeat the release run with "Re-run failed jobs".
 - Pull requests are squash-merged with their title as the commit message, which is all that release-please reads: the
   title is a Conventional Commit (AGENTS.md). This needs the repository's settings to allow only squash merging, with
   "Pull request title" as the default message. The changelog lists `feat`, `fix`, `perf` and `docs`.

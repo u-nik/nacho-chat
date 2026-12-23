@@ -127,6 +127,9 @@ type Grant struct {
 	// Identity is the member, Name what the others see of them in the call.
 	Identity string
 	Name     string
+	// Metadata comes back with the participant who joined with the token (Participant.Metadata). Everybody in the room
+	// can read it.
+	Metadata string
 }
 
 // videoGrant is what LiveKit lets a token do, as its claim "video" carries it.
@@ -147,6 +150,7 @@ type claims struct {
 	NotBefore int64       `json:"nbf"`
 	Expires   int64       `json:"exp"`
 	Name      string      `json:"name,omitempty"`
+	Metadata  string      `json:"metadata,omitempty"`
 	Video     *videoGrant `json:"video,omitempty"`
 	// SHA256 is the hash of the body of a report, base64.
 	SHA256 string `json:"sha256,omitempty"`
@@ -159,7 +163,7 @@ func (s *Server) Token(grant Grant) (string, time.Time, error) {
 	now := s.now()
 	expires := now.Add(TokenLifetime)
 	token, err := s.sign(claims{
-		Issuer: s.key, Subject: grant.Identity, Name: grant.Name,
+		Issuer: s.key, Subject: grant.Identity, Name: grant.Name, Metadata: grant.Metadata,
 		NotBefore: now.Add(-leeway).Unix(), Expires: expires.Unix(),
 		Video: &videoGrant{
 			RoomJoin: true, Room: grant.Room, CanPublish: &yes, CanSubscribe: &yes, CanPublishData: &yes,
@@ -223,6 +227,8 @@ func (s *Server) verify(token string) (claims, error) {
 type Participant struct {
 	Identity string
 	Session  string
+	// Metadata is what the token they joined with carries (Grant.Metadata), also after the media server renewed it.
+	Metadata string
 }
 
 // Event is what the media server reports.
@@ -268,6 +274,7 @@ func (s *Server) Event(authorization string, body []byte) (Event, error) {
 		Participant *struct {
 			Sid      string `json:"sid"`
 			Identity string `json:"identity"`
+			Metadata string `json:"metadata"`
 		} `json:"participant"`
 		CreatedAt seconds `json:"createdAt"`
 	}
@@ -284,7 +291,9 @@ func (s *Server) Event(authorization string, body []byte) (Event, error) {
 		event.At = s.now()
 	}
 	if raw.Participant != nil {
-		event.Participant = Participant{Identity: raw.Participant.Identity, Session: raw.Participant.Sid}
+		event.Participant = Participant{
+			Identity: raw.Participant.Identity, Session: raw.Participant.Sid, Metadata: raw.Participant.Metadata,
+		}
 	}
 	s.requests.WithLabelValues(opEvent, "ok").Inc()
 	return event, nil
@@ -297,6 +306,7 @@ func (s *Server) Participants(ctx context.Context, room string) ([]Participant, 
 		Participants []struct {
 			Sid      string `json:"sid"`
 			Identity string `json:"identity"`
+			Metadata string `json:"metadata"`
 		} `json:"participants"`
 	}
 	err := s.call(ctx, opParticipants, "ListParticipants", admin(room), map[string]string{"room": room}, &answer)
@@ -308,7 +318,7 @@ func (s *Server) Participants(ctx context.Context, room string) ([]Participant, 
 	}
 	participants := make([]Participant, 0, len(answer.Participants))
 	for _, p := range answer.Participants {
-		participants = append(participants, Participant{Identity: p.Identity, Session: p.Sid})
+		participants = append(participants, Participant{Identity: p.Identity, Session: p.Sid, Metadata: p.Metadata})
 	}
 	return participants, nil
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -112,6 +113,9 @@ func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, account
 	})
 	if err != nil {
 		return fmt.Errorf("end connected applications: %w", err)
+	}
+	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
+		return err
 	}
 	if _, err := s.jobs.InsertTx(ctx, work.Tx, AccountDeleteArgs{AccountID: accountID}, nil); err != nil {
 		return fmt.Errorf("queue deletion of account: %w", err)
@@ -215,6 +219,9 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	}
 	for _, membership := range memberships {
 		err := w.tenants.InSpaceAsSystem(ctx, membership.SpaceID, func(scope *tenant.Scope) error {
+			if err := db.AllowLonger(ctx, scope.Tx, accountDeleteTimeout); err != nil {
+				return err
+			}
 			return w.spaces.leaveForGood(ctx, scope, accountID, membership.ID)
 		})
 		if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
@@ -223,6 +230,9 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	}
 	var deleted bool
 	err = w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, accountDeleteTimeout); err != nil {
+			return err
+		}
 		// Every space that holds a stand-in of the account forgets it, with the account (docs/specification.md 3.27).
 		if err := w.spaces.channels.ForgetAccount(ctx, tx, queries, accountID); err != nil {
 			return err

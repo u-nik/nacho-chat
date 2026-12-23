@@ -6,8 +6,8 @@ import { highlightQueries } from "@/lib/queries/highlight";
 import { useSeen } from "./use-seen";
 
 // A code block in a message's text. If it names a language after the backticks, it gets colors; the tool for that loads
-// only once the block is visible. Until then, without a language and if loading fails, the code appears in a single
-// color.
+// only once the block is visible. Until then, without a language, if loading fails and if the block is too expensive to
+// color (src/lib/highlight-runner.ts), the code appears in a single color.
 export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
   const ref = useRef<HTMLPreElement>(null);
   const { text, language } = codeBlock(node);
@@ -19,7 +19,7 @@ export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
   });
   // A paused query reads the cache too: without a language, the block would otherwise get the colors of an identical
   // block in that language.
-  const lines = language === null ? undefined : data;
+  const lines = language === null ? null : (data ?? null);
   return (
     <pre
       ref={ref}
@@ -27,10 +27,10 @@ export function CodeBlock({ node }: ComponentProps<"pre"> & ExtraProps) {
       className="overflow-x-auto rounded-control border border-border bg-surface-raised px-3 py-2 font-mono text-code"
       data-testid="code-block"
       data-language={language ?? ""}
-      data-highlighted={lines !== undefined}
+      data-highlighted={lines !== null}
     >
       <code>
-        {lines === undefined
+        {lines === null
           ? text
           : lines.map((line) => (
               <span key={line.start}>

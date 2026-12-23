@@ -39,6 +39,35 @@ tests:
               description: >-
                 For ten minutes nacho-worker-1 has delivered no metrics. Alerts based on them stay silent for that long.
 
+  - name: Connections to the database
+    interval: 1m
+    input_series:
+      # Two requests wait all the time from the third minute on.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="api", pod="nacho-api-1"}
+        values: 0 0 0+120x20
+      # One pod is not the sum of all: here half a request waits in each of three.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-1"}
+        values: 0+30x22
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-2"}
+        values: 0+30x22
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-3"}
+        values: 0+30x22
+      # A minute of standing in line, then nothing: a peak.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="worker", pod="nacho-worker-1"}
+        values: 0 0 600x20
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: NachoDatabasePoolBusy
+      - eval_time: 16m
+        alertname: NachoDatabasePoolBusy
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, role: api, pod: nacho-api-1 }
+            exp_annotations:
+              summary: api waits for connections to the database
+              description: >-
+                For five minutes more than one request or job at a time has waited in nacho-api-1 for a connection to
+                PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+
   - name: Object storage
     interval: 1m
     input_series:
@@ -458,8 +487,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-files is overdue
               description: >-
-                nacho-backup-files has not succeeded for longer than its schedule allows. Files added since then are not
-                backed up (7.4).
+                nacho-backup-files has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 27h
         alertname: NachoDatabaseBackupOverdue
       - eval_time: 28h
@@ -492,8 +521,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
 
   # The offsite copy is suspended and forgotten: kube-state-metrics no longer reports a next run.
   # The alert still does not stay silent but fires after 26 hours. So does the restore check, after eight days.
@@ -518,8 +547,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 7d
         alertname: NachoRestoreCheckOverdue
       - eval_time: 8d2h

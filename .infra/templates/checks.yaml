@@ -1,7 +1,8 @@
 {{- /*
 Before anything is installed: the APIs of the cluster that the chart needs for what is switched on
 (docs/specification.md 7.6). Renders nothing; it fails with the name of what is missing. checkAPIs=false skips it
-where the chart is rendered without a cluster (helm lint).
+where the chart is rendered without a cluster (helm lint). Then whether the bundled PostgreSQL has a connection for
+every one the pods can open.
 */}}
 {{- $checks := list }}
 {{- if .Values.postgres.enabled }}
@@ -35,4 +36,23 @@ where the chart is rendered without a cluster (helm lint).
 {{- end }}
 {{- range $checks }}
 {{- include "nacho.requireAPI" (dict "root" $ "api" (index . 0) "for" (index . 1) "install" (index . 2)) }}
+{{- end }}
+{{- if .Values.postgres.enabled }}
+{{- /*
+The largest number of pods of a role, with the one a rollout adds (maxSurge in templates/server.yaml), times what one
+pod holds: its pool, the connection of the readiness check, and in worker the one the job queue listens on. The same
+formula for a PostgreSQL outside the chart: docs/operations.md, "Database connections".
+*/}}
+{{- $needed := int .Values.postgres.reservedConnections }}
+{{- $parts := list }}
+{{- range $role, $own := dict "api" 1 "realtime" 1 "worker" 2 }}
+{{- $scale := index $.Values.autoscaling $role }}
+{{- $pods := add1 (int (ternary $scale.maxReplicas (index $.Values $role).replicas (eq $scale.enabled true))) }}
+{{- $each := add (int (index $.Values $role).database.poolSize) $own }}
+{{- $needed = add $needed (mul $pods $each) }}
+{{- $parts = append $parts (printf "%s %d pods x %d" $role $pods $each) }}
+{{- end }}
+{{- if gt (int $needed) (int .Values.postgres.maxConnections) }}
+{{- fail (printf "postgres.maxConnections is %d, but the installation can need %d connections: %s, and postgres.reservedConnections %d. Raise postgres.maxConnections, or lower <role>.database.poolSize or the number of pods (<role>.replicas, autoscaling.<role>.maxReplicas); docs/operations.md, Database connections" (int .Values.postgres.maxConnections) (int $needed) (join ", " $parts) (int .Values.postgres.reservedConnections)) }}
+{{- end }}
 {{- end }}

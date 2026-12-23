@@ -27,7 +27,11 @@ import (
 const migrationLock int64 = 0x6e6163686f
 
 func Run(ctx context.Context, cfg config.Database) error {
-	connCfg, err := pgx.ParseConfig(db.DSN(cfg, "nacho-migrate"))
+	// The limit for locks is for tables that the application uses while it is being migrated. The migration of another
+	// pod may take as long as it needs, and waiting for it holds up nobody.
+	waiting := cfg
+	waiting.Timeouts.Lock = 0
+	connCfg, err := pgx.ParseConfig(db.DSN(waiting, "nacho-migrate"))
 	if err != nil {
 		// The parse error of pgx can quote the connection string; only the target is safe to report.
 		return fmt.Errorf("database configuration for %s is invalid", cfg)

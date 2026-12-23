@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -81,5 +82,31 @@ func TestWriteHidesInternalMessages(t *testing.T) {
 	}
 	if got.RequestID == "" {
 		t.Error("an internal error needs the requestId to be found in the log")
+	}
+}
+
+// A statement that the database broke off at its limit is no fault of the server: the client may try again, and is told
+// when.
+func TestWriteTellsAClientToTryAgainAfterADatabaseLimit(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sqlState string
+		status   int
+		code     string
+		retry    string
+	}{
+		"statement timeout": {"57014", http.StatusServiceUnavailable, "temporarily_unavailable", "2"},
+		"lock timeout":      {"55P03", http.StatusServiceUnavailable, "temporarily_unavailable", "2"},
+		"another refusal":   {"42P01", http.StatusInternalServerError, "internal", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			response, got := write(t, fmt.Errorf("list messages: %w", &pgconn.PgError{Code: tc.sqlState, Message: "in relation accounts"}))
+			if response.StatusCode != tc.status || got.Code != tc.code || response.Header.Get("Retry-After") != tc.retry {
+				t.Errorf("status %d, code %q, Retry-After %q; want %d, %q, %q",
+					response.StatusCode, got.Code, response.Header.Get("Retry-After"), tc.status, tc.code, tc.retry)
+			}
+			if strings.Contains(got.Error, "accounts") || got.RequestID == "" {
+				t.Errorf("body %+v: want a request id and nothing of what the database said", got)
+			}
+		})
 	}
 }
