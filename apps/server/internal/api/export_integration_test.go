@@ -18,6 +18,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/jsonstream"
@@ -108,6 +109,10 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum}); got.status != http.StatusOK {
 		t.Fatalf("colors: status %d, body %q", got.status, got.body)
 	}
+	a.openToApps(t, acme, true)
+	for _, who := range []*person{ada, bob} {
+		a.connected(t, who, false, acme)
+	}
 	general := a.mainChannel(t, ada, acme)
 	hello := a.say(t, ada, acme, general.Id, "hello")
 	hi := a.say(t, bob, acme, general.Id, "hi")
@@ -180,6 +185,13 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if sound := export.Account.Notifications.Sound; sound == nil || *sound {
 		t.Errorf("the switch for the sound is exported as %v, want false", sound)
+	}
+	if export.ConnectedApplications == nil || len(*export.ConnectedApplications) != 1 {
+		t.Fatalf("connected applications: %+v, want ada's own", export.ConnectedApplications)
+	}
+	if app := (*export.ConnectedApplications)[0]; app.ClientId != assistant || app.Name != "Assistant" || app.Host == nil ||
+		!slices.Equal(app.Scopes, auth.ConnectionReadScopes()) || len(app.Spaces) != 1 || app.Spaces[0].Id != acme.Id || app.LastUsedAt != nil {
+		t.Errorf("connected application: %+v", app)
 	}
 	if len(export.Sessions) != 1 {
 		t.Errorf("%d sessions, want 1", len(export.Sessions))

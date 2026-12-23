@@ -201,7 +201,9 @@ func (w world) bodies() map[string]struct {
 }
 
 // queries are what an operation needs behind its path to succeed for the owner.
-var queries = map[string]string{"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted"}
+var queries = map[string]string{
+	"searchMessages": "?query=hello", "createCustomEmoji": "?name=planted", "getApplicationRequest": "?request=unknown",
+}
 
 // path fills the placeholders of a path of the description.
 func (w world) path(pattern string, space, member uuid.UUID) string {
@@ -231,6 +233,8 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		// The world has no connected application: what these tests look at is decided before anybody looks for it.
+		"{connectionId}", uuid.NewString(),
 	).Replace(pattern)
 }
 

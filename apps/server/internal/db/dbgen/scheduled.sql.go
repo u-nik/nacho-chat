@@ -105,9 +105,9 @@ func (q *Queries) CountScheduledMessagesOfMember(ctx context.Context, arg CountS
 }
 
 const createScheduledMessage = `-- name: CreateScheduledMessage :one
-insert into scheduled_messages (space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, job_id)
-values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+insert into scheduled_messages (space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, job_id, via)
+values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 `
 
 type CreateScheduledMessageParams struct {
@@ -120,6 +120,7 @@ type CreateScheduledMessageParams struct {
 	Body           string
 	SendAt         time.Time
 	JobID          *int64
+	Via            *string
 }
 
 func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateScheduledMessageParams) (ScheduledMessage, error) {
@@ -133,6 +134,7 @@ func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateSchedule
 		arg.Body,
 		arg.SendAt,
 		arg.JobID,
+		arg.Via,
 	)
 	var i ScheduledMessage
 	err := row.Scan(
@@ -149,6 +151,7 @@ func (q *Queries) CreateScheduledMessage(ctx context.Context, arg CreateSchedule
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }
@@ -226,7 +229,7 @@ set state   = 'failed',
     version = version + 1
 where space_id = $2
   and id = $3
-returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 `
 
 type FailScheduledMessageParams struct {
@@ -252,12 +255,13 @@ func (q *Queries) FailScheduledMessage(ctx context.Context, arg FailScheduledMes
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }
 
 const getScheduledMessage = `-- name: GetScheduledMessage :one
-select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 from scheduled_messages
 where space_id = $1
   and id = $2
@@ -288,12 +292,13 @@ func (q *Queries) GetScheduledMessage(ctx context.Context, arg GetScheduledMessa
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }
 
 const getScheduledMessageByClientID = `-- name: GetScheduledMessageByClientID :one
-select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 from scheduled_messages
 where space_id = $1
   and conversation_id = $2
@@ -330,6 +335,7 @@ func (q *Queries) GetScheduledMessageByClientID(ctx context.Context, arg GetSche
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }
@@ -404,7 +410,7 @@ func (q *Queries) ListFilesOfScheduledMessages(ctx context.Context, arg ListFile
 }
 
 const listScheduledMessagesOfMember = `-- name: ListScheduledMessagesOfMember :many
-select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 from scheduled_messages
 where space_id = $1
   and author_id = $2
@@ -452,6 +458,7 @@ func (q *Queries) ListScheduledMessagesOfMember(ctx context.Context, arg ListSch
 			&i.JobID,
 			&i.Version,
 			&i.CreatedAt,
+			&i.Via,
 		); err != nil {
 			return nil, err
 		}
@@ -464,7 +471,7 @@ func (q *Queries) ListScheduledMessagesOfMember(ctx context.Context, arg ListSch
 }
 
 const lockScheduledMessage = `-- name: LockScheduledMessage :one
-select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+select space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 from scheduled_messages
 where space_id = $1
   and id = $2
@@ -494,6 +501,7 @@ func (q *Queries) LockScheduledMessage(ctx context.Context, arg LockScheduledMes
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }
@@ -593,7 +601,7 @@ set body     = $1,
     version  = version + 1
 where space_id = $4
   and id = $5
-returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at
+returning space_id, id, conversation_id, thread_root_id, author_id, client_id, body, send_at, state, failure, job_id, version, created_at, via
 `
 
 type UpdateScheduledMessageParams struct {
@@ -628,6 +636,7 @@ func (q *Queries) UpdateScheduledMessage(ctx context.Context, arg UpdateSchedule
 		&i.JobID,
 		&i.Version,
 		&i.CreatedAt,
+		&i.Via,
 	)
 	return i, err
 }

@@ -36,9 +36,11 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
   `keycloak-provider.yaml`, the sign-in of an installation of its own).
-- `docs/`: specification, domain documentation and the changelog of the releases.
+- `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
+  changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows and release-please's configuration.
+- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
+  actions by commit (`task workflows:check`).
 
 ## Configuration and secrets
 
@@ -119,12 +121,16 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
+  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
   `internal/tenant` opens such transactions: `InSpace` for everything a member does in a Space (checks the
   membership; a person through their account, a bot through its member ID, `tenant.Principal`, and a bot's
-  transaction knows no account), `AsAccount` for what an account sees across Spaces. The other doors (`Enter`, `InSpaceAsSystem`,
+  transaction knows no account; a person through an application they connected only where the connection reaches),
+  `AsAccount` for what an account sees across Spaces, which leaves out what a connection does not reach
+  (`Account.Reaches`) where an application can call it. The other doors (`Enter`, `InSpaceAsSystem`,
   `Unbound`, `PresentInvitationToken`) check no membership; a test keeps the list of their callers, and a new caller
   needs a line there and a justification in the review. Likewise, the test keeps a list (`openings`) of the callers of
   `InSpace` with `tenant.OwnPart`, which lets every member into a deleted Space read-only: what is read there must
@@ -189,9 +195,11 @@ findings:
   writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
   message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
   locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more.
+  its entry any more. Connecting an application (specification 5.3) locks the account (`for no key update`), then its
+  password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
+  connections comes after the account and its sessions, and locks the connection before its tokens.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
-  subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
@@ -282,6 +290,11 @@ findings:
   `internal/api/scopes.go` applies it, and a test keeps both in step; a new operation stays closed to tokens until
   both name its scope. `/api/v1` is a contract with third parties; what only the web client uses is marked
   `x-stability: internal` and stays out of the published description (specification 3.22, 5.7).
+- A connected application (specification 3.30) works through the tools of `internal/mcpserver`, and a tool only through
+  the operations of the API (`api.Connected`): no query, no check of permissions, no text of a message in a log or a
+  metric. `connectionOperations` in `internal/api/scopes.go` lists what tools may call; tests pin that list and the
+  tools with their operations and scopes. An operation that enters the list takes its Space through `InSpace`, and one
+  that answers across Spaces leaves out what the connection does not reach. The isolation test knows every tool.
 - Every operation declares with `x-guest` what a guest may do with it: `allowed` (as a member of the conversation),
   `filtered` (answered, with only what the guest sees) or `forbidden`. No handler asks for the role: `internal/authz`
   answers, and whom a guest sees follows one rule, whoever shares a conversation with them (`chat.SeesMember`, and the

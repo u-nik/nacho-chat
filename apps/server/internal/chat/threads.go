@@ -63,13 +63,34 @@ func (s *Service) followReply(ctx context.Context, scope *tenant.Scope, root, re
 	if unread {
 		readSeq = reply.Seq - 1
 	}
+	if reply.Via != nil {
+		// Whoever begins to follow through an application has read nothing by that: what a mention of a group told them
+		// about before is still to read.
+		first, err := scope.Queries.GetFirstThreadNotice(ctx, dbgen.GetFirstThreadNoticeParams{
+			SpaceID: spaceID, MemberID: scope.Member.ID, RootID: &root.ID,
+		})
+		if err != nil {
+			return fmt.Errorf("load first notice of thread: %w", err)
+		}
+		if first > 0 {
+			readSeq = first - 1
+		}
+	}
 	rows, err := scope.Queries.FollowThread(ctx, dbgen.FollowThreadParams{
 		SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, ConversationID: root.ConversationID, LastReadSeq: readSeq,
 	})
 	if err != nil {
 		return fmt.Errorf("follow thread: %w", err)
 	}
-	if rows == 0 && !unread {
+	if rows == 0 && reply.Via != nil {
+		// As in send: what an application says tells nothing about what the person has read.
+		err := scope.Queries.PassOwnReply(ctx, dbgen.PassOwnReplyParams{
+			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, Seq: reply.Seq,
+		})
+		if err != nil {
+			return fmt.Errorf("pass own reply: %w", err)
+		}
+	} else if rows == 0 && !unread {
 		_, err := scope.Queries.SetThreadReadSeq(ctx, dbgen.SetThreadReadSeqParams{
 			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, LastReadSeq: reply.Seq,
 		})

@@ -140,10 +140,42 @@ func (p *Public) Integrations(slug string) string {
 	return p.Space(slug) + "/integrations"
 }
 
+// Conversation is the address of a conversation of a space.
+func (p *Public) Conversation(slug, conversationID string) string {
+	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID)
+}
+
 // Message is the address of a message: the conversation it stands in, scrolled to it. It is what "copy
 // link" hands out.
 func (p *Public) Message(slug, conversationID, messageID string) string {
-	return p.Space(slug) + conversationSegment + url.PathEscape(conversationID) + messageSegment + url.PathEscape(messageID)
+	return p.Conversation(slug, conversationID) + messageSegment + url.PathEscape(messageID)
+}
+
+// Place is what an address built by Space, Conversation or Message leads to; what it does not name is empty.
+type Place struct {
+	Slug, ConversationID, MessageID string
+}
+
+// Place reads such an address back, as a person copies it. ok is false for everything else, an address of another
+// installation included.
+func (p *Public) Place(link string) (place Place, ok bool) {
+	u, err := url.Parse(link)
+	if err != nil || !strings.EqualFold(u.Scheme+"://"+u.Host, p.Origin()) || !strings.HasPrefix(u.Path, spacePrefix) {
+		return Place{}, false
+	}
+	parts := strings.Split(strings.TrimSuffix(strings.TrimPrefix(u.Path, spacePrefix), "/"), "/")
+	place.Slug = parts[0]
+	if len(parts) >= 3 && "/"+parts[1]+"/" == conversationSegment {
+		place.ConversationID = parts[2]
+	}
+	if len(parts) == 5 && "/"+parts[3]+"/" == messageSegment {
+		place.MessageID = parts[4]
+	}
+	named := len(parts) == 1 || (len(parts) == 3 && place.ConversationID != "") || (len(parts) == 5 && place.ConversationID != "" && place.MessageID != "")
+	if place.Slug == "" || !named {
+		return Place{}, false
+	}
+	return place, true
 }
 
 // FileContent is where a browser asks for the content of a file or its preview: a route of the API, given
@@ -237,6 +269,23 @@ func (p *Public) WorkflowHook(activationID, secret string) string {
 	return p.Absolute(HooksPrefix + "workflows/" + url.PathEscape(activationID) + "/" + url.PathEscape(secret))
 }
 
+// MCPPath is the endpoint of connected applications (docs/specification.md 3.30), one for all Spaces and outside
+// /api/v1 and its session. ResourceMetadataPath and AuthorizationMetadataPath are where an application reads how it
+// gets a token for it: the paths RFC 9728 and RFC 8414 derive from the address of the endpoint and of the installation.
+const (
+	MCPPath                   = "/mcp"
+	ResourceMetadataRootPath  = "/.well-known/oauth-protected-resource"
+	ResourceMetadataPath      = ResourceMetadataRootPath + MCPPath
+	AuthorizationMetadataPath = "/.well-known/oauth-authorization-server"
+	// ConnectApplicationPath is the page of the web client that asks the person whether an application may be connected.
+	ConnectApplicationPath = "/connect-application"
+)
+
+// MCP is the address of the endpoint of connected applications, and what their tokens hold for.
+func (p *Public) MCP() string {
+	return p.Absolute(MCPPath)
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {
@@ -253,7 +302,7 @@ func InvitationToken(target string) (string, bool) {
 
 // notPages are the paths under the public host that do not lead to a page of the web client. The desktop app keeps the
 // same list for its links (apps/desktop/src-tauri/src/links.rs, NOT_PAGES).
-var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix}
+var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix, MCPPath + "/", "/.well-known/"}
 
 // LocalPath returns target if it is a page of the application and fallback otherwise. A return address
 // from a query parameter must never lead to another site.

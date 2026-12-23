@@ -112,6 +112,8 @@ type API struct {
 	// Calls is the media server of calls: api hands out the tokens for it and takes what it reports
 	// (docs/specification.md 3.29).
 	Calls Calls
+	// MCP is whether people may connect applications, and which ones the installation names (docs/specification.md 3.30).
+	MCP MCP
 }
 
 type Realtime struct {
@@ -583,6 +585,7 @@ func LoadAPI() (API, error) {
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	cfg.Outbound = r.outbound()
 	cfg.Calls = r.calls()
+	cfg.MCP = r.mcp()
 	return cfg, r.err()
 }
 

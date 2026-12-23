@@ -18,7 +18,7 @@ func TestActionsOnTheSpace(t *testing.T) {
 	closed := authz.Settings{}
 	everything := authz.Settings{
 		MembersMayInvite: true, MembersMayCreateChannels: true, MembersMayMentionChannel: true, GuestsMayMentionChannel: true,
-		MembersMayManageBots: true, MembersMayManageGroups: true, MembersMayAddEmoji: true,
+		MembersMayManageBots: true, MembersMayManageGroups: true, MembersMayAddEmoji: true, MembersMayConnectApps: true,
 	}
 	cases := []struct {
 		name                        string
@@ -50,6 +50,10 @@ func TestActionsOnTheSpace(t *testing.T) {
 		{"share channels with another space", authz.ShareChannels, everything, true, true, false, false},
 		{"add an emoji, members may", authz.AddEmoji, everything, true, true, true, false},
 		{"add an emoji, members may not", authz.AddEmoji, open, true, true, false, false},
+		{"connect an application, the space is open", authz.ConnectApps, everything, true, true, true, false},
+		// Closed is closed for everybody: the provider of the application would read along.
+		{"connect an application, the space is closed", authz.ConnectApps, open, false, false, false, false},
+		{"open the space to applications", authz.OpenToApps, everything, true, false, false, false},
 		{"an action nobody defined", authz.Action(999), everything, false, false, false, false},
 	}
 	for _, tc := range cases {
@@ -398,6 +402,9 @@ func TestRemovingAnEmoji(t *testing.T) {
 		}
 	}
 	// A bot adds none either, whatever the space allows its members.
+	if bot.Can(authz.ConnectApps, authz.Settings{MembersMayConnectApps: true}) {
+		t.Error("a bot connects an application")
+	}
 	if bot.Can(authz.AddEmoji, authz.Settings{MembersMayAddEmoji: true}) {
 		t.Error("a bot may add an emoji")
 	}

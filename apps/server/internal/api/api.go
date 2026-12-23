@@ -191,13 +191,16 @@ type Server struct {
 	sessions *auth.Manager
 	// builtIn is the sign-in of the installation (docs/specification.md 5.3); without it, its operations answer
 	// not_found.
-	builtIn   *auth.BuiltIn
-	box       *secret.Box
-	accounts  *accounts.Service
-	spaces    *spaces.Service
-	chat      *chat.Service
-	commands  *commands.Service
-	workflows *workflows.Service
+	builtIn *auth.BuiltIn
+	// authorization connects applications (docs/specification.md 3.30); nil where the installation has none, and then its
+	// operations answer not_found.
+	authorization *auth.Authorization
+	box           *secret.Box
+	accounts      *accounts.Service
+	spaces        *spaces.Service
+	chat          *chat.Service
+	commands      *commands.Service
+	workflows     *workflows.Service
 }
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
@@ -206,9 +209,9 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
-func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) {
+func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
 	server := &Server{
-		sessions: sessions, builtIn: builtIn, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
+		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits}
@@ -236,6 +239,7 @@ func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn,
 		mux.Handle(pattern, noPage(routes))
 	}
 	registerHooks(mux, spaceService, workflowService, limits)
+	return &Connected{guard: guard, server: server}
 }
 
 // noPage marks every answer under /api/ before anything else runs: also those that never reach an
@@ -378,7 +382,8 @@ func (g *guard) asBot(ctx context.Context, w http.ResponseWriter, r *http.Reques
 }
 
 // actor returns who asks: the account of the session, the language its browser prefers and whether the
-// session belongs to a platform admin; or the bot whose token the request carries.
+// session belongs to a platform admin; the bot whose token the request carries; or the person an application acts as,
+// who is never a platform admin there.
 func actor(ctx context.Context) (spaces.Actor, error) {
 	identity, ok := auth.IdentityFrom(ctx)
 	if !ok {
@@ -387,6 +392,9 @@ func actor(ctx context.Context) (spaces.Actor, error) {
 	language, _ := ctx.Value(languageKey{}).(string)
 	if identity.Token != nil {
 		return spaces.Actor{Bot: identity.Token.MemberID, Language: language}, nil
+	}
+	if identity.Connection != nil {
+		return spaces.Actor{AccountID: identity.AccountID, Connection: identity.Connection.ID, Language: language}, nil
 	}
 	return spaces.Actor{AccountID: identity.AccountID, Language: language, PlatformAdmin: identity.PlatformAdmin}, nil
 }

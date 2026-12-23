@@ -70,7 +70,7 @@ func (h *Handlers) provider(r *http.Request) (*Provider, bool) {
 }
 
 // providerBegin sends the browser to a provider. Someone signed in goes straight to the target, unless they asked to
-// link the provider from their settings.
+// link the provider from their settings or the target asks for a new sign-in (signsInAgain).
 func (h *Handlers) providerBegin(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	provider, ok := h.provider(r)
@@ -85,7 +85,12 @@ func (h *Handlers) providerBegin(w http.ResponseWriter, r *http.Request) {
 	returnTo = urls.LocalPath(returnTo, "/")
 	link := false
 	identity, err := h.sessions.Authenticate(ctx, r)
+	again := false
+	if err == nil {
+		again, err = h.signsInAgain(ctx, identity, returnTo)
+	}
 	switch {
+	case err == nil && again:
 	case err == nil:
 		if _, session, ok := h.linkIntent(r, provider.ID); !ok || session != identity.SessionID {
 			h.redirect(w, r, returnTo)

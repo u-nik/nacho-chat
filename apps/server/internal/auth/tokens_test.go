@@ -5,9 +5,9 @@ import (
 	"testing"
 )
 
-// The scheme Bearer with the prefix of a bot's token names a token, whatever the case of the scheme; anything
-// else, such as the Basic or Bearer of a proxy in front of an installation, is no token, and the request goes on
-// as before bots (docs/specification.md 5.3). Two tokens are refused, not chosen from.
+// The scheme Bearer with the prefix of a bot's or a connected application's token names a token, whatever the case
+// of the scheme; anything else, such as the Basic or Bearer of a proxy in front of an installation, is no token, and
+// the request goes on as before bots (docs/specification.md 5.3). Two tokens are refused, not chosen from.
 func TestOnlyTheSchemeBearerPresentsAToken(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -24,6 +24,8 @@ func TestOnlyTheSchemeBearerPresentsAToken(t *testing.T) {
 		{"basic of a proxy", []string{"Basic YWRhOnNlY3JldA=="}, "", false},
 		{"empty header", []string{""}, "", false},
 		{"basic and bearer", []string{"Basic YWRhOnNlY3JldA==", "Bearer nacho_bot_x"}, "nacho_bot_x", true},
+		{"connected application", []string{"Bearer nacho_mcp_x"}, "nacho_mcp_x", true},
+		{"bot and connected application", []string{"Bearer nacho_bot_x", "Bearer nacho_mcp_x"}, "", true},
 		{"two tokens", []string{"Bearer nacho_bot_x", "Bearer nacho_bot_y"}, "", true},
 	}
 	for _, tc := range cases {

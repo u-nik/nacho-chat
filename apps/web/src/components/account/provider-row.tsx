@@ -3,6 +3,7 @@ import { FormDialog } from "@/components/form/form-dialog";
 import { Button } from "@/components/ui/button";
 import { inDesktopApp } from "@/lib/desktop";
 import { formatDate } from "@/lib/format";
+import { publicConfig } from "@/lib/public-config";
 import { useLocale, useMessages } from "@/messages";
 import { ProviderChangeForm } from "./provider-change-form";
 import { SecurityRow } from "./security-row";
@@ -24,6 +25,7 @@ export function ProviderRow({ provider, linkedSince, hasPassword }: ProviderRowP
   const change = linkedSince === null ? "link" : "unlink";
   // The app opens a provider's pages in the browser, whose cookies are not the app's: linking ends there.
   const linkHere = change === "unlink" || !inDesktopApp();
+  const unlinkText = publicConfig.connectedApplications ? texts.unlink.textWithApplications : texts.unlink.text;
   return (
     <>
       <SecurityRow
@@ -54,7 +56,7 @@ export function ProviderRow({ provider, linkedSince, hasPassword }: ProviderRowP
         open={dialog !== null}
         onOpenChange={(open) => setDialog(open ? change : null)}
         title={change === "link" ? texts.link.title(provider.name) : texts.unlink.title(provider.name)}
-        description={change === "link" ? texts.link.text(provider.name) : texts.unlink.text(provider.name)}
+        description={change === "link" ? texts.link.text(provider.name) : unlinkText(provider.name)}
         testId={`provider-${change}-dialog`}
         fallbackFocus={() => row.current}
       >
