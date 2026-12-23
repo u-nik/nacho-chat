@@ -297,6 +297,14 @@ func TestTheBoundCountsTheRowsThatTheDecoderOfAPNGKeeps(t *testing.T) {
 	if _, err := MakePreview(TypePNG, flat, 720, 540, counted-1); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("one row beyond the bound: %v, want ErrTooLarge", err)
 	}
+	// Of four rows, two more are half of the image once more.
+	few := encodePNG(t, filled(1000, 4, color.NRGBA{R: 200, A: 100}))
+	if _, err := MakePreview(TypePNG, few, 720, 540, 6*4*1000); err != nil {
+		t.Errorf("four rows at the bound: %v", err)
+	}
+	if _, err := MakePreview(TypePNG, few, 720, 540, 6*4*1000-1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("four rows beyond the bound: %v, want ErrTooLarge", err)
+	}
 	// Of an ordinary image the two rows are next to nothing: one of 25 megapixels stays within the bound. What the
 	// test hands over has only its header, which the decoder finds out: it was let through.
 	if _, err := MakePreview(TypePNG, claimingPNG(t, 5000, 5000), 720, 540, previewBound); !errors.Is(err, ErrNotAnImage) {
