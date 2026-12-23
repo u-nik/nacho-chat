@@ -182,7 +182,7 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions"
     cmds:
       - task: server:check
       - task: web:check
@@ -190,6 +190,7 @@ tasks:
       - task: chart:check
       - task: desktop:version
       - task: agents:check
+      - task: workflows:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -315,6 +316,12 @@ tasks:
     desc: Check that the unattended agents' prompts (agentic-worker.yaml) read only what collaborators wrote (part of check, needs jq)
     cmds:
       - node dev/scripts/agent-prompts.mjs agentic-worker.yaml
+
+  workflows:check:
+    desc: Check that the workflows pin every action to a commit (part of check)
+    cmds:
+      - node --test dev/scripts/workflow-pins.test.mjs
+      - node dev/scripts/workflow-pins.mjs .github
 
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
