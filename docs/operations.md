@@ -1349,8 +1349,12 @@ interrupts live delivery for up to half a minute, three restart one after the ot
   (`nats.promExporter.enabled`), which the NetworkPolicies open to Prometheus.
 - An external NATS without credentials keeps working as before: `externalNats.auth` is `none` by default. If
   `externalNats.url` holds a user and a password, the chart now refuses to render: create the Secret `nacho-nats` with
-  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade. A
-  token in the address (`nats://<token>@…`) has no counterpart: give NATS a user or a credentials file first.
+  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade.
+  A token in the address (`nats://<token>@…`) has no counterpart, and NATS takes either a token or users: let it ask for
+  nothing first, upgrade with `externalNats.auth: password`, and then give it the user.
+- Values with a list of their own under `nats.container.patch` need the entry with `nacho.natsProbesPatch` from
+  `.infra/values.yaml` in it: without it, the probes keep a second way to ask, Kubernetes refuses the StatefulSet, and
+  the upgrade fails.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

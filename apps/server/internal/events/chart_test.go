@@ -118,6 +118,11 @@ func TestTheChartAllowsTheSubjectsOfTheEventsAndNoOthers(t *testing.T) {
 	events := slices.Collect(maps.Values(built))
 	stream := "KV_" + presenceBucket
 	publish, subscribe := chartPermissions(t)
+	for _, pattern := range allowedAhead {
+		if !slices.Contains(publish, pattern) && !slices.Contains(subscribe, pattern) {
+			t.Errorf("allowedAhead names %s, which the chart does not allow", pattern)
+		}
+	}
 	for _, c := range []struct {
 		what     string
 		allowed  []string
@@ -134,9 +139,12 @@ func TestTheChartAllowsTheSubjectsOfTheEventsAndNoOthers(t *testing.T) {
 			}
 		}
 		for _, pattern := range c.allowed {
-			if !slices.Contains(allowedAhead, pattern) &&
-				!slices.ContainsFunc(c.subjects, func(subject string) bool { return covers(pattern, subject) }) {
-				t.Errorf("the chart lets the roles %s to %s, which none of them uses", c.what, pattern)
+			used := slices.ContainsFunc(c.subjects, func(subject string) bool { return covers(pattern, subject) })
+			switch ahead := slices.Contains(allowedAhead, pattern); {
+			case !used && !ahead:
+				t.Errorf("the chart lets the roles %s to %s, which none of them uses (one release ahead: allowedAhead)", c.what, pattern)
+			case used && ahead:
+				t.Errorf("the roles use %s: take it out of allowedAhead", pattern)
 			}
 		}
 	}
