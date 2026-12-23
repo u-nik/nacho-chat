@@ -14,7 +14,7 @@ const scope = globalThis as unknown as WorkerScope;
 
 // The first code in a language is far slower, because its regular expressions are compiled only when they are needed:
 // for C++ longer than a block may take. That should not cost any real code its colors. A little of what languages have
-// in common, and of the languages in one another; every line on its own, so that none of them opens a string or a comment for the others.
+// in common, and of those inside others; every line on its own, so that none opens a string or a comment for the rest.
 const WARMUP = [
   "// one two",
   "/** one */",

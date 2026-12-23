@@ -7,8 +7,8 @@ import { type HighlightRequest, parseHighlightReply } from "./highlight-protocol
 import { isWide } from "./wide-text.ts";
 
 // Has code highlighted without the page ever waiting for it (specification 3.7). A worker does it, one block after
-// another, the latest first: it is the one somebody looks at. If one takes longer than HIGHLIGHT_TIME_MAX_MS, the worker
-// is terminated, the block stays plain and a new worker takes the rest.
+// another, the latest first: it is the one somebody looks at. If one takes longer than HIGHLIGHT_TIME_MAX_MS, the
+// worker is terminated, the block stays plain and a new worker takes the rest.
 
 interface Job {
   code: string;
