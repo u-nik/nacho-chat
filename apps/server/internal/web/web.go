@@ -129,6 +129,13 @@ type Site struct {
 	// unpublished keeps the log readable while publishing fails again and again.
 	unpublished ops.Seldom
 	now         func() time.Time
+	// appName is the name of the app, the installation's own or the product name.
+	appName string
+}
+
+// AppName is the name of the app: the installation's own or the product name of the build.
+func (s *Site) AppName() string {
+	return s.appName
 }
 
 // NewSite serves the web client built into dir. fileOrigin is the origin of the object store as browsers
@@ -184,6 +191,7 @@ func NewSite(dir string, public *urls.Public, fileOrigin string, registration in
 		started:      time.Now(),
 		again:        publishInterval,
 		now:          time.Now,
+		appName:      name,
 	}, nil
 }
 

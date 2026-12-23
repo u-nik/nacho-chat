@@ -565,8 +565,12 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 				return fmt.Errorf("look up one-time codes: %w", err)
 			}
 		}
-		if taken.Purpose != LinkResetPassword {
+		if taken.Purpose == LinkRegister {
 			return nil
+		}
+		if taken.Purpose == LinkSetPassword {
+			// A first password ends the connections like every new one, as in the settings (ChangePassword).
+			return endConnectionsTx(ctx, tx, accountID, nil, true)
 		}
 		result.Reset = true
 		// A link the account asked for before, such as one to a new address, does not outlive the reset.
@@ -574,6 +578,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 			return fmt.Errorf("remove links: %w", err)
 		}
 		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {
+			return err
+		}
+		if err := endConnectionsTx(ctx, tx, accountID, nil, true); err != nil {
 			return err
 		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticePasswordChanged})

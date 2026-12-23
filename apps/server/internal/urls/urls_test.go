@@ -47,6 +47,16 @@ func TestAddressesOfASpaceAndOfAMessage(t *testing.T) {
 	}
 }
 
+// The endpoint of connected applications, and where they read how to get a token for it (RFC 9728, RFC 8414).
+func TestAddressesOfConnectedApplications(t *testing.T) {
+	if got := public(t, "https://app.nacho.localhost:8443").MCP(); got != "https://app.nacho.localhost:8443/mcp" {
+		t.Errorf("MCP = %q", got)
+	}
+	if ResourceMetadataPath != "/.well-known/oauth-protected-resource/mcp" || AuthorizationMetadataPath != "/.well-known/oauth-authorization-server" {
+		t.Errorf("metadata at %s and %s", ResourceMetadataPath, AuthorizationMetadataPath)
+	}
+}
+
 func TestOriginAllowed(t *testing.T) {
 	p := public(t, "https://app.nacho.example")
 	cases := map[string]bool{
@@ -89,6 +99,9 @@ func TestLocalPath(t *testing.T) {
 		"/auth":                     fallback,
 		"/api":                      fallback,
 		"/ws":                       fallback,
+		"/mcp":                      fallback,
+		"/.well-known/anything":     fallback,
+		"/connect-application?a=b":  "/connect-application?a=b",
 		"/wsx":                      "/wsx",
 		"/authors":                  "/authors",
 		"/apis":                     "/apis",

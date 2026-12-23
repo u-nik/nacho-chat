@@ -237,6 +237,23 @@ func (p *Public) WorkflowHook(activationID, secret string) string {
 	return p.Absolute(HooksPrefix + "workflows/" + url.PathEscape(activationID) + "/" + url.PathEscape(secret))
 }
 
+// MCPPath is the endpoint of connected applications (docs/specification.md 3.30), one for all Spaces and outside
+// /api/v1 and its session. ResourceMetadataPath and AuthorizationMetadataPath are where an application reads how it
+// gets a token for it: the paths RFC 9728 and RFC 8414 derive from the address of the endpoint and of the installation.
+const (
+	MCPPath                   = "/mcp"
+	ResourceMetadataRootPath  = "/.well-known/oauth-protected-resource"
+	ResourceMetadataPath      = ResourceMetadataRootPath + MCPPath
+	AuthorizationMetadataPath = "/.well-known/oauth-authorization-server"
+	// ConnectApplicationPath is the page of the web client that asks the person whether an application may be connected.
+	ConnectApplicationPath = "/connect-application"
+)
+
+// MCP is the address of the endpoint of connected applications, and what their tokens hold for.
+func (p *Public) MCP() string {
+	return p.Absolute(MCPPath)
+}
+
 // InvitationToken returns the token if target is the page of an invitation, as Invitation builds it. The
 // sign-in uses it to preset the invited address.
 func InvitationToken(target string) (string, bool) {
@@ -253,7 +270,7 @@ func InvitationToken(target string) (string, bool) {
 
 // notPages are the paths under the public host that do not lead to a page of the web client. The desktop app keeps the
 // same list for its links (apps/desktop/src-tauri/src/links.rs, NOT_PAGES).
-var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix}
+var notPages = []string{"/auth/", "/api/", "/ws/", HooksPrefix, MCPPath + "/", "/.well-known/"}
 
 // LocalPath returns target if it is a page of the application and fallback otherwise. A return address
 // from a query parameter must never lead to another site.

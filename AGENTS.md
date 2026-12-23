@@ -189,9 +189,11 @@ findings:
   writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
   message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
   locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more.
+  its entry any more. Connecting an application (specification 5.3) locks the account (`for no key update`), then its
+  password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
+  connections comes after the account and its sessions, and locks the connection before its tokens.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
-  subscription, the web request step of a workflow) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
+  subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions

@@ -151,6 +151,7 @@ func (s *Scope) Settings() authz.Settings {
 		MembersMayManageBots:     s.Space.MembersMayManageBots,
 		MembersMayManageGroups:   s.Space.MembersMayManageGroups,
 		MembersMayAddEmoji:       s.Space.MembersMayAddEmoji,
+		MembersMayConnectApps:    s.Space.MembersMayConnectApps,
 	}
 }
 

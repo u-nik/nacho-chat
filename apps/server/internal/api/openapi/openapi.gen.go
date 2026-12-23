@@ -64,6 +64,48 @@ func (e ActivitySignalType) Valid() bool {
 	}
 }
 
+// Defines values for ApplicationRequestConfirmation.
+const (
+	ApplicationRequestConfirmationNone     ApplicationRequestConfirmation = "none"
+	ApplicationRequestConfirmationPassword ApplicationRequestConfirmation = "password"
+	ApplicationRequestConfirmationSignIn   ApplicationRequestConfirmation = "sign_in"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationRequestConfirmation enum.
+func (e ApplicationRequestConfirmation) Valid() bool {
+	switch e {
+	case ApplicationRequestConfirmationNone:
+		return true
+	case ApplicationRequestConfirmationPassword:
+		return true
+	case ApplicationRequestConfirmationSignIn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ApplicationRequestSpaceAccess.
+const (
+	ApplicationAccessClosed ApplicationRequestSpaceAccess = "closed"
+	ApplicationAccessGuest  ApplicationRequestSpaceAccess = "guest"
+	ApplicationAccessOpen   ApplicationRequestSpaceAccess = "open"
+)
+
+// Valid indicates whether the value is a known member of the ApplicationRequestSpaceAccess enum.
+func (e ApplicationRequestSpaceAccess) Valid() bool {
+	switch e {
+	case ApplicationAccessClosed:
+		return true
+	case ApplicationAccessGuest:
+		return true
+	case ApplicationAccessOpen:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AuditAction.
 const (
 	AuditActionBotCreated              AuditAction = "bot.created"
@@ -81,6 +123,8 @@ const (
 	AuditActionCommandCreated          AuditAction = "command.created"
 	AuditActionCommandRemoved          AuditAction = "command.removed"
 	AuditActionCommandUpdated          AuditAction = "command.updated"
+	AuditActionConnectionCreated       AuditAction = "connection.created"
+	AuditActionConnectionEnded         AuditAction = "connection.ended"
 	AuditActionEmojiCreated            AuditAction = "emoji.created"
 	AuditActionEmojiRemoved            AuditAction = "emoji.removed"
 	AuditActionFileBlocked             AuditAction = "file.blocked"
@@ -159,6 +203,10 @@ func (e AuditAction) Valid() bool {
 	case AuditActionCommandRemoved:
 		return true
 	case AuditActionCommandUpdated:
+		return true
+	case AuditActionConnectionCreated:
+		return true
+	case AuditActionConnectionEnded:
 		return true
 	case AuditActionEmojiCreated:
 		return true
@@ -255,6 +303,7 @@ func (e AuditAction) Valid() bool {
 
 // Defines values for AuditObjectType.
 const (
+	AuditObjectTypeConnection   AuditObjectType = "connection"
 	AuditObjectTypeConversation AuditObjectType = "conversation"
 	AuditObjectTypeEmoji        AuditObjectType = "emoji"
 	AuditObjectTypeFile         AuditObjectType = "file"
@@ -270,6 +319,8 @@ const (
 // Valid indicates whether the value is a known member of the AuditObjectType enum.
 func (e AuditObjectType) Valid() bool {
 	switch e {
+	case AuditObjectTypeConnection:
+		return true
 	case AuditObjectTypeConversation:
 		return true
 	case AuditObjectTypeEmoji:
@@ -2345,6 +2396,48 @@ type ActivitySignal struct {
 
 // ActivitySignalType defines model for ActivitySignal.Type.
 type ActivitySignalType string
+
+// ApplicationRequest What an application asks for that wants to act in Nacho as a person, checked by the server.
+type ApplicationRequest struct {
+	Application RequestingApplication `json:"application"`
+
+	// Confirmation What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+	// password; or sign in again, where the account has no password.
+	Confirmation ApplicationRequestConfirmation `json:"confirmation"`
+
+	// ReturnHost The host the browser goes back to with the answer, with its port if it has one.
+	ReturnHost string `json:"returnHost"`
+
+	// ReturnsToDevice Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+	// check.
+	ReturnsToDevice bool `json:"returnsToDevice"`
+
+	// Spaces The Spaces of the account that are not deleted, by name.
+	Spaces []ApplicationRequestSpace `json:"spaces"`
+}
+
+// ApplicationRequestConfirmation What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+// password; or sign in again, where the account has no password.
+type ApplicationRequestConfirmation string
+
+// ApplicationRequestSpace defines model for ApplicationRequestSpace.
+type ApplicationRequestSpace struct {
+	// Access `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+	// guest there, and guests connect none.
+	Access ApplicationRequestSpaceAccess `json:"access"`
+
+	// Icon As in `Space`.
+	Icon string `json:"icon"`
+
+	// IconUrl As in `Space`.
+	IconUrl *string            `json:"iconUrl"`
+	Id      openapi_types.UUID `json:"id"`
+	Name    string             `json:"name"`
+}
+
+// ApplicationRequestSpaceAccess `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+// guest there, and guests connect none.
+type ApplicationRequestSpaceAccess string
 
 // AuditAction What an entry of the audit log records. The list grows with the application; a client shows an action
 // it does not know by its code.
@@ -5208,6 +5301,16 @@ type RegistrationRequest struct {
 	ReturnTo *string `json:"returnTo,omitempty"`
 }
 
+// RequestingApplication defines model for RequestingApplication.
+type RequestingApplication struct {
+	// Host The host its identity comes from, which published the document about it; `null` for an application that the
+	// installation names itself.
+	Host *string `json:"host"`
+
+	// Name The name the application gives itself; it proves nothing.
+	Name string `json:"name"`
+}
+
 // ResyncEvent The connection may have missed events: the whole `realtime` pod, for example after an interruption of
 // its connection to NATS, or the connection alone, if it learned only afterwards that its account
 // belongs to another Space or another conversation. The client reloads what it shows, as after
@@ -7017,6 +7120,11 @@ type UpdateAccountParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// GetApplicationRequestParams defines parameters for GetApplicationRequest.
+type GetApplicationRequestParams struct {
+	Request string `form:"request" json:"request"`
+}
+
 // GetAccountAvatarParams defines parameters for GetAccountAvatar.
 type GetAccountAvatarParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -8224,6 +8332,9 @@ type ServerInterface interface {
 	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(w http.ResponseWriter, r *http.Request, params UpdateAccountParams)
+	// GetApplicationRequest What an application asks for that wants to be connected
+	// (GET /api/v1/account/application-request)
+	GetApplicationRequest(w http.ResponseWriter, r *http.Request, params GetApplicationRequestParams)
 	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(w http.ResponseWriter, r *http.Request)
@@ -8875,6 +8986,39 @@ func (siw *ServerInterfaceWrapper) UpdateAccount(w http.ResponseWriter, r *http.
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateAccount(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetApplicationRequest operation middleware
+func (siw *ServerInterfaceWrapper) GetApplicationRequest(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetApplicationRequestParams
+
+	// ------------- Required query parameter "request" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "request", r.URL.Query(), &params.Request, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "request"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "request", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetApplicationRequest(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16780,6 +16924,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.PutOneTimeCodes)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/identity-links", wrapper.CreateIdentityLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/identities/{provider}", wrapper.DeleteAccountIdentity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/application-request", wrapper.GetApplicationRequest)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/recovery-codes", wrapper.CreateRecoveryCodes)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.GetAccountDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/deletion", wrapper.PutAccountDeletion)
@@ -17073,6 +17218,45 @@ type UpdateAccountdefaultJSONResponse struct {
 }
 
 func (response UpdateAccountdefaultJSONResponse) VisitUpdateAccountResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApplicationRequestRequestObject struct {
+	Params GetApplicationRequestParams
+}
+
+type GetApplicationRequestResponseObject interface {
+	VisitGetApplicationRequestResponse(w http.ResponseWriter) error
+}
+
+type GetApplicationRequest200JSONResponse ApplicationRequest
+
+func (response GetApplicationRequest200JSONResponse) VisitGetApplicationRequestResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetApplicationRequestdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetApplicationRequestdefaultJSONResponse) VisitGetApplicationRequestResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25881,6 +26065,9 @@ type StrictServerInterface interface {
 	// UpdateAccount Change the profile
 	// (PATCH /api/v1/account)
 	UpdateAccount(ctx context.Context, request UpdateAccountRequestObject) (UpdateAccountResponseObject, error)
+	// GetApplicationRequest What an application asks for that wants to be connected
+	// (GET /api/v1/account/application-request)
+	GetApplicationRequest(ctx context.Context, request GetApplicationRequestRequestObject) (GetApplicationRequestResponseObject, error)
 	// DeleteAccountAvatar Remove the account's picture
 	// (DELETE /api/v1/account/avatar)
 	DeleteAccountAvatar(ctx context.Context, request DeleteAccountAvatarRequestObject) (DeleteAccountAvatarResponseObject, error)
@@ -26569,6 +26756,32 @@ func (sh *strictHandler) UpdateAccount(w http.ResponseWriter, r *http.Request, p
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateAccountResponseObject); ok {
 		if err := validResponse.VisitUpdateAccountResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetApplicationRequest operation middleware
+func (sh *strictHandler) GetApplicationRequest(w http.ResponseWriter, r *http.Request, params GetApplicationRequestParams) {
+	var request GetApplicationRequestRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetApplicationRequest(ctx, request.(GetApplicationRequestRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetApplicationRequest")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetApplicationRequestResponseObject); ok {
+		if err := validResponse.VisitGetApplicationRequestResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

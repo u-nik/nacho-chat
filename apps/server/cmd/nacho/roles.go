@@ -267,6 +267,14 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
+	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
+	// page that asks the person. api reads the document of an application through the guard of outbound calls.
+	var authorization *auth.Authorization
+	if cfg.MCP.Enabled {
+		authorization = auth.NewAuthorization(signIn, auth.NewConnections(tenants, builtIn),
+			auth.NewApplications(namedApplications(cfg.MCP), calls), limits, site.AppName())
+		authorization.Register(mux)
+	}
 	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
 	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
 	workflowService := workflows.NewService(tenants, jobs, chatService, public)
@@ -275,7 +283,7 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	api.Register(mux, sessions, builtIn, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	mux.Handle("/", site)
 
 	metrics := httpx.NewMetrics(registry, "api")
@@ -550,6 +558,15 @@ func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, 
 		slog.Warn("no captcha before registration")
 	}
 	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
+}
+
+// namedApplications are the applications the installation names in its values.
+func namedApplications(cfg config.MCP) []auth.Application {
+	named := make([]auth.Application, 0, len(cfg.Applications))
+	for _, application := range cfg.Applications {
+		named = append(named, auth.Application{ClientID: application.ClientID, Name: application.Name, RedirectURIs: application.RedirectURIs})
+	}
+	return named
 }
 
 // signInProviders builds the identity providers of the built-in sign-in (docs/specification.md 5.3). public is nil in

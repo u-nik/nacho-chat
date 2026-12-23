@@ -5,6 +5,8 @@ import { clearSession, readSessionNumber, writeSessionNumber } from "./storage.t
 // Routes of the api role, not routes of the client: they lead to the pages of the sign-in, or to an identity provider.
 const LOGIN_PATH = "/auth/login";
 const REGISTER_PATH = "/auth/register";
+// Where applications send the browser (apps/server/internal/auth/authorize.go).
+const AUTHORIZE_PATH = "/auth/authorize";
 
 // Reasons with which api redirects to /login-failed (apps/server/internal/auth/handlers.go).
 const SERVER_REASONS = ["expired", "denied", "unavailable", "deleted", "closed", "taken", "no_address"] as const;
@@ -39,6 +41,12 @@ export function redirectToLogin(returnTo: string): boolean {
 // load of its own, so that the start of the application finds the session. Only to a page of this application.
 export function enterApplication(returnTo: string | undefined): void {
   window.location.assign(localReturnTo(returnTo) ?? "/");
+}
+
+// Goes on with what an application asked for before the person signed in (docs/specification.md 5.3): api checks it and
+// leads to the page that asks. It replaces this step, which nobody wants to come back to.
+export function continueAuthorization(sealed: string): void {
+  window.location.replace(`${AUTHORIZE_PATH}?${new URLSearchParams({ continue: sealed })}`);
 }
 
 export function loginSucceeded(): void {

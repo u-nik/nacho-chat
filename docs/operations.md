@@ -433,7 +433,8 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.c
 # Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
 # address gets a notice. Make sure first that it is really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
-# A device was lost or stolen: every session of the account ends, the desktop app's too.
+# A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
+# person connected (mcp) lose their access.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
 ```
 

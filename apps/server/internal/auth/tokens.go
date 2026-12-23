@@ -47,18 +47,20 @@ func (t Token) Allows(scope string) bool {
 // case.
 const bearer = "bearer"
 
-// PresentedToken returns the token of a bot the header Authorization of the request carries: the scheme Bearer
-// and a value with the prefix of a bot's token. present is false without one. Such a value counts as a
-// presented token even when the rest cannot be one, and so do several of them: that request is not one without
-// credentials, and which of them it acts with is not for the server to guess. Anything else in the header,
+// PresentedToken returns the token of a bot or of a connected application the header Authorization of the request
+// carries: the scheme Bearer and a value with the prefix of such a token. present is false without one. Such a value
+// counts as a presented token even when the rest cannot be one, and so do several of them: that request is not one
+// without credentials, and which of them it acts with is not for the server to guess. Anything else in the header,
 // such as the Basic or the Bearer that a proxy in front of the installation forwards, is no token and left
-// alone, as before bots.
+// alone, as before bots. Which kind a token is, whoever looks it up finds out: the API and /ws know only bots, the MCP
+// endpoint only connected applications (docs/specification.md 5.3).
 func PresentedToken(r *http.Request) (value string, present bool) {
 	var found []string
 	for _, header := range r.Header.Values("Authorization") {
 		scheme, rest, _ := strings.Cut(header, " ")
 		rest = strings.TrimSpace(rest)
-		if strings.EqualFold(scheme, bearer) && strings.HasPrefix(rest, secret.BotTokenPrefix) {
+		if strings.EqualFold(scheme, bearer) &&
+			(strings.HasPrefix(rest, secret.BotTokenPrefix) || strings.HasPrefix(rest, secret.ConnectionTokenPrefix)) {
 			found = append(found, rest)
 		}
 	}

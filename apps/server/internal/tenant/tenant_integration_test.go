@@ -130,6 +130,13 @@ func newWorld(t *testing.T) *world {
 		exec("insert into user_groups (space_id, id, handle, name, created_by) values ($1, $2, 'design', 'Design', $3)", spaceID, groupID, memberID)
 		exec("insert into user_group_members (space_id, group_id, member_id) values ($1, $2, $3)", spaceID, groupID, memberID)
 	}
+	// Ada connected an application in both spaces (docs/specification.md 3.30).
+	connectionID := id(t)
+	exec(`insert into app_connections (id, account_id, client_id, application, scopes, code_hash, expires_at)
+	      values ($1, $2, 'assistant', 'Assistant', '{messages:read}', $3, now() + interval '30 days')`, connectionID, w.ada, connectionID[:])
+	for _, spaceID := range []uuid.UUID{w.acme, w.globex} {
+		exec("insert into app_connection_spaces (space_id, connection_id, account_id) values ($1, $2, $3)", spaceID, connectionID, w.ada)
+	}
 
 	w.acmeInvitation, w.acmeToken = id(t), []byte("token-hash-of-the-acme-link-0001")
 	exec(`insert into invitations (space_id, id, kind, token_hash, created_by, expires_at)

@@ -7,6 +7,7 @@ import type { AuditParts } from "@/lib/audit";
 import type { LoginFailedReason } from "@/lib/auth";
 import type { CallDevice, CallEnd } from "@/lib/call-session";
 import type { ChannelField, ChannelLock } from "@/lib/channels";
+import type { ConnectEnding, ConnectProblem } from "@/lib/connect-application";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
 import type { EmojiGroup } from "@/lib/emoji";
@@ -67,6 +68,27 @@ const scheduledMessages = (count: number) =>
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
 const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
 const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
+
+// Eine Anwendung im Audit-Protokoll, mit dem Host, von dem sie kommt; eine, die die Installation nennt, hat keinen.
+const withHost = (application: string, host: string) => (host === "" ? application : `${application} (${host})`);
+
+// Warum eine verbundene Anwendung endete (apps/server/internal/audit); null für einen Grund, den dieser Stand nicht kennt.
+function connectionEnd(reason: string): string | null {
+  switch (reason) {
+    case "revoked":
+      return "Sie hat ihren Zugriff zurückgegeben";
+    case "reused":
+      return "Einer ihrer Codes oder Tokens wurde zweimal verwendet";
+    case "security":
+      return "An der Anmeldung des Accounts hat sich etwas geändert";
+    case "account_deleted":
+      return "Der Account wurde gelöscht";
+    case "expired":
+      return "Ihre Zeit ist abgelaufen";
+    default:
+      return null;
+  }
+}
 
 // Warum sich ein Feld im Formular eines Channels nicht bedienen lässt.
 function channelLock(field: ChannelField, lock: ChannelLock): string {
@@ -148,6 +170,52 @@ export const de = {
     open: "App öffnen",
     stay: "Im Browser weiter",
     invalid: "Dieser Link gilt nicht. Starte die Anmeldung in der App noch einmal.",
+  },
+  connectApplication: {
+    title: "Anwendung verbinden",
+    question: (name: string, email: string) => `${name} möchte hier als du handeln, ${email}.`,
+    from: "Die Anwendung kommt von",
+    // Für eine Anwendung ohne eigene Angaben im Netz, die in den Werten der Installation steht.
+    named: "Der Liste des Betreibers dieser Installation",
+    back: "Dein Browser geht zurück zu",
+    device: (host: string) => `Einem Programm auf diesem Gerät (${host})`,
+    deviceWarning:
+      "Die Antwort geht an ein Programm auf diesem Gerät, und jedes Programm hier könnte fragen. Erlaube es nur, wenn du das eben selbst gestartet hast.",
+    startedByYou: "Erlaube es nur, wenn du das eben selbst in der Anwendung gestartet hast.",
+    spaces: "Spaces, die sie erreicht",
+    closed: "Für Anwendungen geschlossen, bis ein Owner ihn öffnet.",
+    guest: "Du bist hier Gast. Gäste verbinden keine Anwendungen.",
+    noneOpen: "Keiner deiner Spaces ist für Anwendungen offen.",
+    write: "Darf auch schreiben",
+    writeHint:
+      "Nachrichten senden und bearbeiten, reagieren und Direktnachrichten beginnen, in deinem Namen. Was andere schreiben, kann eine Anwendung in die Irre führen: Lass das aus, wenn sie nur lesen muss.",
+    reads: (name: string) =>
+      `Wer ${name} anbietet, erhält, was die Anwendung liest. Sie kann alles lesen, was du in den gewählten Spaces siehst, auch private Channels und Direktnachrichten.`,
+    password: "Dein Passwort",
+    signInAgain: "Deine Anmeldung ist eine Weile her. Melde dich noch einmal an, dann kannst du es erlauben.",
+    signIn: "Anmelden",
+    allow: "Erlauben",
+    refuse: "Nicht erlauben",
+    ends: "Der Zugriff endet nach 30 Tagen ohne Nutzung, spätestens nach 90 Tagen, und wenn du dein Passwort änderst.",
+    signedOut: "Du bist in diesem Browser nicht angemeldet.",
+    home: "Zur Startseite",
+    problems: {
+      request: "Die Anwendung hat eine unvollständige oder ungültige Anfrage geschickt. Beginne dort noch einmal.",
+      application:
+        "Die Anwendung ließ sich nicht prüfen. Vielleicht sind ihre Angaben gerade nicht erreichbar; versuche es später noch einmal.",
+      return_address:
+        "Die Anwendung möchte zu einer Adresse zurück, die nicht ihre eigene ist. Es wurde nichts erlaubt.",
+      expired: "Diese Anfrage gilt nicht mehr. Beginne in der Anwendung noch einmal.",
+      unavailable: "Das hat nicht geklappt. Bitte versuche es in ein paar Minuten noch einmal.",
+      wait: "Zu viele Versuche in kurzer Zeit. Warte einen Moment und versuche es dann noch einmal.",
+      account:
+        "In diesem Browser ist inzwischen ein anderer Account angemeldet. Prüfe, als wer die Anwendung handelt, und entscheide noch einmal.",
+      password: "Das Passwort stimmt nicht.",
+      password_required: "Gib dein Passwort ein, um das zu erlauben.",
+      sign_in: "Deine Anmeldung ist eine Weile her. Melde dich noch einmal an, dann kannst du es erlauben.",
+      spaces: "Wähle mindestens einen Space, der für Anwendungen offen ist.",
+      limit: "Du hast so viele Anwendungen verbunden wie möglich. Eine davon muss zuerst enden.",
+    } satisfies Record<ConnectEnding | ConnectProblem, string>,
   },
   signedOut: {
     title: "Du bist abgemeldet",
@@ -1876,6 +1944,7 @@ export const de = {
         integrations: "Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Workflows",
         emoji: "Emoji",
+        applications: "Verbundene Anwendungen",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -1887,6 +1956,7 @@ export const de = {
         integrations: "Alles zu Bots, Tokens, Webhooks, Commands und Abonnements",
         workflows: "Alles zu Workflows",
         emoji: "Alles zu Emoji",
+        applications: "Alles zu verbundenen Anwendungen",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -1943,6 +2013,8 @@ export const de = {
         "workflow.address_reissued": "Workflow-Adresse ersetzt",
         "emoji.created": "Emoji hinzugefügt",
         "emoji.removed": "Emoji entfernt",
+        "connection.created": "Anwendung verbunden",
+        "connection.ended": "Verbindung einer Anwendung beendet",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -2155,6 +2227,13 @@ export const de = {
       "subscription.removed": ({ actor, target }) => `${actor} hat ein Event-Abonnement von ${target} entfernt`,
       "emoji.created": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: hinzugefügt`,
       "emoji.removed": ({ actor, emoji }) => `${actor} hat das Emoji :${emoji}: entfernt`,
+      "connection.created": ({ member, application, host, write }) =>
+        `${member} hat die Anwendung ${withHost(application, host)} verbunden, ${write ? "zum Lesen und Schreiben" : "nur zum Lesen"}`,
+      "connection.ended": ({ member, application, host, reason }) => {
+        const ended = `Die Anwendung ${withHost(application, host)} ist nicht mehr als ${member} verbunden`;
+        const why = connectionEnd(reason);
+        return why === null ? ended : `${ended}: ${why}`;
+      },
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,

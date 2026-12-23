@@ -404,6 +404,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/application-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What an application asks for that wants to be connected
+         * @description For the page that asks the person whether an application may act in Nacho as them (specification 3.30, 5.3):
+         *     what the server has checked of the application, the Spaces of the account with whether each is open to
+         *     applications, and how the person confirms. `request` is what `/auth/authorize` led the page here with, sealed by
+         *     the server and good for an hour. The page sends the decision as a form to `/auth/authorize/confirm`; this
+         *     operation allows nothing. `not_found` for a request that has run out or that this installation did not make,
+         *     and where the installation has no connected applications.
+         */
+        get: operations["getApplicationRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/recovery-codes": {
         parameters: {
             query?: never;
@@ -3925,6 +3950,49 @@ export interface components {
             /** @description Where to go once signed in, from the registration in this browser; missing without one. */
             returnTo?: string;
         };
+        /** @description What an application asks for that wants to act in Nacho as a person, checked by the server. */
+        ApplicationRequest: {
+            application: components["schemas"]["RequestingApplication"];
+            /** @description The host the browser goes back to with the answer, with its port if it has one. */
+            returnHost: string;
+            /**
+             * @description Whether the browser goes back to a program on the person's own computer: which program it is, nobody can
+             *     check.
+             */
+            returnsToDevice: boolean;
+            /**
+             * @description What the person does to allow it: nothing more, having signed in within the last ten minutes; enter their
+             *     password; or sign in again, where the account has no password.
+             * @enum {string}
+             */
+            confirmation: "none" | "password" | "sign_in";
+            /** @description The Spaces of the account that are not deleted, by name. */
+            spaces: components["schemas"]["ApplicationRequestSpace"][];
+        };
+        RequestingApplication: {
+            /** @description The name the application gives itself; it proves nothing. */
+            name: string;
+            /**
+             * @description The host its identity comes from, which published the document about it; `null` for an application that the
+             *     installation names itself.
+             */
+            host: string | null;
+        };
+        ApplicationRequestSpace: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** @description As in `Space`. */
+            icon: string;
+            /** @description As in `Space`. */
+            iconUrl: string | null;
+            /**
+             * @description `open`: the person may let applications in. `closed`: the Space does not allow it. `guest`: the person is a
+             *     guest there, and guests connect none.
+             * @enum {string}
+             */
+            access: "open" | "closed" | "guest";
+        };
         AccountSecurity: {
             /** Format: date-time */
             emailConfirmedAt: string;
@@ -4761,9 +4829,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -8786,6 +8854,29 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getApplicationRequest: {
+        parameters: {
+            query: {
+                request: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the page shows */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApplicationRequest"];
+                };
             };
             default: components["responses"]["Error"];
         };
