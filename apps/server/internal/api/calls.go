@@ -9,6 +9,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
@@ -38,7 +39,12 @@ func (s *Server) CreateCallToken(ctx context.Context, request openapi.CreateCall
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.chat.JoinCall(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.CallId)
+	// Only a signed-in person gets here (x-token: forbidden): the call is theirs until this session ends.
+	identity, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return nil, apierror.Unauthenticated()
+	}
+	token, err := s.chat.JoinCall(ctx, who.Principal(), identity.SessionID, request.SpaceId, request.ConversationId, request.CallId)
 	if err != nil {
 		return nil, err
 	}

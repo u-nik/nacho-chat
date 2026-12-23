@@ -113,6 +113,9 @@ func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, account
 	if err != nil {
 		return fmt.Errorf("end connected applications: %w", err)
 	}
+	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
+		return err
+	}
 	if _, err := s.jobs.InsertTx(ctx, work.Tx, AccountDeleteArgs{AccountID: accountID}, nil); err != nil {
 		return fmt.Errorf("queue deletion of account: %w", err)
 	}

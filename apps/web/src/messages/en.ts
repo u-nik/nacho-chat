@@ -1066,7 +1066,7 @@ export const en: Messages = {
     },
     screenTaken: (name) => `${name} is sharing their screen right now. Only one person shares at a time.`,
     end: {
-      removed: "You are no longer in this call: the conversation is no longer yours.",
+      removed: "You are no longer in this call: the conversation is no longer yours, or you are signed out.",
       ended: "The call has ended.",
       lost: "The connection to the call broke off.",
     },

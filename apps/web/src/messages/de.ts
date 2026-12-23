@@ -1136,7 +1136,7 @@ export const de = {
     },
     screenTaken: (name: string) => `${name} teilt gerade den Bildschirm. Es teilt immer nur eine Person.`,
     end: {
-      removed: "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr.",
+      removed: "Du bist nicht mehr in diesem Anruf: Die Konversation gehört dir nicht mehr, oder du bist abgemeldet.",
       ended: "Der Anruf ist beendet.",
       lost: "Die Verbindung zum Anruf ist abgebrochen.",
     } satisfies Record<CallEnd, string>,
