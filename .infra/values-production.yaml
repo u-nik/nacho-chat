@@ -13,17 +13,24 @@
 # Traefik, cert-manager and the Barman Cloud plugin of CloudNativePG (docs/operations.md). Locally and in CI,
 # `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
 
-# Two pods per role: draining or losing a node interrupts nobody.
+# Two pods per role: draining or losing a node interrupts nobody. More people at a time than in a minimal setup need
+# more connections per pod; worker's pool goes by its queues, which are the same everywhere.
 api:
   replicas: 2
+  database:
+    poolSize: 15
 realtime:
   replicas: 2
+  database:
+    poolSize: 8
 worker:
   replicas: 2
 
-# A standby on another node takes over within seconds if the primary fails.
+# A standby on another node takes over within seconds if the primary fails. The connections are enough for every role at
+# the most pods autoscaling adds by default.
 postgres:
   instances: 2
+  maxConnections: 500
 
 # The pods of the file storage on different nodes, if it runs as a distributed setup. Whether it does is decided at
 # the first installation and belongs to the environment's values (objectStore.replicas): one pod does not become a

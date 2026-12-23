@@ -33,6 +33,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
@@ -316,9 +317,18 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
 const testProvider = "test"
 
-func newAppOf(t *testing.T, settings installation.Settings, integrations, withProvider bool) *app {
+// newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
+func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
 	t.Helper()
-	database := testenv.Database(t)
+	return newAppOf(t, installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	}, true, true, func(cfg *config.Database) { cfg.PoolSize, cfg.Timeouts = poolSize, timeouts })
+}
+
+func newAppOf(t *testing.T, settings installation.Settings, integrations, withProvider bool, configure ...func(*config.Database)) *app {
+	t.Helper()
+	database := testenv.Database(t, configure...)
 	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
 	var providers *auth.Providers
 	if withProvider {

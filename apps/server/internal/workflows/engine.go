@@ -20,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -1609,7 +1610,10 @@ func (w *RunCleanupWorker) Work(ctx context.Context, _ *river.Job[RunCleanupArgs
 		total, done := int64(0), false
 		for range runCleanupRounds {
 			var removed int32
-			err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+				if err := db.AllowLonger(ctx, tx, runCleanupTimeout); err != nil {
+					return err
+				}
 				var err error
 				removed, err = sweep.remove(queries)
 				return err

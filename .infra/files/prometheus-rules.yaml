@@ -119,6 +119,21 @@ groups:
             For a quarter of an hour api has rejected more than one action of class {{ $labels.class }} per second: a
             script, a bug in the client or limits that are too tight (5.7).
 
+  - name: nacho.database
+    rules:
+      # The metric adds up the time everyone waits: its growth per second is how many wait at a time. A busy pool does
+      # not take the pod out of the Service (4.4), so nothing else says that requests stand in line.
+      - alert: NachoDatabasePoolBusy
+        expr: sum by (namespace, role, pod) (rate(nacho_db_connection_wait_seconds_total[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.role }} waits for connections to the database"
+          description: >-
+            For five minutes more than one request or job at a time has waited in {{ $labels.pod }} for a connection to
+            PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+
   - name: nacho.realtime
     rules:
       - alert: NachoNATSDisconnected

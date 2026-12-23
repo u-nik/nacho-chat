@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 )
 
@@ -60,6 +62,7 @@ const (
 	CodeReauthenticationRequired Code = "reauthentication_required"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
+	CodeTemporarilyUnavailable   Code = "temporarily_unavailable"
 	CodeUnauthenticated          Code = "unauthenticated"
 	CodeUnknownCommand           Code = "unknown_command"
 	CodeUploadIncomplete         Code = "upload_incomplete"
@@ -76,7 +79,7 @@ var Codes = []Code{
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
@@ -350,6 +353,22 @@ func MemberDeactivated() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
 }
 
+const (
+	// statementCanceled is the SQLSTATE of a statement that PostgreSQL broke off, as it does at the statement timeout.
+	statementCanceled = "57014"
+	// lockNotAvailable is that of a statement that did not get a lock in time.
+	lockNotAvailable = "55P03"
+	// databaseRetryAfter is when the client may ask again: what held the lock, or the load, has passed by then or lasts.
+	databaseRetryAfter = 2 * time.Second
+)
+
+// ranIntoLimit says whether err is a statement that took longer, or waited longer for a lock, than its role allows
+// (docs/specification.md 5.5). Its transaction is rolled back, so the same call can succeed a moment later.
+func ranIntoLimit(err error) bool {
+	var refused *pgconn.PgError
+	return errors.As(err, &refused) && (refused.Code == statementCanceled || refused.Code == lockNotAvailable)
+}
+
 type body struct {
 	Code      Code         `json:"code"`
 	Error     string       `json:"error"`
@@ -357,12 +376,21 @@ type body struct {
 	Fields    []FieldError `json:"fields,omitempty"`
 }
 
-// Write answers with err in the uniform format. Anything that is not an *Error is internal: its message
-// goes to the log under the request id, never into the response.
+// Write answers with err in the uniform format. Anything that is not an *Error is internal, or, where the database
+// broke off a statement at its limit, temporarily unavailable: its message goes to the log under the request id, never
+// into the response.
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	requestID := httpx.RequestID(r.Context())
 	var apiErr *Error
-	if !errors.As(err, &apiErr) {
+	switch {
+	case errors.As(err, &apiErr):
+	case ranIntoLimit(err):
+		slog.WarnContext(r.Context(), "request ran into a limit of the database", "requestId", requestID, "error", err)
+		apiErr = &Error{
+			Status: http.StatusServiceUnavailable, Code: CodeTemporarilyUnavailable,
+			Message: "this takes too long at the moment, try again shortly", RetryAfter: databaseRetryAfter,
+		}
+	default:
 		slog.ErrorContext(r.Context(), "request failed", "requestId", requestID, "error", err)
 		apiErr = &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"}
 	}

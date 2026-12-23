@@ -114,7 +114,9 @@ func migrated(ctx context.Context, t *testing.T, conn *pgx.Conn, admin config.Da
 	return name
 }
 
-func Database(t *testing.T) *DB {
+// Database makes the database of one test. configure changes how the application role connects, such as the size of its
+// pool and its timeouts; without it nothing is limited.
+func Database(t *testing.T, configure ...func(*config.Database)) *DB {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
@@ -160,6 +162,9 @@ func Database(t *testing.T) *DB {
 	result := &DB{Migrate: admin, App: admin}
 	result.Migrate.Name, result.Migrate.User, result.Migrate.Password = name[0], migrateRole, rolePassword
 	result.App.Name, result.App.User, result.App.Password = name[0], db.AppRole, rolePassword
+	for _, change := range configure {
+		change(&result.App)
+	}
 
 	result.Pool, err = db.Open(ctx, result.App, "nacho-test")
 	if err != nil {

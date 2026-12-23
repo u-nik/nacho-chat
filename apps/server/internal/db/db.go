@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
@@ -25,13 +26,37 @@ func quote(value string) string {
 	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(value) + "'"
 }
 
-// DSN renders cfg in the keyword form of libpq, which takes any password without URL escaping.
+// DSN renders cfg in the keyword form of libpq, which takes any password without URL escaping. The timeouts belong to
+// the connection: PostgreSQL gets them when it is opened, and every transaction on it starts with them.
 func DSN(cfg config.Database, applicationName string) string {
-	return fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s application_name=%s",
+	dsn := fmt.Sprintf("host=%s port=%d dbname=%s user=%s password=%s sslmode=%s application_name=%s",
 		quote(cfg.Host), cfg.Port, quote(cfg.Name), quote(cfg.User), quote(cfg.Password), quote(cfg.SSLMode),
 		quote(applicationName))
+	if cfg.Timeouts.Connect > 0 {
+		// Whole seconds are all the keyword knows, and 0 is no limit.
+		dsn += fmt.Sprintf(" connect_timeout=%d", int64((cfg.Timeouts.Connect+time.Second-1)/time.Second))
+	}
+	for _, setting := range []struct {
+		name  string
+		limit time.Duration
+	}{
+		{"statement_timeout", cfg.Timeouts.Statement},
+		{"lock_timeout", cfg.Timeouts.Lock},
+		{"idle_in_transaction_session_timeout", cfg.Timeouts.IdleInTransaction},
+	} {
+		if setting.limit > 0 {
+			dsn += fmt.Sprintf(" %s=%d", setting.name, milliseconds(setting.limit))
+		}
+	}
+	return dsn
 }
 
+// milliseconds is a limit as PostgreSQL reads it without a unit, and never 0, which would lift it.
+func milliseconds(limit time.Duration) int64 {
+	return max(1, limit.Milliseconds())
+}
+
+// Open gives a role its pool, no larger than cfg allows.
 func Open(ctx context.Context, cfg config.Database, applicationName string) (*pgxpool.Pool, error) {
 	poolCfg, err := pgxpool.ParseConfig(DSN(cfg, applicationName))
 	if err != nil {
@@ -39,13 +64,32 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 		return nil, fmt.Errorf("database configuration for %s is invalid", cfg)
 	}
 	poolCfg.MaxConnIdleTime = 5 * time.Minute
-	// A span for every query of a request or job that is traced (docs/specification.md 4.4).
-	poolCfg.ConnConfig.Tracer = tracing.Queries{}
+	if cfg.PoolSize > 0 {
+		poolCfg.MaxConns = cfg.PoolSize
+	}
+	// A span for every query of a request or job that is traced, and the time spent waiting for a connection
+	// (docs/specification.md 4.4).
+	poolCfg.ConnConfig.Tracer = &poolTracer{Queries: tracing.Queries{}}
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", cfg, err)
 	}
 	return pool, nil
+}
+
+// AllowLonger gives the rest of a transaction another limit for each of its statements than its role has. It is for the
+// jobs that take long for a good reason, such as purging a Space: limit is what the job may take as a whole. A role that
+// has more time than that, or no limit, keeps it. The limit ends with the transaction, and the ones for locks and idle
+// transactions stay.
+func AllowLonger(ctx context.Context, tx pgx.Tx, limit time.Duration) error {
+	_, err := tx.Exec(ctx, `
+		select set_config('statement_timeout', $1::bigint::text, true)
+		from (select extract(epoch from current_setting('statement_timeout')::interval) * 1000 as ms) as current
+		where current.ms > 0 and current.ms < $1::bigint`, milliseconds(limit))
+	if err != nil {
+		return fmt.Errorf("set the statement timeout: %w", err)
+	}
+	return nil
 }
 
 // AssertRestrictedRole fails when the connected login is not AppRole or could get around row-level

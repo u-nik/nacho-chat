@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -42,6 +43,9 @@ func (w *PurgeWorker) Timeout(*river.Job[PurgeArgs]) time.Duration {
 func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error {
 	args := job.Args
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		if err := db.AllowLonger(ctx, scope.Tx, purgeTimeout); err != nil {
+			return err
+		}
 		// The channel, then its messages, in the order every transaction locks them. A link preview job that
 		// shows a picture on one of them at this moment holds its message and is waited for: the statement
 		// that notes the pictures below then sees what it stored.

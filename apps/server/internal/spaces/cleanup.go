@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -53,7 +54,10 @@ func (w *InvitationCleanupWorker) Work(ctx context.Context, _ *river.Job[Invitat
 	for range maxInvitationCleanupBatches {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, invitationCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveClosedInvitations(ctx, dbgen.RemoveClosedInvitationsParams{
 				ClosedBefore: closedBefore,
@@ -72,7 +76,10 @@ func (w *InvitationCleanupWorker) Work(ctx context.Context, _ *river.Job[Invitat
 	// The invitations of other spaces into channels go the same way (docs/specification.md 3.27).
 	for range maxInvitationCleanupBatches {
 		var removed int32
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, invitationCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveClosedChannelInvitations(ctx, dbgen.RemoveClosedChannelInvitationsParams{
 				ClosedBefore: closedBefore,
@@ -129,7 +136,10 @@ func (w *CommandResponseCleanupWorker) Work(ctx context.Context, _ *river.Job[Co
 	for range maxCommandResponseBatches {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, commandResponseCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveExpiredCommandResponses(ctx, dbgen.RemoveExpiredCommandResponsesParams{
 				ExpiredBefore: expiredBefore,
@@ -188,7 +198,10 @@ func (w *EmojiCleanupWorker) Work(ctx context.Context, _ *river.Job[EmojiCleanup
 	for range maxEmojiCleanupBatches {
 		var deleted int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, emojiCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			deleted, err = queries.RemoveUnusedCustomEmoji(ctx, dbgen.RemoveUnusedCustomEmojiParams{
 				RemovedBefore: removedBefore,
