@@ -1333,7 +1333,9 @@ for them, it takes two steps, with ArgoCD two commits:
 1. Upgrade with `nats.credentials.required: false`. The new pods sign in, and NATS still lets everybody in, so that the
    old ones keep their connection. Wait for the rollout of all three roles (`kubectl rollout status
    deployment/<name>`).
-2. Take the value out again. NATS restarts and from then on refuses whoever has no credentials.
+2. Take the value out again. NATS restarts and from then on refuses whoever has no credentials. With three nodes, those
+   that have restarted log `authentication error` for the others (`rid:`) until these have restarted too; the cluster
+   stays whole meanwhile.
 
 In one step, the upgrade works as well: from the restart of NATS until the last old pod is gone, people whose browser is
 connected to an old pod of `realtime` hear nothing new, and nobody hears live of what an old pod of `api` or `worker`
@@ -1345,7 +1347,9 @@ interrupts live delivery for some seconds, three restart one after the other.
   upgrade (Secrets). Without it, NATS and the new pods wait with `CreateContainerConfigError`.
 - Whoever read the monitoring port of NATS (8222) from another pod takes the exporter of the subchart instead
   (`nats.promExporter.enabled`), which the NetworkPolicies open to Prometheus.
-- An external NATS keeps working as before: `externalNats.auth` is `none` by default.
+- An external NATS without credentials keeps working as before: `externalNats.auth` is `none` by default. If
+  `externalNats.url` holds a user and a password, the chart now refuses to render: create the Secret `nacho-nats` with
+  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
@@ -1487,9 +1491,18 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   Secret and restart the roles (`kubectl rollout restart deployment/nacho-api deployment/nacho-realtime
   deployment/nacho-worker`); once they have been rolled out, take the value out again, which restarts NATS with the new
   passwords. Meanwhile the NetworkPolicies alone keep others out. If the old password has become known, change the
-  Secret and restart NATS (`statefulset/nacho-nats`) and the roles together: live delivery pauses until all run with the
-  new one, and a pod that NATS refuses in between keeps trying. With an external NATS, let it take both users for the
-  time in which the roles restart.
+  Secret and then replace every pod of NATS at once, and the roles with them:
+
+  ```sh
+  kubectl delete pod --selector app.kubernetes.io/name=nats,app.kubernetes.io/instance=nacho
+  kubectl rollout restart deployment/nacho-api deployment/nacho-realtime deployment/nacho-worker
+  ```
+
+  Live delivery pauses until all run with the new one; a pod that NATS refuses in between keeps trying. Do not restart
+  the StatefulSet instead (`kubectl rollout restart`): it replaces one node after the other, and the first of three has
+  another `routePassword` than the two that are left, never becomes ready and holds up the rest. The same happens to a
+  node that restarts for another reason once the Secret has changed, so do not leave it at that. With an external NATS,
+  let it take both users for the time in which the roles restart.
 - Database passwords: CloudNativePG sets that of `nacho_app` from its Secret as soon as it changes; afterwards restart
   the roles. This has not been rehearsed yet.
 

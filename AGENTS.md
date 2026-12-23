@@ -256,11 +256,11 @@ findings:
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
-  added there and in `docs/operations.md` as well (specification 5.8). What attaches connections to other subjects
-  (`conversations.changed`, `memberships.changed`) is the last event of a change when someone joins and the first when
-  someone leaves: whoever joins is already listening when their browser reloads; whoever leaves no longer hears
-  anything of what their departure triggers. Who hears an event is stated in the API description at the event's schema
-  and in the specification (5.8).
+  allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
+  attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change
+  when someone joins and the first when someone leaves: whoever joins is already listening when their browser reloads;
+  whoever leaves no longer hears anything of what their departure triggers. Who hears an event is stated in the API
+  description at the event's schema and in the specification (5.8).
 - Nacho signs people in itself (decision 3, specification 5.3, built in the phases of #155): it holds email address,
   password hash and second factors in PostgreSQL. Identity providers connect over OpenID Connect next to the password
   or in its place (`signIn`), Google, Microsoft and an organization's own Keycloak among them. What the application

@@ -715,6 +715,17 @@ nats:
       resources:
         requests: { cpu: 10m, memory: 16Mi }
         limits: { memory: 64Mi }
+  # The metrics of NATS for Prometheus, off by default: a container next to NATS that reads its monitoring port.
+  promExporter:
+    enabled: false
+    merge:
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
   natsBox:
     enabled: false
 # Only with nats.enabled=false: a NATS outside the chart. It needs JetStream with in-memory storage, and what its user must

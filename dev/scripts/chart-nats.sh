@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Checks how the chart signs the roles in to NATS (docs/specification.md 5.8): the bundled one refuses whoever has no
 # credentials, also as a further node, and gets them from the same Secret as the roles; its monitoring port answers only
-# inside the pod; an external one takes a user with a password or a credentials file, over TLS too; and no address with
-# credentials gets through. Whether NATS then does what its configuration says is for task test:nats, in a cluster.
+# inside the pod; an external one takes a user with a password or a credentials file, over TLS too; no address with
+# credentials gets through; and the subjects the chart allows are those the server uses. Whether NATS then does what its
+# configuration says is for task test:nats, in a cluster.
 # Usage: chart-nats.sh <helm command>
 # shellcheck disable=SC2016 # $NACHO_… is what the configuration of NATS says, not a variable of this script
 set -euo pipefail
@@ -102,6 +103,17 @@ lines 0 'prom-metrics'
 what="with the exporter for Prometheus"
 rendered "$policies" --values "$profile" --set nats.promExporter.enabled=true
 lines 1 'port: prom-metrics'
+lines 0 'port: monitor'
+# Pod Security "restricted" takes the pod only if every one of its three containers says so.
+rendered "$nodes" --values "$profile" --set nats.promExporter.enabled=true
+lines 3 'allowPrivilegeEscalation: false'
+
+what="a monitoring port with TLS, meant for others"
+tls=(--set nats.config.monitor.tls.enabled=true --set nats.config.tls.enabled=true --set nats.config.tls.secretName=tls)
+rendered "$config" --values "$profile" "${tls[@]}"
+lines 0 '127.0.0.1:8222'
+rendered "$policies" --values "$profile" "${tls[@]}"
+lines 1 'port: monitor'
 
 what="the first of the two steps, NATS lets everybody in"
 rendered "$config" --values "$profile" --set nats.credentials.required=false
@@ -152,5 +164,11 @@ refused "another scheme" "externalNats/url" --set nats.enabled=false --set exter
 refused "an unknown way to sign in" "externalNats/auth" "${external[@]}" --set externalNats.auth=token
 refused "the Secret of an external NATS with the bundled one" "set nats.credentials.secret" --set secrets.nats=events
 refused "a misspelt switch" "nats/credentials" --set nats.credentials.require=false
+
+# The test that compares what the chart allows with the subjects of the server, and with the operations guide. go test
+# takes no notice of files outside its module and would repeat its last answer.
+if ! (cd apps/server && go test -count=1 -run '^(TestTheChart|TestTheOperationsGuide)' ./internal/events); then
+  failed=1
+fi
 
 exit "$failed"

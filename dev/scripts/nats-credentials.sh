@@ -132,12 +132,18 @@ done
 
 addresses=$("${kubectl[@]}" get pods --selector "$nodes" -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}')
 [ -n "$addresses" ] || { echo "nats-credentials.sh: no pod of NATS" >&2; exit 1; }
+count=$(wc -l <<<"$addresses" | tr -d ' ')
 while read -r address; do
-  # One node alone does not listen on the port of the nodes; three refuse whoever has no password of theirs, and the
-  # user of the roles is none of them.
+  # Several nodes refuse whoever has no password of theirs, and the user of the roles is none of them. One node alone,
+  # as in the local cluster, does not listen on their port at all.
   for who in nobody roles; do
     answer=$(say "$address" 6222 "$who")
-    [ -z "$answer" ] || expect "$who joins as a node" "$answer" "$refused" PONG
+    if [ "$count" -gt 1 ]; then
+      expect "$who joins as a node" "$answer" "$refused" PONG
+    elif [ -n "$answer" ]; then
+      echo "nats-credentials.sh: a single node answers $who on the port of the nodes" >&2
+      failed=1
+    fi
   done
   if "${kubectl[@]}" exec "$probe" -- nc -z -w 3 "$address" 8222 </dev/null 2>/dev/null; then
     echo "nats-credentials.sh: the monitoring port answers another pod" >&2
