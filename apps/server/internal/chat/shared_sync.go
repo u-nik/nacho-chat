@@ -1189,7 +1189,7 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 			text := translateText(source.message.Body, source.texts, standIns)
 			if text != message.Body {
 				named, before := mentionsIn(text), mentionsIn(message.Body)
-				if message, err = s.rewrite(ctx, scope, message.ID, text, named, before); err != nil {
+				if message, err = s.rewrite(ctx, scope, message.ID, text, source.message.Via, named, before); err != nil {
 					return err
 				}
 				shown, err := s.show(ctx, scope, message)
@@ -1258,7 +1258,7 @@ func copiedRoot(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 }
 
 // storeCopy stores the copy of a message of the other space, as its external member wrote it here: with an ID of its
-// own, the client ID, time and label of the original, and the next sequence number of this conversation or of its
+// own, the client ID, time, label and application of the original, and the next sequence number of this conversation or of its
 // thread. It reports whether there was a place for it: a reply whose root is not in this conversation, or is a reply
 // itself, has none (noteCopiedReply).
 // The caller holds the lock of the conversation.
@@ -1304,7 +1304,8 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	message, err := scope.Queries.CreateCopiedMessage(ctx, dbgen.CreateCopiedMessageParams{
 		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: author, ClientID: original.ClientID,
 		Body: text, Kind: original.Kind, ThreadRootID: rootID, LabelName: original.LabelName,
-		LabelEmoji: original.LabelEmoji, CreatedAt: original.CreatedAt, PeerRevision: original.Revision, PeerMessageID: original.ID,
+		LabelEmoji: original.LabelEmoji, Via: original.Via, CreatedAt: original.CreatedAt, PeerRevision: original.Revision,
+		PeerMessageID: original.ID,
 	})
 	if err != nil {
 		return dbgen.Message{}, false, fmt.Errorf("store copy of message: %w", err)

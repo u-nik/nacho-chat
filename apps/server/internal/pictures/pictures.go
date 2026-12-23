@@ -4,9 +4,12 @@
 package pictures
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"runtime"
 
 	"github.com/google/uuid"
 
@@ -47,6 +50,25 @@ type Picture struct {
 	Data        []byte
 }
 
+// turns holds a place for each upload this process decodes at the same time: half of its processors, so that
+// pictures leave the other half to the other requests however many arrive at once (docs/specification.md 5.10).
+var turns = make(chan struct{}, places(runtime.GOMAXPROCS(0)))
+
+func places(processors int) int {
+	return max(processors/2, 1)
+}
+
+// inTurn decodes an upload once a place is free. Whoever waits for one gives up when ctx ends.
+func inTurn(ctx context.Context, decode func() error) error {
+	select {
+	case turns <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("wait to decode a picture: %w", ctx.Err())
+	}
+	defer func() { <-turns }()
+	return decode()
+}
+
 func refused(code string) error {
 	return apierror.InvalidFields([]apierror.FieldError{{Field: field, Code: code}})
 }
@@ -76,9 +98,15 @@ func ReadAtMost(body io.Reader, limit int) ([]byte, error) {
 }
 
 // New makes the picture the server keeps out of an upload. What the upload is, its content says, not its
-// name and not the browser.
-func New(upload []byte) (Picture, error) {
-	contentType, data, err := imaging.MakeSquare(http.DetectContentType(upload), upload, Side, MaxSourceSide)
+// name and not the browser. The caller has checked before that whoever sends it may store a picture there:
+// decoding is work, and only so many uploads are decoded at the same time (inTurn).
+func New(ctx context.Context, upload []byte) (Picture, error) {
+	var contentType string
+	var data []byte
+	err := inTurn(ctx, func() (err error) {
+		contentType, data, err = imaging.MakeSquare(http.DetectContentType(upload), upload, Side, MaxSourceSide)
+		return err
+	})
 	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
 		return Picture{}, refused(apierror.FieldInvalid)
 	}
@@ -90,9 +118,13 @@ func New(upload []byte) (Picture, error) {
 
 // NewEmoji makes the picture of an emoji of a space out of an upload: a PNG that fits into EmojiSide by EmojiSide
 // pixels, written anew. A PNG, JPEG, GIF or WebP is taken, of a GIF its first frame; a WebP only if its header bounds
-// its decoding (docs/specification.md 5.10).
-func NewEmoji(upload []byte) (Picture, error) {
-	data, err := imaging.MakeFittedPNG(http.DetectContentType(upload), upload, EmojiSide, EmojiSourceSide)
+// its decoding (docs/specification.md 5.10). Of rights and turns the same holds as for New.
+func NewEmoji(ctx context.Context, upload []byte) (Picture, error) {
+	var data []byte
+	err := inTurn(ctx, func() (err error) {
+		data, err = imaging.MakeFittedPNG(http.DetectContentType(upload), upload, EmojiSide, EmojiSourceSide)
+		return err
+	})
 	if errors.Is(err, imaging.ErrNotAnImage) || errors.Is(err, imaging.ErrTooLarge) {
 		return Picture{}, refused(apierror.FieldInvalid)
 	}

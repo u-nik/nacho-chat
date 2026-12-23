@@ -380,6 +380,22 @@ test("a message of a webhook with another label than the one before gets a heade
   assert.deepEqual(flags(rows), ["T--", "---", "-G-", "---", "---", "-G-"]);
 });
 
+test("what an application wrote for the person gets a header of its own, so that the mark shows", () => {
+  const rows = historyRows(
+    [
+      message(1),
+      message(2, { createdAt: at(1), via: "Claude" }),
+      message(3, { createdAt: at(2), via: "Claude" }),
+      message(4, { createdAt: at(3), via: "Another" }),
+      message(5, { createdAt: at(4), via: null }),
+      message(6, { createdAt: at(5) }),
+    ],
+    [],
+    OPTIONS,
+  );
+  assert.deepEqual(flags(rows), ["T--", "---", "-G-", "---", "---", "-G-"]);
+});
+
 test("a deleted message breaks the group", () => {
   const rows = historyRows(
     [message(1), message(2, { createdAt: at(1), body: "", deletedAt: at(2) }), message(3, { createdAt: at(2) })],

@@ -30,7 +30,23 @@ export function writeSessionNumber(key: SessionKey, value: number): void {
   }
 }
 
-export function clearSession(key: SessionKey): void {
+// What the person chose on the page that connects an application, for when api leads back to it (connect-application.ts).
+// Signing out in this tab deletes it (clearAccountStorage).
+export type SessionTextKey = "connect-choice";
+
+export function readSessionText(key: SessionTextKey): string | null {
+  return sessionStore()?.getItem(PREFIX + key) ?? null;
+}
+
+export function writeSessionText(key: SessionTextKey, value: string): void {
+  try {
+    sessionStore()?.setItem(PREFIX + key, value);
+  } catch {
+    // Full or blocked storage: the page then asks from the beginning.
+  }
+}
+
+export function clearSession(key: SessionKey | SessionTextKey): void {
   sessionStore()?.removeItem(PREFIX + key);
 }
 
@@ -129,6 +145,7 @@ export function writeDeviceAccount(accountId: string): void {
 }
 
 export function clearAccountStorage(accountId: string): void {
+  clearSession("connect-choice");
   const store = localStore();
   if (store === null) {
     return;

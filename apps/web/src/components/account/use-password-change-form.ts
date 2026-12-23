@@ -22,7 +22,7 @@ export interface PasswordChangeForm {
 }
 
 // A new password in the settings (docs/specification.md 5.3): the current one confirms it, unless the account has
-// none; the sessions on other devices end, this one stays.
+// none; the sessions on other devices and the connected applications end, this session stays.
 export function usePasswordChangeForm(email: string, hasPassword: boolean): PasswordChangeForm {
   const queryClient = useQueryClient();
   const close = useCloseFormDialog();
@@ -39,6 +39,8 @@ export function usePasswordChangeForm(email: string, hasPassword: boolean): Pass
         security === undefined ? undefined : { ...security, password: { changedAt: new Date().toISOString() } },
       );
       void queryClient.invalidateQueries({ queryKey: key });
+      // They end with the old password (3.30).
+      void queryClient.invalidateQueries({ queryKey: accountQueries.connectedApplications().queryKey });
       toast.success(texts.done, { testId: "toast-password-changed" });
       close();
     },

@@ -138,7 +138,9 @@ export function SignInSecurity() {
         open={dialog === "password"}
         onOpenChange={opened("password")}
         title={texts.changePassword.title}
-        description={texts.changePassword.text}
+        description={
+          publicConfig.connectedApplications ? texts.changePassword.textWithApplications : texts.changePassword.text
+        }
         testId="password-change-dialog"
       >
         <PasswordChangeForm hasPassword={hasPassword} />

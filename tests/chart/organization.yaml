@@ -33,6 +33,13 @@ spaces:
   creation: platform-admins
 platformAdmins: [ops@example.com, Admin@Example.org]
 appName: Example Chat
+# An application without a document about itself; its return address has a query right after the host.
+mcp:
+  enabled: true
+  applications:
+    - clientId: example-assistant
+      name: Example Assistant
+      redirectUris: ["https://assistant.example?mode=nacho", "http://localhost/callback"]
 imageRegistry: registry.example.com/mirror
 imagePullSecrets:
   - name: registry-mirror

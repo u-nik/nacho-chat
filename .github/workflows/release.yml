@@ -7,6 +7,8 @@
 # pre-release tag, pushed by hand, gets a draft of its own. The release on GitHub stays a draft: its notes name the
 # contract steps of the release and the jobs they rely on (7.6), which only a person writes.
 #
+# Nothing is built before CI has passed for the commit of the tag, browser tests included (7.5).
+#
 # Verifying a signature, for example of the server image:
 #   cosign verify ghcr.io/u-nik/nacho-chat/server:<version> \
 #     --certificate-identity-regexp '^https://github.com/u-nik/nacho-chat/.github/workflows/release.yml@refs/tags/v' \
@@ -77,9 +79,27 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
+  # release-please's tag comes along with the push of the release commit, so this waits for the CI run of that push. If
+  # it fails, a run started by hand on the tag and "Re-run failed jobs" here go on from this point (README, "Release").
+  ci:
+    name: CI passed for the commit
+    needs: version
+    runs-on: ubuntu-24.04
+    # More than the two hours that the script waits, so that the job ends with its message.
+    timeout-minutes: 140
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: node .github/scripts/ci-run.mjs release "$GITHUB_SHA" "$TAG"
+
   images:
     name: Image ${{ matrix.image }}
-    needs: version
+    needs: [version, ci]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -180,7 +200,7 @@ jobs:
   # signed comes from a build of its own.
   desktop:
     name: Desktop client
-    needs: version
+    needs: [version, ci]
     permissions:
       contents: read
     uses: ./.github/workflows/desktop-build.yml

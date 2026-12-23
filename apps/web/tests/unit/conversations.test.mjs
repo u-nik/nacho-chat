@@ -290,6 +290,25 @@ test("whoever read everything is mentioned nowhere; otherwise the server's count
   assert.equal(mentions(withMessageSeq(before, "c1", 10, true)), 0);
 });
 
+test("what an application wrote for the person marks nothing before it as read", () => {
+  const nothingUnread = list(channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 4, unreadCount: 0 } }));
+  assert.deepEqual(state(withMessageSeq(nothingUnread, "c1", 5, true, false, true)), [5, 5, 0]);
+  const unread = list(
+    channel("c1", "a", { lastSeq: 4, membership: { lastReadSeq: 2, unreadCount: 2, mentionCount: 1 } }),
+  );
+  const counted = withMessageSeq(unread, "c1", 5, true, true, true);
+  assert.deepEqual(state(counted), [5, 2, 3]);
+  assert.equal(mentions(counted), 1, "it mentions nobody for the person themselves");
+  assert.deepEqual(state(countMessage(unread, "c1", 5, true, false, 0, true).list), [5, 2, 3]);
+  // Without a list, only the server knows whether something was unread.
+  assert.deepEqual(countMessage(undefined, "c1", 5, true, false, 0, true), { kind: "uncertain" });
+  assert.deepEqual(countMessage(undefined, "c1", 5, false, false, 0, true), {
+    kind: "unlisted",
+    unread: 1,
+    mentions: 0,
+  });
+});
+
 test("if the shown list lacks a message's conversation, the list is stale", () => {
   // Only members hear messages: the conversation belongs in the list, so it reloads instead of swallowing the
   // message.

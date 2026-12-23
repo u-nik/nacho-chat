@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 )
 
@@ -498,6 +499,7 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 		{"an SVG", []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), "image: invalid"},
 		{"a GIF", []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"), "image: invalid"},
 		{"a PNG with too long a side", asPNG(t, plain(pictures.MaxSourceSide+1, 8, color.NRGBA{A: 255})), "image: invalid"},
+		{"a JPEG with too many scans", imagingtest.Progressive(256, 256, 101), "image: invalid"},
 		{"a body over the limit", tooLarge, "image: too_long"},
 		{"an empty body", []byte{}, "image: required"},
 	}
@@ -520,6 +522,108 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 	header := map[string]string{"Content-Type": "application/octet-stream"}
 	if got := a.request(t, ada.client, http.MethodPut, "/api/v1/account/avatar", header, bytes.NewReader(large)); !got.failed(t, http.StatusForbidden, "origin_rejected") {
 		t.Errorf("an upload without the CSRF header: status %d, body %q", got.status, got.body)
+	}
+}
+
+// Whoever may not store a picture somewhere hears so before the server looks at what they sent: also with data that
+// is no image, which whoever may store one is told.
+func TestWhoMayNotStoreAPictureIsRefusedBeforeItIsRead(t *testing.T) {
+	a := newApp(t)
+	ada, mia, gil, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "gil"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.guest(t, ada, acme, gil, lobby.Id)
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": false})
+
+	icon, botPicture := spacePath(acme, "/icon"), botPath(acme, bot.Id, "/picture")
+	adas, mias := memberPath(acme, acme.Membership.MemberId)+"/avatar", memberPath(acme, member.Id)+"/avatar"
+	const emoji = "the emoji"
+	const forbidden, notFound = http.StatusForbidden, http.StatusNotFound
+	codes := map[int]string{forbidden: "forbidden", notFound: "not_found"}
+	for _, c := range []struct {
+		name   string
+		who    *person
+		path   string
+		status int
+	}{
+		{"a member", mia, icon, forbidden},
+		{"a guest", gil, icon, forbidden},
+		{"somebody else", eve, icon, notFound},
+		{"a member against the setting", mia, emoji, forbidden},
+		{"a guest", gil, emoji, forbidden},
+		{"somebody else", eve, emoji, notFound},
+		{"a member", mia, botPicture, forbidden},
+		{"a guest", gil, botPicture, forbidden},
+		{"somebody else", eve, botPicture, notFound},
+		{"the owner, of a bot that is none", ada, botPath(acme, uuid.New(), "/picture"), notFound},
+		{"another member", mia, adas, forbidden},
+		{"the owner", ada, mias, forbidden},
+		{"the owner, of a member who is none", ada, memberPath(acme, uuid.New()) + "/avatar", notFound},
+		{"a guest who does not see the member", gil, mias, notFound},
+		{"somebody else", eve, mias, notFound},
+	} {
+		var got answer
+		if c.path == emoji {
+			got = a.addEmoji(t, c.who, acme, "pic", []byte("no image at all"))
+		} else {
+			got = a.setPicture(t, c.who, c.path, []byte("no image at all"))
+		}
+		if !got.failed(t, c.status, codes[c.status]) {
+			t.Errorf("%s stores no image at %s: status %d, body %q, want %d", c.name, c.path, got.status, got.body, c.status)
+		}
+	}
+	// Whoever may is told what is wrong with it.
+	for _, path := range []string{icon, botPicture, adas} {
+		if got := a.setPicture(t, ada, path, []byte("no image at all")); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("the owner stores no image at %s: status %d, body %q", path, got.status, got.body)
+		}
+	}
+}
+
+// The right is checked before the picture is made, and once more where it is stored: whoever loses it in between
+// stores nothing.
+func TestTheRightToStoreAPictureIsCheckedAgainWhereItIsStored(t *testing.T) {
+	a := newApp(t)
+	ada, cy := a.person(t, "ada"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, cy, "admin")
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": false})
+	picture := string(asPNG(t, plain(16, 16, color.NRGBA{B: 200, A: 255})))
+	holder := a.database.Owner(t)
+
+	for _, c := range []struct{ name, method, path, stored string }{
+		{"the icon", http.MethodPut, spacePath(acme, "/icon"), "select count(*) from space_icons"},
+		{"an emoji", http.MethodPost, spacePath(acme, "/emoji?name=pic"), "select count(*) from custom_emoji"},
+		{"the picture of a bot", http.MethodPut, botPath(acme, bot.Id, "/picture"), "select count(*) from member_avatars"},
+	} {
+		a.sql(t, "update memberships set role = 'admin' where id = $1", member.Id)
+		hold, err := holder.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hold.Exec(t.Context(), "select 1 from spaces where id = $1 for update", acme.Id); err != nil {
+			t.Fatal(err)
+		}
+		header := a.writing()
+		header["Content-Type"] = "application/octet-stream"
+		answer := a.requestAsync(cy.client, c.method, c.path, header, picture)
+		// The picture is made and waits for the space: the first check has let it through.
+		a.blockedBy(t, holder)
+		if _, err := hold.Exec(t.Context(), "update memberships set role = 'member' where id = $1", member.Id); err != nil {
+			t.Fatal(err)
+		}
+		if err := hold.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := answered(t, c.name, answer); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s, by an admin who is one no longer: status %d, body %q", c.name, got.status, got.body)
+		}
+		if n := a.count(t, c.stored); n != 0 {
+			t.Errorf("%s is stored %d times", c.name, n)
+		}
 	}
 }
 

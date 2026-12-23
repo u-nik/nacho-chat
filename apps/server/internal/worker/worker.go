@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
@@ -34,17 +35,23 @@ const (
 	sessionCleanupInterval = time.Hour
 	sessionCleanupTimeout  = time.Minute
 	stopTimeout            = 30 * time.Second
+	// connectionCleanupBatch is how many connected applications one run removes at most.
+	connectionCleanupBatch = 1000
 )
 
-// SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out and the links
-// in emails that have. Nothing accepts them any more; the job only keeps the tables small.
+// SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out, the links in
+// emails that have, and the connected applications nobody used or that reached their latest end. Nothing accepts them
+// any more; the job keeps the tables small. Whoever joined a call with such a session is out of it with this at the
+// latest (docs/specification.md 3.29).
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
 
 type sessionCleanupWorker struct {
 	river.WorkerDefaults[SessionCleanupArgs]
+	pool    *pgxpool.Pool
 	queries *dbgen.Queries
+	jobs    chat.Inserter
 }
 
 func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Duration {
@@ -52,16 +59,32 @@ func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Dura
 }
 
 func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCleanupArgs]) error {
-	removed, err := w.queries.DeleteExpiredSessions(ctx)
+	var removed []uuid.UUID
+	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+		var err error
+		if removed, err = w.queries.WithTx(tx).DeleteExpiredSessions(ctx); err != nil {
+			return err
+		}
+		return chat.LeaveCallsOfSessions(ctx, tx, w.jobs, removed)
+	})
 	if err != nil {
 		return fmt.Errorf("delete expired sessions: %w", err)
 	}
-	if removed > 0 {
-		slog.InfoContext(ctx, "expired sessions removed", "count", removed)
+	if len(removed) > 0 {
+		slog.InfoContext(ctx, "expired sessions removed", "count", len(removed))
 	}
 	// The codes of an app's sign-in that nobody exchanged (docs/specification.md 5.3).
 	if _, err := w.queries.DeleteExpiredAppSignInCodes(ctx); err != nil {
 		return fmt.Errorf("delete expired codes of the desktop sign-in: %w", err)
+	}
+	// Connected applications whose time is over, and their codes and tokens (docs/specification.md 3.30). What one run
+	// leaves waits for the next: nothing accepts it any more.
+	expired, err := w.queries.RemoveExpiredAppConnections(ctx, connectionCleanupBatch)
+	if err != nil {
+		return fmt.Errorf("remove expired connections: %w", err)
+	}
+	if expired > 0 {
+		slog.InfoContext(ctx, "expired connected applications removed", "count", expired)
 	}
 	// The links in emails that nobody used in time, and what the captcha and the limit on emails no longer need.
 	if _, err := w.queries.DeleteExpiredEmailLinks(ctx); err != nil {
@@ -234,7 +257,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		deps.Metrics.MustRegister(workflowService, calls)
 	}
 	workers := river.NewWorkers()
-	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{queries: dbgen.New(pool)}); err != nil {
+	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{pool: pool, queries: dbgen.New(pool), jobs: jobs}); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.Box).WithProviders(deps.Providers)); err != nil {
