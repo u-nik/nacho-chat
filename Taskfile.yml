@@ -427,6 +427,8 @@ tasks:
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # The database connections of the roles, and that values that need more than PostgreSQL has are refused (7.1).
       - dev/scripts/chart-connections.sh "{{.HELM}}"
+      # What stays when the release goes, its name changes or ArgoCD prunes (7.1).
+      - dev/scripts/chart-keep.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
@@ -596,7 +598,7 @@ tasks:
   test:install:down:
     desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
     cmds:
-      - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak]
+      - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak, nacho-reinstall]
         cmd: kind delete cluster --name {{.ITEM}} && dev/scripts/turn-port.sh stop {{.ITEM}}
 
   test:install:minimal:
@@ -639,6 +641,28 @@ tasks:
         {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=keycloak-provider SIGN_IN=provider
         PROVIDER_VALUES=tests/chart/install/keycloak-provider.yaml
         deploy test:network test:chart test:e2e -- --grep @keycloak
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
+
+  test:install:reinstall:
+    desc: Uninstalls the chart and installs it again over the data it leaves behind (docs/operations.md, Uninstalling), with the backup in the cluster and the Secrets from the chart's job, in the cluster nacho-reinstall (needs Docker)
+    vars:
+      CLUSTER: nacho-reinstall
+      # What the rehearsal notes before the release goes, for afterwards.
+      KEPT: "{{.LOCAL}}/reinstall"
+      INSTALLED: >-
+        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} PROFILE= MANIFESTS=dev/manifests/mailpit.yaml
+        VALUES="--set backup.enabled=true --set backup.offsite.enabled=false"
+      REINSTALL: >-
+        dev/scripts/reinstall.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} {{.NAMESPACE}} {{.KEPT}}
+    env:
+      NACHO_E2E_KEPT: "{{.KEPT}}/e2e.json"
+    cmds:
+      - rm -rf {{.KEPT}} && mkdir -p {{.KEPT}}
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
+      - "{{.INSTALLED}} deploy test:e2e -- --project chromium --grep @before-uninstall"
+      - "{{.REINSTALL}} uninstall"
+      - "{{.INSTALLED}} deploy test:chart test:e2e -- --project chromium --grep @after-reinstall"
+      - "{{.REINSTALL}} check"
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   e2e:install:

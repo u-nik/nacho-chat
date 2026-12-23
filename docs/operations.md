@@ -166,8 +166,8 @@ that are open at the same time.
 
 Before a release, whoever cuts it installs the chart in kind clusters (`task test:install:…`) and runs the check of the
 NetworkPolicies and the browser tests against each, except the minimal defaults, which have neither (specification
-7.5); CI runs only the minimal defaults and the bundled installation. A version tag publishes nothing from a commit on
-which one of them failed.
+7.5), apart from the two tests around uninstalling; CI runs only the minimal defaults and the bundled installation. A
+version tag publishes nothing from a commit on which one of them failed.
 
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
@@ -175,6 +175,7 @@ which one of them failed.
 | The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
 | Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | Keycloak as the only identity provider (`tests/chart/install/keycloak-provider.yaml`: the password off, Keycloak trusted with `accounts: all` and `followSession`) | The newest | Keycloak from the official image, in a namespace of its own (`sso`) and under a path prefix | The sign-in leads straight to Keycloak and a new person arrives with the name Keycloak knows, the settings offer no password; signing out ends the session at Keycloak, and Keycloak's end ends it in Nacho |
+| The minimal defaults with the backup in the cluster (`task test:install:reinstall`), uninstalled and installed again | The newest | SMTP (Mailpit) | An account, a message and a file from before `helm uninstall` are there after the new installation; the restore check with the backup from before |
 
 Every one of them runs calls with the chart's media server (`dev/values.local.yaml`). kind passes no UDP to the laptop,
 so the browser reaches the media only through TURN over TLS, as behind a firewall that lets only HTTPS through;
@@ -188,7 +189,8 @@ not installed; so are an organization that signs in only through its own identit
 (`tests/chart/organization.yaml`), and the extension points for existing clusters (`tests/chart/extensions.yaml`), and
 `task check` checks what they render to (`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test`
 (`task test:chart`). Locally, with the local cluster stopped: `task test:install:minimal`, `task test:install:oldest`,
-`task test:install:external` and `task test:install:keycloak`, each in a kind cluster of its own.
+`task test:install:external`, `task test:install:keycloak` and `task test:install:reinstall`, each in a kind cluster of
+its own.
 
 ## Existing clusters
 
@@ -286,6 +288,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   otherwise set `signInRateLimit.enabled: false`.
 - `networkPolicies`: where the Ingress controller or the Gateway's proxy, Prometheus and the CloudNativePG operator run.
   The default rule closes every pod in the namespace, not only those of Nacho.
+- Whoever installs or upgrades with Helm needs the right to list the `Cluster` resources of CloudNativePG in the
+  namespace and to read its StatefulSets: the chart looks at both first (Uninstalling, Upgrades).
 
 ## External data stores
 
@@ -981,14 +985,14 @@ server. The job needs the right to create a ServiceAccount, a Role and a RoleBin
 without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
 
 The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
-they open may still be there. Their values exist only in the cluster. Copy them to a place outside it after the first
-installation, for example into a password vault, and recreate them from there before reinstalling after the cluster is
-lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the job creates
-because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates anew at the
-restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the secrets of
-custom commands and event subscriptions or the one-time codes of accounts, also those sealed with a key added after the
-copy was made. The same holds for a Secret of these names that you created yourself: the job leaves it, the list below
-does not show it, and only your copy brings it back.
+they open may still be there (Uninstalling). Their values exist only in the cluster. Copy them to a place outside it
+after the first installation, for example into a password vault, and recreate them from there before reinstalling after
+the cluster is lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the
+job creates because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates
+anew at the restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open
+the secrets of custom commands and event subscriptions or the one-time codes of accounts, also those sealed with a key
+added after the copy was made. The same holds for a Secret of these names that you created yourself: the job leaves it,
+the list below does not show it, and only your copy brings it back.
 
 Four cases need care:
 
@@ -1201,6 +1205,27 @@ its node has CPUs, but at least four.
 - With an external PostgreSQL, calculate what the pods can need ("Database connections") and raise `max_connections`
   before the upgrade. A PgBouncer in between has to know the new settings first ("External data stores"), or the
   migration of the new pods cannot connect and the rollout stops there.
+
+The release after which uninstalling keeps the data (its release notes say "uninstalling"; specification 7.1) protects
+an installation only once it has been rolled out: upgrade under the old name, and rename, prune or uninstall only
+afterwards. The volumes of the file storage and of the backup storage need a step by hand. ArgoCD deletes them with
+their StatefulSets if it tracks resources by the label `app.kubernetes.io/instance`, its default before version 3, so
+the release puts an annotation on them, which Kubernetes gives only to new volumes. Give it to the existing ones, with
+Helm too, in case ArgoCD takes over later:
+
+```sh
+kubectl annotate pvc --selector 'app.kubernetes.io/component in (object-store,backup-store)' --overwrite \
+  argocd.argoproj.io/sync-options=Prune=false,Delete=false
+```
+
+With Helm, that is all. With ArgoCD, also when it takes over an installation from before only later, the sync fails
+otherwise: Kubernetes refuses the annotation on a StatefulSet that exists (`updates to statefulset spec for fields other
+than … are forbidden`). Suspend the automatic sync, remove the StatefulSets without their pods, and sync with the new
+release:
+
+```sh
+kubectl delete statefulset nacho-object-store nacho-backup-store --cascade=orphan --ignore-not-found
+```
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
@@ -1701,3 +1726,114 @@ Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `t
   object and deleted ones were there again as before the damage.
 
 Not rehearsed is removing and recreating `nacho-postgres` itself in a running cluster.
+
+## Uninstalling
+
+Uninstalling the chart deletes no data, and neither does another name prefix or what ArgoCD prunes or deletes
+(specification 7.1). Deleting them is a step of its own, at the end of this section. This is left of the release
+`nacho`:
+
+| What stays | Why |
+|---|---|
+| The database: the `Cluster` `nacho-postgres` with its pods, Services and volumes. It goes on running | Its annotations for Helm and ArgoCD (`postgres.keepOnUninstall`, on by default) |
+| With the backup of the database, the `ObjectStore` `nacho-backup` and the Secret `nacho-backup-region` | The same annotations: the database writes its backup with them |
+| The volumes of the file storage and of the backup storage: the claims `data-nacho-object-store-<n>` and `data-nacho-backup-store-<n>` | Kubernetes keeps the volumes of a StatefulSet that goes; ArgoCD does because of an annotation on them |
+| The Secrets the chart's job generated, and those created by hand | They do not belong to the release (Secrets) |
+
+Everything else goes. With External Secrets, the Secrets are part of that and come back from the store with the next
+installation. The daily `Backup` objects go too; the full backups they list stay in the backup storage. The same is left
+of a store that is switched off, for example for an external PostgreSQL (`postgres.enabled: false`), until you delete it
+by its names, with the lines for that store at the end of this section. ArgoCD shows an application as out of sync as long as something is there that it may not prune.
+
+Three things to know about the time without the release:
+
+- The annotations are there only once a release that has them has been rolled out. An installation from before is
+  upgraded first, under its old name (Upgrades), and only then uninstalled, renamed or deleted in ArgoCD.
+- The NetworkPolicies go: every pod in the cluster reaches the database then, and only its passwords protect it.
+- The chart's backup storage does not run, so the database collects its WAL on its own volume, and hands it over once
+  the storage is back. With a storage outside the chart, it goes on writing there, except with External Secrets: the
+  Secret with the keys of the storage goes. For more than a few days, stop the database; its volumes stay:
+
+  ```sh
+  kubectl annotate cluster nacho-postgres --overwrite cnpg.io/hibernation=on
+  ```
+
+  Start it again right before the next installation, whose migrations wait for it: `cnpg.io/hibernation=off`.
+
+### Coming back
+
+Install the chart again with the same release name, namespace and values (Getting a release). Helm takes over what
+carries its release, the storages find their volumes by name, and the job leaves the Secrets that are there: accounts,
+sessions, messages and files are as before. If the Secrets were deleted, recreate them from your copy first (Secrets).
+
+Under another release name, two things are needed. `fullnameOverride` keeps the old name prefix, because everything
+that stayed is found by its name; without it, the installation comes up empty, and nothing refuses. And Helm refuses to
+take over what belongs to another release (`invalid ownership metadata`): name the new one in the annotations, here for
+the release `chat`.
+
+```sh
+for kept in cluster/nacho-postgres objectstore/nacho-backup secret/nacho-backup-region; do   # the last two: with backup
+  kubectl annotate "$kept" --overwrite meta.helm.sh/release-name=chat meta.helm.sh/release-namespace=nacho
+done
+helm install chat oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho \
+  --values values.yaml --set fullnameOverride=nacho
+```
+
+ArgoCD takes over what it finds under its names without asking. The other way round, from ArgoCD to Helm, what stayed
+belongs to no release of Helm: set the same annotations, also where the name stays, and install with
+`--force-conflicts`, because the fields still belong to ArgoCD (`conflict with "argocd-controller"`). In another
+namespace, the data are not there: rebuild the installation from the backup (Restore, The cluster is lost).
+
+### Another name prefix
+
+With another `fullnameOverride`, everything would start empty next to the old data. Helm refuses that before it changes
+anything: "the database of the release nacho is the Cluster nacho-postgres, but with the name prefix …". Set the prefix
+back, as the message says. ArgoCD renders the chart without looking into the cluster, so nothing refuses there: the
+installation comes up empty. The old data are still there: set the prefix back, and delete what was created under the
+other one by its names, as at the end of this section with `prefix=` set to the other one, and not the namespace. The
+same holds, also with Helm, for an installation with an external PostgreSQL, whose files alone are in the cluster.
+
+To start with an empty database on purpose and keep the old one, take the old one out of the release first. It stays
+only with its annotations: where the command below does not print `keep`, upgrade first, under the old name and with
+`postgres.keepOnUninstall` on. It goes on running, but without the chart's backup storage, whose name changes too: stop
+it as above.
+
+```sh
+kubectl get cluster nacho-postgres --output jsonpath='{.metadata.annotations.helm\.sh/resource-policy}'
+kubectl label cluster nacho-postgres app.kubernetes.io/instance-
+```
+
+The data cannot be renamed. They move under another prefix only through a backup in a storage outside the chart
+(`backup.store.external`), as after the loss of the cluster (Restore, The cluster is lost), also after taking the old
+database out of the release.
+
+### Deleting everything
+
+This cannot be undone. If the namespace holds nothing but Nacho, uninstall and delete the namespace, with all volumes
+and Secrets in it:
+
+```sh
+helm uninstall nacho --namespace nacho   # or delete the application in ArgoCD
+kubectl delete namespace nacho
+```
+
+Otherwise, one by one, by the names with the prefix whose data are to go, once nothing runs under it anymore. The labels
+carry only the release, not the prefix, and would also match what stays.
+
+```sh
+prefix=nacho
+kubectl delete cluster "$prefix-postgres"   # the database with its volumes
+kubectl delete cluster "$prefix-restore-copy" --ignore-not-found   # left over if a restore check was running
+kubectl delete "objectstore/$prefix-backup" "secret/$prefix-backup-region" --ignore-not-found   # with backup
+kubectl delete $(kubectl get pvc --output name | grep -E "/data-$prefix-(object|backup)-store-[0-9]+$")
+for name in app db-app db-migrate object-store backup-store push captcha calls; do
+  kubectl delete secret "$prefix-$name" --ignore-not-found
+done
+kubectl get secrets --selector app.kubernetes.io/component=generated-secret   # left: names of your own under `secrets`
+```
+
+What was created by hand goes by hand: the Secrets for SMTP, the identity providers and the copy outside the cluster,
+and `Backup` objects such as the one of the first installation. cert-manager leaves the Secrets with the TLS
+certificates. Outside the cluster, delete the copy at its target (`backup.offsite`), with its earlier versions, the
+backup in a storage outside the chart, the entries in OpenBao and your copy of the generated Secrets. A StorageClass
+with `reclaimPolicy: Retain` keeps the volumes themselves: `kubectl get pv`.

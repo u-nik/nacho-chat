@@ -115,6 +115,13 @@ environment over the profile is in
 Chart and application share one version. Read the release notes of every release between the installed one and the
 target; the operations guide describes what skipping releases risks.
 
+## Uninstalling
+
+`helm uninstall` leaves the data: the database (the `Cluster` of CloudNativePG, `postgres.keepOnUninstall`), the volumes
+of the file storage and of the backup storage, and the generated Secrets. A new installation with the same release name
+in the same namespace goes on with them. The operations guide describes what stays, how to come back, also under another
+release name, and how to delete everything.
+
 ## License
 
 Apache License 2.0.

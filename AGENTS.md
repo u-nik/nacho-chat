@@ -53,6 +53,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
   Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
   helpers in `_helpers.tpl` (specification 7.1, 7.6).
+- Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
+  it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
+  `nacho.argoKeepAnnotation`.
 
 ## Development and verification
 
@@ -63,10 +66,11 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
   Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
-  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
-  bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
-  cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
-  runs `task test:rollout`; CI does not run it.
+  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
+  installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is cut. Whoever
+  changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs `task
+  test:install:reinstall`; CI does not run it either. Whoever changes how `api` serves the web client, when it reports
+  ready, or the names of the client's built files runs `task test:rollout`; CI does not run it.
   Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
   and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
