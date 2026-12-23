@@ -1038,7 +1038,7 @@ is up to the cluster; the chart knows only its name. Only the Secrets that the o
 | `nacho/nacho-app` | `NACHO_SECRET_KEYS` | The session keys: 32 bytes in Base64, several separated by commas (5.3) |
 | `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | freely chosen |
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
-| `nacho/nacho-nats` | `username`, `password`, `routePassword` | freely chosen for the chart's NATS, letters and digits: what the roles sign in with, and its nodes to each other. The name is that of the resources of NATS, or `nats.credentials.secret`. For an external NATS, `username` and `password` or `credentials`, the content of a credentials file, from there (only with `externalNats.auth`) |
+| `nacho/nacho-nats` | `username`, `password`, `routePassword` | freely chosen for the chart's NATS: what the roles sign in with, and its nodes to each other. Only letters and digits, and no line break at the end: with another `routePassword`, several nodes do not start and write it into their log. The name is that of the resources of NATS, or `nats.credentials.secret`. For an external NATS, `username` and `password` or `credentials`, the content of a credentials file, from there (only with `externalNats.auth`) |
 | `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
 | `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
@@ -1341,7 +1341,7 @@ In one step, the upgrade works as well: from the restart of NATS until the last 
 connected to an old pod of `realtime` hear nothing new, and nobody hears live of what an old pod of `api` or `worker`
 stores. Nothing stored is lost; a browser catches up when its pod goes and it connects to a new one, or when it is
 reloaded. Either way NATS restarts, in the first step because its monitoring port moves into the pod: a single node
-interrupts live delivery for some seconds, three restart one after the other.
+interrupts live delivery for up to half a minute, three restart one after the other.
 
 - With External Secrets or with `secrets.generate: false`, create the Secret, or its entry in OpenBao, before the
   upgrade (Secrets). Without it, NATS and the new pods wait with `CreateContainerConfigError`.
@@ -1349,7 +1349,8 @@ interrupts live delivery for some seconds, three restart one after the other.
   (`nats.promExporter.enabled`), which the NetworkPolicies open to Prometheus.
 - An external NATS without credentials keeps working as before: `externalNats.auth` is `none` by default. If
   `externalNats.url` holds a user and a password, the chart now refuses to render: create the Secret `nacho-nats` with
-  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade.
+  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade. A
+  token in the address (`nats://<token>@…`) has no counterpart: give NATS a user or a credentials file first.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

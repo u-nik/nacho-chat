@@ -1799,8 +1799,8 @@
       "properties": {
         "url": {
           "type": "string",
-          "pattern": "^((nats|tls)://.+)?$",
-          "description": "Address without credentials. tls:// connects only over TLS."
+          "pattern": "^((nats|tls)://.+)?$|@",
+          "description": "Address without credentials. tls:// connects only over TLS. An address with an @ passes here, because the schema would repeat its password; the templates refuse it."
         },
         "auth": {
           "enum": [

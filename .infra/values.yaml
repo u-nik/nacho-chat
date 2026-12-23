@@ -697,6 +697,8 @@ nats:
       - op: add
         path: /volumeMounts/-
         value: { name: tmp, mountPath: /tmp }
+      # Takes the subchart's httpGet out of the probes that merge.nacho gives a command. A list of your own here replaces
+      # this one: repeat both entries in it.
       - { $tplYamlSpread: '{{ include "nacho.natsProbesPatch" . }}' }
     # The memory for presence (256 MiB) and the connection buffers. GOMEMLIMIT keeps garbage collection below
     # the limit before the kubelet terminates the pod.

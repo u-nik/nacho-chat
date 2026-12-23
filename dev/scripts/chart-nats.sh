@@ -109,9 +109,11 @@ rendered "$nodes" --values "$profile" --set nats.promExporter.enabled=true
 lines 3 'allowPrivilegeEscalation: false'
 
 what="a monitoring port with TLS, meant for others"
-tls=(--set nats.config.monitor.tls.enabled=true --set nats.config.tls.enabled=true --set nats.config.tls.secretName=tls)
+tls=(--set nats.config.monitor.tls.enabled=true)
+tls+=(--set nats.config.nats.tls.enabled=true --set nats.config.nats.tls.secretName=tls)
 rendered "$config" --values "$profile" "${tls[@]}"
 lines 0 '127.0.0.1:8222'
+lines 1 '"cert_file"'
 rendered "$policies" --values "$profile" "${tls[@]}"
 lines 1 'port: monitor'
 
@@ -160,6 +162,8 @@ done
 
 refused "credentials in the address" "externalNats.url carries credentials" \
   --set nats.enabled=false --set externalNats.url=nats://nacho:hunter2@nats.example:4222
+refused "credentials in an address with another scheme" "externalNats.url carries credentials" \
+  --set nats.enabled=false --set externalNats.url=tcp://nacho:hunter2@nats.example:4222
 refused "another scheme" "externalNats/url" --set nats.enabled=false --set externalNats.url=https://nats.example
 refused "an unknown way to sign in" "externalNats/auth" "${external[@]}" --set externalNats.auth=token
 refused "the Secret of an external NATS with the bundled one" "set nats.credentials.secret" --set secrets.nats=events

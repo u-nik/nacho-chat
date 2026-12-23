@@ -1,6 +1,10 @@
 package events
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -64,14 +68,54 @@ func covers(pattern, subject string) bool {
 	return len(want) == len(got)
 }
 
+// allowedAhead holds what the chart allows although no role uses it yet: a new subject gets its permission one release
+// before the first pod uses it (docs/specification.md 5.8). The change that uses it takes it out of here.
+var allowedAhead []string
+
+// subjectBuilders names the functions of this package that build a subject: the exported ones that return a string.
+func subjectBuilders(t *testing.T) []string {
+	t.Helper()
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
+		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, declaration := range parsed.Decls {
+			f, ok := declaration.(*ast.FuncDecl)
+			if !ok || f.Recv != nil || !f.Name.IsExported() || f.Type.Results == nil || len(f.Type.Results.List) != 1 {
+				continue
+			}
+			if result, ok := f.Type.Results.List[0].Type.(*ast.Ident); ok && result.Name == "string" {
+				names = append(names, f.Name.Name)
+			}
+		}
+	}
+	return names
+}
+
 // A subject the chart does not allow is one nobody hears: NATS drops what is published on it, and the pod only logs it.
 // The other way round, the user may do nothing the roles have no use for.
 func TestTheChartAllowsTheSubjectsOfTheEventsAndNoOthers(t *testing.T) {
 	id := uuid.MustParse("0193a5b0-7c1e-7000-8000-000000000001")
-	events := []string{
-		ToConversation(id, id), ToMember(id, id), ToSpace(id), ToGuests(id), ToAccount(id), ToTyping(id, id), ToPresence(id),
-		SessionEnded(id), TokenEnded(id),
+	built := map[string]string{
+		"ToConversation": ToConversation(id, id), "ToMember": ToMember(id, id), "ToSpace": ToSpace(id),
+		"ToGuests": ToGuests(id), "ToAccount": ToAccount(id), "ToTyping": ToTyping(id, id), "ToPresence": ToPresence(id),
+		"SessionEnded": SessionEnded(id), "TokenEnded": TokenEnded(id),
 	}
+	for _, name := range subjectBuilders(t) {
+		if _, ok := built[name]; !ok {
+			t.Errorf("%s builds a subject that this test does not compare with the chart", name)
+		}
+	}
+	events := slices.Collect(maps.Values(built))
 	stream := "KV_" + presenceBucket
 	publish, subscribe := chartPermissions(t)
 	for _, c := range []struct {
@@ -90,7 +134,8 @@ func TestTheChartAllowsTheSubjectsOfTheEventsAndNoOthers(t *testing.T) {
 			}
 		}
 		for _, pattern := range c.allowed {
-			if !slices.ContainsFunc(c.subjects, func(subject string) bool { return covers(pattern, subject) }) {
+			if !slices.Contains(allowedAhead, pattern) &&
+				!slices.ContainsFunc(c.subjects, func(subject string) bool { return covers(pattern, subject) }) {
 				t.Errorf("the chart lets the roles %s to %s, which none of them uses", c.what, pattern)
 			}
 		}
