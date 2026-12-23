@@ -588,6 +588,12 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if _, err := scope.Queries.SetMemberColors(ctx, dbgen.SetMemberColorsParams{SpaceID: spaceID, ID: memberID}); err != nil {
 			return fmt.Errorf("remove member colors: %w", err)
 		}
+		if target.AccountID != nil {
+			err := scope.Queries.LeaveAppConnections(ctx, dbgen.LeaveAppConnectionsParams{SpaceID: spaceID, AccountID: *target.AccountID})
+			if err != nil {
+				return fmt.Errorf("take space out of connected applications: %w", err)
+			}
+		}
 		action := audit.MemberRemoved
 		if self {
 			action = audit.MemberLeft

@@ -58,7 +58,7 @@ order by joined_at, member_id;
 -- name: ListMessagesForExport :many
 -- One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
 -- @author_id only those of this member.
-select id, conversation_id, thread_root_id, seq, kind, author_id, body, created_at, edited_at
+select id, conversation_id, thread_root_id, seq, kind, author_id, body, created_at, edited_at, via
 from messages
 where space_id = @space_id
   and conversation_id = any (@conversation_ids::uuid[])

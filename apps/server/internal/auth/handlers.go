@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -128,7 +129,8 @@ func (h *Handlers) loginCookie(value string, maxAge int) *http.Cookie {
 	}
 }
 
-// begin leads the browser to the sign-in (toPage). Someone who is already signed in goes straight to the target.
+// begin leads the browser to the sign-in (toPage). Someone who is already signed in goes straight to the target, unless
+// it asks for a new sign-in (signsInAgain).
 func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) {
 	returnTo := r.URL.Query().Get("returnTo")
 	if len(returnTo) > maxReturnToBytes {
@@ -136,17 +138,32 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 	}
 	returnTo = urls.LocalPath(returnTo, "/")
 
-	_, err := h.sessions.Authenticate(r.Context(), r)
+	identity, err := h.sessions.Authenticate(r.Context(), r)
+	again := false
 	if err == nil {
+		again, err = h.signsInAgain(r.Context(), identity, returnTo)
+	}
+	if err == nil && !again {
 		h.redirect(w, r, returnTo)
 		return
 	}
-	if !errors.Is(err, ErrNoSession) {
+	if err != nil && !errors.Is(err, ErrNoSession) {
 		slog.ErrorContext(r.Context(), "check session before sign-in", "requestId", httpx.RequestID(r.Context()), "error", err)
 		h.fail(w, r, reasonUnavailable)
 		return
 	}
 	h.toPage(w, r, returnTo, returnTo, register)
+}
+
+// signsInAgain reports whether somebody who is signed in signs in once more before they go to returnTo: the page that
+// connects an application, where they have no password to confirm with and signed in more than ten minutes ago. The new
+// session replaces the one they have.
+func (h *Handlers) signsInAgain(ctx context.Context, identity Identity, returnTo string) (bool, error) {
+	if path, _, _ := strings.Cut(returnTo, "?"); path != urls.ConnectApplicationPath || h.builtIn == nil {
+		return false, nil
+	}
+	confirmation, err := h.builtIn.ConfirmationOf(ctx, identity.AccountID, identity.SessionID)
+	return confirmation == ConfirmationSignIn, err
 }
 
 // toPage leads the browser to the page of the built-in sign-in: the registration where it is asked for and offered,

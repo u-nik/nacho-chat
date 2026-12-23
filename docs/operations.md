@@ -433,7 +433,8 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.c
 # Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
 # address gets a notice. Make sure first that it is really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
-# A device was lost or stolen: every session of the account ends, the desktop app's too.
+# A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
+# person connected (mcp) lose their access.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
 ```
 
@@ -654,6 +655,82 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
   `workflow_requests` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
   calls, usually because many systems answer slowly; more pods help.
 - The log names the host and the status of a call, never its path, its query, its data or its answer.
+
+## Connected applications
+
+People let an application they already use, such as an AI assistant, work in Nacho as them, over the Model Context
+Protocol (MCP) at `<publicUrl>/mcp` (specification 3.30). It sees what the person sees, in the Spaces they chose, and
+its provider receives what it reads. Three have to agree:
+
+1. The installation: `mcp.enabled`, on by default. With `false`, neither the address nor the settings below exist, and
+   connections made before reach nothing.
+2. An owner of each Space, in its settings: "Open this space to applications", off by default. Tell the owners what it
+   means before they do: every member may then hand everything they can read there to a provider of their choice.
+3. The person, on Nacho's page, with their password unless they have just signed in: which of these Spaces, and whether
+   the application may also write.
+
+```yaml
+mcp:
+  enabled: true
+  applications: []              # applications Nacho cannot ask about themselves, see below
+```
+
+- An application introduces itself with an address, behind which its provider describes it. `api` reads that document
+  through the same guard and with the same `outbound` values as custom commands: with `outbound.allowHosts`, the host of
+  that address has to be listed. `nacho_outbound_requests_total` counts it with the purpose `application`, and the log
+  names the host and the result.
+- `nacho_mcp_calls_total` counts the calls by tool and result, without person, application or content.
+- A connection ends after 30 days without use, after 90 days in any case, when the person disconnects it in their
+  profile, and with a new password. `nacho account end-sessions` ends all of an account (What whoever runs the
+  installation does). The audit log of a Space names who connected which application and why it ended.
+- `signInRateLimit` covers `/auth/token` too, where applications renew their access: those of one provider come from few
+  addresses and share the limit of 20 requests a second.
+- What others write in Nacho can mislead the model behind an application. Nacho limits what comes of it to the Spaces
+  and rights the person chose; it cannot rule it out. What an application writes carries "via" and its name for
+  everybody, calls nobody together (`@channel`, `@here`) and gets no link previews.
+
+### Connecting an application
+
+The person finds the address in their profile under "Connected applications", with a button that copies it, and enters
+it in the application, which then opens Nacho in the browser. The steps below follow the documentation of the providers
+as of December 2026; their menus change.
+
+| Application | Where the address goes | What has to reach what |
+|---|---|---|
+| Claude on the web, on the desktop and on the phone | Settings, Connectors, "Add custom connector"; in a Team or Enterprise plan an owner adds it for the organization first, then each person connects | Anthropic's servers call the installation: `hosts.app` has to be reachable from the internet, on port 443 |
+| Claude Code | `claude mcp add --transport http nacho https://app.nacho.example/mcp`, then `/mcp` in Claude Code to sign in | Only the person's computer calls the installation, so one that is reachable in the company's network alone works |
+| ChatGPT | Plugins, "+", "Add custom MCP server", with OAuth and, for the client, the Client ID Metadata Document (CIMD), not dynamic registration | OpenAI's servers call the installation, as above |
+| Any other | Where it takes the address of a remote MCP server over HTTP | It has to support OAuth 2.1 with a Client ID Metadata Document, or be named in the values |
+
+Nacho does not let applications register themselves (Dynamic Client Registration). One without a document about itself,
+and every one where `api` has no way to the internet, is named in the values, with the addresses the browser may go back
+to; its provider's documentation names them. The person then enters the name as the "client ID" and leaves the secret
+empty. Claude Code, for example, in an installation without a way out:
+
+```yaml
+mcp:
+  applications:
+    - clientId: claude-code
+      name: Claude Code
+      redirectUris: [http://localhost/callback]   # on the person's own computer, any port fits
+```
+
+```sh
+claude mcp add --transport http --client-id claude-code nacho https://app.nacho.example/mcp
+```
+
+When it does not work:
+
+- *Nacho says that the application could not be verified:* `api` could not read its document, or the document names
+  another address. The line `outbound call` in the log of `api` has the host and the result; `refused` means that
+  `outbound` does not let it through, `ok` that the document came and does not fit. Without such a line, the
+  application introduced itself with a name that `mcp.applications` does not have, or with an address that is no
+  `https` one; `application not recognized` is all the log has then.
+- *A Space cannot be chosen:* it is closed to applications, or the person is a guest there. The page says which.
+- *The application asks to sign in again and again:* its access has ended. Connecting it again helps.
+- *The application finds the address, but no sign-in:* everything under `/mcp`, `/auth/` and
+  `/.well-known/oauth-` has to reach `api`. The chart's Ingress and routes do that; one of your own, or a proxy in front,
+  may not.
 
 ## Calls
 
@@ -1092,6 +1169,23 @@ takes it, and nothing waits for it (specification, section 9).
 
 The release that brings the built-in sign-in (its release notes say "built-in sign-in"; specification 5.3) removes the
 bundled Keycloak in the same step and asks more of the upgrade than any other: Upgrading to the built-in sign-in, below.
+
+The release that brings connected applications (its release notes say "connected applications"; specification 3.30)
+switches them on: `mcp.enabled` is `true` by default. That gives no application access to anything, because every Space
+stays closed until an owner opens it. Without anybody opening one, `/mcp`, `/auth/authorize`, `/auth/token`,
+`/auth/revoke` and `/.well-known/oauth-…` answer, the profile names the address, and `api` calls the host an application
+introduces itself with as soon as somebody who is signed in begins to connect one, through `outbound` (Link
+previews), also in an installation that has `outboundIntegrations.enabled` and `linkPreviews.enabled` off. To keep all
+of it away, set `mcp.enabled: false` in the same upgrade. Let the rollout of `api` finish (`kubectl rollout status
+deployment/nacho-api`) before an owner opens a Space: a pod of the release before does not know the setting, so that a
+change of it through such a pod is lost although the form says it was saved, and an attempt to connect that reaches one
+ends with "This request is no longer valid" (specification, section 9).
+
+The release that lets connected applications write (its release notes say "via"; specification 3.30, v0.81) asks for the
+same patience once more: let `api` and `worker` finish the rollout before anybody allows an application to write.
+Meanwhile a `worker` of the release before sends what an application scheduled, and copies what it wrote into a shared
+channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
+write in a release before this one does so as soon as a new `api` pod answers it.
 
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest

@@ -1,15 +1,16 @@
 // Package outbound is the only way a role calls an address that comes from users: the links of messages, the
-// custom commands, the event subscriptions and the web request steps of the workflows of a Space
-// (docs/specification.md 3.10, 3.20, 3.25, 3.26). Web Push keeps its own, stricter list of
-// push services (internal/push).
+// custom commands, the event subscriptions and the web request steps of the workflows of a Space, and the
+// documents of the applications people connect (docs/specification.md 3.10, 3.20, 3.25, 3.26, 3.30). Web Push
+// keeps its own, stricter list of push services (internal/push).
 //
 // What it calls: http and https on ports 80 and 443, without credentials in the address, at a host the
 // installation allows. Which address a name stands for is checked when the connection is made, by the
 // Control function of the dialer: a DNS answer cannot change between the check and the use. Refused are
 // loopback, private, link-local, carrier-grade NAT, multicast and the other ranges that do not lead to
 // the internet, for IPv4 and IPv6, and the ranges of the cluster the installation names. A redirect of Get is
-// checked the same way, at most three of them; Post follows none. A call takes at most five seconds and reads
-// at most as much as the caller allows; it sends no cookies, no credentials and a fixed user agent.
+// checked the same way, at most three of them; Post follows none, nor does Get where the caller wants none. A call
+// takes at most five seconds and reads at most as much as the caller allows; it sends no cookies, no credentials
+// and a fixed user agent.
 //
 // Logs and errors name the host and the status, never the path or the query: both can carry what a member
 // wrote (docs/specification.md 4.3).
@@ -118,8 +119,9 @@ type Client struct {
 	ports    []string
 	proxied  bool
 	client   *http.Client
-	// poster sends the calls of Post, over the same connections as client, and follows no redirect.
-	poster *http.Client
+	// direct makes the calls that follow no redirect, over the same connections as client: those of Post, and of Get
+	// with NoRedirects.
+	direct *http.Client
 	calls  *prometheus.CounterVec
 	// timeout is Timeout; tests wait less.
 	timeout time.Duration
@@ -133,6 +135,7 @@ const (
 	PurposeCustomCommand     = "custom_command"
 	PurposeEventSubscription = "event_subscription"
 	PurposeWorkflow          = "workflow"
+	PurposeApplication       = "application"
 )
 
 // Headers of a signed call (SignedHeader).
@@ -179,7 +182,7 @@ func New(config Config) *Client {
 		},
 	}
 	// Every result from the start: a rate over a counter that appears late misses its first increase.
-	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand, PurposeEventSubscription, PurposeWorkflow} {
+	for _, purpose := range []string{PurposeLinkPreview, PurposeCustomCommand, PurposeEventSubscription, PurposeWorkflow, PurposeApplication} {
 		for _, result := range []string{resultOK, resultRefused, resultStatus, resultTooLarge, resultTimeout, resultError} {
 			c.calls.WithLabelValues(purpose, result)
 		}
@@ -210,7 +213,7 @@ func New(config Config) *Client {
 			return c.check(request.URL)
 		},
 	}
-	c.poster = &http.Client{
+	c.direct = &http.Client{
 		Transport: transport,
 		// A signed body goes to the address it was signed for, and nowhere else: a redirect is an answer like any
 		// other that is not 2xx.
@@ -386,6 +389,8 @@ type Request struct {
 	// Cut lets a longer body be cut at Limit instead of being ErrTooLarge: an HTML page is read up to where
 	// it stops mattering, an image only whole.
 	Cut bool
+	// NoRedirects makes a redirect an answer like any other that is not 200: only the address asked for counts.
+	NoRedirects bool
 }
 
 // Get calls an address and reads its answer. The error is one of ErrRefused, ErrTooLarge, ErrTimeout,
@@ -417,7 +422,11 @@ func (c *Client) get(ctx context.Context, request Request) (Answer, int, error) 
 	if request.Accept != "" {
 		call.Header.Set("Accept", request.Accept)
 	}
-	response, err := c.client.Do(call)
+	client := c.client
+	if request.NoRedirects {
+		client = c.direct
+	}
+	response, err := client.Do(call)
 	if err != nil {
 		return Answer{}, 0, err
 	}
@@ -494,7 +503,7 @@ func (c *Client) post(ctx context.Context, request PostRequest) (Answer, int, er
 		}
 	}
 	call.Header.Set("User-Agent", UserAgent)
-	response, err := c.poster.Do(call)
+	response, err := c.direct.Do(call)
 	if err != nil {
 		return Answer{}, 0, err
 	}

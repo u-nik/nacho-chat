@@ -402,3 +402,38 @@ test("sharing a channel names the other space and which side ended it", () => {
     "Ada invited another space into #general",
   );
 });
+
+test("a connected application appears with its host, its rights and why it ended", () => {
+  const data = { member: BEN.id, application: "Assistant", host: "assistant.example", write: true };
+  const connected = event("connection.created", { actor: BEN, data, related: [BEN] });
+  assert.equal(
+    auditSentence(connected, words(en)),
+    "Ben connected the application Assistant (assistant.example), to read and write",
+  );
+  const readOnly = event("connection.created", { data: { ...data, host: "", write: false }, related: [BEN] });
+  assert.equal(auditSentence(readOnly, words(en)), "Ben connected the application Assistant, to read only");
+  const ended = (reason) =>
+    auditSentence(event("connection.ended", { data: { ...data, reason }, related: [BEN] }), words(en));
+  assert.equal(
+    ended("reused"),
+    "The application Assistant (assistant.example) is no longer connected as Ben: one of its codes or tokens was used twice",
+  );
+  // A reason of a later server.
+  assert.equal(ended("something"), "The application Assistant (assistant.example) is no longer connected as Ben");
+});
+
+test("both catalogs give a reason for every end the server names", () => {
+  const source = readFileSync(new URL("../../../server/internal/audit/audit.go", import.meta.url), "utf8");
+  const reasons = [...source.matchAll(/^\tConnection\w+ = "(\w+)"$/gm)].map((match) => match[1]);
+  assert.ok(reasons.length >= 4);
+  for (const messages of Object.values(CATALOGS)) {
+    // The database itself writes "expired" (migration 00055).
+    for (const reason of [...reasons, "expired"]) {
+      const sentence = auditSentence(
+        event("connection.ended", { data: { member: BEN.id, reason }, related: [BEN] }),
+        words(messages),
+      );
+      assert.match(sentence, /: /, reason);
+    }
+  }
+});

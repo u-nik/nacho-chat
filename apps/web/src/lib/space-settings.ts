@@ -20,6 +20,8 @@ export function settingsDraft(space: Space): SpaceSettingsDraft {
     membersMayAddEmoji: space.settings.membersMayAddEmoji !== false,
     // A pod of the previous release does not name it; bots were nobody's to manage then.
     membersMayManageBots: space.settings.membersMayManageBots === true,
+    // A pod of the previous release does not name it; the Space is closed to applications by default.
+    membersMayConnectApps: space.settings.membersMayConnectApps === true,
     searchLanguage: space.settings.searchLanguage,
   };
 }

@@ -9,6 +9,7 @@ import { LoadingLines } from "@/components/layout/loading-lines";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
@@ -111,6 +112,12 @@ export function ThreadList({ space }: { space: Space }) {
                       <>
                         {" "}
                         <ExternalMark space={externalSpaceOf(root.author)} />
+                      </>
+                    )}
+                    {root.via != null && (
+                      <>
+                        {" "}
+                        <ViaMark via={root.via} />
                       </>
                     )}
                     :{" "}

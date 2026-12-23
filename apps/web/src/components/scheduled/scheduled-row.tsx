@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { MessageBody } from "@/components/message/message-body";
+import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { usedCustomEmoji } from "@/lib/custom-emoji";
@@ -77,6 +78,7 @@ export function ScheduledRow({
           </Link>
         )}
         {message.threadRootId !== null && <span data-testid="scheduled-reply">{texts.reply}</span>}
+        <ViaMark via={message.via} />
         {failed && (
           <Badge variant="danger" className="ml-auto" data-testid="scheduled-not-sent">
             <TriangleAlert aria-hidden="true" className="text-danger" />

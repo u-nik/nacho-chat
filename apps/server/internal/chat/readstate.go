@@ -59,15 +59,23 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 	return result, err
 }
 
-// Unread returns, for every space the account is an active member of, how much it has not read there.
-func (s *Service) Unread(ctx context.Context, accountID uuid.UUID) (openapi.UnreadCounts, error) {
+// Unread returns, for every space the person is an active member of, how much they have not read there; through an
+// application, for those its connection reaches.
+func (s *Service) Unread(ctx context.Context, who tenant.Principal) (openapi.UnreadCounts, error) {
 	counts := openapi.UnreadCounts{Spaces: []openapi.UnreadCount{}}
-	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+	err := s.tenants.AsAccount(ctx, who.AccountID, func(work *tenant.Account) error {
+		reaches, err := work.Reaches(ctx, who)
+		if err != nil {
+			return err
+		}
 		rows, err := work.Queries.ListUnreadBySpace(ctx)
 		if err != nil {
 			return fmt.Errorf("count unread messages: %w", err)
 		}
 		for _, row := range rows {
+			if !reaches(row.SpaceID) {
+				continue
+			}
 			counts.Spaces = append(counts.Spaces, openapi.UnreadCount{
 				SpaceId: row.SpaceID, UnreadCount: row.Unread, MentionCount: row.Mentions, ThreadCount: row.Threads,
 				MutedCount: row.Muted,
