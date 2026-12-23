@@ -239,10 +239,13 @@ spec:
               app.kubernetes.io/component: nats
       ports:
         - port: 6222
+    {{- /* The monitoring port answers only inside the pod (templates/_nats.tpl); the subchart's exporter reads it. */}}
+    {{- if dig "promExporter" "enabled" false .Values.nats }}
     - from:
         - {{ toYaml $monitoring | nindent 10 | trim }}
       ports:
-        - port: 8222
+        - port: prom-metrics
+    {{- end }}
 {{- end }}
 {{- if .Values.objectStore.enabled }}
 ---

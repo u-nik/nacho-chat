@@ -110,6 +110,18 @@ type ObjectStore struct {
 	UploadOrigins []string
 }
 
+// NATS is how a role reaches NATS and signs in to it: as User with Password, with Credentials, or as nobody where all
+// three are empty. They stay out of the address, which ends up in errors (docs/specification.md 5.8).
+type NATS struct {
+	// URL is one address or several, separated by commas: nats://host:port, or tls://host:port to connect only over
+	// TLS.
+	URL      string
+	User     string
+	Password string
+	// Credentials is the content of a credentials file of NATS (.creds): the signed token of a user and its key.
+	Credentials string
+}
+
 // Push is Web Push: the key the server shows push services, and which of them it calls.
 type Push struct {
 	// PrivateKey is the VAPID key, the 32 bytes of a private key on P-256; empty where the environment
@@ -123,7 +135,7 @@ type API struct {
 	Common
 	HTTPAddr  string
 	PublicURL *url.URL
-	NATSURL   string
+	NATS      NATS
 	// Captcha guards the registration; empty without a key.
 	Captcha Captcha
 	// SignIn is how the built-in sign-in lets people in: the password and the providers.
@@ -160,7 +172,7 @@ type Realtime struct {
 	Common
 	HTTPAddr  string
 	PublicURL *url.URL
-	NATSURL   string
+	NATS      NATS
 	// NATSReplicas is on how many nodes of NATS the store for presence lies: all of a cluster, 1 without one.
 	NATSReplicas int
 	// MaxConnections is how many WebSocket connections the pod holds at most, 0 for no limit.
@@ -187,7 +199,7 @@ type Mail struct {
 type Worker struct {
 	Common
 	PublicURL *url.URL
-	NATSURL   string
+	NATS      NATS
 	// SignIn names the providers of the built-in sign-in, whose sessions worker ends at them.
 	SignIn      SignIn
 	SecretKeys  [][]byte
@@ -642,13 +654,60 @@ func (r *reader) outbound() Outbound {
 	return cfg
 }
 
+// nats reads how a role reaches NATS and what it signs in with.
+func (r *reader) nats() NATS {
+	const urlName, userName, passwordName, credentialsName = "NACHO_NATS_URL", "NACHO_NATS_USER", "NACHO_NATS_PASSWORD",
+		"NACHO_NATS_CREDENTIALS"
+	cfg := NATS{
+		URL:         r.required(urlName),
+		User:        r.optional(userName, ""),
+		Password:    r.optional(passwordName, ""),
+		Credentials: r.optional(credentialsName, ""),
+	}
+	switch {
+	case cfg.URL == "":
+	case strings.Contains(cfg.URL, "@"):
+		r.fail(urlName, "expected an address without credentials, they belong in "+userName+" and "+passwordName)
+	case !natsAddresses(cfg.URL):
+		r.fail(urlName, "expected nats://host:port or tls://host:port, several separated by commas")
+	}
+	if (cfg.User == "") != (cfg.Password == "") {
+		r.fail(userName, "set only together with "+passwordName)
+	}
+	if cfg.Credentials != "" {
+		if cfg.User != "" || cfg.Password != "" {
+			r.fail(credentialsName, "not together with "+userName+" and "+passwordName)
+		}
+		// nats.go looks for the two only when it connects, and would then try again forever.
+		if !strings.Contains(cfg.Credentials, "BEGIN NATS USER JWT") || !strings.Contains(cfg.Credentials, "BEGIN USER NKEY SEED") {
+			r.fail(credentialsName, "expected the content of a credentials file of NATS (.creds)")
+		}
+	}
+	return cfg
+}
+
+// natsAddresses reports whether raw is a list of addresses of NATS. All but the first may leave out the scheme.
+func natsAddresses(raw string) bool {
+	for i, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if i > 0 && !strings.Contains(entry, "://") {
+			entry = "nats://" + entry
+		}
+		u, err := url.Parse(entry)
+		if err != nil || (u.Scheme != "nats" && u.Scheme != "tls") || u.Hostname() == "" {
+			return false
+		}
+	}
+	return true
+}
+
 func LoadAPI() (API, error) {
 	r := newReader()
 	cfg := API{
 		Common:      r.common(apiDatabase),
 		HTTPAddr:    r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL:   r.publicURL(),
-		NATSURL:     r.required("NACHO_NATS_URL"),
+		NATS:        r.nats(),
 		SecretKeys:  r.secretKeys(),
 		WebDir:      r.required("NACHO_WEB_DIR"),
 		ObjectStore: r.objectStore(),
@@ -729,7 +788,7 @@ func LoadRealtime() (Realtime, error) {
 		Common:    r.common(realtimeDatabase),
 		HTTPAddr:  r.optional("NACHO_HTTP_ADDR", ":8080"),
 		PublicURL: r.publicURL(),
-		NATSURL:   r.required("NACHO_NATS_URL"),
+		NATS:      r.nats(),
 	}
 	cfg.MaxConnections = int(r.count("NACHO_REALTIME_MAX_CONNECTIONS"))
 	// NATS replicates a stream over one, three or five nodes.
@@ -747,7 +806,7 @@ func LoadWorker() (Worker, error) {
 	cfg := Worker{
 		Common:       r.common(workerDatabase),
 		PublicURL:    r.publicURL(),
-		NATSURL:      r.required("NACHO_NATS_URL"),
+		NATS:         r.nats(),
 		SecretKeys:   r.secretKeys(),
 		Mail:         r.mail(),
 		ObjectStore:  r.objectStore(),
@@ -932,4 +991,9 @@ func LoadMigrate() (Migrate, error) {
 // String keeps credentials out of anything that prints a Database by accident.
 func (d Database) String() string {
 	return fmt.Sprintf("%s@%s:%d/%s", d.User, d.Host, d.Port, d.Name)
+}
+
+// String keeps credentials out of anything that prints a NATS by accident.
+func (n NATS) String() string {
+	return n.URL
 }

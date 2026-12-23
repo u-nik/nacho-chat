@@ -429,6 +429,8 @@ tasks:
       - dev/scripts/chart-connections.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
+      # How the roles sign in to NATS, bundled and external, and that no address with credentials gets through (5.8).
+      - dev/scripts/chart-nats.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
       # raises it in its release pull request (.github/release-please-config.json, specification 7.5).
       - |
@@ -518,6 +520,11 @@ tasks:
     desc: Checks the NetworkPolicies in the running local cluster with short-lived pods per role
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.INSTALLATION}}
+
+  test:nats:
+    desc: Checks in the running local cluster that NATS refuses pods without credentials, also where no NetworkPolicy stops them
+    cmds:
+      - dev/scripts/nats-credentials.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:chart:
     desc: Runs the chart's own test (helm test) against the running local cluster

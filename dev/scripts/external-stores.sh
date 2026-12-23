@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Brings up what tests/chart/external.yaml expects outside the chart (docs/specification.md 7.5, 7.6), in a namespace
-# of its own: PostgreSQL 17 with TLS and the logins of 7.4, NATS with JetStream, an S3 service for files with the
-# bucket and the CORS rule of 7.1, one for the backups and the offsite copy with their buckets, and clamd with the test
-# signature (dev/install/stores.yaml). Logins and keys are those of the Secrets the chart reads in the application's
-# namespace (dev/manifests/secrets.yaml), so that both ends match.
+# of its own: PostgreSQL 17 with TLS and the logins of 7.4, NATS with JetStream, TLS and a user, an S3 service for
+# files with the bucket and the CORS rule of 7.1, one for the backups and the offsite copy with their buckets, and clamd
+# with the test signature (dev/install/stores.yaml). Logins and keys are those of the Secrets the chart reads in the
+# application's namespace (dev/manifests/secrets.yaml), so that both ends match.
 # Usage: external-stores.sh <kubeconfig> <context> <namespace of the stores> <namespace of the application> <ca.pem>
 set -euo pipefail
 
@@ -67,6 +67,17 @@ secret_from backup-store backup-store
 openssl req -x509 -newkey rsa:2048 -nodes -days 7 -subj "/CN=postgres.$stores.svc" \
   -keyout "$work/tls.key" -out "$work/tls.crt" 2>/dev/null
 "${kubectl[@]}" --namespace "$stores" create secret tls postgres-tls --cert "$work/tls.crt" --key "$work/tls.key" \
+  --dry-run=client -o yaml | "${kubectl[@]}" apply -f -
+# NATS: the user the roles sign in as, in quotes (dev/install/stores.yaml), and a certificate of the local authority,
+# which the roles check against the bundle in extraCA (dev/values.local.yaml).
+field nats-login user nacho-nats username
+field nats-login password nacho-nats password
+mkdir "$work/nats"
+printf "'%s'" "$(cat "$work/nats-login/user")" >"$work/nats/NATS_USER"
+printf "'%s'" "$(cat "$work/nats-login/password")" >"$work/nats/NATS_PASSWORD"
+secret_from nats nats
+mkcert -cert-file "$work/nats.crt" -key-file "$work/nats.key" "nats.$stores.svc" 2>/dev/null
+"${kubectl[@]}" --namespace "$stores" create secret tls nats-tls --cert "$work/nats.crt" --key "$work/nats.key" \
   --dry-run=client -o yaml | "${kubectl[@]}" apply -f -
 # The chart's settings for clamd and its test signature.
 "${kubectl[@]}" --namespace "$stores" create configmap clamd --from-file .infra/files/clamd.conf \

@@ -173,7 +173,7 @@ which one of them failed.
 |---|---|---|---|
 | Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
 | The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
-| Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
+| Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, with TLS and a user, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | Keycloak as the only identity provider (`tests/chart/install/keycloak-provider.yaml`: the password off, Keycloak trusted with `accounts: all` and `followSession`) | The newest | Keycloak from the official image, in a namespace of its own (`sso`) and under a path prefix | The sign-in leads straight to Keycloak and a new person arrives with the name Keycloak knows, the settings offer no password; signing out ends the session at Keycloak, and Keycloak's end ends it in Nacho |
 
 Every one of them runs calls with the chart's media server (`dev/values.local.yaml`). kind passes no UDP to the laptop,
@@ -328,7 +328,21 @@ backs it up there; the chart's backup covers only what it runs itself.
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
   names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
-  `externalNats.replicas`.
+  `externalNats.replicas`. Messages go over it in full, and whoever may publish there can send events in anybody's name:
+  let nobody but Nacho use its subjects.
+
+  - `externalNats.auth` says what the roles sign in with, from the Secret `nacho-nats` (`secrets.nats`): `password`
+    (`username`, `password`), `credentials` (a credentials file of NATS, `.creds`, in the field `credentials`) or, by
+    default, `none`. The address in `externalNats.url` never holds credentials; the chart refuses it.
+  - With `tls://nats.example:4222`, the roles connect only over TLS and check the certificate against the public
+    authorities and those in `extraCA`. `nats://` sends the password in the clear, unless NATS itself demands TLS: only
+    for a NATS in the same cluster.
+  - Its user needs to publish and subscribe to `evt.>`, `acct.*`, `typ.>`, `pres.*`, `sess.*.ended` and `tok.*.ended`;
+    for the store of presence also to publish to `$JS.API.INFO`, `$JS.API.STREAM.INFO.KV_presence`,
+    `$JS.API.STREAM.CREATE.KV_presence`, `$JS.API.STREAM.UPDATE.KV_presence`, `$JS.API.DIRECT.GET.KV_presence.>` and
+    `$KV.presence.>`, and to subscribe to `_INBOX.>`. That is what the bundled NATS allows.
+  - To make a NATS in use ask for credentials without a pause, set `externalNats.auth` first: a NATS without users takes
+    a connection with credentials as well. Once the roles have been rolled out, let NATS ask for them.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
 
@@ -972,7 +986,7 @@ whoever raises pools, pods and `postgres.maxConnections` far beyond them raises 
 The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default), a
 job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
 `pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are missing:
-`nacho-app`, and with the bundled data stores `nacho-db-app`, `nacho-db-migrate`, `nacho-object-store` and
+`nacho-app`, and with the bundled data stores `nacho-db-app`, `nacho-db-migrate`, `nacho-nats`, `nacho-object-store` and
 `nacho-backup-store`, as well as `nacho-push`, `nacho-captcha` and, with the chart's media server of calls,
 `nacho-calls`. It never reads or changes a Secret that exists: whoever wants values of their own creates the Secret
 before the installation, and a later change stays. The others are always created before the installation: SMTP, the
@@ -1024,6 +1038,7 @@ is up to the cluster; the chart knows only its name. Only the Secrets that the o
 | `nacho/nacho-app` | `NACHO_SECRET_KEYS` | The session keys: 32 bytes in Base64, several separated by commas (5.3) |
 | `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | freely chosen |
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
+| `nacho/nacho-nats` | `username`, `password`, `routePassword` | freely chosen for the chart's NATS, letters and digits: what the roles sign in with, and its nodes to each other. The name is that of the resources of NATS, or `nats.credentials.secret`. For an external NATS, `username` and `password` or `credentials`, the content of a credentials file, from there (only with `externalNats.auth`) |
 | `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
 | `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
@@ -1039,6 +1054,8 @@ of version 2 at `secret` (the path depends on the store):
 ```sh
 bao kv put -mount=secret nacho/nacho-app NACHO_SECRET_KEYS="$(openssl rand -base64 32)"
 bao kv put -mount=secret nacho/nacho-db-app username=nacho_app password="$(openssl rand -hex 32)"
+bao kv put -mount=secret nacho/nacho-nats username=nacho password="$(openssl rand -hex 32)" \
+  routePassword="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-captcha hmacKey="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-calls apiKey="$(openssl rand -hex 10)" apiSecret="$(openssl rand -hex 32)"
 # Web Push: the 32 bytes of a private key on P-256 in base64url.
@@ -1308,6 +1325,28 @@ Meanwhile a `worker` of the release before sends what an application scheduled, 
 channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
 write in a release before this one does so as soon as a new `api` pod answers it.
 
+The release that makes the bundled NATS ask for credentials (its release notes say "NATS credentials"; specification
+5.8) can cost the live delivery a pause. Its pods sign in with the Secret `nacho-nats`; those of the release before it
+connect without credentials, and once NATS has refused them twice, they give up until they are replaced. Without a pause
+for them, it takes two steps, with ArgoCD two commits:
+
+1. Upgrade with `nats.credentials.required: false`. The new pods sign in, and NATS still lets everybody in, so that the
+   old ones keep their connection. Wait for the rollout of all three roles (`kubectl rollout status
+   deployment/<name>`).
+2. Take the value out again. NATS restarts and from then on refuses whoever has no credentials.
+
+In one step, the upgrade works as well: from the restart of NATS until the last old pod is gone, people whose browser is
+connected to an old pod of `realtime` hear nothing new, and nobody hears live of what an old pod of `api` or `worker`
+stores. Nothing stored is lost; a browser catches up when its pod goes and it connects to a new one, or when it is
+reloaded. Either way NATS restarts, in the first step because its monitoring port moves into the pod: a single node
+interrupts live delivery for some seconds, three restart one after the other.
+
+- With External Secrets or with `secrets.generate: false`, create the Secret, or its entry in OpenBao, before the
+  upgrade (Secrets). Without it, NATS and the new pods wait with `CreateContainerConfigError`.
+- Whoever read the monitoring port of NATS (8222) from another pod takes the exporter of the subchart instead
+  (`nats.promExporter.enabled`), which the NetworkPolicies open to Prometheus.
+- An external NATS keeps working as before: `externalNats.auth` is `none` by default.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1443,6 +1482,14 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   deployment/nacho-worker`); until all run with the new pair, joins and the media server's reports fail, and the
   restart of the media server breaks off the calls that run (Calls). With an existing media server, add the new pair
   to its keys and its webhook first and remove the old one only after the restart.
+- `password` and `routePassword` of `nacho-nats`: NATS and the roles read them at their start. Without a pause, as in the
+  upgrade that brought them: roll out `nats.credentials.required: false`, so that NATS lets everybody in; change the
+  Secret and restart the roles (`kubectl rollout restart deployment/nacho-api deployment/nacho-realtime
+  deployment/nacho-worker`); once they have been rolled out, take the value out again, which restarts NATS with the new
+  passwords. Meanwhile the NetworkPolicies alone keep others out. If the old password has become known, change the
+  Secret and restart NATS (`statefulset/nacho-nats`) and the roles together: live delivery pauses until all run with the
+  new one, and a pod that NATS refuses in between keeps trying. With an external NATS, let it take both users for the
+  time in which the roles restart.
 - Database passwords: CloudNativePG sets that of `nacho_app` from its Secret as soon as it changes; afterwards restart
   the roles. This has not been rehearsed yet.
 
@@ -1461,7 +1508,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
 | NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
 | NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
-| NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
+| NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own. "nats not connected" with `Authorization Violation` in the log of a role: its credentials are not those of NATS; one of the two has not been restarted since the Secret `nacho-nats` changed (Rotating keys) |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
 | NachoPresenceFailing | Logs of `realtime`, `worker` and `nacho-nats`: the store is in NATS JetStream (5.8) |
