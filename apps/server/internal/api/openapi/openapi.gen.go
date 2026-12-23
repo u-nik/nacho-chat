@@ -2275,7 +2275,7 @@ type AccountExport struct {
 
 	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-	// are left, the linked identity providers.
+	// are left, the linked identity providers, the browsers the account is known in.
 	SignIn *ExportedSignIn `json:"signIn,omitempty"`
 
 	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
@@ -3860,6 +3860,13 @@ type ExportedFormAnswers struct {
 	WorkflowName string             `json:"workflowName"`
 }
 
+// ExportedKnownBrowser A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+// passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+type ExportedKnownBrowser struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Since     time.Time `json:"since"`
+}
+
 // ExportedMember defines model for ExportedMember.
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
@@ -4040,9 +4047,10 @@ type ExportedSession struct {
 
 // ExportedSignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 // was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-// are left, the linked identity providers.
+// are left, the linked identity providers, the browsers the account is known in.
 type ExportedSignIn struct {
-	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
+	EmailConfirmedAt time.Time              `json:"emailConfirmedAt"`
+	KnownBrowsers    []ExportedKnownBrowser `json:"knownBrowsers"`
 
 	// OneTimeCodesSince Missing without one-time codes.
 	OneTimeCodesSince *time.Time `json:"oneTimeCodesSince"`

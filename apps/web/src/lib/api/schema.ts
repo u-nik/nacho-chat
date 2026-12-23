@@ -85,9 +85,11 @@ export interface paths {
          * Sign in with address and password
          * @description Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
          *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
-         *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
-         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     session the browser held, and the cookie `__Host-nacho-browser`, by which the account is known in this browser
+         *     for 90 days: attempts that bring it count toward a lockout of their own instead of the account's. With
+         *     `next: code` the account has one-time codes, and the answer sets the cookie `__Host-nacho-sign-in`, which
+         *     carries the sign-in to `createSignInCode` for five minutes. Only where people sign in with passwords of Nacho's
+         *     own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -110,8 +112,9 @@ export interface paths {
          * @description Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
          *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
          *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
-         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie and
+         *     `__Host-nacho-browser`, as `createSignIn` does. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignInCode"];
         delete?: never;
@@ -157,10 +160,12 @@ export interface paths {
          * @description Sets the password with the secret of a link from an email (specification 5.3): the first one when
          *     registering, which creates the account with the confirmed address, or that of an account somebody else
          *     created, both of which sign in and set the session cookie; or a new one after a reset, which ends every
-         *     session of the account, sends a notice to the address and signs nobody in. The password is checked before the
-         *     link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
-         *     address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
-         *     for something else. Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     session of the account, sends a notice to the address and signs nobody in. Either way the account is known in
+         *     this browser from then on, and in no other (`__Host-nacho-browser`, as in `createSignIn`). The password is
+         *     checked before the link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`,
+         *     `not_allowed` for the address itself) leaves the link as it was. `link_invalid` for a link that is unknown,
+         *     used, expired or meant for something else. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createPassword"];
         delete?: never;
@@ -272,7 +277,8 @@ export interface paths {
          * Change the password
          * @description Sets a new password after checking the current one, which counts toward the lockout like a sign-in
          *     (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
-         *     address. An account without a password (one that only a provider signs in) sets one without
+         *     address. The account stays known in this browser and in no other (`__Host-nacho-browser`, as in
+         *     `createSignIn`). An account without a password (one that only a provider signs in) sets one without
          *     `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
          *     `invalid_request` on `newPassword` as for `createPassword`. Only where people sign in with passwords
          *     of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
@@ -4522,7 +4528,7 @@ export interface components {
         /**
          * @description What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
          *     was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-         *     are left, the linked identity providers.
+         *     are left, the linked identity providers, the browsers the account is known in.
          */
         ExportedSignIn: {
             /** Format: date-time */
@@ -4539,6 +4545,17 @@ export interface components {
             oneTimeCodesSince: string | null;
             recoveryCodesLeft: number;
             providers: components["schemas"]["ExportedSignInProvider"][];
+            knownBrowsers: components["schemas"]["ExportedKnownBrowser"][];
+        };
+        /**
+         * @description A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+         *     passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+         */
+        ExportedKnownBrowser: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /** @description An identity provider linked to the account, and since when. */
         ExportedSignInProvider: {

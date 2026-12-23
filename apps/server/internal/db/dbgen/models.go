@@ -38,6 +38,16 @@ type AccountAvatar struct {
 	CreatedAt time.Time
 }
 
+type AccountBrowser struct {
+	ID             uuid.UUID
+	AccountID      uuid.UUID
+	FailedAttempts int32
+	LastFailedAt   *time.Time
+	LockedUntil    *time.Time
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}
+
 type AccountCredential struct {
 	AccountID      uuid.UUID
 	PasswordHash   string

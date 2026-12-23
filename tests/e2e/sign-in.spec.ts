@@ -88,6 +88,39 @@ test("a wrong password and an unknown address are refused alike; the right passw
   await expectShell(other, person);
 });
 
+test("wrong passwords from elsewhere lock the account there, not in the browser its password was used in", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowSignedOut();
+  guard.allowStatus(401, "/auth/sign-ins");
+  const person = newPerson();
+  await signUp(page, person);
+  await signOut(page);
+
+  // Ten wrong passwords from a browser the account does not know: the right one is refused there too.
+  const other = await newSession();
+  await other.goto("/sign-in");
+  for (const password of [...Array<string>(10).fill(`${person.password}-falsch`), person.password]) {
+    const answer = other.waitForResponse((response) => new URL(response.url()).pathname === "/auth/sign-ins");
+    await signIn(other, { ...person, password });
+    expect((await answer).status()).toBe(401);
+  }
+  await expectSignInRefused(other);
+  // The page says what helps: a browser the password was used in before, or a new password.
+  await expect(other.getByTestId("sign-in-error")).toContainText("in einem Browser anmelden, in dem du dein Passwort schon benutzt hast");
+  await expect(other.getByTestId("sign-in-error")).toContainText("Passwort vergessen?");
+
+  await page.goto("/sign-in");
+  await signIn(page, person);
+  await expectShell(page, person);
+
+  // The sign-in there gives nobody elsewhere another attempt.
+  await signIn(other, person);
+  await expectSignInRefused(other);
+});
+
 test("signing out ends the session in every tab, and signing in again asks for the password", async ({
   context,
   page,

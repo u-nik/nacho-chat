@@ -487,10 +487,16 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.c
 # Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
 # address gets a notice. Make sure first that it is really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
-# A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
-# person connected (mcp) lose their access.
+# A device was lost or stolen: every session of the account ends, the desktop app's too, the applications the person
+# connected (mcp) lose their access, and wrong passwords from any browser count toward the lockout of the account again
+# (during the rollout of the release that brings this, run it again once every pod is new).
 kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
 ```
+
+Somebody cannot sign in because others try wrong passwords on their account: they can still sign in with a browser in
+which they signed in with their password in the last 90 days, whose attempts count apart (specification 5.3, "Known
+browsers"), or set a new password with "Forgot your password?", which ends the lockout. Otherwise it ends by itself,
+after 15 minutes at the latest once the attempts stop.
 
 The commands exit with 1 when no account carries the address (or, for `create`, when one does already) and with 2 for
 a command they do not know. With the password off (`signIn.password.enabled: false`), `create` refuses: the providers
@@ -1428,7 +1434,9 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Every
   sign-in with a one-time code seals the account's secret anew with the first key; an account
   that signed in with no code during the 30 days gets its codes refused afterwards and signs in with a recovery code,
-  then sets the one-time codes up again (or you remove them for it).
+  then sets the one-time codes up again (or you remove them for it). A browser in which nobody signed in with
+  a password since the new key moved to the front is no longer known to its accounts once the old key is gone; its
+  attempts count toward the lockout of the account until the next sign-in with the password there.
 - The client secrets of the identity providers (`secrets.identityProviders`): `api` and `worker` read them at their
   start. Where a provider accepts two secrets at once, add the new one there, put it into the Secret, restart both
   roles and only then remove the old one; otherwise sign-ins through the provider, and the renewals of the sessions it
@@ -1474,7 +1482,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
-| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
 
 ## Restore
 

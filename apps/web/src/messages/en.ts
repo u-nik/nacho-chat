@@ -211,6 +211,9 @@ export const en: Messages = {
     submit: "Sign in",
     submitting: "Signing in …",
     forgot: "Forgot your password?",
+    // The server does not say which of the three it was; the text also names what helps against the lockout.
+    refused:
+      "The email address or the password is not right, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or set a new one with “Forgot your password?”.",
     noAccount: "No account yet?",
     register: "Create an account",
     passwordSet: "Your new password is saved. Sign in with it.",
@@ -228,7 +231,8 @@ export const en: Messages = {
       submitting: "Checking …",
       back: "« Back to sign-in",
       // A code that was refused: wrong, used, or the account is locked; the password was right.
-      wrong: "The code is not right, or the account is locked for a few minutes.",
+      wrong:
+        "The code is not right, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or after setting a new one.",
     },
     registration: {
       title: "Create an account",
