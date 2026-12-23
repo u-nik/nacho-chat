@@ -182,13 +182,14 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker)"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts"
     cmds:
       - task: server:check
       - task: web:check
       - task: e2e:check
       - task: chart:check
       - task: desktop:version
+      - task: agents:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -309,6 +310,11 @@ tasks:
           }
           process.exit(missing.length ? 1 : 0);
         '
+
+  agents:check:
+    desc: Check that the unattended agents' prompts (agentic-worker.yaml) read only what collaborators wrote (part of check, needs jq)
+    cmds:
+      - node dev/scripts/agent-prompts.mjs agentic-worker.yaml
 
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
