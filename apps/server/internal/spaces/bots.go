@@ -456,7 +456,17 @@ func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botI
 
 // SetBotPicture makes the uploaded image the picture of a bot. The server writes it anew, as an avatar.
 func (s *Service) SetBotPicture(ctx context.Context, actor Actor, spaceID, botID uuid.UUID, upload []byte) (openapi.Bot, error) {
-	picture, err := pictures.New(upload)
+	err := s.mayStorePicture(ctx, actor, spaceID, func(scope *tenant.Scope) error {
+		if err := mayManageBots(scope); err != nil {
+			return err
+		}
+		_, err := loadBot(ctx, scope.Queries, spaceID, botID)
+		return err
+	})
+	if err != nil {
+		return openapi.Bot{}, err
+	}
+	picture, err := pictures.New(ctx, upload)
 	if err != nil {
 		return openapi.Bot{}, err
 	}

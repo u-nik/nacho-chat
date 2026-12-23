@@ -502,9 +502,9 @@ export interface paths {
          * @description The body is the picture itself, a PNG or JPEG: at most 512 KiB and at most 1024 pixels per side
          *     (`x-limits`). The server tells what it is from its content. It crops it square around the center,
          *     scales it down to at most 256 pixels and stores only what it wrote anew itself; anything else that was
-         *     in the file, such as the place where a photo was taken, is lost. A picture that cannot be read or has
-         *     too many pixels is `invalid_request` with the field `image` (`invalid`), a body that is too large with
-         *     `too_long`. Clients scale the picture down before sending.
+         *     in the file, such as the place where a photo was taken, is lost. A picture that cannot be read, has too
+         *     many pixels or, as a JPEG, too many scans is `invalid_request` with the field `image` (`invalid`), a body
+         *     that is too large with `too_long`. Clients scale the picture down before sending.
          *
          *     The avatar applies in all Spaces of the account, except where the member has a picture of their own
          *     (`putMemberAvatar`). The `etag` of the profile does not change: it covers what `updateAccount` stores.
@@ -1103,10 +1103,10 @@ export interface paths {
          *     default). The name goes in the query, the picture as the body: a still PNG, JPEG, GIF (its first frame) or
          *     WebP whose header bounds its decoding (lossy, its alpha channel uncompressed) of at most `customEmojiBytes`
          *     and at most `customEmojiSourceSide` pixels per side. The server writes it anew as a PNG that fits into
-         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else is
-         *     `invalid_request` with `image` in `fields`. A name is unique among the emoji the Space has not removed
-         *     (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji (`limit_reached`). Every member and
-         *     guest hears `emoji.changed`.
+         *     `customEmojiSide` by `customEmojiSide` pixels, with its proportions, and keeps only that; anything else, also
+         *     a JPEG with too many scans, is `invalid_request` with `image` in `fields`. A name is unique among the emoji
+         *     the Space has not removed (`emoji_name_taken`). A Space has at most `customEmojiPerSpace` such emoji
+         *     (`limit_reached`). Every member and guest hears `emoji.changed`.
          */
         post: operations["createCustomEmoji"];
         delete?: never;
