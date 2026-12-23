@@ -39,7 +39,7 @@ The recovery codes are shown only once. Each works a single time and replaces th
 
 ## Link a provider
 
-If your installation offers providers such as Google or Microsoft, choose **Link** next to one. After that, you can sign in with it as well. **Unlink** ends that again. One way to sign in always has to remain.
+If your installation offers providers such as Google or Microsoft, choose **Link** next to one. After that, you can sign in with it as well. **Unlink** ends that again, and with it the access of applications you allowed while signed in through it. One way to sign in always has to remain.
 
 Signing in through a provider does not ask for a one-time code of Nacho; protect the account there as well.
 

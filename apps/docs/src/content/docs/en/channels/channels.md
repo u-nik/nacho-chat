@@ -16,6 +16,8 @@ A channel gathers the conversation about one subject: a project, a team, a custo
 
 Guests see only the channels they were invited to: [Guests](../space/guests.md).
 
+A bot in a channel and an [application](../integrations/ai-assistants.md) that one of its members has connected can read along, in private channels too.
+
 ## Find and join a channel
 
 ![The list of all public channels with the buttons to open and leave them](../../../../assets/screenshots/en/channels/browse.webp)

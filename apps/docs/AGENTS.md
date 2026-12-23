@@ -39,7 +39,8 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
 - Links between pages are relative links to the file (`../messages/threads.md#follow-a-thread`); the build turns them
   into addresses. A heading that changes breaks the links to it, and the build says so. Links to other sites, such as
   those to `docs/operations.md` on GitHub, are not checked.
-- A `title` or `description` with ` #` or `: ` in it stands in quotation marks: YAML would cut it off.
+- A `title` or `description` with ` #` or `: ` in it stands in quotation marks: YAML ends the
+  text at the first and refuses the second.
 - Examples use `https://chat.example.com` and other addresses under `example.com`. Never a real address, name or key.
 
 ## Languages

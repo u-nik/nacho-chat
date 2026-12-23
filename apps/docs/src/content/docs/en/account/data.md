@@ -9,6 +9,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 
 - your profile, your picture and your settings,
 - your current sessions and the browsers that receive web push,
+- the applications you connected,
 - for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, and your scheduled messages.
 
 Not included are messages of other people, passwords and spaces you have left. The files themselves are not in it either, only their details.

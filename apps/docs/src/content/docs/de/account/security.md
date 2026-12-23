@@ -39,7 +39,7 @@ Die Wiederherstellungscodes werden nur einmal angezeigt. Jeder gilt ein einziges
 
 ## Einen Anbieter verbinden
 
-Bietet deine Installation Anbieter wie Google oder Microsoft an, wähle neben einem **Verbinden**. Danach kannst du dich auch darüber anmelden. **Trennen** beendet das wieder. Ein Weg zur Anmeldung muss immer bleiben.
+Bietet deine Installation Anbieter wie Google oder Microsoft an, wähle neben einem **Verbinden**. Danach kannst du dich auch darüber anmelden. **Trennen** beendet das wieder und damit auch den Zugriff der Anwendungen, die du in einer solchen Anmeldung erlaubt hast. Ein Weg zur Anmeldung muss immer bleiben.
 
 Die Anmeldung über einen Anbieter fragt nicht nach einem Einmalcode von Nacho; schütze auch den Account dort.
 

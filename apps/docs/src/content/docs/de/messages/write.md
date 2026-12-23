@@ -66,7 +66,7 @@ Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channe
 
 ## Vorschauen für Links
 
-Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Beschreibung und Bild der Seite. Willst du das bei einer deiner Nachrichten nicht, wähle an der Karte **Vorschau entfernen**. Owner und Admins können Vorschauen für den ganzen Space abschalten.
+Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Beschreibung und Bild der Seite. Willst du das bei einer deiner Nachrichten nicht, wähle an der Karte **Vorschau entfernen**. Owner und Admins können Vorschauen für den ganzen Space abschalten. Nachrichten, die über eine [verbundene Anwendung](../integrations/ai-assistants.md) geschrieben wurden, bekommen keine.
 
 ## Entwürfe
 

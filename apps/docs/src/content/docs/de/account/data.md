@@ -9,6 +9,7 @@ description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du
 
 - deinem Profil, deinem Bild und deinen Einstellungen,
 - deinen laufenden Sitzungen und den Browsern, die Web Push empfangen,
+- den Anwendungen, die du verbunden hast,
 - für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten und deinen geplanten Nachrichten.
 
 Nicht enthalten sind Nachrichten anderer, Passwörter und Spaces, die du verlassen hast. Auch die Dateien selbst sind nicht dabei, nur ihre Angaben.

@@ -3,7 +3,7 @@ title: Direct messages
 description: How to write to one person or a small group outside of channels, who can see it and why the participants never change.
 ---
 
-A direct message is a private conversation with one to seven other people in the same space. Nobody else can see it, not even owners and admins. The exception is a conversation with a bot: whoever manages the bots of the space can read what the bot reads.
+A direct message is a private conversation with one to seven other people in the same space. Nobody else can see it, not even owners and admins. There are two exceptions: whoever manages the bots of the space can read what a bot in the conversation reads, and an [application](../integrations/ai-assistants.md) that one of you has connected can read along, so that its provider receives it.
 
 ![The dialog for a new direct message with two people selected](../../../../assets/screenshots/en/channels/direct.webp)
 

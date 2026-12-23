@@ -66,7 +66,7 @@ You can edit only your own messages. In an archived channel, nothing can be chan
 
 ## Link previews
 
-For the first three links of a message, Nacho shows a card with the title, the description and a picture of the page. If you do not want one of yours, choose **Remove preview** on the card. Owners and admins can switch previews off for the whole space.
+For the first three links of a message, Nacho shows a card with the title, the description and a picture of the page. If you do not want one of yours, choose **Remove preview** on the card. Owners and admins can switch previews off for the whole space. Messages written through a [connected application](../integrations/ai-assistants.md) get none.
 
 ## Drafts
 

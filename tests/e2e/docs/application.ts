@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { expect, type Page, request as playwrightRequest } from "@playwright/test";
+import { type APIRequestContext, expect, type Page, request as playwrightRequest } from "@playwright/test";
 import { type Conversation, call } from "../support/chat.ts";
 
 // An application, such as an AI assistant, that acts as a person of the pictures (docs/specification.md 3.30). The
@@ -33,9 +33,19 @@ export async function askForAccess(page: Page): Promise<Request> {
   return { path: `/auth/authorize?${parameters}`, verifier, endpoint };
 }
 
-/** The application calls Nacho itself, without the browser and its cookies. */
-function outside() {
-  return playwrightRequest.newContext();
+/**
+ * The application calls Nacho itself, without the browser and its cookies. What it sends is secret: a call that gets no
+ * answer fails without Playwright's log, which has the headers.
+ */
+async function post<T>(address: string, what: string, options: Parameters<APIRequestContext["post"]>[1]): Promise<T> {
+  const client = await playwrightRequest.newContext();
+  try {
+    const response = await client.post(address, options).catch(() => null);
+    expect(response?.status(), what).toBe(200);
+    return (await response?.json()) as T;
+  } finally {
+    await client.dispose();
+  }
 }
 
 /** Lets the application read and write as the person of the page, in a tab of its own, and answers its token. */
@@ -49,18 +59,20 @@ export async function connect(page: Page): Promise<{ token: string; endpoint: st
   await tab.getByTestId("connect-application-allow").click();
   const code = new URL((await back).url()).searchParams.get("code") ?? "";
   await tab.close();
-  const response = await (await outside()).post(new URL("/auth/token", endpoint).href, {
-    form: {
-      grant_type: "authorization_code",
-      client_id: CLIENT,
-      code,
-      code_verifier: verifier,
-      redirect_uri: BACK,
-      resource: endpoint,
+  const { access_token: token } = await post<{ access_token: string }>(
+    new URL("/auth/token", endpoint).href,
+    "the code is exchanged",
+    {
+      form: {
+        grant_type: "authorization_code",
+        client_id: CLIENT,
+        code,
+        code_verifier: verifier,
+        redirect_uri: BACK,
+        resource: endpoint,
+      },
     },
-  });
-  expect(response.ok(), `the code is exchanged with ${response.status()}`).toBe(true);
-  const { access_token: token } = (await response.json()) as { access_token: string };
+  );
   return { token, endpoint };
 }
 
@@ -70,7 +82,7 @@ export async function sendThrough(
   { id, spaceId }: Conversation,
   text: string,
 ): Promise<void> {
-  const response = await (await outside()).post(endpoint, {
+  const { result } = await post<{ result?: { isError?: boolean } }>(endpoint, "the application calls a tool", {
     headers: {
       Accept: "application/json, text/event-stream",
       Authorization: `Bearer ${token}`,
@@ -86,7 +98,5 @@ export async function sendThrough(
       },
     },
   });
-  expect(response.ok(), `the application sends with ${response.status()}`).toBe(true);
-  const { result } = (await response.json()) as { result?: { isError?: boolean } };
   expect(result?.isError ?? result === undefined, "the application may send").toBe(false);
 }

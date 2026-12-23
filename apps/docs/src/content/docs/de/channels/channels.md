@@ -16,6 +16,8 @@ Ein Channel bündelt die Unterhaltung zu einem Thema: ein Projekt, ein Team, ein
 
 Gäste sehen nur die Channels, in die sie eingeladen wurden: [Gäste](../space/guests.md).
 
+Ein Bot in einem Channel und eine [Anwendung](../integrations/ai-assistants.md), die eines seiner Mitglieder verbunden hat, können mitlesen, auch in privaten Channels.
+
 ## Einen Channel finden und beitreten
 
 ![Die Liste aller öffentlichen Channels mit den Knöpfen zum Öffnen und Verlassen](../../../../assets/screenshots/de/channels/browse.webp)

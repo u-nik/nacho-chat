@@ -23,9 +23,10 @@ Wer die Anwendung anbietet, erhält alles, was sie liest, auch private Channels 
 3. Trage die Adresse in der Anwendung ein: [Wohin die Adresse gehört](#wohin-die-adresse-gehört).
 4. Die Anwendung öffnet Nacho in deinem Browser. Melde dich an, wenn du danach gefragt wirst.
 5. Prüfe **Die Anwendung kommt von** und **Dein Browser geht zurück zu**. Beides muss zu der Anwendung gehören, in der du begonnen hast. Ihr Name beweist nichts.
+   - Bei einer Anwendung auf deinem eigenen Computer, etwa Claude Code, geht dein Browser zurück zu „Einem Programm auf diesem Gerät“. Jedes Programm dort könnte fragen; erlaube es also nur, wenn du das eben selbst begonnen hast.
 6. Wähle die **Spaces, die sie erreicht**.
 7. Schalte **Darf auch schreiben** nur ein, wenn sie für dich schreiben soll.
-8. Wähle **Erlauben**. Ist deine Anmeldung eine Weile her, gibst du vorher dein Passwort ein.
+8. Wähle **Erlauben**. Liegt deine Anmeldung mehr als zehn Minuten zurück, gibst du vorher dein Passwort ein oder meldest dich, wenn du keines hast, noch einmal an.
 
 ![Die Seite, auf der Nacho fragt, ob eine Anwendung als du handeln darf, mit der Wahl der Spaces und dem Schalter zum Schreiben](../../../../assets/screenshots/de/integrations/assistant-ask.webp)
 
@@ -56,7 +57,7 @@ Claude und ChatGPT rufen deine Installation von den Servern ihres Anbieters aus 
 | Nachrichten durchsuchen | Reaktionen hinzufügen und entfernen |
 | Mitglieder nach Namen finden, ohne ihre E-Mail-Adresse | Direktnachrichten öffnen |
 
-Sie kann keine Nachrichten löschen, keine Dateien öffnen oder hochladen, keine Channels anlegen, nicht ändern, wer dazugehört, an keinen Anrufen teilnehmen und weder Einstellungen noch deinen Account ändern. `@channel` und `@here` schreibt sie nie, auch wenn du es darfst.
+Von einer Datei sieht sie Name und Art, nicht den Inhalt. Sie kann keine Nachrichten löschen, keine Dateien hochladen, keine Channels anlegen, nicht ändern, wer dazugehört, an keinen Anrufen teilnehmen und weder Einstellungen noch deinen Account ändern. `@channel` und `@here` schreibt sie nie, auch wenn du es darfst.
 
 Was du fragst, liegt bei dir, zum Beispiel:
 
@@ -68,9 +69,11 @@ Was du fragst, liegt bei dir, zum Beispiel:
 
 Eine Nachricht, die sie für dich sendet oder bearbeitet, trägt für alle neben deinem Namen „via“ und den Namen der Anwendung. Die Kennzeichnung bleibt, wenn du die Verbindung beendest. Reaktionen tragen keine.
 
+Dass eine Anwendung mitliest, sieht niemand. Nur Owner finden im Audit-Protokoll, wer welche verbunden hat.
+
 ![Eine Nachricht von Anna Berger mit der Kennzeichnung via Assistent neben ihrem Namen](../../../../assets/screenshots/de/integrations/assistant-via.webp)
 
-Sonst ist es deine Nachricht: Sie benachrichtigt andere, und du kannst sie bearbeiten und löschen.
+Sonst ist es deine Nachricht: Sie benachrichtigt andere, und du kannst sie bearbeiten und löschen. Nur Links darin bekommen keine Vorschau.
 
 Eine Anwendung lässt dich nie als online erscheinen.
 
@@ -80,16 +83,18 @@ In deinem Profil steht unter **Verbundene Anwendungen**, was jede darf, welche S
 
 ![Die verbundenen Anwendungen im Profil, mit der Adresse zum Kopieren und einer Anwendung, die lesen und schreiben darf](../../../../assets/screenshots/de/integrations/assistant-connected.webp)
 
-Mit **Trennen** beendest du eine. Ab sofort erhält sie nichts mehr von Nacho. Was sie gelesen hat, bleibt bei dem, der sie anbietet.
+Mit **Trennen** beendest du eine. Ab sofort erhält sie nichts mehr von Nacho. Was sie gelesen hat, bleibt bei dem, der sie anbietet. Was sie für dich geplant hat, geht trotzdem noch heraus: Sieh in der Seitenleiste unter **Geplant** nach und lösche, was du nicht willst.
 
 Eine Verbindung endet außerdem
 
 - nach 30 Tagen ohne Nutzung und auf jeden Fall nach 90 Tagen,
-- wenn du dein Passwort änderst oder zurücksetzt,
-- wenn du den Anbieter trennst, über den du beim Erlauben angemeldet warst, und
+- wenn du ein Passwort festlegst, änderst oder zurücksetzt,
+- wenn du den Anbieter trennst, über den du beim Erlauben angemeldet warst,
+- wenn dieser Anbieter oder die Administratoren deiner Installation deine Sitzungen beenden,
+- wenn die Anwendung ihren Zugriff zurückgibt oder Nacho vermutet, dass ihn noch jemand anderes hat, und
 - wenn du deinen Account löschst.
 
-Verlässt du einen Space, erreicht die Anwendung ihn nicht mehr. Das Abmelden im Browser beendet eine Verbindung nicht.
+Verlässt du einen Space, erreicht die Anwendung ihn nicht mehr. Kommst du zurück, erlaube sie dort neu. Das Abmelden im Browser beendet eine Verbindung nicht.
 
 Du kannst bis zu 50 Verbindungen haben. Verbindest du dieselbe Anwendung noch einmal, etwa auf einem zweiten Computer, entsteht eine weitere.
 
@@ -105,7 +110,7 @@ Das können nur Owner.
 
 Von da an kann jedes Mitglied eine Anwendung seiner Wahl lesen lassen, was es dort selbst lesen kann. Vereinbart im Team, welche erlaubt sind, und sagt es allen, auch Personen aus anderen Spaces in [geteilten Channels](../channels/shared-channels.md).
 
-Schaltest du es wieder aus, erreicht keine Anwendung den Space mehr, auch keine schon verbundene. Das [Audit-Protokoll](../space/audit-log.md) zeigt, wer welche Anwendung verbunden hat und wann das endete.
+Schaltest du es wieder aus, erreicht keine Anwendung den Space mehr, auch keine schon verbundene. Die Verbindungen bleiben aber bestehen: Öffnest du den Space wieder, funktionieren sie dort wieder. Die Verbindung eines einzelnen Mitglieds kannst du nicht beenden; bitte es, sie zu trennen, oder schließe den Space. Das [Audit-Protokoll](../space/audit-log.md) zeigt, wer welche Anwendung verbunden hat und wann das endete.
 
 ## Bleib vorsichtig
 

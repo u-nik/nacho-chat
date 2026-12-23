@@ -68,6 +68,7 @@ Owners and admins have these rights in public channels and in the private channe
 | Remove emoji of the space | yes | yes | those they added | no |
 | Manage bots, tokens, webhooks, commands, event subscriptions and workflows | yes | yes | setting | no |
 | Start workflows, run commands of the space | yes | yes | yes | no |
+| Connect an [application of your own](../integrations/ai-assistants.md) | setting | setting | setting | no |
 
 ## Rights the space can grant
 
@@ -79,6 +80,7 @@ Owners and admins have these rights in public channels and in the private channe
 | **Members may create groups** | off |
 | **Members may add emoji** | on |
 | **Members may manage bots** | off |
+| **Open this space to applications**, changed only by owners | off |
 | **Guests may use @channel and @here**, only if members may as well | off |
 
 What each one does is described under [Settings of the space](../space/settings.md).
