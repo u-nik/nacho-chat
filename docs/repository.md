@@ -30,8 +30,8 @@ All three are active.
 
 | Applies to | Rules | Who may bypass it |
 |---|---|---|
-| The default branch, `~DEFAULT_BRANCH` | `pull_request` with 0 approvals; `required_status_checks` with "Checks without a cluster" and "Integration tests", both from GitHub Actions (15368), not strict; `non_fast_forward`; `deletion` | Nobody |
-| The tags `refs/tags/v*` | `creation` | release-please's app (`Integration`) and the repository's administrator (`RepositoryRole 5`) |
+| The default branch, `~DEFAULT_BRANCH` | `pull_request` with 0 approvals, squash only; `required_status_checks` with "Checks without a cluster" and "Integration tests", both from GitHub Actions (15368), not strict; `non_fast_forward`; `deletion` | Nobody |
+| The tags `refs/tags/v*` | `creation`; any other rule in it counts only for those who may not bypass it | release-please's app (`Integration`) and the maintainer (`RepositoryRole 5`, or 2, which lets the administrator through as well) |
 | The tags `refs/tags/v*` | `update`, `deletion` | Nobody |
 
 The tags need two rulesets, because a bypass applies to every rule of its ruleset: in one, whoever creates a tag could
