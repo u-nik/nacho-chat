@@ -1,7 +1,8 @@
 # Fails when main has gone without a passed CI run for more than three days although there were commits since
 # (docs/specification.md 7.5): the browser tests wait for a runner that somebody has to register, and a run that never
-# gets one ends as cancelled, of which GitHub tells nobody. Of a scheduled run that fails, GitHub notifies whoever last
-# changed the schedule below.
+# gets one ends as cancelled, which is easy to miss. Of a scheduled run that fails, GitHub notifies whoever last changed
+# the schedule below, unless they have switched such notifications off. After 60 days without activity in the
+# repository, GitHub disables the schedule, and somebody has to enable it again (Actions → CI gap).
 name: CI gap
 
 on:

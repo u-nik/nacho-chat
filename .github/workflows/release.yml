@@ -79,8 +79,8 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
 
-  # release-please's tag comes along with the push of the release commit, so this waits for the CI run of that push. If it
-  # fails, a run started by hand on the tag and "Re-run failed jobs" here go on from this point (README, "Release").
+  # release-please's tag comes along with the push of the release commit, so this waits for the CI run of that push. If
+  # it fails, a run started by hand on the tag and "Re-run failed jobs" here go on from this point (README, "Release").
   ci:
     name: CI passed for the commit
     needs: version
