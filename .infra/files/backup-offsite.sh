@@ -20,15 +20,15 @@ trap 'rm -rf "$work"' EXIT
 refused=""
 
 # Every object of a bucket, sorted by path. Without a pipe, so that a list that fails ends the run instead of
-# counting as a short one.
+# counting as a short one. The lists share the 1 GiB of /tmp: they are sorted in place, and two of the long ones are
+# removed early.
 list() {
-  rclone lsf --recursive --files-only "$1" >"$work/unsorted" || return
-  LC_ALL=C sort "$work/unsorted" >"$2"
+  rclone lsf --recursive --files-only "$1" >"$2" || return
+  LC_ALL=C sort -o "$2" "$2"
 }
 # The target may be missing until something has been copied, which rclone reports with exit code 3. The script does not
 # create it: the credentials need no right to create buckets.
 list_target() {
-  : >"$2"
   list "offsite:$1" "$2" || [ $? -eq 3 ]
 }
 
@@ -76,20 +76,24 @@ for bucket in $BUCKETS; do
   fi
 
   LC_ALL=C comm -13 "$work/source" "$work/target" >"$work/gone-$bucket"
+  rm "$work/source"
   # In the bucket of the files, two kinds of these are no loss, however many they are (a deleted Space, the client's
-  # files of a whole period): what backup-files.sh moved from current/ to deleted/<day>, as soon as it has arrived
-  # there at the target too and stays, and the days there that are older than RETENTION_DAYS.
+  # files of a whole period): the days in deleted/ that are older than RETENTION_DAYS, and what backup-files.sh moved
+  # from current/ to deleted/<day>, as soon as it has arrived there at the target too. It has to stay there: neither
+  # may it be gone itself, nor may the day have expired, for then the next purge takes the last copy.
   list_target "$bucket" "$work/copied"
   LC_ALL=C comm -23 "$work/copied" "$work/gone-$bucket" >"$work/staying"
-  sed -n 's|^deleted/[^/]*/|current/|p' "$work/staying" >"$work/unsorted"
-  LC_ALL=C sort -u "$work/unsorted" >"$work/moved"
+  rm "$work/copied"
+  awk -F / -v cutoff="$cutoff" '
+    $1 == "deleted" && $2 >= cutoff { sub("^deleted/[^/]*", "current"); print }' "$work/staying" >"$work/moved"
+  LC_ALL=C sort -u -o "$work/moved" "$work/moved"
   LC_ALL=C comm -23 "$work/gone-$bucket" "$work/moved" >"$work/unmoved"
   # The share applies to every folder by itself: full backups (<server>/base), WAL (<server>/wals), files
-  # (current/<kind>) and deleted files (deleted, without the expired days). The few objects of one would otherwise go
-  # unnoticed among the many of another.
+  # (current/<kind>) and the deleted files of a day (deleted/<day>). The few objects of one would otherwise go unnoticed
+  # among the many of another.
   lost=$(awk -F / -v cutoff="$cutoff" -v percent="$MAX_DELETE_PERCENT" '
     $1 == "deleted" && $2 < cutoff { next }
-    { folder = $1 == "deleted" ? $1 : $1 "/" $2 }
+    { folder = $1 "/" $2 }
     FILENAME == ARGV[1] { total[folder]++; next }
     { lost[folder]++ }
     END {

@@ -937,10 +937,11 @@ talks to any S3 service, and an administrator's credentials for it:
 ```sh
 export AWS_ENDPOINT_URL=https://s3.offsite.example
 aws s3api put-bucket-versioning --bucket nacho-backup --versioning-configuration Status=Enabled
-# Otherwise every version stays forever: earlier ones go 30 days after they were overwritten or deleted.
+# Otherwise every version stays forever: earlier ones go 30 days after they were overwritten or deleted, and with the
+# last of them the mark that the deletion left.
 aws s3api put-bucket-lifecycle-configuration --bucket nacho-backup --lifecycle-configuration '{"Rules": [{
   "ID": "earlier-versions", "Status": "Enabled", "Filter": {"Prefix": ""},
-  "NoncurrentVersionExpiration": {"NoncurrentDays": 30}}]}'
+  "NoncurrentVersionExpiration": {"NoncurrentDays": 30}, "Expiration": {"ExpiredObjectDeleteMarker": true}}]}'
 ```
 
 Check it before the first run, and again after every change to the bucket:
@@ -1372,34 +1373,37 @@ the backup then no longer takes effect, because it applies only at creation.
 ### The file storage is lost
 
 The sync has every file in `nacho-files/current` and whatever disappeared since then in `nacho-files/deleted/<day>`.
-Suspend the sync first: at night, it would move whatever is not back yet to `deleted/<day>`. With rclone, from a pod
+Suspend the sync first and wait until no run of it is under way: it would move whatever is not back yet to
+`deleted/<day>`, and what it moves after that day was copied would be missing without an error. With rclone, from a pod
 that reaches both storages, copy everything back into the bucket of the files, first the deleted objects, then the
 latest state; existing objects stay as they are:
 
 ```sh
 kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":true}}'
+kubectl get jobs   # go on once every nacho-backup-files-… is Complete or Failed
 # In the pod:
 rclone copy backup:nacho-files/deleted/<day> files:nacho --ignore-existing   # per day
 rclone copy backup:nacho-files/current files:nacho --ignore-existing
 rclone check backup:nacho-files/current files:nacho --one-way --size-only    # 0 differences found
 # Afterwards:
+kubectl delete job nacho-backup-shell
 kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":false}}'
 ```
 
 The remotes `backup:` and `files:` are those of the CronJob `nacho-backup-files`: start a pod from it as under "The
-backup storage was emptied" (step 2), with `--from=cronjob/nacho-backup-files`; no passwords are needed there. Files
-that were uploaded after the last sync are lost; their messages show them as unavailable. If one of them was still
-waiting for its scan, `file_scan` keeps trying, and NachoJobsDiscarded fires until the message has been deleted.
-Objects that no row points to anymore do no harm.
+backup storage was emptied" (step 2), with `--from=cronjob/nacho-backup-files` and without suspending
+`nacho-backup-offsite`; no passwords are needed there. Files that were uploaded after the last sync are lost; their
+messages show them as unavailable. If one of them was still waiting for its scan, `file_scan` keeps trying, and
+NachoJobsDiscarded fires until the message has been deleted. Objects that no row points to anymore do no harm.
 
 ### The backup storage was emptied
 
 `nacho-backup-offsite` fails with `REFUSED` in its log. Either the backup storage in the cluster holds no completed
 full backup of the database, or more than `backup.offsite.maxDeletePercent` percent (20) of what the target holds in one
 folder are gone from it: the log names the folder, for example `nacho-postgres/base` (full backups),
-`nacho-postgres/wals`, `current/spaces` or `deleted`. The target still has all of it. New objects go on arriving there,
-and nothing is deleted in either bucket until the cause is settled. Do not leave it at that: what is new counts too, so
-within a month the share of what was lost can fall below the limit, and a run then deletes it at the target.
+`nacho-postgres/wals`, `current/spaces` or `deleted/<day>`. The target still has all of it. New objects go on arriving
+there, and nothing is deleted in either bucket until the cause is settled. Do not leave it at that: what is new counts
+too, so within a month the share of what was lost can fall below the limit, and a run then deletes it at the target.
 
 1. Look at the storage: `kubectl get pods,pvc -l app.kubernetes.io/component=backup-store`. A new volume means that it
    came back empty, and the backup in the cluster starts over: until it is filled again, only the target reaches back.
@@ -1442,6 +1446,7 @@ within a month the share of what was lost can fall below the limit, and a run th
    again:
 
    ```sh
+   kubectl delete job nacho-backup-offsite-once --ignore-not-found   # from an earlier time
    kubectl create job nacho-backup-offsite-once --from=cronjob/nacho-backup-offsite --dry-run=client -o yaml \
      | kubectl set env --local -f - MAX_DELETE_PERCENT=100 -o yaml | kubectl create -f -
    ```
@@ -1478,8 +1483,16 @@ it like that.
    ```
 
    If the backup in the cluster was emptied before the loss, the copy still has everything (The backup storage was
-   emptied). Objects damaged there, or deleted at the target itself, only its earlier versions still hold: then copy
-   with `--s3-version-at "<point in time before the damage>"`, and rclone reads the versions that were current then.
+   emptied). Objects damaged there, or deleted at the target itself, only its earlier versions still hold. Then set a
+   point in time before the damage, for the target alone, and copy as above: rclone reads the versions that were current
+   then. The option `--s3-version-at` does not do: it applies to `restore:` too, and rclone refuses to write there.
+   Reading versions takes rights that the job's credentials do not need otherwise (`s3:ListBucketVersions` and
+   `s3:GetObjectVersion`): use an administrator's.
+
+   ```sh
+   export RCLONE_CONFIG_OFFSITES3_VERSION_AT=2026-12-20T00:00:00Z
+   ```
+
 2. Set up a new cluster as during the first installation, with the same entries in OpenBao, or with the copies of the
    Secrets created before the installation (Secrets). Only `nacho-backup-store` gets the keys of the storage from
    step 1. The values name that storage as the backup, and the database is created from it:
@@ -1517,5 +1530,7 @@ Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `t
   with a mark that only the WAL has, and to the files.
 - Once the emptied backup storage (v0.86), after its volume was deleted: the job refused, the alert fired, the target
   kept every object, and it was filled again from there.
+- Once the way back from earlier versions at the target (v0.86), between two storages without a cluster: an overwritten
+  object and deleted ones were there again as before the damage.
 
 Not rehearsed is removing and recreating `nacho-postgres` itself in a running cluster.

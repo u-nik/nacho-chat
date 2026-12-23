@@ -231,7 +231,7 @@ the_night_after_a_loss() {
   rm -r "$dir/backup/nacho-db" "$dir/backup/nacho-files/deleted"
   object nacho-db/nacho-postgres/wals/new.gz
   refuses "nacho-db nacho-files"
-  says "20 of 20 objects in deleted"
+  says "20 of 20 objects in deleted/$(day 5)"
   untouched
 }
 # Without the full backups, the WAL alone restores nothing: a day of them is two objects among the WAL's eight.
@@ -253,7 +253,7 @@ the_night_after_a_loss_with_an_expired_day() {
   remember
   rm -r "$dir/backup/nacho-files/deleted"
   refuses nacho-files DATABASE_BUCKET=
-  says "20 of 20 objects in deleted"
+  says "20 of 20 objects in deleted/$(day 5)"
   untouched
 }
 # After a restore, the database writes into a new folder next to the old one (backup.serverName).
@@ -281,6 +281,27 @@ emptied_with_the_files_in_an_expired_day() {
   says "100 of 100 objects in current/spaces"
   untouched
 }
+# The same while the expired day is still there: the next purge would take the last copy.
+files_gone_before_an_expired_day_is_purged() {
+  for number in $(seq 1 100); do object "nacho-files/deleted/$(day 31)/spaces/a/$number"; done
+  copied 1
+  remember
+  rm -r "$dir/backup/nacho-files/current"
+  refuses nacho-files
+  says "100 of 100 objects in current/spaces"
+  untouched
+}
+# Nor does a copy in deleted/ save a file if it is gone too, even where the day itself stays below the share.
+files_gone_together_with_their_moved_copies() {
+  for number in $(seq 1 100); do object "nacho-files/deleted/$(day 5)/spaces/a/$number"; done
+  for number in $(seq 1 400); do object "nacho-files/deleted/$(day 5)/spaces/b/$number"; done
+  copied 1
+  remember
+  rm -r "$dir/backup/nacho-files/current" "$dir/backup/nacho-files/deleted/$(day 5)/spaces/a"
+  refuses nacho-files
+  says "REFUSED: nacho-files: 100 of 100 objects in current/spaces at the target"
+  untouched
+}
 # A file moved to deleted/<day> is no loss once it has arrived there at the target, not as soon as it was listed.
 a_source_emptied_during_the_run() {
   copied 1
@@ -304,7 +325,33 @@ files_gone_from_deleted_too_early() {
   remember
   rm -r "$dir/backup/nacho-files/deleted"
   refuses nacho-files
-  says "50 of 50 objects in deleted"
+  says "50 of 50 objects in deleted/$(day 29)"
+  untouched
+}
+# Every day counts by itself.
+a_day_of_deleted_files_gone_among_many() {
+  for number in $(seq 1 10); do object "nacho-files/deleted/$(day 5)/spaces/b/$number"; done
+  for number in $(seq 1 90); do object "nacho-files/deleted/$(day 4)/spaces/b/$number"; done
+  copied 1
+  remember
+  rm -r "$dir/backup/nacho-files/deleted/$(day 5)"
+  refuses nacho-files
+  says "10 of 10 objects in deleted/$(day 5)"
+  untouched
+}
+# A target that cannot be read is no missing one, which counts as empty: the run ends.
+a_target_that_cannot_be_read() {
+  copied 1
+  remember
+  mkdir "$dir/bin"
+  cat >"$dir/bin/rclone" <<EOF
+#!/bin/sh
+if [ "\$1 \$4" = "lsf offsite:nacho-files" ]; then echo "access denied" >&2; exit 1; fi
+exec $(command -v rclone) "\$@"
+EOF
+  chmod +x "$dir/bin/rclone"
+  if run PATH="$dir/bin:$PATH"; then fail "the run passed without the list of the target"; fi
+  says "access denied"
   untouched
 }
 # A bucket that cannot be read is no empty one: the run ends before it counts anything, whatever the share.
@@ -354,5 +401,5 @@ for name in $cases; do
   [ -e "$root/$name/passed" ] || { echo "backup-offsite-test: $name failed" >&2; exit 1; }
   count=$((count + 1))
 done
-[ "$count" -ge 23 ] || { echo "backup-offsite-test: only $count cases ran" >&2; exit 1; }
+[ "$count" -ge 27 ] || { echo "backup-offsite-test: only $count cases ran" >&2; exit 1; }
 echo "backup-offsite.sh: $count cases as expected."
