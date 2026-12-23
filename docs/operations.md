@@ -1298,6 +1298,12 @@ finish (`kubectl rollout status deployment/<name>`) before anybody adds emoji. A
 takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the queue tries it again until a new `worker`
 takes it, and nothing waits for it (specification, section 9).
 
+The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
+v0.94) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
+alert measures by the new schedule at once, and the first run comes only at minute 45. The alert ends with that run, or
+right away with one by hand after the upgrade
+(`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`).
+
 The release that brings the built-in sign-in (its release notes say "built-in sign-in"; specification 5.3) removes the
 bundled Keycloak in the same step and asks more of the upgrade than any other: Upgrading to the built-in sign-in, below.
 
@@ -1465,7 +1471,7 @@ Every alert says in its description what it means; this section says where to lo
 | Alert | First |
 |---|---|
 | NachoDeploymentUnavailable | `kubectl describe deployment/<name>` and the events of the pods. For `nacho-clamd`, the logs of `freshclam`: without signatures that are at most two days old, `clamd` does not report ready. For `nacho-livekit`, its log: an invalid setting stops it at the start; calls break off while it is gone |
-| NachoRolloutStuck | `kubectl get pods` and `kubectl describe pod/<new pod>`. In `Init:…`, the log of the migration: A migration failed or hangs (Runbook). In `ImagePullBackOff` or `CreateContainerConfigError`, the events name the image or the Secret that is missing. `Pending`: no node has room. The pods of the release before keep running until this is settled |
+| NachoRolloutStuck | `kubectl get pods` and `kubectl describe pod/<new pod>`. In `Init:…`, the log of the migration: A migration failed or hangs (Runbook). In `ImagePullBackOff` or `CreateContainerConfigError`, the events name the image or the Secret that is missing. `Pending`: no node has room. In `CrashLoopBackOff` of the role itself, its log names the setting it refuses. The pods of the release before keep running until this is settled |
 | NachoStoreUnavailable, NachoStoreDegraded | `kubectl get pods -l app.kubernetes.io/component=object-store` (or `backup-store`) and the events of the pods. Kubernetes replaces a pod on a failed node only once the node carries the taint `node.kubernetes.io/out-of-service` or has been removed. Whatever a pod of a distributed setup missed, it catches up on by itself after it returns. If its volume lives only on the lost node (node-local StorageClass), the new pod stays `Pending` until the PVC and PV have been deleted (`kubectl delete pvc data-nacho-object-store-<n>`); it then starts with an empty drive, and the distributed setup fills it again |
 | NachoMetricsMissing | Is the pod running? Does the NetworkPolicy let Prometheus in (`networkPolicies.monitoring`)? |
 | NachoServerErrors | Logs of `api` with the level `ERROR`, and `WARN` for "request ran into a limit of the database" (`503`, "Database connections"); the `requestId` from an error message in the client leads to the request |
@@ -1583,9 +1589,14 @@ release before no longer needs. Hence:
 
 | Back to | Works |
 |---|---|
-| The release directly before | Yes, without loss. The old build runs with the newer schema and reads what the newer one wrote; what the new release added cannot be seen until it returns. A job of a kind that the old build does not know fails there and is tried again later |
+| The release directly before | Yes. The old build runs with the newer schema and reads what the newer one wrote, and nothing written gets lost. What the new release added is out of sight until it returns, and what depends on it stands still: a job of a kind that the old build does not know is tried again later, but a workflow with a step it does not know starts no run (Upgrades names it for each release) |
 | One further back | Only if none of the releases after the one that follows the target has a contract step. Otherwise the target looks for something that is gone. The same applies as when skipping releases in an upgrade (specification 7.6) |
-| One before a new major version of PostgreSQL, or before a larger volume of the database | Helm refuses as a whole: `can't downgrade from major 18 to 17`, `can't shrink existing storage`. Go back with the values instead: the chart of the target, with the current `image.postgres`, `backup.serverName` and `postgres.storage.size` |
+| One before a new major version of PostgreSQL, or before a volume was made larger in the values | Not with `helm rollback`. Go back with the values instead: the chart of the target, with the current `image.postgres`, `backup.serverName`, `postgres.storage.size`, `objectStore.storage.size` and `backup.store.storage.size` |
+
+In the last case, `helm rollback` fails (`can't downgrade from major 18 to 17`, `can't shrink existing storage`, or
+`updates to statefulset spec … are forbidden`), but only for that one resource. Everything else has gone back already,
+`api`, `realtime` and `worker` included, and the revision counts as `failed`. The second row then holds for them, so
+decide right away: forward again, or on with the values. An upgrade that fails in this way leaves the same half.
 
 A rollback that went too far looks successful: Helm reports success, and the pods are ready, because they only ask
 whether the database answers. No Space loads, and the log of `api` says `column … does not exist` (`42703`) or `relation
@@ -1645,8 +1656,9 @@ order by pg_total_relation_size(oid) desc limit 10;
 ```
 
 **Decision.** Expand first and look for the reason afterwards: it takes a minute or two, nothing restarts that still
-runs, and nothing gets lost. Only if WAL fills the volume of the database because the backup storage is full or gone,
-the backup storage comes first: PostgreSQL removes the WAL by itself once it is archived.
+runs, and nothing gets lost. Deleting is no way out of a full object storage: at 100%, it answers a deletion with `503`
+as well. Only if WAL fills the volume of the database because the backup storage is full or gone, the backup storage
+comes first: PostgreSQL removes the WAL by itself once it is archived.
 
 - *Database, still running.* Raise `postgres.storage.size` in the values and roll out. CloudNativePG expands the volume
   of every instance.
@@ -1658,8 +1670,9 @@ the backup storage comes first: PostgreSQL removes the WAL by itself once it is 
   ```
 - *File storage and backup storage.* Patch the PVCs of all pods in the same way (`data-nacho-object-store-<n>`,
   `data-nacho-backup-store-<n>`). Do not change `objectStore.storage.size` or `backup.store.storage.size` on its own:
-  Kubernetes does not let a StatefulSet change the size of its volumes, and the whole upgrade fails. To have the values
-  tell the truth again, remove the StatefulSet without its pods and roll out with the new size:
+  Kubernetes does not let a StatefulSet change the size of its volumes, and the upgrade fails halfway (Rolling back a
+  release). To have the values tell the truth again, remove the StatefulSet without its pods, which go on running, and
+  roll out with the new size:
 
   ```sh
   kubectl delete statefulset nacho-object-store --cascade=orphan
@@ -1667,7 +1680,10 @@ the backup storage comes first: PostgreSQL removes the WAL by itself once it is 
 
 If the StorageClass cannot expand, the way for the database is a new cluster with a larger volume from the backup (The
 database is wrong or lost, without a point in time), and for the files a new, larger storage that is filled from the
-backup (The file storage is lost).
+backup (The file storage is lost). Both lose what the backup does not have. For the database, that is everything since
+`last_archived_time`: if archiving had stopped because the backup storage was full, that can be days, and it exists
+only in the volume that goes with the old cluster. Bring archiving back first, or copy the volume, before you delete
+anything.
 
 **What may be deleted, and what never.**
 
@@ -1675,7 +1691,7 @@ backup (The file storage is lost).
 |---|---|---|
 | Database | Nothing by hand. Deleting messages or Spaces in the app makes room inside PostgreSQL for new rows; the volume does not get emptier from it | Anything in `pg_wal` or elsewhere in the data directory: the database does not start anymore, or loses what has not been written elsewhere |
 | File storage | Nothing by hand. A deleted message or Space gives its files free only after 30 days (specification 7.4), so it is no help today | Objects in the bucket: their messages show them as unavailable |
-| Backup storage | The folder of an earlier database cluster (`nacho-db/<old backup.serverName>/`), once the current one covers `backup.retentionDays` days. Or lower `backup.retentionDays`: the plugin and the sync then remove what is older. The copy outside the cluster refuses to follow either of them once (The backup storage was emptied, step 3) | Single files in the folder of the current cluster, `wals` or `base`: a gap makes every later point in time unreachable. `nacho-files/current` |
+| Backup storage | The folder of an earlier database cluster (`nacho-db/<old backup.serverName>/`), once the current one covers `backup.retentionDays` days. Or lower `backup.retentionDays`: the plugin then removes older backups of the database, and the next sync that succeeds the older days of `nacho-files/deleted`, which may also go by hand, whole days from the oldest on. That limits how far back a restore reaches. Both need a storage that is not completely full. The copy outside the cluster refuses to follow either of them once (The backup storage was emptied, step 3) | Single files in the folder of the current cluster, `wals` or `base`: a gap makes every later point in time unreachable. `nacho-files/current` |
 
 **Way back.** There is none, and none is needed: a volume does not get smaller again. CloudNativePG refuses a smaller
 size, and a rollback to a revision with one as well (Rolling back a release). Afterwards, the alerts go silent, `kubectl
@@ -1685,7 +1701,8 @@ Rehearsed on December 23, 2026 in the local cluster, with an LVM StorageClass th
 volumes in turn. The database stopped as described; raising the size in the values alone changed nothing, and with the
 PVC patched it ran 36 seconds later, without losing anything. The running database got its larger volume from the values
 alone, in just over a minute. The file storage refused uploads and the backup storage the WAL, the alert fired for both,
-and after the expansion archiving went on by itself.
+and after the expansion archiving went on by itself. A StatefulSet was replaced with a larger size while its pod went on
+running, and an upgrade and a rollback that Kubernetes refused for it left the other half done.
 
 ### A new major version of PostgreSQL
 
@@ -1707,7 +1724,7 @@ passed.
    kubectl scale deployment nacho-api nacho-realtime nacho-worker --replicas=0
    ```
 2. Make a full backup under a new name and wait for it (First installation, step 5). It is the last one of the old
-   version.
+   version, and the only way back once the new one has run: go on only if `kubectl get backups` shows it as `completed`.
 3. Change the image and the folder of the backup together, and roll out. The new version starts its WAL from the
    beginning and must not write between the old one's:
 
@@ -1717,12 +1734,18 @@ passed.
    backup:
      serverName: nacho-postgres-18
    ```
-4. Watch it. The rollout also brings back the pods of the application, which wait in their init container.
+4. Watch it. The rollout also brings back the pods of the application. Until the database is there, their init container
+   fails and is tried again, at first after seconds and later after up to five minutes (`Init:Error`,
+   `Init:CrashLoopBackOff`); delete the pods if that takes too long afterwards.
 
    ```sh
    kubectl get cluster nacho-postgres -w               # Upgrading Postgres major version … Cluster in healthy state
-   kubectl logs job/nacho-postgres-1-major-upgrade -f  # what pg_upgrade says; the job goes once it is done
+   kubectl logs -l cnpg.io/jobRole=major-upgrade -f    # what pg_upgrade says; the job goes once it is done
+   kubectl get deployment nacho-api nacho-realtime nacho-worker
    ```
+
+   Only the primary is upgraded. CloudNativePG then deletes the volume of the standby and clones it anew; until
+   `kubectl get cluster nacho-postgres` shows all instances ready, nothing takes over if the primary fails.
 5. Renew the statistics of the planner, of which `pg_upgrade` takes along only a part: `ANALYZE;` in the database
    `nacho`, as the user `postgres`.
 6. Make a full backup right away: until then nothing after the upgrade can be restored. Then run the restore check
@@ -1736,21 +1759,22 @@ step 1.
 
 - *The upgrade did not go through.* `helm rollback nacho <the revision before>`: image and folder return, CloudNativePG
   removes the job and starts the old version on the old data.
-- *The new version has run.* `helm rollback` to a revision with the old one is refused (`can't downgrade from major 18
-  to 17`). What remains is a new cluster of the old version from the old folder, as under "The database is wrong or
-  lost": the old `image.postgres`, `postgres.recovery.serverName` with the old folder, no `targetTime`, and a third name
-  in `backup.serverName`. Everything since step 1 is lost.
+- *The new version has run.* `helm rollback` to a revision with the old one fails for the database and goes through for
+  the rest (Rolling back a release), so do not try it. What remains is a new cluster of the old version from the old
+  folder, as under "The database is wrong or lost": the old `image.postgres`, `postgres.recovery.serverName` with the
+  old folder, no `targetTime`, and a third name in `backup.serverName`. Everything since step 1 is lost.
 - *A point in time before the upgrade*, for whatever reason, only the old folder has, and only with the old image. Keep
   it until the new one covers `backup.retentionDays` days.
 
-Rehearsed on December 23, 2026 in the local cluster with one instance, from 17.10 to 18.4 (CloudNativePG 1.30.2, Barman
-Cloud plugin 0.16.0) and a database of 35 MB:
+Rehearsed on December 23, 2026 in the local cluster, from 17.10 to 18.4 (CloudNativePG 1.30.2, Barman Cloud plugin
+0.16.0), with a database of 35 MB and, unless stated otherwise, one instance:
 
 - With the application stopped first, about a minute from step 3 to the first ready pod; with it running, five, three of
   them waiting for the connections. Accounts, messages and files were there, and backup and restore check passed.
+- With a standby and an empty database: the primary was back after a minute and a half, the standby 20 seconds later.
 - An upgrade to an image that does not exist: after the rollback, the old version ran again within 15 seconds.
-- The way back to 17 after 18 had run: `helm rollback` was refused, and the restore from the old folder was ready in a
-  minute.
+- The way back to 17 after 18 had run: `helm rollback` failed at the database, and the restore from the old folder was
+  ready in a minute.
 
 ## Restore
 
@@ -1986,6 +2010,6 @@ Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `t
   kept every object, and it was filled again from there.
 - Once the way back from earlier versions at the target (v0.86), between two storages without a cluster: an overwritten
   object and deleted ones were there again as before the damage.
-- Once "The database is wrong or lost" in the running cluster (v0.93), with a point in time shortly before the error:
+- Once "The database is wrong or lost" in the running cluster (v0.94), with a point in time shortly before the error:
   `nacho-postgres` was removed and created anew from the backup, ready after a minute. What had been written before the
   point in time was there, and WAL and a full backup went to the new folder.

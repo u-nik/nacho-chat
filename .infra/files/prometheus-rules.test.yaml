@@ -49,12 +49,15 @@ tests:
         values: _ _ _ 1x8 stale
       - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
         values: _x11 0x10
-      # A finished rollout, a pod that is missing for another reason, and somebody else's deployment.
+      # A finished rollout, a pod that is missing for another reason, the media server, which is not rolled, and
+      # somebody else's deployment.
       - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
         values: 0x22
       - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="true"}
         values: 1x22
       - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="MinimumReplicasUnavailable", condition="Available", status="false"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-livekit", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
         values: 1x22
       - series: kube_deployment_status_condition{namespace="nacho", deployment="other", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
         values: 1x22
@@ -110,7 +113,7 @@ tests:
     alert_rule_test:
       - eval_time: 9m
         alertname: NachoVolumeFilling
-      - eval_time: 24m
+      - eval_time: 23m
         alertname: NachoVolumeAlmostFull
       - eval_time: 30m
         alertname: NachoVolumeFilling
@@ -626,7 +629,7 @@ tests:
                 nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
                 not be backed up (7.4).
 
-  # An environment keeps the files daily, as the default was until v0.93: 26 hours.
+  # An environment keeps the files daily, as the default was until v0.94: 26 hours.
   - name: Daily schedule
     interval: 10m
     input_series:

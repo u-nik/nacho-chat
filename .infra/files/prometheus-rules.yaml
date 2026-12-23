@@ -23,11 +23,12 @@ groups:
             For five minutes no pod of {{ $labels.deployment }} has been ready. For nacho-clamd this often means that
             the signatures are older than two days (5.10).
       # The old pods keep running while a rollout is stuck, so no other alert fires. Kubernetes sets the condition to
-      # false after ten minutes without progress (progressDeadlineSeconds), which is why there is no `for`.
+      # false after ten minutes without progress (progressDeadlineSeconds), which is why there is no `for`. nacho-livekit
+      # is left out: its one pod is replaced, not rolled, and NachoDeploymentUnavailable says so sooner.
       - alert: NachoRolloutStuck
         expr: |
           max by (namespace, deployment) (
-            kube_deployment_status_condition{deployment=~"nacho-(api|realtime|worker|clamd|livekit)", condition="Progressing", status="false"}
+            kube_deployment_status_condition{deployment=~"nacho-(api|realtime|worker|clamd)", condition="Progressing", status="false"}
           ) == 1
         labels:
           severity: warning
