@@ -1,16 +1,16 @@
 import { useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { $api } from "@/lib/api/client";
-import { type FieldErrorCode, fieldErrorCode, hasErrorCode } from "@/lib/api/errors";
+import { hasErrorCode } from "@/lib/api/errors";
 import { enterApplication } from "@/lib/auth";
-import { passwordProblem } from "@/lib/sign-in";
+import { type PasswordErrorCode, passwordErrorCode, passwordProblem } from "@/lib/sign-in";
 
 export interface NewPasswordForm {
   password: string;
   setPassword: (password: string) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
-  passwordError: FieldErrorCode | null;
+  passwordError: PasswordErrorCode | null;
   // The link is used, expired or unknown: the page offers a new one instead of the form.
   linkGone: boolean;
   error: unknown;
@@ -34,7 +34,7 @@ export function useNewPasswordForm(secret: string): NewPasswordForm {
   const busy = mutation.isPending || mutation.isSuccess;
   // The page does not know the address; the server holds the password against it.
   const local = passwordProblem(password, "");
-  const server = fieldErrorCode(mutation.error, "password");
+  const server = passwordErrorCode(mutation.error, "password");
   return {
     password,
     setPassword: (next) => {

@@ -14,7 +14,9 @@
 # `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
 
 # Two pods per role: draining or losing a node interrupts nobody. More people at a time than in a minimal setup need
-# more connections per pod; worker's pool goes by its queues, which are the same everywhere.
+# more connections per pod; worker's pool goes by its queues, which are the same everywhere. How many proxies stand in
+# front of api belongs to the environment (api.trustedProxies): only with it does api refuse an address after too many
+# failed sign-ins.
 api:
   replicas: 2
   database:

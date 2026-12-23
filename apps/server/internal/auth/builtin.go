@@ -37,6 +37,8 @@ const (
 	// SecondStepLifetime is how long the step between password and one-time code holds.
 	SecondStepLifetime = 5 * time.Minute
 	purposeSecondStep  = "sign-in-second-step"
+	// productName is the application's name where the installation gave it none of its own.
+	productName = "Nacho"
 )
 
 // The purposes of a link in an email (email_links.purpose).
@@ -72,6 +74,8 @@ type BuiltIn struct {
 	// providers are the identity providers next to the password; passwordOff: only they sign in (WithProviders).
 	providers   *Providers
 	passwordOff bool
+	// appName is the name of the application in this installation (WithAppName), which makes no password with digits.
+	appName string
 	// failures counts the sign-ins refused for a wrong address, password or code, without address or person
 	// (docs/specification.md 4.4): the alert NachoSignInErrors watches it.
 	failures prometheus.Counter
@@ -85,15 +89,36 @@ func NewBuiltIn(pool *pgxpool.Pool, sessions *Manager, passwords *Passwords, cap
 		jobs: jobs, registration: registration, now: time.Now,
 		failures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "nacho_sign_in_failures_total",
-			Help: "Sign-ins refused for a wrong address, password or one-time code.",
+			Help: "Sign-ins refused for a wrong address, password or one-time code, or unchecked because of too many failures from their IP address.",
 		}),
 	}
+}
+
+// WithAppName sets the name of the application in this installation, which a new password must not be with digits, and
+// returns b. The product's own name counts either way.
+func (b *BuiltIn) WithAppName(name string) *BuiltIn {
+	b.appName = name
+	return b
+}
+
+// checkPassword holds a new password against the rules (CheckPassword) and returns the field error of field, or nil.
+// Everything that sets a password calls it. name is the person's, empty where none is known yet.
+func (b *BuiltIn) checkPassword(field, password, email, name string) error {
+	fields := &validate.Fields{}
+	if code := CheckPassword(password, email, productName, b.appName, name); code != "" {
+		fields.Add(field, code)
+	}
+	return fields.Err()
 }
 
 // Describe and Collect make the count of refused sign-ins a metric of api.
 func (b *BuiltIn) Describe(ch chan<- *prometheus.Desc) { b.failures.Describe(ch) }
 
 func (b *BuiltIn) Collect(ch chan<- prometheus.Metric) { b.failures.Collect(ch) }
+
+// CountBraked counts a sign-in or a second step that api refused before it came here, because its IP address failed too
+// often: whoever guesses goes on counting for the alert.
+func (b *BuiltIn) CountBraked() { b.failures.Inc() }
 
 // countRefusal counts a sign-in or a second step that ended with *err as refused, if it did.
 func (b *BuiltIn) countRefusal(err *error) {
@@ -506,10 +531,17 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	if err != nil {
 		return PasswordResult{}, fmt.Errorf("look up link: %w", err)
 	}
-	if code := CheckPassword(password, link.Email); code != "" {
-		fields := &validate.Fields{}
-		fields.Add("password", code)
-		return PasswordResult{}, fields.Err()
+	var name string
+	if link.AccountID != nil {
+		// No row for an account whose deletion has begun: then no session starts below.
+		owner, err := b.queries.GetPasswordOwner(ctx, *link.AccountID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return PasswordResult{}, fmt.Errorf("load account: %w", err)
+		}
+		name = owner.Name
+	}
+	if err := b.checkPassword("password", password, link.Email, name); err != nil {
+		return PasswordResult{}, err
 	}
 	passwordHash, err := b.passwords.Hash(ctx, password)
 	if err != nil {

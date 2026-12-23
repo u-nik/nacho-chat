@@ -1,6 +1,7 @@
 import { FormField } from "@/components/form/form-field";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
+import { usePasswordErrorText } from "@/components/sign-in/use-password-error-text";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -21,14 +22,7 @@ export function PasswordChangeForm({ hasPassword }: PasswordChangeFormProps) {
   const texts = messages.profile.security.changePassword;
   const account = useSignedInAccount();
   const form = usePasswordChangeForm(account.email, hasPassword);
-  const nextError =
-    form.nextError === null
-      ? null
-      : form.nextError === "too_short"
-        ? signIn.passwordErrors.too_short(PASSWORD_MIN_LENGTH)
-        : form.nextError === "too_long" || form.nextError === "not_allowed"
-          ? signIn.passwordErrors[form.nextError]
-          : messages.fieldErrors[form.nextError];
+  const nextError = usePasswordErrorText(form.nextError);
   return (
     <form onSubmit={form.submit} noValidate className="flex flex-col gap-6" data-testid="password-change-form">
       {/* Password managers file the new password under the address. */}

@@ -91,7 +91,7 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
@@ -387,11 +387,81 @@ signIn:
     expireSeconds: 900
 ```
 
-The emails of the sign-in (the link to register, the link to a new password, the notices) go through the SMTP server
-in `smtp` like every other email, from `worker`; without it nobody can register. `signInRateLimit` limits the routes of
-the sign-in per IP address; the lockout of an account after failed passwords applies either way. The NetworkPolicies let
-only Prometheus, the pod of `helm test` and the peers of `signIn.backchannelFrom` (below) reach the internal port of
-`api`.
+The emails of the sign-in (the link to register, the link to a new password, the notices) go through the SMTP server in
+`smtp` like every other email, from `worker`; without it nobody can register. `signInRateLimit` limits the routes of the
+sign-in per IP address; the lockout of an account after failed passwords and the brake below apply either way. The
+NetworkPolicies let only Prometheus, the pod of `helm test` and the peers of `signIn.backchannelFrom` (below) reach the
+internal port of `api`.
+
+A new password must not be on the list of common passwords that comes with the server, nor follow a simple pattern such
+as a name with digits (specification 5.3). Passwords that exist stay valid. Nothing is configured and no service asked.
+
+### The brake per IP address
+
+The lockout counts per account and does not see one password tried on many. `api` therefore counts what fails before
+sign-in per IP address as well: a wrong password, one-time code, link or captcha solution. An address may fail 30 times
+at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it (`429`), the
+right password included. Successes do not count. The brake is always on and needs no particular Ingress controller, but
+it has to know whose address it counts:
+
+```yaml
+api:
+  trustedProxies: 1
+```
+
+`api.trustedProxies` is the number of proxies between the browser and `api`, the Ingress controller or the Gateway's
+proxy included. Each writes the address it was called from at the end of `X-Forwarded-For`; `api` takes the entry that
+many places from the end and believes nothing in front of it, which anybody can make up.
+
+| In front of `api` | `trustedProxies` |
+|---|---|
+| The Ingress controller, which sees the addresses of the browsers: its Service has `externalTrafficPolicy: Local`, or the load balancer speaks the PROXY protocol | `1` |
+| The Ingress controller behind a load balancer that passes connections on, with `externalTrafficPolicy: Cluster` and without the PROXY protocol: it sees the address of a node instead of the browser's | `0`, until that is changed |
+| A proxy or CDN in front of the Ingress controller, each adding one entry. The controller has to trust the proxy, or it replaces the header with an entry of its own (Traefik: `forwardedHeaders.trustedIPs` of the entry point) | `2`, and one more for each further proxy |
+| A load balancer that adds two entries, the browser's address and its own, as Google's Application Load Balancers do, straight in front of `api` | `2` |
+
+Not every controller adds an entry: Traefik replaces the header if it does not trust whoever calls it, and
+ingress-nginx always does unless both `use-forwarded-headers` and `compute-full-forwarded-for` are on. The header then
+has one entry, the address the controller sees. The number is `1` if that is the browser's. If a proxy stands in front,
+it is the proxy's, and so everybody's: leave the number at `0` until the controller trusts the proxy and passes its
+entries on.
+
+With `use-forwarded-headers` alone, ingress-nginx writes the address it finds in the header it receives, and `1` is
+right. Limit `proxy-real-ip-cidr` to the proxies in front of it then; otherwise anybody can make the address up.
+
+`signInRateLimit.ipDepth` counts only the proxies in front of Traefik. Where it names some, `api.trustedProxies` is one
+more, and the chart refuses any other number but `0`.
+
+- **With `0`** (the default, in the production profile too), `api` knows only the address of the connection: behind a
+  proxy that is the proxy's, and so the same for everybody. Refusing it would let anybody lock out all others with 30
+  wrong passwords. `api` then refuses nobody: once there were too many failures, each attempt, of everybody, waits two
+  seconds. That slows down whoever tries one password after the other, not a script that sends many at once: against
+  that, name the proxies or set up a limit at the Ingress controller. The lockout per account remains either way.
+- **Too high** a number does the same: a request with fewer entries than named only waits. But whoever writes entries of
+  their own then chooses the address `api` counts, and the brake no longer holds them.
+- **Too low** a number takes a proxy for the browser. Then everybody shares one count, and 30 wrong passwords lock
+  everybody out for as long as they go on. If in doubt, leave it at `0`.
+
+To check the number, let a script fail with an address that has no account, and leave it running:
+
+```sh
+origin=https://app.nacho.example
+while sleep 0.2; do
+  curl --silent --output /dev/null --write-out '%{http_code} after %{time_total} s\n' "$origin/auth/sign-ins" \
+    --header "Origin: $origin" --header 'X-Nacho-Csrf: 1' --header 'Content-Type: application/json' \
+    --data '{"email":"nobody@nacho.example","password":"a wrong password"}'
+done
+```
+
+About 30 answers per pod of `api` are `401`, then nearly all are `429`. If they stay `401` and begin to take two
+seconds, the number is `0` or too high. **While the script runs**, sign in from another network, such as a phone
+without Wi-Fi: if that is refused ("That was too much in a short time"), the number is too low, and anybody can lock
+everybody out. Ten seconds after the script has stopped, the test says nothing any more, because the next attempt is
+free again. The log of `api` has a line "too many failures before sign-in from one address" for each braked attempt,
+with `refused` true or false and without the address.
+
+People behind one address, in an office or a mobile network, share its count. Mistyping hardly uses it up, but one of
+them can keep the others from signing in there on purpose.
 
 ### Identity providers
 
@@ -523,6 +593,7 @@ To be decided before the first installation:
   cluster).
 - `signIn.google` and `signIn.microsoft`: only once the applications have been created there (10, question 4).
 - `smtp`: host, port and sender of the provider.
+- `api.trustedProxies`: how many proxies stand in front of `api` (The brake per IP address).
 
 ## Settings of the installation
 
@@ -1308,6 +1379,11 @@ Meanwhile a `worker` of the release before sends what an application scheduled, 
 channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
 write in a release before this one does so as soon as a new `api` pod answers it.
 
+The release that brings the brake per IP address (its release notes say "brake failures before sign-in"; specification
+5.3) keeps every password valid and needs nothing at once. Until `api.trustedProxies` names the proxies in front of
+`api`, it refuses no address, and after too many failures the sign-in of everybody waits two seconds: count them and set
+the number (The brake per IP address).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1460,7 +1536,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoServerErrors | Logs of `api` with the level `ERROR`, and `WARN` for "request ran into a limit of the database" (`503`, "Database connections"); the `requestId` from an error message in the client leads to the request |
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
 | NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
-| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
+| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address) |
 | NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
@@ -1474,7 +1550,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
-| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way |
 
 ## Restore
 

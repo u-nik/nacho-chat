@@ -92,6 +92,9 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
+	FieldTooCommon = "too_common"
+	FieldTooSimple = "too_simple"
 )
 
 type FieldError struct {

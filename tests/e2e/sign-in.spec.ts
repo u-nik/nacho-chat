@@ -34,6 +34,13 @@ test("registering: the address, the link from the email, the password, and into 
   await page.getByTestId("new-password").fill("zu kurz");
   await page.getByTestId("new-password-submit").click();
   await expect(page.getByTestId("new-password-error")).toHaveAttribute("data-code", "too_short");
+  guard.allowStatus(400, "/auth/passwords");
+  await page.getByTestId("new-password").fill("Password123");
+  await page.getByTestId("new-password-submit").click();
+  await expect(page.getByTestId("new-password-error")).toHaveAttribute("data-code", "too_common");
+  await page.getByTestId("new-password").fill("nacho-2026!");
+  await page.getByTestId("new-password-submit").click();
+  await expect(page.getByTestId("new-password-error")).toHaveAttribute("data-code", "too_simple");
   await page.getByTestId("new-password").fill(person.password);
   await page.getByTestId("new-password-submit").click();
   await answerName(page, person);

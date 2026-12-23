@@ -255,11 +255,15 @@ export const de = {
     noAccount: "Noch keinen Account?",
     register: "Account anlegen",
     passwordSet: "Dein neues Passwort ist gespeichert. Melde dich damit an.",
-    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse.`,
+    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse und kein häufiges Passwort.`,
     passwordErrors: {
-      too_short: (min: number) => `Das Passwort braucht mindestens ${min} Zeichen.`,
+      too_short: (min: number) =>
+        `Das Passwort braucht mindestens ${min} Zeichen. Leerzeichen am Anfang und Ende zählen nicht.`,
       too_long: "Das Passwort ist zu lang.",
       not_allowed: "Das Passwort darf nicht deine E-Mail-Adresse sein.",
+      too_common: "Dieses Passwort steht auf Listen häufiger Passwörter. Bitte wähle ein anderes.",
+      too_simple:
+        "Dieses Passwort ist leicht zu erraten: ein wiederholtes Zeichen, eine Folge wie 1234567890 oder ein Name mit Ziffern.",
     },
     code: {
       title: "Einmalcode eingeben",

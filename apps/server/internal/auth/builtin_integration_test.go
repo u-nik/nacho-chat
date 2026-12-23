@@ -855,3 +855,98 @@ func TestALinkHoldsOnlyForItsAccountAndUntilItRunsOut(t *testing.T) {
 		t.Errorf("Bob's password after Ada's reset: %+v, %v", result, err)
 	}
 }
+
+// Whoever sets a password, by a registration, the first link of a made account, a reset or in the settings, cannot
+// take a common or a simple one, their own name included. The link stays good for the next attempt.
+func TestNobodySetsACommonOrASimplePassword(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	named := func(accountID uuid.UUID) {
+		t.Helper()
+		if _, err := f.db.Pool.Exec(ctx, "update accounts set name = 'Grace Hopper' where id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(field string, set func(password string) error, passwords map[string]string) {
+		t.Helper()
+		for password, code := range passwords {
+			if err := set(password); !fieldError(err, field, code) {
+				t.Errorf("%q: %v, want %s", password, err, code)
+			}
+		}
+	}
+	through := func(token string) func(string) error {
+		return func(password string) error {
+			_, err := f.signIn.SetPassword(ctx, token, password)
+			return err
+		}
+	}
+	unnamed := map[string]string{"Password123": "too_common", "cdefghijklmnop": "too_simple", "nacho-2026!": "too_simple"}
+	withName := map[string]string{"Password123": "too_common", "cdefghijklmnop": "too_simple", "hopper-1906": "too_simple"}
+
+	// A registration: there is no account yet, and so no name.
+	if err := f.signIn.Register(ctx, "grace@example.com", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	token := f.link(t, "grace@example.com")
+	refused("password", through(token), unnamed)
+	result, err := f.signIn.SetPassword(ctx, token, "correct horse battery")
+	if err != nil || result.SessionToken == "" {
+		t.Fatalf("a good password after the refused ones: %+v, %v", result, err)
+	}
+	identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named(identity.AccountID)
+
+	// The settings.
+	refused("newPassword", func(password string) error {
+		return f.signIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, "correct horse battery", password)
+	}, withName)
+
+	// A reset.
+	if err := f.signIn.RequestReset(ctx, "grace@example.com", "en"); err != nil {
+		t.Fatal(err)
+	}
+	token = f.link(t, "grace@example.com")
+	refused("password", through(token), withName)
+	f.signedIn(t, "grace@example.com", "correct horse battery")
+	if result, err := f.signIn.SetPassword(ctx, token, "a new horse battery"); err != nil || !result.Reset {
+		t.Errorf("a good password after the refused ones: %+v, %v", result, err)
+	}
+
+	// The first password of an account made from the command line.
+	made, err := f.signIn.CreateAccount(ctx, "made@example.com", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named(made)
+	token = f.link(t, "made@example.com")
+	refused("password", through(token), withName)
+	if _, err := f.signIn.SetPassword(ctx, token, "correct horse battery"); err != nil {
+		t.Errorf("a good password after the refused ones: %v", err)
+	}
+}
+
+// The check applies when a password is set: one from before it still signs in, and still counts as the current one.
+func TestACommonPasswordFromBeforeTheCheckStillSignsIn(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	accountID, _ := f.register(t, "early@example.com", "correct horse battery")
+	passwords, err := auth.NewPasswords(testParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := passwords.Hash(ctx, "Password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, "update account_credentials set password_hash = $1 where account_id = $2", hash, accountID); err != nil {
+		t.Fatal(err)
+	}
+	_, session := f.signedIn(t, "early@example.com", "Password123")
+	if err := f.signIn.ChangePassword(ctx, accountID, session, "Password123", "a new horse battery"); err != nil {
+		t.Errorf("changing it: %v", err)
+	}
+}

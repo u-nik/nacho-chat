@@ -214,11 +214,14 @@ export const en: Messages = {
     noAccount: "No account yet?",
     register: "Create an account",
     passwordSet: "Your new password is saved. Sign in with it.",
-    passwordRules: (min: number) => `At least ${min} characters, not your email address.`,
+    passwordRules: (min: number) => `At least ${min} characters, not your email address and not a common password.`,
     passwordErrors: {
-      too_short: (min: number) => `The password needs at least ${min} characters.`,
+      too_short: (min: number) => `The password needs at least ${min} characters, not counting spaces around it.`,
       too_long: "The password is too long.",
       not_allowed: "The password must not be your email address.",
+      too_common: "This password is on lists of common passwords. Please choose another one.",
+      too_simple:
+        "This password is easy to guess: one character repeated, a sequence such as 1234567890, or a name with digits.",
     },
     code: {
       title: "Enter the one-time code",
