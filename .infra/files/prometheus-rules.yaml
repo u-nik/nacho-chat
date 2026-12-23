@@ -289,8 +289,8 @@ groups:
         annotations:
           summary: "{{ $labels.cronjob }} is overdue"
           description: >-
-            {{ $labels.cronjob }} has not succeeded for longer than its schedule allows. Files added since then are not
-            backed up (7.4).
+            {{ $labels.cronjob }} has not succeeded for longer than its schedule allows. What was added since then may
+            not be backed up (7.4).
       - alert: NachoRestoreCheckOverdue
         # Like NachoBackupOverdue, plus one day: eight days for weekly (backup.restoreCheck.schedule). Without an
         # interval (suspended, never scheduled) eight days apply.
