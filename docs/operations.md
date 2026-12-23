@@ -1688,10 +1688,24 @@ If the StorageClass cannot expand, a new, larger volume takes over:
   time). It lacks what the backup does not have, everything since `last_archived_time`: if archiving had stopped because
   the backup storage was full, that can be days, and it exists only in the volume that goes with the old cluster. Bring
   archiving back first, or copy the volume, before you delete anything.
-- *File storage:* a new storage, filled from the backup (The file storage is lost).
-- *Backup storage:* a new storage, filled from the copy outside the cluster (The backup storage was emptied, step 2), or
-  one outside the chart (`backup.store.enabled: false`). Without such a copy, the earlier backups end with the old
-  volume. Make a full backup right away; until then, no restore is possible.
+- *File storage:* what the last sync has not copied goes with the volume, so run it once more first; a full storage can
+  still be read. Then remove the StatefulSet with its pods and volumes, roll out with the new size and restart `api`,
+  which creates the bucket. Fill it as under "The file storage is lost", and only then let the sync run again.
+
+  ```sh
+  kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual
+  kubectl wait job/nacho-backup-files-manual --for=condition=complete --timeout=1h
+  kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":true}}'
+  kubectl delete statefulset nacho-object-store
+  kubectl delete pvc data-nacho-object-store-0   # of every pod
+  # Roll out with the new objectStore.storage.size, then:
+  kubectl rollout restart deployment/nacho-api
+  ```
+- *Backup storage:* one outside the chart (`backup.store.enabled: false`, External data stores), whose buckets have to
+  exist already. The old volume stays, and its content can be copied over. Or a larger one in the cluster, in the same
+  way as for the files, with `nacho-backup-store` and filled from the copy outside the cluster (The backup storage was
+  emptied, step 2); without such a copy, the earlier backups are gone with the volume. Make a full backup right away:
+  until then, no restore from the new storage is possible.
 
 **What may be deleted, and what never.**
 
@@ -1705,12 +1719,14 @@ If the StorageClass cannot expand, a new, larger volume takes over:
 size, and a rollback to a revision with one as well (Rolling back a release). Afterwards, the alerts go silent, `kubectl
 get cluster nacho-postgres` says `Cluster in healthy state`, and `last_archived_time` is younger than ten minutes.
 
-Rehearsed on December 23, 2026 in the local cluster, with an LVM StorageClass that can expand and each of the three
-volumes in turn. The database stopped as described; raising the size in the values alone changed nothing, and with the
-PVC patched it ran 36 seconds later, without losing anything. The running database got its larger volume from the values
-alone, in just over a minute. The file storage refused uploads and the backup storage the WAL, the alert fired for both,
-and after the expansion archiving went on by itself. A StatefulSet was replaced with a larger size while its pod went on
-running, and an upgrade and a rollback that Kubernetes refused for it left the other half done.
+Rehearsed on December 23 and 24, 2026 in the local cluster, with an LVM StorageClass that can expand and each of the
+three volumes in turn. The database stopped as described; raising the size in the values alone changed nothing, and
+with the PVC patched it ran 36 seconds later, without losing anything. The running database got its larger volume from
+the values alone, in just over a minute. The file storage refused uploads and the backup storage the WAL, the alert
+fired for both, and after the expansion archiving went on by itself. A StatefulSet was replaced with a larger size
+while its pod went on running, and an upgrade and a rollback that Kubernetes refused for it left the other half done.
+The file storage was also removed with its volume and filled again from the backup, after which every file was there.
+The database was not tried with a standby, and neither storage as a distributed setup.
 
 ### A new major version of PostgreSQL
 
@@ -1768,7 +1784,7 @@ step 1.
 **Way back.**
 
 - *The upgrade did not go through.* `helm rollback nacho <the revision before>`: image and folder return, CloudNativePG
-  removes the job and starts the old version on the old data.
+  removes the job and starts the old version on the old data. Scale the roles with autoscaling to one pod here as well.
 - *The new version has run.* `helm rollback` to a revision with the old one fails for the database and goes through for
   the rest (Rolling back a release), so do not try it. What remains is a new cluster of the old version from the old
   folder, as under "The database is wrong or lost": the old `image.postgres`, `postgres.recovery.serverName` with the
@@ -1833,8 +1849,8 @@ the backup then no longer takes effect, because it applies only at creation.
    the end of the WAL, so remove one that an earlier restore left in the values.
 4. Roll out and wait until the cluster is ready (`kubectl get cluster nacho-postgres`). The rollout brings back the
    application with the number of pods from the values, all at once. A role with autoscaling stays at zero, because its
-   number is not in the values: scale it to one pod (`kubectl scale deployment <name> --replicas=1`), and the autoscaler
-   goes on from there.
+   number is not in the values: scale it to one pod (`kubectl scale deployment <name> --replicas=1`), `worker` first
+   because of the deleted accounts below, and the autoscaler goes on from there.
 
    Whatever happened after the point in time no longer applies: messages,
    registrations, sign-ins, including deleted Spaces. Deleted accounts stay deleted: a marker in the file storage
