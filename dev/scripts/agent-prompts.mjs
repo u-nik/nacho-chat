@@ -66,9 +66,9 @@ const seen = new Set();
 // What a prompt has to read an issue and its pull request with, or the agent picks a command of its own.
 const needed = {
   "the issue": /^gh api repos\/\S+\/issues\/\{\{\.issue\.number\}\} --jq/,
-  "the issue's comments": /^gh issue view .* --json comments .*\.body/,
-  "the pull request's comments and reviews": /^gh pr view .* --json comments,reviews .*\.body/,
-  "the pull request's comments on lines": /^gh api --paginate repos\/\S+\/comments .*\.body/,
+  "the issue's comments": /^gh issue view .* --json comments .*\\n\\\(\.body\)/,
+  "the pull request's comments and reviews": /^gh pr view .* --json comments,reviews .*\\n\\\(\.body\)/,
+  "the pull request's comments on lines": /^gh api --paginate repos\/\S+\/comments .*\\n\\\(\.body\)/,
 };
 const once = (name, check) => {
   if (!seen.has(name)) check();
@@ -82,11 +82,15 @@ for (const { name, text } of prompts) {
     for (const [what, pattern] of Object.entries(needed)) {
       assert.ok(commands.some((command) => pattern.test(command)), `${name}: has no command that reads ${what}`);
     }
+    assert.match(text, /only with these commands/, `${name}: does not rule out other ways to read`);
+    if (text !== anchors.merge) {
+      assert.match(text, /opened by somebody else, the requirement is only what a collaborator/, `${name}: whose requirement?`);
+    }
   }
   for (const command of commands) {
     const where = `${name}: ${command}`;
     assert.ok(!/\s(--comments|-c)\b/.test(command), `${where}\nreads everybody's comments`);
-    const filter = command.match(/--jq '([^']*)'/)?.[1];
+    const filter = command.match(/--jq '([^']*)'/)?.[1].replace("<createdAt>", "2026-01-01T00:00:00Z");
     const fields = command.match(/--json (\S+)/)?.[1].split(",") ?? [];
     const endpoint = command.match(/^gh api (?:--paginate )?"?([^"\s]+)/)?.[1];
     if (!endpoint && !fields.some((field) => ["comments", "reviews", "latestReviews"].includes(field))) {
@@ -119,7 +123,8 @@ for (const { name, text } of prompts) {
       const output = jq(filter, endpoint ? rest : { comments: graph, reviews });
       assert.ok(!output.includes(stranger), `${where}\nlets a stranger's text through:\n${output}`);
       // What says that somebody objects names them, never what they wrote; everything else shows the text it is for.
-      if (!filter.includes(".body")) return;
+      if (filter.includes("| not)")) assert.match(output, /^mallory, /, where);
+      if (/CHANGES_REQUESTED/.test(filter) || filter.includes("| not)")) return;
       const expected = filter.includes("coderabbitai[bot]") ? ["from CodeRabbit"] : collaborators;
       for (const body of expected) assert.ok(output.includes(body), `${where}\nleaves out "${body}"`);
     });
@@ -145,7 +150,8 @@ const comment = (login) => ({ ...graph.at(-3), author: { login } });
 const held = (comments, given = []) => jq(onPullRequest, { comments, reviews: given });
 assert.match(held([comment("mallory")]), /^mallory, /);
 assert.match(held([], [review("mallory", "COMMENTED", 1)]), /^mallory, /);
-assert.equal(held([comment("coderabbitai")], ["APPROVED", "DISMISSED"].map((state) => review("eve", state, 1))), "");
+assert.match(held([], [review("mallory", "APPROVED", 1)]), /^mallory, /);
+assert.equal(held([comment("coderabbitai")], [review("eve", "DISMISSED", 1), { ...review("eve", "APPROVED", 1), body: "" }]), "");
 const since = (createdAt) => jq(onIssue.replace("<createdAt>", createdAt), { comments: [comment("mallory")] });
 assert.match(since("2026-01-01T00:00:00Z"), /^mallory, /);
 assert.equal(since("2026-01-03T00:00:00Z"), "");
