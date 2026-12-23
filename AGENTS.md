@@ -36,9 +36,11 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `tests/`: tests against the whole running stack; the browser tests are in `tests/e2e/`, the sets of values that the
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
   `keycloak-provider.yaml`, the sign-in of an installation of its own).
-- `docs/`: specification, domain documentation and the changelog of the releases.
+- `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
+  changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows and release-please's configuration.
+- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
+  actions by commit (`task workflows:check`).
 
 ## Configuration and secrets
 
@@ -119,6 +121,8 @@ findings:
   decision in the specification (every directly included library is listed with its rationale in section 6 or, for
   the web client, in 5.12). Every such library has a license compatible with the Apache License 2.0 (specification 6):
   permissive, or copyleft limited to its own files such as MPL-2.0; no GPL, AGPL, or SSPL.
+- An unattended agent changes no setting and no ruleset of the repository on GitHub, creates no version tag, approves no
+  workflow run from outside and registers no runner: that is up to the maintainer (`docs/repository.md`).
 - No destructive Git commands without explicit request. The local kind cluster and its data are disposable.
 - SQL uses parameters. User input and token contents never appear in SQL strings.
 - Every database access to tenant data runs in a transaction that sets the Space and the account. Only
