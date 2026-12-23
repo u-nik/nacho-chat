@@ -2,8 +2,12 @@
 # in go.mod and the package-lock.json files.
 #
 # The browser tests run on the self-hosted runner (macOS on Apple Silicon, Docker Desktop): the hosted runners
-# lacked CPU for their cluster. The runner persists between runs; that is why a run cleans up what it creates
-# itself. The jobs without a cluster run on hosted runners, in parallel and without occupying the runner.
+# lacked CPU for their cluster. Its machine persists between runs; that is why a run cleans up what it creates
+# itself. How it is set up for a public repository, where it takes no pull request: docs/repository.md. The jobs
+# without a cluster run on hosted runners, in parallel and without occupying the runner.
+#
+# The actions are pinned to commits, with their version as a comment: a tag of an action could point elsewhere by now.
+# `task workflows:check` refuses any other.
 name: CI
 
 on:
@@ -27,27 +31,29 @@ env:
   MKCERT_VERSION: v1.4.4
 
 jobs:
+  # The ruleset of main requires this check and the next one by their names (docs/repository.md): under a new name,
+  # every pull request would wait for the old one.
   check:
     name: Checks without a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             apps/web/package-lock.json
             tests/e2e/package-lock.json
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: ${{ env.HELM_VERSION }}
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -58,12 +64,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -79,18 +85,18 @@ jobs:
     # check.
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             apps/web/package-lock.json
             tests/e2e/package-lock.json
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: ${{ env.HELM_VERSION }}
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -103,11 +109,11 @@ jobs:
           chmod 0755 "$bin/kind" "$bin/mkcert"
           echo "$bin" >> "$GITHUB_PATH"
           # The tests' browser trusts the local certificate authority only if it is in the system keychain. On
-          # macOS, only an admin password in a dialog adds it there, so it is done once by hand on the runner with
-          # `mkcert -install`, never in the run. If it is missing, the run fails here instead of only in the
+          # macOS, only an administrator adds it there, so it is done once by hand for the runner's account
+          # (docs/repository.md), never in the run. If it is missing, the run fails here instead of only in the
           # tests.
           if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
-            echo "::error::The mkcert certificate authority is missing from the runner's keychain. Run this there once: mkcert -install"
+            echo "::error::The certificate authority of mkcert in the runner's account is not trusted by the system: docs/repository.md, The machine"
             exit 1
           fi
       # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data, and it
@@ -139,7 +145,7 @@ jobs:
             kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true
             echo "::endgroup::"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: failure()
         with:
           name: playwright

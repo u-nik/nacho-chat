@@ -57,6 +57,16 @@ outbound:
   internalHosts:
     - nacho-pages.nacho.svc.cluster.local
 
+# Connected applications: the one of the browser tests (tests/e2e/applications.spec.ts), which waits for the answer on
+# this machine. No application publishes a document about itself that the cluster could reach.
+mcp:
+  enabled: true
+  applications:
+    - clientId: browser-tests
+      name: Test assistant
+      redirectUris:
+        - http://127.0.0.1/callback
+
 objectStore:
   # `task web`: the Vite server serves the client on port 5173; uploads go into the cluster.
   extraUploadOrigins:

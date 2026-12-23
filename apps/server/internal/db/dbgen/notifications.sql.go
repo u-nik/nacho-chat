@@ -328,8 +328,31 @@ func (q *Queries) ForgetMentionNotifications(ctx context.Context, arg ForgetMent
 	return err
 }
 
+const getFirstThreadNotice = `-- name: GetFirstThreadNotice :one
+select coalesce(min(seq), 0)::bigint as notice_seq
+from notifications
+where space_id = $1
+  and member_id = $2
+  and thread_root_id = $3
+  and not_following
+`
+
+type GetFirstThreadNoticeParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	RootID   *uuid.UUID
+}
+
+// The earliest reply that GetThreadNotice would count: 0 if there is none.
+func (q *Queries) GetFirstThreadNotice(ctx context.Context, arg GetFirstThreadNoticeParams) (int64, error) {
+	row := q.db.QueryRow(ctx, getFirstThreadNotice, arg.SpaceID, arg.MemberID, arg.RootID)
+	var notice_seq int64
+	err := row.Scan(&notice_seq)
+	return notice_seq, err
+}
+
 const getMessageByID = `-- name: GetMessageByID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via
 from messages
 where space_id = $1
   and id = $2
@@ -366,6 +389,7 @@ func (q *Queries) GetMessageByID(ctx context.Context, arg GetMessageByIDParams) 
 		&i.LabelEmoji,
 		&i.PeerRevision,
 		&i.PeerMessageID,
+		&i.Via,
 	)
 	return i, err
 }

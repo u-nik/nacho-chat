@@ -291,11 +291,12 @@ interface Previous {
   label: string;
 }
 
-// The label a message posted through a webhook carries next to its bot (3.23), as one value: a message with another
-// one gets a header of its own, so that the label shows. Without one, and from a pod of the previous release, empty.
-function labelOf(message: Pick<Message, "label">): string {
-  const label = message.label;
-  return label == null ? "" : `${label.emoji ?? ""}\u0000${label.name ?? ""}`;
+// What a message carries next to its author's name, as one value: the label of one posted through a webhook (3.23) and
+// the application that wrote it for the person (3.30). A message with another one gets a header of its own, so that it
+// shows. Without either, and from a pod of the previous release, empty.
+function labelOf(message: Pick<Message, "label" | "via">): string {
+  const { label, via } = message;
+  return label == null && via == null ? "" : `${label?.emoji ?? ""}\u0000${label?.name ?? ""}\u0000${via ?? ""}`;
 }
 
 function follows(previous: Previous | null, authorId: string, createdAt: string, label = ""): boolean {

@@ -19,12 +19,13 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
 | `tests/e2e/` | Browser tests against the running stack |
 | `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
-| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values |
+| `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values; [Repository](docs/repository.md), how this repository is set up on GitHub |
 
 ## Run locally
 
 Prerequisites: Docker, [kind](https://kind.sigs.k8s.io), kubectl, [Helm](https://helm.sh) 4,
-[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27, and Node 22 (22.18 or later).
+[Task](https://taskfile.dev), [mkcert](https://github.com/FiloSottile/mkcert), Go 1.27, Node 22 (22.18 or later), and
+[jq](https://jqlang.org).
 
 ```sh
 mkcert -install   # once: register the local certificate authority with the system
@@ -70,7 +71,7 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 
 | Command | Effect |
 |---|---|
-| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container; without a cluster |
+| `task check` | Formatting, linting, types, unit tests, generated code, chart (also validated against the oldest and newest supported Kubernetes with `kubeconform` from a container, which fetches the schemas from the network), alert rules with `promtool` from a container, the prompts of the unattended agents with `jq`, actions of the workflows pinned to commits; without a cluster |
 | `task test:integration` | Server against real PostgreSQL, NATS, object storage, and clamd in throwaway containers |
 | `task test:e2e` | Browser tests against the cluster from `task up` |
 | `task test:network` | NetworkPolicies in the cluster from `task up`: short-lived pods per role reach what they should and nothing else |
@@ -106,12 +107,23 @@ their prompts.
 
 - Pull requests rated `risk:medium` or `risk:high` stay in Approved until a person merges them. For `risk:low`, the
   merge workflow checks everything itself and does not rely on branch protection.
+- The repository is public, and only people who may write to it say what the agents do: the prompts read titles,
+  descriptions, comments and reviews with commands that leave out everybody else's text. CodeRabbit's findings are hints
+  to check against the code. For an issue opened by somebody else, a collaborator writes the requirement in a comment of
+  their own; without one, the agent asks for it (Needs Info).
+- An objection of anybody holds a merge back. Of what somebody without write access wrote, the merge workflow sees that
+  it is there, not what it says: it lists it in the issue (Needs Info), and a person reads it and moves the issue back to
+  Approved. A review that asks for changes holds until it is dismissed or its author approves.
+- The agents' own rules are `agentic-worker.yaml`, every `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md`, and everything
+  in a `.claude/`. A pull request that changes one is always `risk:high`, and the merge workflow leaves it to a person
+  whatever its label says.
 - Every workflow can ask in the issue (Needs Info) or stop (Blocked). Answer or unblock it, then move the issue back
   to the ready status of that workflow: its thread continues.
 - The build and the review share one session at a time, the merge runs one at a time, the classification without a
   limit.
 - `t3aw validate` checks the file against the board; `t3aw prompt --tracker github/merge --issue <number>` shows what
-  a session of a workflow would get.
+  a session of a workflow would get. `task agents:check` (part of `task check`) runs the commands in the prompts against
+  answers that carry a stranger's text.
 
 ## Release
 
@@ -140,6 +152,11 @@ on; specification 7.6) before the draft is published.
 - Only a pre-release such as `v1.2.0-rc.1` is tagged by hand; `release.yml` then creates its draft release itself. A
   version `vX.Y.Z` comes only from release-please, which would otherwise propose the same version again later:
   `release.yml` publishes it only from the commit on `main` that raises `.github/release-please-manifest.json` to it.
+
+## Security
+
+Please report a vulnerability privately, as the [security policy](.github/SECURITY.md) describes. What protects `main`,
+the version tags and the self-hosted runner of this public repository is in [Repository](docs/repository.md).
 
 ## License
 

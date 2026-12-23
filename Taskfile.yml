@@ -182,13 +182,15 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker)"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions"
     cmds:
       - task: server:check
       - task: web:check
       - task: e2e:check
       - task: chart:check
       - task: desktop:version
+      - task: agents:check
+      - task: workflows:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -310,6 +312,17 @@ tasks:
           process.exit(missing.length ? 1 : 0);
         '
 
+  agents:check:
+    desc: Check that the unattended agents' prompts (agentic-worker.yaml) read only what collaborators wrote (part of check, needs jq)
+    cmds:
+      - node dev/scripts/agent-prompts.mjs agentic-worker.yaml
+
+  workflows:check:
+    desc: Check that the workflows pin every action to a commit (part of check)
+    cmds:
+      - node --test dev/scripts/workflow-pins.test.mjs
+      - node dev/scripts/workflow-pins.mjs .github
+
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
@@ -380,6 +393,13 @@ tasks:
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set registration.mode=domains --set 'registration.domains={Example.COM,example.com,example.org}'
         | grep -c -F -e 'value: "example.com,example.org"')" = 2
+      # Connected applications are on by default, in api alone, and mcp.enabled=false leaves nothing of them (3.30).
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        | grep -c -F -e 'name: NACHO_MCP_ENABLED')" = 1
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set mcp.enabled=false | grep -c -F -e 'NACHO_MCP')" = 0
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example

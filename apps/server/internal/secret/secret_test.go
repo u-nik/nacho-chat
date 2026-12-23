@@ -3,6 +3,7 @@ package secret
 import (
 	"bytes"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,26 @@ func TestTokenAndHash(t *testing.T) {
 		if _, ok := HashToken(bad); ok {
 			t.Errorf("HashToken(%q) accepted a value NewToken cannot have produced", bad)
 		}
+	}
+}
+
+// The tokens of bots and of connected applications differ in their prefix, and neither passes for the other.
+func TestTokensOfBotsAndOfConnectedApplicationsStayApart(t *testing.T) {
+	bot, _ := NewBotToken()
+	connection, stored := NewConnectionToken()
+	if !strings.HasPrefix(connection, "nacho_mcp_") {
+		t.Errorf("token of a connected application %q", connection[:12])
+	}
+	if hash, ok := HashConnectionToken(connection); !ok || !bytes.Equal(hash, stored) {
+		t.Error("a new token does not lead to its stored form")
+	}
+	if _, ok := HashConnectionToken(bot); ok {
+		t.Error("the token of a bot passes for one of a connected application")
+	}
+	if _, ok := HashBotToken(connection); ok {
+		t.Error("the token of a connected application passes for one of a bot")
+	}
+	if _, ok := HashConnectionToken(ConnectionTokenPrefix); ok {
+		t.Error("the prefix alone passes for a token")
 	}
 }

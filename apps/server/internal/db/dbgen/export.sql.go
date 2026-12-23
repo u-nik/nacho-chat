@@ -314,7 +314,7 @@ func (q *Queries) ListMembersForExport(ctx context.Context, arg ListMembersForEx
 }
 
 const listMessagesForExport = `-- name: ListMessagesForExport :many
-select id, conversation_id, thread_root_id, seq, kind, author_id, body, created_at, edited_at
+select id, conversation_id, thread_root_id, seq, kind, author_id, body, created_at, edited_at, via
 from messages
 where space_id = $1
   and conversation_id = any ($2::uuid[])
@@ -343,6 +343,7 @@ type ListMessagesForExportRow struct {
 	Body           string
 	CreatedAt      time.Time
 	EditedAt       *time.Time
+	Via            *string
 }
 
 // One page of the messages and replies in the conversations @conversation_ids that are not deleted; with
@@ -372,6 +373,7 @@ func (q *Queries) ListMessagesForExport(ctx context.Context, arg ListMessagesFor
 			&i.Body,
 			&i.CreatedAt,
 			&i.EditedAt,
+			&i.Via,
 		); err != nil {
 			return nil, err
 		}

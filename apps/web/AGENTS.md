@@ -54,7 +54,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   the React Query cache (`setQueryData`, otherwise invalidate). Components open no connection, read no frames and know
   no event names. Unknown event types and extra fields are ignored so that old tabs survive new servers.
 - After every reconnect and on a gap in the sequence numbers, the conversation list and the visible history are
-  reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries. Queries that fetch nothing from the
+  reloaded. This replaces `refetchOnWindowFocus`, which is off for all queries but the connected applications: no event
+  tells of them, and the person connects one in another tab. Queries that fetch nothing from the
   server (syntax highlighting, emoji data) are listed in `LOCAL` in `src/lib/realtime/cache.ts` and are not reloaded
   then.
 - A state that a view anchors something to when it opens (a thread's read state for the "New" divider) is discarded on
@@ -382,8 +383,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
   account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
-  (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. Outside of this, only the service
-  worker remembers anything: which notifications the device knows and which account they belong to (IndexedDB
+  (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
+  `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
+  connects an application, for when `api` leads back to it (`connect-choice`); it goes with the tab, or when the person
+  signs out there. Outside of this, only the service worker
+  remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.
 - Forms validate input before submitting and show field errors from `ApiError.fields` at the affected field. In all

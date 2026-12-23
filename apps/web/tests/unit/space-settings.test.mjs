@@ -18,6 +18,7 @@ const SPACE = {
     membersMayManageBots: false,
     membersMayManageGroups: false,
     membersMayAddEmoji: true,
+    membersMayConnectApps: false,
     invitationLinksEnabled: true,
     linkPreviews: true,
     searchLanguage: "de",
@@ -32,6 +33,7 @@ test("the form shows every setting: the switches and the search language", () =>
     "invitationLinksEnabled",
     "linkPreviews",
     "membersMayAddEmoji",
+    "membersMayConnectApps",
     "membersMayCreateChannels",
     "membersMayInvite",
     "membersMayManageBots",
@@ -55,6 +57,7 @@ test("if everything changes, everything goes to the server", () => {
     linkPreviews: false,
     membersMayManageGroups: true,
     membersMayAddEmoji: false,
+    membersMayConnectApps: true,
     searchLanguage: "en",
   };
   const update = settingsUpdate(changedFields(settingsDraft(SPACE), draft));
@@ -71,6 +74,7 @@ test("if everything changes, everything goes to the server", () => {
       linkPreviews: false,
       membersMayManageGroups: true,
       membersMayAddEmoji: false,
+      membersMayConnectApps: true,
       searchLanguage: "en",
     },
   });
@@ -82,6 +86,15 @@ test("a pod of the previous release names no switch for emoji: members may add t
   assert.equal(
     settingsDraft({ ...SPACE, settings: { ...older, membersMayAddEmoji: false } }).membersMayAddEmoji,
     false,
+  );
+});
+
+test("a pod of the previous release names no switch for applications: the space is closed, as by default", () => {
+  const { membersMayConnectApps, ...older } = SPACE.settings;
+  assert.equal(settingsDraft({ ...SPACE, settings: older }).membersMayConnectApps, false);
+  assert.equal(
+    settingsDraft({ ...SPACE, settings: { ...older, membersMayConnectApps: true } }).membersMayConnectApps,
+    true,
   );
 });
 

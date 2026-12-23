@@ -245,6 +245,15 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
+-- name: PassOwnMessage :exec
+-- As PassOwnReply, for a message in the conversation itself.
+update conversation_members
+set last_read_seq = @seq
+where space_id = @space_id
+  and conversation_id = @conversation_id
+  and member_id = @member_id
+  and last_read_seq + 1 = @seq;
+
 -- name: ListOwnConversations :many
 -- Across all Spaces of the account of the transaction: memberships and conversations (5.5). realtime reads
 -- from it which events a connection gets; max_rows is the upper limit from which it warns.
