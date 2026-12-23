@@ -58,3 +58,25 @@ func TestClaimedIdentifierLooksLikeOne(t *testing.T) {
 		}
 	}
 }
+
+// What the page of a link calls an identity: the provider's name for it, then what else tells it apart, in a form that
+// cannot rearrange the page and that the database takes.
+func TestClaimedIdentityNamesTheIdentity(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tokens Tokens
+		want   string
+	}{
+		"the name there":          {Tokens{Subject: "42", Email: "ada@example.com", Username: "ada.l"}, "ada.l"},
+		"no name":                 {Tokens{Subject: "42", Email: "ada@example.com"}, "ada@example.com"},
+		"only the subject":        {Tokens{Subject: "42"}, "42"},
+		"nothing to see":          {Tokens{Subject: "42", Username: "\u3164"}, "42"},
+		"a direction override":    {Tokens{Subject: "42", Username: "ada\u202emoc"}, "adamoc"},
+		"at the limit":            {Tokens{Subject: "42", Username: strings.Repeat("ä", 255)}, strings.Repeat("ä", 255)},
+		"over the limit":          {Tokens{Subject: "42", Username: strings.Repeat("ä", 256)}, strings.Repeat("ä", 254) + "…"},
+		"a subject of any length": {Tokens{Subject: strings.Repeat("s", 300)}, strings.Repeat("s", 254) + "…"},
+	} {
+		if got := claimedIdentity(tc.tokens); got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}

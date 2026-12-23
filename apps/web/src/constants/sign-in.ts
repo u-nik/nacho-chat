@@ -10,3 +10,7 @@ export const LINK_SECRET_LENGTH = 43;
 // The paths of the server that are no page of the client (apps/server/internal/urls, notPages): a return address
 // never leads there.
 export const NOT_PAGES = ["/auth/", "/api/", "/ws/", "/hooks/", "/mcp/", "/.well-known/"] as const;
+
+// The page of the link of a sign-in through a provider. A sign-in that leads there always asks the provider anew
+// (apps/server/internal/auth/handlers.go, signsInAgain).
+export const CONFIRM_IDENTITY_PATH = "/confirm-identity";

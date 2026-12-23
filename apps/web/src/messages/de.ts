@@ -317,22 +317,45 @@ export const de = {
       continueWith: (name: string) => `Weiter mit ${name}`,
       linking: {
         account: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode, falls du einen nutzt. Ohne Einmalcodes verbindet ihn auch der Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode, falls du einen nutzt. Ohne Einmalcodes verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.`,
         accountLinkOnly: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne in diesem Browser den Link, den wir an diese Adresse geschickt haben.`,
         confirm: (name: string, email: string) =>
-          `Wir haben einen Link an ${email} geschickt. Öffne ihn, um die Anmeldung mit ${name} abzuschließen.`,
+          `Wir haben einen Link an ${email} geschickt. Öffne ihn in diesem Browser, um die Anmeldung mit ${name} abzuschließen.`,
       },
     },
     confirmIdentity: {
       title: "Anmeldung bestätigen",
-      text: "Mit der Bestätigung verbindest du die Anmeldung über deinen Anbieter mit deinem Account bei Nacho.",
+      existing: (name: string) =>
+        `Jemand hat sich über ${name} mit der Adresse dieses Accounts angemeldet. Bestätigst du das, öffnet diese Anmeldung bei ${name} den Account. Bestätige nur, wenn du das warst.`,
+      created: (name: string, email: string) =>
+        `Jemand hat sich über ${name} mit der Adresse ${email} angemeldet. Bestätigst du das, legt Nacho dafür einen Account an, den diese Anmeldung bei ${name} öffnet. Bestätige nur, wenn du das warst.`,
+      provider: "Anbieter",
+      identity: "Dort angemeldet als",
+      account: "Account bei Nacho",
+      newAccount: "Neuer Account bei Nacho",
+      elsewhere: "Diese Anmeldung hat nicht in diesem Browser begonnen",
+      signedInHere: "Hast du sie nicht selbst in einem anderen Browser begonnen, wähle „Das war ich nicht“.",
+      signInFirst: (email: string) =>
+        `Warst du das, melde dich hier zuerst am Account ${email} an, oder öffne den Link in dem Browser, in dem sie begonnen hat.`,
+      noWayIn:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat, oder melde dich noch einmal über den Anbieter an.",
+      otherBrowser:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat: Nur dort legt er den Account an. Oder melde dich hier noch einmal über den Anbieter an.",
+      signedInAs: (email: string) =>
+        `Dieser Browser ist an einem anderen Account angemeldet, ${email}. Eine Anmeldung hier tritt an dessen Stelle.`,
       submit: "Bestätigen",
       submitting: "Wird bestätigt …",
+      reject: "Das war ich nicht",
+      rejecting: "Wird abgelehnt …",
+      rejected: "Der Link gilt nicht mehr, und er hat nichts verbunden.",
       linked: (name: string) => `${name} ist jetzt mit deinem Account verbunden. Melde dich damit an.`,
+      linkedHere: (name: string) =>
+        `${name} ist jetzt mit deinem Account verbunden. Ab jetzt kannst du dich damit anmelden.`,
       continueWith: (name: string) => `Weiter mit ${name}`,
+      open: "Nacho öffnen",
       missing: "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
-      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Melde dich noch einmal über deinen Anbieter an.",
+      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt oder abgelehnt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Willst du sie noch verbinden, melde dich noch einmal über deinen Anbieter an. Welche Anbieter verbunden sind, zeigen die Einstellungen deines Accounts.",
     },
     confirmEmail: {
       title: "Neue Adresse bestätigen",
@@ -385,6 +408,8 @@ export const de = {
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
     link_invalid: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, oder seine Zeit ist abgelaufen.",
+    link_other_browser:
+      "Diese Anmeldung hat in einem anderen Browser begonnen. Melde dich zuerst an dem Account an, um den es geht.",
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",

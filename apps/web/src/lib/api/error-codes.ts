@@ -29,6 +29,7 @@ export const ERROR_CODES = [
   "last_way_in",
   "limit_reached",
   "link_invalid",
+  "link_other_browser",
   "main_channel",
   "member_deactivated",
   "member_of_other_space",

@@ -430,6 +430,10 @@ signIn:
 - An address that has an account already links the provider only after the link sent to it, or after signing in with the
   account's password in the same browser; an account with one-time codes only by the latter. People link and unlink
   providers in the settings of their account, as long as one way to sign in remains.
+- The link works in the browser in which the sign-in began. Opened in another one, on the phone for instance, it asks
+  for the sign-in to the account first; a new address gets its account only where the sign-in began. Links sent before
+  the upgrade to the release that brings this count as opened in another browser. Its page names the provider, the
+  identity and the account, and "This was not me" makes the link invalid.
 - `followSession` keeps the provider's refresh token: the session ends when the provider's does, and signing out of
   Nacho ends the provider's session. Use it only for a provider that keeps a refresh token valid when it issues a new
   one (a Keycloak realm does by default; turn off "Revoke Refresh Token"), with an end-session endpoint. Its client gets

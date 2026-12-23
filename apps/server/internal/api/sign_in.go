@@ -28,6 +28,8 @@ var SignInPaths = []string{
 	"POST /auth/password-resets",
 	"POST /auth/passwords",
 	"POST /auth/email-confirmations",
+	"POST /auth/identity-lookups",
+	"POST /auth/identity-rejections",
 	"POST /auth/identity-confirmations",
 }
 
@@ -70,6 +72,8 @@ func signInError(err error) error {
 		return apierror.SignInExpired()
 	case errors.Is(err, auth.ErrLinkInvalid):
 		return apierror.LinkInvalid()
+	case errors.Is(err, auth.ErrLinkOtherBrowser):
+		return apierror.LinkOtherBrowser()
 	case errors.Is(err, auth.ErrCaptcha):
 		return apierror.CaptchaFailed()
 	case errors.Is(err, auth.ErrRegistrationClosed):
@@ -265,6 +269,77 @@ func (s *Server) CreateEmailConfirmation(ctx context.Context, request openapi.Cr
 	return openapi.CreateEmailConfirmation204Response{}, nil
 }
 
+// linkVisitor is the browser that opened the link of a sign-in through a provider: the one the cookie names, and the
+// account it is signed in to.
+func linkVisitor(ctx context.Context, browser *string) (auth.LinkVisitor, error) {
+	var visitor auth.LinkVisitor
+	if browser != nil {
+		visitor.Browser = *browser
+	}
+	session, ok := ctx.Value(browserSessionKey{}).(func() (auth.Identity, error))
+	if !ok {
+		return visitor, nil
+	}
+	identity, err := session()
+	if errors.Is(err, auth.ErrNoSession) {
+		return visitor, nil
+	}
+	if err != nil {
+		return visitor, err
+	}
+	visitor.Account, visitor.Session = identity.AccountID, identity.SessionID
+	return visitor, nil
+}
+
+func (s *Server) CreateIdentityLookup(ctx context.Context, request openapi.CreateIdentityLookupRequestObject) (openapi.CreateIdentityLookupResponseObject, error) {
+	builtIn, err := s.builtInSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	visitor, err := linkVisitor(ctx, request.Params.UnderscoreUnderscoreHostNachoIdentity)
+	if err != nil {
+		return nil, err
+	}
+	link, err := builtIn.LookUpIdentity(ctx, request.Body.Token, visitor)
+	if err != nil {
+		return nil, signInError(err)
+	}
+	answer := openapi.CreateIdentityLookup200JSONResponse{
+		Provider: link.Provider, Identity: link.Identity, Email: link.Email, Existing: link.Existing,
+		BeganHere: link.Here, Next: openapi.IdentityLookupNext(link.Step), SignedIn: link.SignedIn,
+		SignIn: openapi.IdentityLookupSignIn{Password: link.Password, Providers: append([]string{}, link.Providers...)},
+	}
+	if link.SignedInAs != "" {
+		answer.SignedInAs = &link.SignedInAs
+	}
+	return answer, nil
+}
+
+func (s *Server) CreateIdentityRejection(ctx context.Context, request openapi.CreateIdentityRejectionRequestObject) (openapi.CreateIdentityRejectionResponseObject, error) {
+	builtIn, err := s.builtInSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	pending := ""
+	if request.Params.UnderscoreUnderscoreHostNachoPending != nil {
+		pending = *request.Params.UnderscoreUnderscoreHostNachoPending
+	}
+	waits, err := builtIn.RejectIdentity(ctx, request.Body.Token, pending)
+	if err != nil {
+		return nil, signInError(err)
+	}
+	if waits {
+		setCookie(ctx, hostCookie(auth.PendingIdentityCookie, "", -1))
+	}
+	return openapi.CreateIdentityRejection204Response{}, nil
+}
+
 func (s *Server) CreateIdentityConfirmation(ctx context.Context, request openapi.CreateIdentityConfirmationRequestObject) (openapi.CreateIdentityConfirmationResponseObject, error) {
 	builtIn, err := s.builtInSignIn()
 	if err != nil {
@@ -273,7 +348,11 @@ func (s *Server) CreateIdentityConfirmation(ctx context.Context, request openapi
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	confirmed, err := builtIn.ConfirmIdentity(ctx, request.Body.Token)
+	visitor, err := linkVisitor(ctx, request.Params.UnderscoreUnderscoreHostNachoIdentity)
+	if err != nil {
+		return nil, err
+	}
+	confirmed, err := builtIn.ConfirmIdentity(ctx, request.Body.Token, visitor)
 	if err != nil {
 		return nil, signInError(err)
 	}

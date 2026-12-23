@@ -898,6 +898,27 @@ func (e HelloEventType) Valid() bool {
 	}
 }
 
+// Defines values for IdentityLookupNext.
+const (
+	IdentityLookupConfirm      IdentityLookupNext = "confirm"
+	IdentityLookupOtherBrowser IdentityLookupNext = "other_browser"
+	IdentityLookupSignInFirst  IdentityLookupNext = "sign_in"
+)
+
+// Valid indicates whether the value is a known member of the IdentityLookupNext enum.
+func (e IdentityLookupNext) Valid() bool {
+	switch e {
+	case IdentityLookupConfirm:
+		return true
+	case IdentityLookupOtherBrowser:
+		return true
+	case IdentityLookupSignInFirst:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvitationKind.
 const (
 	Email InvitationKind = "email"
@@ -4383,6 +4404,53 @@ type IdentityLinkRequest struct {
 	Provider string  `json:"provider"`
 }
 
+// IdentityLookup defines model for IdentityLookup.
+type IdentityLookup struct {
+	// BeganHere Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+	// begun it, also where this browser may confirm the link.
+	BeganHere bool `json:"beganHere"`
+
+	// Email The address of the account that the link is about.
+	Email string `json:"email"`
+
+	// Existing Whether the account exists; otherwise confirming creates it.
+	Existing bool `json:"existing"`
+
+	// Identity What the provider calls the identity: its user name there, otherwise the address it reported or its
+	// subject. Whoever has the identity may have chosen it.
+	Identity string `json:"identity"`
+
+	// Next What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+	// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+	// link works only in the browser in which the sign-in began.
+	Next IdentityLookupNext `json:"next"`
+
+	// Provider The ID of the provider.
+	Provider string `json:"provider"`
+
+	// SignIn With `sign_in`, how the account signs in; otherwise no way at all.
+	SignIn IdentityLookupSignIn `json:"signIn"`
+
+	// SignedIn Whether this browser is signed in to the account of the link.
+	SignedIn bool `json:"signedIn"`
+
+	// SignedInAs With `sign_in`, the address of another account that this browser is signed in to.
+	SignedInAs *string `json:"signedInAs,omitempty"`
+}
+
+// IdentityLookupNext What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+// link works only in the browser in which the sign-in began.
+type IdentityLookupNext string
+
+// IdentityLookupSignIn With `sign_in`, how the account signs in; otherwise no way at all.
+type IdentityLookupSignIn struct {
+	Password bool `json:"password"`
+
+	// Providers The IDs of the providers linked to the account.
+	Providers []string `json:"providers"`
+}
+
 // ImageSize defines model for ImageSize.
 type ImageSize struct {
 	Height int `json:"height"`
@@ -7160,6 +7228,9 @@ type InvitationToken = string
 // Limit defines model for Limit.
 type Limit = int
 
+// LinkBrowser defines model for LinkBrowser.
+type LinkBrowser = string
+
 // MemberId defines model for MemberId.
 type MemberId = openapi_types.UUID
 
@@ -7622,8 +7693,23 @@ type ListWorkflowRunsParams struct {
 
 // CreateIdentityConfirmationParams defines parameters for CreateIdentityConfirmation.
 type CreateIdentityConfirmationParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+
 	// UnderscoreUnderscoreHostNachoReturn The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo.
 	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
+}
+
+// CreateIdentityLookupParams defines parameters for CreateIdentityLookup.
+type CreateIdentityLookupParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+}
+
+// CreateIdentityRejectionParams defines parameters for CreateIdentityRejection.
+type CreateIdentityRejectionParams struct {
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for a sign-in with the password (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
 }
 
 // CreatePasswordParams defines parameters for CreatePassword.
@@ -7800,6 +7886,12 @@ type CreateEmailConfirmationJSONRequestBody = EmailConfirmation
 
 // CreateIdentityConfirmationJSONRequestBody defines body for CreateIdentityConfirmation for application/json ContentType.
 type CreateIdentityConfirmationJSONRequestBody = EmailConfirmation
+
+// CreateIdentityLookupJSONRequestBody defines body for CreateIdentityLookup for application/json ContentType.
+type CreateIdentityLookupJSONRequestBody = EmailConfirmation
+
+// CreateIdentityRejectionJSONRequestBody defines body for CreateIdentityRejection for application/json ContentType.
+type CreateIdentityRejectionJSONRequestBody = EmailConfirmation
 
 // CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
 type CreatePasswordResetJSONRequestBody = PasswordResetRequest
@@ -9010,6 +9102,12 @@ type ServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request, params CreateIdentityConfirmationParams)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(w http.ResponseWriter, r *http.Request)
@@ -16750,6 +16848,21 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 	{
 		var cookie *http.Cookie
 
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	{
+		var cookie *http.Cookie
+
 		if cookie, err = r.Cookie("__Host-nacho-return"); err == nil {
 			var value string
 			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-return", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
@@ -16764,6 +16877,76 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateIdentityConfirmation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityLookup operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityLookup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityLookupParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityLookup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityRejection operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityRejection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityRejectionParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityRejection(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17051,6 +17234,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/email-confirmations", wrapper.CreateEmailConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-lookups", wrapper.CreateIdentityLookup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-rejections", wrapper.CreateIdentityRejection)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-confirmations", wrapper.CreateIdentityConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/security", wrapper.GetAccountSecurity)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/password", wrapper.PutAccountPassword)
@@ -26080,6 +26265,80 @@ func (response CreateIdentityConfirmationdefaultJSONResponse) VisitCreateIdentit
 	return err
 }
 
+type CreateIdentityLookupRequestObject struct {
+	Params CreateIdentityLookupParams
+	Body   *CreateIdentityLookupJSONRequestBody
+}
+
+type CreateIdentityLookupResponseObject interface {
+	VisitCreateIdentityLookupResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityLookup200JSONResponse IdentityLookup
+
+func (response CreateIdentityLookup200JSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityLookupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityLookupdefaultJSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityRejectionRequestObject struct {
+	Params CreateIdentityRejectionParams
+	Body   *CreateIdentityRejectionJSONRequestBody
+}
+
+type CreateIdentityRejectionResponseObject interface {
+	VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityRejection204Response struct {
+}
+
+func (response CreateIdentityRejection204Response) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateIdentityRejectiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityRejectiondefaultJSONResponse) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePasswordResetRequestObject struct {
 	Body *CreatePasswordResetJSONRequestBody
 }
@@ -26862,6 +27121,12 @@ type StrictServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(ctx context.Context, request CreateIdentityConfirmationRequestObject) (CreateIdentityConfirmationResponseObject, error)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(ctx context.Context, request CreateIdentityLookupRequestObject) (CreateIdentityLookupResponseObject, error)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(ctx context.Context, request CreateIdentityRejectionRequestObject) (CreateIdentityRejectionResponseObject, error)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
@@ -32600,6 +32865,72 @@ func (sh *strictHandler) CreateIdentityConfirmation(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateIdentityConfirmationResponseObject); ok {
 		if err := validResponse.VisitCreateIdentityConfirmationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityLookup operation middleware
+func (sh *strictHandler) CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams) {
+	var request CreateIdentityLookupRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityLookupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityLookup(ctx, request.(CreateIdentityLookupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityLookup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityLookupResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityRejection operation middleware
+func (sh *strictHandler) CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams) {
+	var request CreateIdentityRejectionRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityRejectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityRejection(ctx, request.(CreateIdentityRejectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityRejection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityRejectionResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityRejectionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

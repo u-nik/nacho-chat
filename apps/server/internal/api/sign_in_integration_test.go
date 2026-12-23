@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
@@ -215,5 +217,131 @@ func TestAnAccountFromBeforeTheUpgradeGetsInThroughForgotPassword(t *testing.T) 
 	}
 	if account := into[openapi.Account](t, a.call(t, back, http.MethodGet, "/api/v1/account", nil), http.StatusOK); account.Id != ada.id {
 		t.Errorf("signed in as %s, want the account from before", account.Id)
+	}
+}
+
+var identityLink = regexp.MustCompile(`https://\S+/confirm-identity#([A-Za-z0-9_-]{43})`)
+
+// The link of a sign-in through a provider through HTTP (docs/specification.md 5.3, #194): the callback names the
+// browser in a cookie of its own, and the link works there, or in a browser that is signed in to the account.
+func TestTheLinkOfAProviderThroughHTTP(t *testing.T) {
+	a := newApp(t)
+	a.startWorker(t)
+	owner := a.registered(t, "owner@example.com", "correct horse battery", 0)
+	a.registered(t, "other@example.com", "another horse battery", 0)
+	a.registered(t, "further@example.com", "a third horse battery", 0)
+
+	// begin signs in at the provider with an address that ends at a link and returns the browser and the link's secret.
+	begin := func(browser *http.Client, subject, address string, mails int) (answer, string) {
+		t.Helper()
+		tokens := authtest.Tokens(subject, address, "refresh-"+subject)
+		tokens.EmailVerified, tokens.Username = false, "grace.h"
+		a.idp.AddCode("code-"+subject, tokens)
+		a.do(t, browser, http.MethodGet, auth.ProviderLoginPath+testProvider, nil)
+		back := a.do(t, browser, http.MethodGet, auth.ProviderCallbackPath+testProvider+"?code=code-"+url.QueryEscape(subject)+"&state="+url.QueryEscape(a.idp.LastAuth().State), nil)
+		if back.status != http.StatusSeeOther || !strings.HasPrefix(back.header.Get("Location"), "/sign-in?") {
+			t.Fatalf("the callback: %d, Location %q", back.status, back.header.Get("Location"))
+		}
+		match := identityLink.FindStringSubmatch(a.mails(t, address, mails)[mails-1].Body)
+		if match == nil {
+			t.Fatalf("the email to %s carries no link of an identity", address)
+		}
+		return back, match[1]
+	}
+	lookUp := func(browser *http.Client, token string) openapi.IdentityLookup {
+		t.Helper()
+		return into[openapi.IdentityLookup](t, a.postBefore(t, browser, "/auth/identity-lookups", map[string]string{"token": token}), http.StatusOK)
+	}
+	confirm := func(browser *http.Client, token string) answer {
+		t.Helper()
+		return a.postBefore(t, browser, "/auth/identity-confirmations", map[string]string{"token": token})
+	}
+
+	began := a.browser(t)
+	back, link := begin(began, "sub-owner", "owner@example.com", 2)
+	cookie := cookieNamed(back, auth.LinkBrowserCookie)
+	if cookie == nil || !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" || cookie.MaxAge != int(auth.LinkLifetime.Seconds()) {
+		t.Fatalf("the cookie that names the browser: %+v", cookie)
+	}
+	if n := a.count(t, "select count(*) from email_links where browser_hash is not null and position(convert_to($1, 'UTF8') in browser_hash) = 0", cookie.Value); n != 1 {
+		t.Errorf("%d links keep the hash of the cookie", n)
+	}
+
+	// Another browser: the page asks for the account, and confirming is refused without using the link up.
+	elsewhere := a.browser(t)
+	found := lookUp(elsewhere, link)
+	if found.Next != openapi.IdentityLookupSignInFirst || found.Provider != testProvider || found.Identity != "grace.h" || found.Email != "owner@example.com" || !found.Existing || !found.SignIn.Password || found.SignIn.Providers == nil {
+		t.Errorf("in another browser: %+v", found)
+	}
+	if refused := confirm(elsewhere, link); !refused.failed(t, http.StatusForbidden, "link_other_browser") {
+		t.Errorf("confirmed in another browser: %d %s", refused.status, refused.body)
+	}
+	// The browser of the account, and the one that began: both may confirm.
+	if found := lookUp(owner, link); found.Next != openapi.IdentityLookupConfirm || found.BeganHere || !found.SignedIn {
+		t.Errorf("signed in to the account: %+v", found)
+	}
+	if found := lookUp(began, link); found.Next != openapi.IdentityLookupConfirm || !found.BeganHere || found.SignedIn {
+		t.Errorf("in the browser that began: %+v", found)
+	}
+	// A further sign-in there keeps the cookie, so that the links sent before stay links of this browser.
+	again, second := begin(began, "sub-owner", "owner@example.com", 3)
+	if kept := cookieNamed(again, auth.LinkBrowserCookie); kept == nil || kept.Value != cookie.Value {
+		t.Error("a further sign-in gave the browser another name")
+	}
+	if gone := a.postBefore(t, began, "/auth/identity-lookups", map[string]string{"token": link}); !gone.failed(t, http.StatusGone, "link_invalid") {
+		t.Errorf("the link that was replaced: %d %s", gone.status, gone.body)
+	}
+	if done := confirm(owner, second); done.status != http.StatusOK || !strings.Contains(string(done.body), `"signedIn":false`) {
+		t.Errorf("signed in to the account: %d %s", done.status, done.body)
+	}
+
+	// Turned down in the browser that began the sign-in, the identity waits for no password there either. Another
+	// identity that waits stays.
+	shared := a.browser(t)
+	_, wrong := begin(shared, "sub-wrong", "other@example.com", 2)
+	if rejected := a.postBefore(t, shared, "/auth/identity-rejections", map[string]string{"token": wrong}); rejected.status != http.StatusNoContent || cookieNamed(rejected, auth.PendingIdentityCookie) == nil {
+		t.Errorf("rejected where it began: %d, cookies %v", rejected.status, rejected.header.Values("Set-Cookie"))
+	}
+	if in := a.postBefore(t, shared, "/auth/sign-ins", map[string]string{"email": "other@example.com", "password": "another horse battery"}); in.status != http.StatusOK {
+		t.Fatalf("sign in: %d %s", in.status, in.body)
+	}
+	if n := a.count(t, "select count(*) from account_identities where subject = 'sub-wrong'"); n != 0 {
+		t.Error("the password linked an identity that was turned down")
+	}
+	waiting := a.browser(t)
+	_, theirs := begin(waiting, "sub-theirs", "other@example.com", 3)
+	_, further := begin(a.browser(t), "sub-another", "further@example.com", 2)
+	if rejected := a.postBefore(t, waiting, "/auth/identity-rejections", map[string]string{"token": further}); rejected.status != http.StatusNoContent || cookieNamed(rejected, auth.PendingIdentityCookie) != nil {
+		t.Errorf("rejected the link of another identity: %d, cookies %v", rejected.status, rejected.header.Values("Set-Cookie"))
+	}
+	if found := lookUp(waiting, theirs); !found.BeganHere {
+		t.Errorf("the link of the identity that still waits: %+v", found)
+	}
+
+	// "This was not me", in a browser that knows nothing of the sign-in.
+	_, turnedDown := begin(a.browser(t), "sub-new", "new@example.com", 1)
+	if found := lookUp(elsewhere, turnedDown); found.Next != openapi.IdentityLookupOtherBrowser || found.Existing {
+		t.Errorf("a new address in another browser: %+v", found)
+	}
+	if rejected := a.postBefore(t, elsewhere, "/auth/identity-rejections", map[string]string{"token": turnedDown}); rejected.status != http.StatusNoContent {
+		t.Errorf("rejected: %d %s", rejected.status, rejected.body)
+	}
+	if again := a.postBefore(t, elsewhere, "/auth/identity-rejections", map[string]string{"token": turnedDown}); !again.failed(t, http.StatusGone, "link_invalid") {
+		t.Errorf("rejected twice: %d %s", again.status, again.body)
+	}
+}
+
+// Whoever signs in for the page of a link is signed in to another account or to none: the way through a provider asks
+// anew instead of leading straight back.
+func TestThePageOfALinkAsksForANewSignIn(t *testing.T) {
+	a := newApp(t)
+	grace := a.person(t, "grace")
+	straight := a.do(t, grace.client, http.MethodGet, auth.ProviderLoginPath+testProvider+"?returnTo=%2Fs%2Facme", nil)
+	if straight.header.Get("Location") != "/s/acme" {
+		t.Errorf("somebody signed in, to any other page: %q", straight.header.Get("Location"))
+	}
+	anew := a.do(t, grace.client, http.MethodGet, auth.ProviderLoginPath+testProvider+"?returnTo=%2Fconfirm-identity", nil)
+	if !strings.HasPrefix(anew.header.Get("Location"), "https://auth.nacho.example/auth?") {
+		t.Errorf("somebody signed in, to the page of a link: %q", anew.header.Get("Location"))
 	}
 }
