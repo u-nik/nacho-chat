@@ -673,6 +673,7 @@ func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = joining.Rollback(ctx) }()
+	pid := joining.Conn().PgConn().PID()
 	if err := tenant.Enter(ctx, joining, acme.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -688,7 +689,7 @@ func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
 	}
 	ended := a.requestAsync(laptop.client, http.MethodDelete, "/api/v1/session", a.writing(), "")
 	eventually(t, "the end of the session waiting for the join", func() bool {
-		return a.count(t, "select count(*) from pg_locks where not granted") > 0
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
 	})
 	if err := joining.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -789,8 +790,9 @@ func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
 	laptop, phone := a.device(t, mia, "laptop"), a.device(t, mia, "phone")
 	a.joinCall(t, laptop, acme, general.Id, call.Id)
 	token := into[openapi.CallToken](t, a.callToken(t, phone, acme, general.Id, call.Id), http.StatusOK).Token
-	// The session has run out; nothing has cleaned it up yet.
-	a.sql(t, "update sessions set expires_at = now() - interval '1 second' where keycloak_session_id = 'test:laptop'")
+	// The session is gone, and nobody has taken mia out of the call. One that has run out would do as well, but worker may
+	// clean it up, and take her out, before the comparison asks.
+	a.sql(t, "delete from sessions where keycloak_session_id = 'test:laptop'")
 
 	// The call is held, so that the comparison asks the media server and then waits.
 	ctx := context.Background()
@@ -799,6 +801,7 @@ func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = joining.Rollback(ctx) }()
+	pid := joining.Conn().PgConn().PID()
 	if err := tenant.Enter(ctx, joining, acme.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -808,7 +811,7 @@ func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
 	}
 	a.checkCallsNow(t)
 	eventually(t, "the comparison waiting for the call", func() bool {
-		return a.count(t, "select count(*) from pg_locks where not granted") > 0
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
 	})
 	_, onPhone := a.livekit.JoinWith(t, token)
 	if err := queries.JoinCall(ctx, dbgen.JoinCallParams{
