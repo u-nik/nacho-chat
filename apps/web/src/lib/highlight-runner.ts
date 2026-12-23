@@ -4,6 +4,7 @@ import type { CodeLanguage } from "./code-language.ts";
 import type { CodeLine } from "./highlight.ts";
 import { loadLanguage } from "./highlight-languages.ts";
 import { type HighlightRequest, parseHighlightReply } from "./highlight-protocol.ts";
+import { isWide } from "./wide-text.ts";
 
 // Has code highlighted without the page ever waiting for it (specification 3.7). A worker does it, one block after
 // another, the latest first: it is the one somebody looks at. If one takes longer than HIGHLIGHT_TIME_MAX_MS, the worker
@@ -16,9 +17,6 @@ interface Job {
   settle: (lines: CodeLine[] | null) => void;
   fail: (error: Error) => void;
 }
-
-// Text with such a character is stored in two bytes per character (WIDE_END in src/lib/highlight-worker.ts).
-const WIDE = /[\u0100-\uffff]/;
 
 // What is waiting for the worker, in the order of the requests; the last one is next.
 const queue: Job[] = [];
@@ -61,8 +59,8 @@ function next(): void {
   }
   // The rules of the language go first and on their own: taking them in does not count toward the block's time.
   const { language, code, rules } = job;
-  // A wide block has narrow lines too: it needs both.
-  for (const wide of WIDE.test(code) ? [false, true] : [false]) {
+  // The short lines of a wide block are stored narrow: it needs both.
+  for (const wide of isWide(code) ? [false, true] : [false]) {
     const kind = wide ? `${language} wide` : language;
     if (!given.has(kind)) {
       given.add(kind);

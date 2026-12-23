@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isStringOneByteRepresentation } from "node:v8";
 import { HIGHLIGHT_LENGTH_MAX, HIGHLIGHT_LINE_MAX } from "../../src/constants/chat.ts";
 import { CODE_LANGUAGES } from "../../src/lib/code-language.ts";
-import { addLanguage, highlightCode, narrowed } from "../../src/lib/highlight.ts";
+import { addLanguage, highlightCode } from "../../src/lib/highlight.ts";
 import { loadLanguage } from "../../src/lib/highlight-languages.ts";
 import { WebWorker } from "./support/web-worker.mjs";
 
@@ -66,19 +65,6 @@ test("a block above the bound stays plain as a whole", async () => {
   const most = line.repeat(Math.floor(HIGHLIGHT_LENGTH_MAX / line.length));
   assert.ok(colorsOf(highlightCode(most, "typescript")).has("var(--code-token-keyword)"));
   assert.equal(highlightCode(most + line, "typescript"), null);
-});
-
-test("a piece of a message with an emoji is stored like the same text on its own", () => {
-  const code = 'const greeting = "hallo"; // ü';
-  // As the parser cuts a block out of its message.
-  const piece = `\u{1f64f} ${code}`.slice(3);
-  assert.equal(isStringOneByteRepresentation(piece), false);
-  assert.equal(isStringOneByteRepresentation(narrowed(piece)), true);
-  assert.equal(narrowed(piece), code);
-  // Everything else stays as it is, half an emoji too.
-  for (const text of ["", "a \u2014 b", "\u{1f64f}", "\ud83d", 'a"\\\n\u2028b']) {
-    assert.equal(narrowed(text), text);
-  }
 });
 
 // What a line is made of to make the rules of a language try the same place again and again.

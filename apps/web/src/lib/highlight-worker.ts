@@ -1,5 +1,6 @@
-import { addLanguage, type CodeLine, highlightCode, narrowed } from "./highlight.ts";
+import { addLanguage, type CodeLine, highlightCode } from "./highlight.ts";
 import { type HighlightReply, parseHighlightRequest } from "./highlight-protocol.ts";
+import { narrowed } from "./wide-text.ts";
 
 // The worker that highlights code (src/lib/highlight-runner.ts). If it gets stuck on a block, the page terminates it:
 // the page itself never waits for it. It loads nothing on its own: the page hands it the rules of every language.
@@ -64,8 +65,7 @@ const WARMUP = [
   "+ added",
   "- removed",
 ];
-// Browsers store text in one byte per character, or in two if one of them is outside Latin-1, and compile a regular
-// expression for each of the two on its own. This makes a line one of the second kind.
+// Makes a line wide (src/lib/wide-text.ts), for which the regular expressions are compiled once more.
 const WIDE_END = " \u2014";
 
 scope.onmessage = (event) => {

@@ -48,12 +48,6 @@ export function addLanguage(language: CodeLanguage, rules: LanguageRegistration[
   }
 }
 
-// The same text, stored in one byte per character if its characters allow it. A piece cut out of a message keeps the
-// two bytes of the whole: with an emoji in the sentence before the code, Safari would compile every rule again for it.
-export function narrowed(text: string): string {
-  return JSON.parse(JSON.stringify(text)) as string;
-}
-
 // Splits code into lines and colored pieces. A line from HIGHLIGHT_LINE_MAX on is one piece without a color; null: the
 // block is too long and stays plain as a whole.
 export function highlightCode(code: string, language: CodeLanguage): CodeLine[] | null {

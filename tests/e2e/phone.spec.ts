@@ -682,14 +682,16 @@ test("on a phone, a code block has its colors, also with an emoji before it or a
   await signUpOnPhone(page, newPerson());
   const { space } = await createSpaceOnPhone(page);
   const main = await mainChannel(page, space);
-  // Safari compiles the rules of a language once for narrow and once for wide text: neither may cost a block its time.
-  const code = "const answer: number = 42;";
-  await postMessages(page, main, [
-    `Schaust du mal? \u{1f64f}\n\`\`\`ts\n${code}\n\`\`\``,
-    `\`\`\`ts\n// eins \u2014 zwei\n${code}\n\`\`\``,
-  ]);
-  for (const seq of [1, 2]) {
-    const block = messageAt(page, seq).getByTestId("code-block");
+  // Safari compiles the rules of a language once for narrow and once for wide text, which takes longer than a block may.
+  // Each block is the first in its language, and the second comes only once the first has its colors: what the worker
+  // prepares for one would otherwise help the other.
+  const blocks = [
+    { before: "Schaust du mal? \u{1f64f}\n", language: "ts", code: "const answer: number = 42;" },
+    { before: "", language: "js", code: "// eins \u2014 zwei\nif (a) {\n  b(1);\n}" },
+  ];
+  for (const [index, { before, language, code }] of blocks.entries()) {
+    await postMessages(page, main, [`${before}\`\`\`${language}\n${code}\n\`\`\``]);
+    const block = messageAt(page, index + 1).getByTestId("code-block");
     await expect(block).toContainText(code);
     await expect(block).toHaveAttribute("data-highlighted", "true");
   }
