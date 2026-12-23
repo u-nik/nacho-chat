@@ -40,9 +40,12 @@ function highlighter(): HighlighterCore {
   return core;
 }
 
-// Adds the rules of a language (loadLanguage in src/lib/highlight-languages.ts).
-export function addLanguage(rules: LanguageRegistration[]): void {
-  highlighter().loadLanguageSync(rules);
+// Adds the rules of a language (loadLanguage in src/lib/highlight-languages.ts). A language that is already there keeps
+// what has been compiled for it.
+export function addLanguage(language: CodeLanguage, rules: LanguageRegistration[]): void {
+  if (!highlighter().getLoadedLanguages().includes(language)) {
+    highlighter().loadLanguageSync(rules);
+  }
 }
 
 // Splits code into lines and colored pieces. A line from HIGHLIGHT_LINE_MAX on is one piece without a color; null: the

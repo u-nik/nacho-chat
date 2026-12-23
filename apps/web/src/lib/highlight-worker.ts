@@ -13,7 +13,7 @@ const scope = globalThis as unknown as WorkerScope;
 
 // The first code in a language is far slower, because its regular expressions are compiled only when they are needed:
 // for C++ longer than a block may take. That should not cost any real code its colors. A little of what languages have
-// in common; every line on its own, so that none of them opens a string or a comment for the others.
+// in common, and of the languages in one another; every line on its own, so that none of them opens a string or a comment for the others.
 const WARMUP = [
   "// one two",
   "/** one */",
@@ -49,6 +49,11 @@ const WARMUP = [
   ".a > b:hover, #c { color: red; margin: 0 1px; }",
   "@media (min-width: 1px) { a { b: var(--c); } }",
   "<a href=\"b\" class='c'>d &amp; e</a>",
+  '<a onclick="b(1)" style="color: red">c</a>',
+  '<script>const a = b("c"); function d() { return !e; }</script>',
+  "<style>.a > b { color: red; margin: 0 1px; }</style>",
+  "<?php echo $a->b('c'); ?>",
+  'return (<A b="c" d={() => e(1)} {...f}>{g} h</A>);',
   "key: value",
   '  - "item"',
   "[section]",
@@ -59,6 +64,8 @@ const WARMUP = [
   "+ added",
   "- removed",
 ];
+// Browsers compile a regular expression once more for text with a character outside Latin-1.
+const WIDE = " \u2014";
 
 scope.onmessage = (event) => {
   const request = parseHighlightRequest(event.data);
@@ -66,9 +73,9 @@ scope.onmessage = (event) => {
     return;
   }
   if (request.type === "language") {
-    addLanguage(request.rules);
+    addLanguage(request.language, request.rules);
     for (const line of WARMUP) {
-      highlightCode(line, request.language);
+      highlightCode(request.wide ? line + WIDE : line, request.language);
     }
     scope.postMessage({ type: "ready" });
     return;

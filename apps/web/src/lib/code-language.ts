@@ -1,5 +1,5 @@
 // The languages whose code blocks get colors. Each is its own file of the build and loads only when a visible block
-// needs it (src/lib/highlight.ts); the list keeps the build small.
+// needs it (src/lib/highlight-languages.ts); the list keeps the build small.
 export const CODE_LANGUAGES = [
   "bash",
   "c",

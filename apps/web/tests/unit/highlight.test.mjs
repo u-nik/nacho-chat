@@ -15,7 +15,7 @@ function colorsOf(lines) {
 }
 
 test("code becomes lines of pieces that together are the code again", async () => {
-  addLanguage(await loadLanguage("typescript"));
+  addLanguage("typescript", await loadLanguage("typescript"));
   const code = 'const greeting = "hallo";\n\n// fertig\nreturn greeting;';
   const lines = highlightCode(code, "typescript");
   assert.equal(lines.length, 4);
@@ -30,7 +30,7 @@ test("code becomes lines of pieces that together are the code again", async () =
 });
 
 test("the colors are references to the theme, not fixed values", async () => {
-  addLanguage(await loadLanguage("typescript"));
+  addLanguage("typescript", await loadLanguage("typescript"));
   const colors = colorsOf(highlightCode('const greeting = "hallo"; // Gruß', "typescript"));
   assert.ok(colors.has("var(--code-token-keyword)"), [...colors].join(", "));
   assert.ok(colors.has("var(--code-token-string-expression)"), [...colors].join(", "));
@@ -41,14 +41,14 @@ test("the colors are references to the theme, not fixed values", async () => {
 });
 
 test("a second language loads later without losing the first", async () => {
-  addLanguage(await loadLanguage("typescript"));
-  addLanguage(await loadLanguage("go"));
+  addLanguage("typescript", await loadLanguage("typescript"));
+  addLanguage("go", await loadLanguage("go"));
   assert.equal(textOf(highlightCode("package main\n\nfunc main() {}\n", "go")), "package main\n\nfunc main() {}\n");
   assert.equal(highlightCode("let a = 1;", "typescript").length, 1);
 });
 
 test("a line above the bound stays plain, the lines around it have their colors", async () => {
-  addLanguage(await loadLanguage("typescript"));
+  addLanguage("typescript", await loadLanguage("typescript"));
   const long = `const a = "${"x".repeat(HIGHLIGHT_LINE_MAX)}";`;
   const code = `const b = 1;\n${long}\nconst c = 2;`;
   const lines = highlightCode(code, "typescript");
@@ -60,7 +60,7 @@ test("a line above the bound stays plain, the lines around it have their colors"
 });
 
 test("a block above the bound stays plain as a whole", async () => {
-  addLanguage(await loadLanguage("typescript"));
+  addLanguage("typescript", await loadLanguage("typescript"));
   const line = "const a = 1;\n";
   const most = line.repeat(Math.floor(HIGHLIGHT_LENGTH_MAX / line.length));
   assert.ok(colorsOf(highlightCode(most, "typescript")).has("var(--code-token-keyword)"));
@@ -93,7 +93,7 @@ async function measure(languages) {
     await reply();
     for (const language of languages) {
       const learned = reply();
-      worker.postMessage({ type: "language", language, rules: await loadLanguage(language) });
+      worker.postMessage({ type: "language", language, wide: false, rules: await loadLanguage(language) });
       assert.equal((await learned).type, "ready", language);
       for (const piece of PIECES) {
         if (language === UNBOUNDED.language && piece === UNBOUNDED.piece) {

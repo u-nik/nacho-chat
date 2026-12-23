@@ -33,7 +33,8 @@ export const HIGHLIGHT_TIME_MAX_MS = 500;
 // From this many characters on, a line of code stays plain: the time some rules take grows with the square of a line's
 // length and more. Up to here, crafted lines cost a few dozen milliseconds in nearly every language.
 export const HIGHLIGHT_LINE_MAX = 1000;
-// A longer block stays plain: it is more than a message holds, and every character can become an element on the page.
+// A longer block stays plain: every character can become an element on the page. Counted in units of `length`, not in
+// characters like a message: only a block full of emoji gets above it.
 export const HIGHLIGHT_LENGTH_MAX = LIMITS.messageLength;
 
 // The counter at the composer appears only when the limit comes into sight.

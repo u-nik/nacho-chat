@@ -1,23 +1,32 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { HIGHLIGHT_LENGTH_MAX, HIGHLIGHT_TIME_MAX_MS } from "../../src/constants/chat.ts";
 import { WebWorker } from "./support/web-worker.mjs";
 
-// Sixty characters on which one regular expression of the language runs for seconds, and every few more double that.
+// One regular expression of CSS runs for seconds on sixty characters of this, and every two more double that.
 const STUCK = "a\\".repeat(40);
 
 let started = 0;
+// What the page sent to its workers, in this order.
+let sent = [];
 
 class CountedWorker extends WebWorker {
   constructor(url) {
     super(url);
     started += 1;
   }
+
+  postMessage(message) {
+    sent.push(message);
+    super.postMessage(message);
+  }
 }
 
 class BrokenWorker {
   constructor() {
-    queueMicrotask(() => this.onerror?.({ message: "not found" }));
+    // The browser gives no reason when it cannot load the file.
+    queueMicrotask(() => this.onerror?.({}));
   }
 
   postMessage() {}
@@ -28,6 +37,7 @@ class BrokenWorker {
 // The module keeps its worker and what waits for it: every test gets one of its own.
 async function runner(name, Worker) {
   started = 0;
+  sent = [];
   globalThis.Worker = Worker;
   return await import(`../../src/lib/highlight-runner.ts?${name}`);
 }
@@ -60,8 +70,12 @@ test("a block on which the worker gets stuck stays plain, and a new worker takes
   const page = setInterval(() => {
     turns += 1;
   }, 10);
+  const expensive = highlight(STUCK, "css");
+  while (sent.at(-1).code !== STUCK) {
+    await setImmediate();
+  }
   const [stuck, after, other] = await Promise.all([
-    highlight(STUCK, "css"),
+    expensive,
     highlight("b { color: red; }", "css"),
     highlight("const a = 1;", "typescript"),
   ]);
@@ -88,7 +102,32 @@ test("a block above the bound does not reach the worker", async () => {
   assert.equal(started, 0);
 });
 
-test("if no worker can be started, every block stays plain", async () => {
+test("the block asked for last comes first: a backlog holds up nobody who has moved on", async () => {
+  const { highlight } = await runner("order", CountedWorker);
+  assert.ok(hasColors(await highlight("a { color: red; }", "css")));
+  sent = [];
+  const codes = [1, 2, 3, 4].map((number) => `a { margin: ${number}px; }`);
+  await Promise.all(codes.map((code) => highlight(code, "css")));
+  // The first one started at once, while nothing else was waiting.
+  assert.deepEqual(
+    sent.map((message) => message.code),
+    [codes[0], codes[3], codes[2], codes[1]],
+  );
+});
+
+test("text outside Latin-1 is prepared for on its own, and only once it comes", async () => {
+  const { highlight } = await runner("wide", CountedWorker);
+  const codes = ["// a - b", "// ä", "// a \u2014 b", "// \u{1f680}", "let c;"];
+  for (const code of codes) {
+    assert.ok(hasColors(await highlight(code, "typescript")), code);
+  }
+  assert.deepEqual(
+    sent.map((message) => (message.type === "language" ? `language ${message.wide}` : message.code)),
+    ["language false", codes[0], codes[1], "language true", codes[2], codes[3], codes[4]],
+  );
+});
+
+test("if no worker can be started, the blocks stay plain, and the next one tries again", async () => {
   const without = await runner("without", undefined);
   assert.equal(await without.highlight("const a = 1;", "typescript"), null);
 
@@ -100,13 +139,18 @@ test("if no worker can be started, every block stays plain", async () => {
       }
     },
   );
-  assert.equal(await refused.highlight("const a = 1;", "typescript"), null);
+  await assert.rejects(refused.highlight("const a = 1;", "typescript"), /refused/);
 
   const broken = await runner("broken", BrokenWorker);
-  const blocks = await Promise.all([
+  const blocks = await Promise.allSettled([
     broken.highlight("const a = 1;", "typescript"),
     broken.highlight("a: 1", "yaml"),
     broken.highlight("let b;", "typescript"),
   ]);
-  assert.deepEqual(blocks, [null, null, null]);
+  for (const block of blocks) {
+    assert.equal(block.status, "rejected");
+    assert.match(String(block.reason), /did not load/);
+  }
+  globalThis.Worker = CountedWorker;
+  assert.ok(hasColors(await broken.highlight("const a = 1;", "typescript")));
 });

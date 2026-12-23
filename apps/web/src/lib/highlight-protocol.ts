@@ -5,9 +5,10 @@ import type { CodeLine, CodeToken } from "./highlight.ts";
 // What the page and the worker exchange when highlighting code (src/lib/highlight-runner.ts,
 // src/lib/highlight-worker.ts).
 
-// The page hands over the rules of a language, once per worker, or asks for a block in one of these languages.
+// The page hands over the rules of a language before the first block that needs them, once for text in Latin-1 and once
+// for wider text (`wide`), or asks for a block in one of these languages.
 export type HighlightRequest =
-  | { type: "language"; language: CodeLanguage; rules: LanguageRegistration[] }
+  | { type: "language"; language: CodeLanguage; wide: boolean; rules: LanguageRegistration[] }
   | { type: "code"; id: number; code: string; language: CodeLanguage };
 
 // The worker is ready for the next request: after its start and after each language. Or it has highlighted a block;
@@ -42,8 +43,13 @@ export function parseHighlightRequest(data: unknown): HighlightRequest | null {
     return null;
   }
   const { language } = data;
-  if (data.type === "language" && Array.isArray(data.rules) && data.rules.every(isRules)) {
-    return { type: "language", language, rules: data.rules };
+  if (
+    data.type === "language" &&
+    typeof data.wide === "boolean" &&
+    Array.isArray(data.rules) &&
+    data.rules.every(isRules)
+  ) {
+    return { type: "language", language, wide: data.wide, rules: data.rules };
   }
   if (data.type === "code" && typeof data.id === "number" && typeof data.code === "string") {
     return { type: "code", id: data.id, code: data.code, language };

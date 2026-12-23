@@ -4,7 +4,7 @@ import { parseHighlightReply, parseHighlightRequest } from "../../src/lib/highli
 
 test("a request names a language with its rules, or a block in a known language", () => {
   const rules = [{ name: "yaml", scopeName: "source.yaml", patterns: [], repository: {} }];
-  const language = { type: "language", language: "yaml", rules };
+  const language = { type: "language", language: "yaml", wide: false, rules };
   assert.deepEqual(parseHighlightRequest(language), language);
   const code = { type: "code", id: 1, code: "a: 1", language: "yaml" };
   assert.deepEqual(parseHighlightRequest(code), code);
@@ -18,6 +18,7 @@ test("a request names a language with its rules, or a block in a known language"
     { ...code, type: "read" },
     { ...language, rules: [{ name: "yaml" }] },
     { ...language, rules: undefined },
+    { ...language, wide: undefined },
   ]) {
     assert.equal(parseHighlightRequest(wrong), null, JSON.stringify(wrong));
   }
