@@ -75,7 +75,7 @@ const ALIASES: Readonly<Record<string, CodeLanguage>> = {
   yml: "yaml",
 };
 
-function isCodeLanguage(name: string): name is CodeLanguage {
+export function isCodeLanguage(name: string): name is CodeLanguage {
   return CODE_LANGUAGES.some((language) => language === name);
 }
 

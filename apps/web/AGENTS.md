@@ -164,8 +164,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `knownCodeRanges` instead of `codeRanges`: whatever nobody has read there yet counts as having no code. `codeRanges`
   is reserved for whatever sends a text back to the server (editing, sending). Mentions and channel references are IDs
   in the text and are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is
-  loaded only once a code block is visible (`import()` in `src/lib/highlight.ts`, one file per language); its colors are
-  the `--code-*` tokens and arrive as a style on the element, never as `<style>` or HTML.
+  loaded only once a code block is visible, and runs only in a worker with a time limit, because a rule can get stuck
+  on someone else's code: the page asks `highlight` in `src/lib/highlight-runner.ts` and never imports
+  `src/lib/highlight.ts` except as a type. The page loads the rules of a language (`import()` in
+  `src/lib/highlight-languages.ts`, one file per language) and hands them to the worker, which may load nothing. A
+  block that takes too long stays plain. The colors are the `--code-*` tokens and arrive as a style on the element,
+  never as `<style>` or HTML.
 - The composer is a rich-text field, or a text field with Markdown where the account chose it (client setting
   `composer`, `useComposerMode`, anything but `"markdown"` is rich text; `docs/specification.md` 3.7). `@`, `#`, `/`
   and `:` open suggestion lists (`cmdk`) in both. Slash commands come from the server and are executed through the
@@ -310,7 +314,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   bundler: whatever a unit test loads lives in `src/lib/` or `src/constants/`, works without React, without the `@/`
   alias and without browser globals at load time, and imports its neighbors relatively with the `.ts` extension. If a
   test needs the cache itself, it creates a `QueryClient` from `@tanstack/react-query` (`tests/unit/changes.test.mjs`);
-  the module under test imports only types from there. The only exception to the location is `tests/unit/sw.test.mjs`:
+  the module under test imports only types from there. If it needs a web worker, it takes the stand-in from
+  `tests/unit/support/web-worker.mjs`. The only exception to the location is `tests/unit/sw.test.mjs`:
   the service worker is not a module and runs there in its own context (`node:vm`) with stand-ins for everything the
   browser gives it.
 - Browser tests with Playwright live in `../../tests/e2e/` and run against the local cluster (`task test:e2e` in the

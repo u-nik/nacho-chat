@@ -27,6 +27,15 @@ export const MARKDOWN_TIME_MAX_MS = 50;
 // If the worker does not answer for this long, it is stuck in a text: it is terminated and started again.
 export const MARKDOWN_WORKER_STALL_MS = 250;
 
+// A code block takes its colors from a worker (src/lib/highlight-runner.ts). This is how long one may take; whatever
+// takes longer stays plain, and the worker is terminated and started again.
+export const HIGHLIGHT_TIME_MAX_MS = 500;
+// From this many characters on, a line of code stays plain: the time some rules take grows with the square of a line's
+// length and more. Up to here, crafted lines cost a few dozen milliseconds in nearly every language.
+export const HIGHLIGHT_LINE_MAX = 1000;
+// A longer block stays plain: it is more than a message holds, and every character can become an element on the page.
+export const HIGHLIGHT_LENGTH_MAX = LIMITS.messageLength;
+
 // The counter at the composer appears only when the limit comes into sight.
 export const COMPOSER_COUNTER_FROM = 0.9;
 

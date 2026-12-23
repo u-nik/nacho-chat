@@ -1,50 +1,16 @@
-import type { HighlighterCore, LanguageRegistration } from "shiki/core";
+import {
+  createCssVariablesTheme,
+  createHighlighterCoreSync,
+  type HighlighterCore,
+  type LanguageRegistration,
+} from "shiki/core";
+import { createJavaScriptRegexEngine } from "shiki/engine/javascript";
+import { HIGHLIGHT_LENGTH_MAX, HIGHLIGHT_LINE_MAX } from "../constants/chat.ts";
 import type { CodeLanguage } from "./code-language.ts";
 
-// Syntax highlighting (shiki). None of it is part of the first load: the core and each language are separate files of
-// the build and come only when a code block needs them.
-const LOADERS: Record<CodeLanguage, () => Promise<{ default: LanguageRegistration[] }>> = {
-  bash: () => import("shiki/langs/bash.mjs"),
-  c: () => import("shiki/langs/c.mjs"),
-  cpp: () => import("shiki/langs/cpp.mjs"),
-  csharp: () => import("shiki/langs/csharp.mjs"),
-  css: () => import("shiki/langs/css.mjs"),
-  dart: () => import("shiki/langs/dart.mjs"),
-  diff: () => import("shiki/langs/diff.mjs"),
-  docker: () => import("shiki/langs/docker.mjs"),
-  elixir: () => import("shiki/langs/elixir.mjs"),
-  go: () => import("shiki/langs/go.mjs"),
-  graphql: () => import("shiki/langs/graphql.mjs"),
-  hcl: () => import("shiki/langs/hcl.mjs"),
-  html: () => import("shiki/langs/html.mjs"),
-  ini: () => import("shiki/langs/ini.mjs"),
-  java: () => import("shiki/langs/java.mjs"),
-  javascript: () => import("shiki/langs/javascript.mjs"),
-  json: () => import("shiki/langs/json.mjs"),
-  jsx: () => import("shiki/langs/jsx.mjs"),
-  kotlin: () => import("shiki/langs/kotlin.mjs"),
-  lua: () => import("shiki/langs/lua.mjs"),
-  makefile: () => import("shiki/langs/makefile.mjs"),
-  markdown: () => import("shiki/langs/markdown.mjs"),
-  nginx: () => import("shiki/langs/nginx.mjs"),
-  php: () => import("shiki/langs/php.mjs"),
-  powershell: () => import("shiki/langs/powershell.mjs"),
-  protobuf: () => import("shiki/langs/protobuf.mjs"),
-  python: () => import("shiki/langs/python.mjs"),
-  r: () => import("shiki/langs/r.mjs"),
-  ruby: () => import("shiki/langs/ruby.mjs"),
-  rust: () => import("shiki/langs/rust.mjs"),
-  scala: () => import("shiki/langs/scala.mjs"),
-  scss: () => import("shiki/langs/scss.mjs"),
-  sql: () => import("shiki/langs/sql.mjs"),
-  swift: () => import("shiki/langs/swift.mjs"),
-  toml: () => import("shiki/langs/toml.mjs"),
-  tsx: () => import("shiki/langs/tsx.mjs"),
-  typescript: () => import("shiki/langs/typescript.mjs"),
-  xml: () => import("shiki/langs/xml.mjs"),
-  yaml: () => import("shiki/langs/yaml.mjs"),
-  zig: () => import("shiki/langs/zig.mjs"),
-};
+// Syntax highlighting (shiki). It has no time limit of its own: the rules are regular expressions, and on some input
+// one of them runs for minutes. Only the worker (src/lib/highlight-worker.ts) therefore loads this module, never the
+// page, which asks src/lib/highlight-runner.ts.
 
 const THEME = "nacho";
 
@@ -61,33 +27,35 @@ export interface CodeLine {
   tokens: CodeToken[];
 }
 
-let core: Promise<HighlighterCore> | null = null;
+let core: HighlighterCore | null = null;
 
 // The languages' rules run as the browser's regular expressions, without WebAssembly: the Content Security Policy would
 // not allow that. The colors are not in the result but are variables in the theme, light and dark.
-function highlighter(): Promise<HighlighterCore> {
-  core ??= Promise.all([import("shiki/core"), import("shiki/engine/javascript")]).then(([shiki, engine]) =>
-    shiki.createHighlighterCore({
-      themes: [shiki.createCssVariablesTheme({ name: THEME, variablePrefix: "--code-", fontStyle: false })],
-      langs: [],
-      engine: engine.createJavaScriptRegexEngine({ forgiving: true }),
-    }),
-  );
-  // A failed load (network) should be retried by the next block.
-  core.catch(() => {
-    core = null;
+function highlighter(): HighlighterCore {
+  core ??= createHighlighterCoreSync({
+    themes: [createCssVariablesTheme({ name: THEME, variablePrefix: "--code-", fontStyle: false })],
+    langs: [],
+    engine: createJavaScriptRegexEngine({ forgiving: true }),
   });
   return core;
 }
 
-// Splits code into lines and colored pieces.
-export async function highlightCode(code: string, language: CodeLanguage): Promise<CodeLine[]> {
-  const shiki = await highlighter();
-  if (!shiki.getLoadedLanguages().includes(language)) {
-    const registration = await LOADERS[language]();
-    await shiki.loadLanguage(registration.default);
+// Adds the rules of a language (loadLanguage in src/lib/highlight-languages.ts).
+export function addLanguage(rules: LanguageRegistration[]): void {
+  highlighter().loadLanguageSync(rules);
+}
+
+// Splits code into lines and colored pieces. A line from HIGHLIGHT_LINE_MAX on is one piece without a color; null: the
+// block is too long and stays plain as a whole.
+export function highlightCode(code: string, language: CodeLanguage): CodeLine[] | null {
+  if (code.length > HIGHLIGHT_LENGTH_MAX) {
+    return null;
   }
-  const { tokens } = shiki.codeToTokens(code, { lang: language, theme: THEME });
+  const { tokens } = highlighter().codeToTokens(code, {
+    lang: language,
+    theme: THEME,
+    tokenizeMaxLineLength: HIGHLIGHT_LINE_MAX,
+  });
   let start = 0;
   return tokens.map((line) => {
     const lineStart = line[0]?.offset ?? start;
@@ -96,7 +64,8 @@ export async function highlightCode(code: string, language: CodeLanguage): Promi
     start = (last === undefined ? lineStart : last.offset + last.content.length) + 1;
     return {
       start: lineStart,
-      tokens: line.map((token) => ({ start: token.offset, text: token.content, color: token.color ?? null })),
+      // A line that was too long has the empty color.
+      tokens: line.map((token) => ({ start: token.offset, text: token.content, color: token.color || null })),
     };
   });
 }
