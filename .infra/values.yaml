@@ -746,7 +746,7 @@ clamav:
 
 # Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
 # files. The write-ahead log goes there continuously, along with a daily full backup of the database
-# (CloudNativePG's Barman Cloud plugin) and a daily sync of the files; the restore is rehearsed weekly.
+# (CloudNativePG's Barman Cloud plugin) and an hourly sync of the files; the restore is rehearsed weekly.
 # The cluster needs cert-manager and the plugin for this (task platform). Off by default: without it, nothing
 # outside the volumes of the database and the files keeps the data (production: on).
 backup:
@@ -761,8 +761,11 @@ backup:
   # chart checks: the alert for it expects one per day. The alerts for the CronJobs (files, offsite copy,
   # restore check) set their deadlines by the schedule these values set.
   databaseSchedule: "0 0 2 * * *"
-  # Sync of the files.
-  filesSchedule: "30 2 * * *"
+  # Sync of the files. The interval is how much of the files can be lost at most (docs/specification.md 4.1). Half an
+  # hour before the copy outside the cluster (offsite.schedule), so that it takes along what the sync has just brought.
+  # A run lists every object twice, also without a change: about two minutes for 150,000 of them, and 1 KB of memory per
+  # object of a Space (docs/operations.md, Sizing).
+  filesSchedule: "45 * * * *"
   # The cluster's folder in the database bucket. Empty: <prefix>-postgres. A rebuilt cluster writes into a new one
   # (postgres.recovery), for example nacho-postgres-2.
   serverName: ""

@@ -864,7 +864,7 @@
       "type": "stat",
       "id": 19,
       "title": "Age of the backups",
-      "description": "Time since the most recent successful backup. The alert follows the schedule (interval between runs plus two hours), for the database 26 hours; red from 26 hours on, as with the default.",
+      "description": "Time since the most recent successful backup. The alert follows the schedule (interval between runs plus two hours), for the database 26 hours; red as with the default schedules: the files and the copy outside the cluster from three hours on, the database from 26.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -890,7 +890,36 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "nacho-backup-(files|offsite)"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 7200
+                    },
+                    {
+                      "color": "red",
+                      "value": 10800
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {

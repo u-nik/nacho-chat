@@ -3,7 +3,7 @@
 Backup and rehearsed restore (docs/specification.md 7.4), each name after the prefix (nacho-… for the release nacho):
   backup-store    object storage of its own, not on the nodes of the database and of the single files pod
   backup          WAL continuously and a full backup of the database daily (Barman Cloud plugin)
-  backup-files    daily sync of the files; what disappears stays for retentionDays days
+  backup-files    hourly sync of the files; what disappears stays for retentionDays days
   backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled); a guard keeps
                   an emptied backup-store from emptying the target
   restore-check   weekly a throwaway copy of the database from the backup (restore-copy), checked and timed
