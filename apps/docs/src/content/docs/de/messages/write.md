@@ -21,7 +21,7 @@ Ohne Verbindung steht an der Nachricht **Nicht gesendet.** Wähle dort **Erneut 
 
 Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von Markdown selbst. Nacho macht daraus beim Tippen die Formatierung.
 
-![Eine Nachricht mit fettem Text, einer Liste, einem Zitat und einem Codeblock im Verlauf](../../../../assets/screenshots/de/messages/formatted.webp)
+![Eine Nachricht mit einem Codeblock, Code in der Zeile und fettem Text im Verlauf](../../../../assets/screenshots/de/messages/formatted.webp)
 
 | Format | Getippt | Kürzel |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefo
 - **Bearbeiten** öffnet deine Nachricht zum Ändern, ohne zeitliche Grenze. Andere sehen daneben **(bearbeitet)**; frühere Fassungen werden nicht aufbewahrt.
 - **Löschen …** entfernt Text und Dateien für alle. An ihrer Stelle bleibt die Zeile **Nachricht gelöscht**, damit Antworten ihren Zusammenhang behalten.
 
-Bearbeiten kannst du nur deine eigenen Nachrichten. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
+Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 
 ## Auf eine Nachricht verweisen
 

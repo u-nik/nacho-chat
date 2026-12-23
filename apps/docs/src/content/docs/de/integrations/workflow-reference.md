@@ -166,7 +166,8 @@ Der Schritt schickt einen signierten `POST` mit JSON an eine Adresse von euch:
 
 - **Daten** nimmt bis zu 20 eigene Felder auf, jedes mit einem Schlüssel und einem Text mit Variablen.
 - **Ausgaben** nennt bis zu 10 Schlüssel, die Nacho aus einer JSON-Antwort liest. Sie werden zu Variablen der Schritte danach.
-- Die Adresse hat 5 Sekunden Zeit, mit einem Status von 200 bis 299 zu antworten. Nach einer Zeitüberschreitung, `429` oder einem Status ab 500 versucht Nacho es innerhalb von etwa einer Minute noch dreimal. Bei jeder anderen Antwort schlägt der Lauf fehl.
+- Die Adresse hat 5 Sekunden Zeit, mit einem Status von 200 bis 299 zu antworten. Nach einer Zeitüberschreitung, einer abgebrochenen Verbindung, `429` oder einem Status ab 500 versucht Nacho es innerhalb von etwa einer Minute noch dreimal. Bei jeder anderen Antwort schlägt der Lauf fehl.
+- Ein Space sendet bis zu 60 Web-Requests pro Minute; weitere warten.
 - Wegen der Wiederholungen kann derselbe Aufruf mehrmals ankommen. Du erkennst ihn an `run.id` und `step.id`.
 
 Jeder Aufruf ist mit dem Secret des Workflows signiert. Es wird angezeigt, wenn du den ersten Web-Request speicherst; **Neues Secret** ersetzt es. Wie du die Signatur prüfst: [Die Signatur prüfen](./custom-commands.md#die-signatur-prüfen).

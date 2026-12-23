@@ -17,7 +17,7 @@ Until then, the old address stays valid.
 
 ## Change your password
 
-Choose **Change password**, enter the current and the new password (at least 10 characters) and choose **Save the password**. Your sessions on other devices end.
+Choose **Change password**, enter the current and the new password (at least 10 characters) and choose **Save the password**. Your sessions on other devices end, and [connected applications](../integrations/ai-assistants.md) lose their access.
 
 If you no longer know the current one: [Forgot your password](../start/account.md#forgot-your-password).
 
@@ -41,11 +41,13 @@ The recovery codes are shown only once. Each works a single time and replaces th
 
 If your installation offers providers such as Google or Microsoft, choose **Link** next to one. After that, you can sign in with it as well. **Unlink** ends that again. One way to sign in always has to remain.
 
+Signing in through a provider does not ask for a one-time code of Nacho; protect the account there as well.
+
 Linking works in the browser, not in the desktop app.
 
 ## If you suspect somebody has access
 
-1. Change your password. That ends all other sessions.
+1. Change your password. That ends all other sessions and the access of connected applications.
 2. Turn on one-time codes.
 3. Check the linked providers and unlink any you do not know.
 4. Tell the owners of your spaces.

@@ -10,7 +10,7 @@ A channel gathers the conversation about one subject: a project, a team, a custo
 | Kind | Who sees it | How to get in |
 | --- | --- | --- |
 | Public | Every member of the space finds it and sees name, topic, description and members. Only those who joined read the messages. | One click on **Join**. |
-| Private (lock) | Only its members. For everybody else, owners included, it does not exist. | Somebody in the channel adds you. |
+| Private (lock) | Only its members. Others neither find it nor read anything in it. Owners can learn that it exists, with its name and the number of its members, but only through the API. | Somebody in the channel adds you. |
 | **Default channel** | A public channel that everybody who joins the space belongs to automatically. | Automatically; you can leave it. |
 | **Main channel** | The one default channel to which all members always belong. | Automatically; nobody can leave it. |
 

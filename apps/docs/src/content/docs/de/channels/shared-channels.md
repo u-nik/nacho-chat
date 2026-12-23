@@ -29,13 +29,16 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 ## So funktioniert es
 
 - Kopiert werden Nachrichten, Antworten, Änderungen, Löschungen, Dateien und Reaktionen, in beide Richtungen.
-- Nicht kopiert werden angeheftete Nachrichten, Vorschauen von Links, wer einem Thread folgt und geplante Nachrichten.
+- Nicht kopiert werden angeheftete Nachrichten, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, Reaktionen mit einem Emoji des Space und die Buttons von Workflows.
+- Löschen Owner oder Admins eine Nachricht des anderen Space, ist sie nur auf ihrer eigenen Seite weg.
 - Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.
 - Ein Emoji eines Space erscheint im anderen als sein Name, etwa `:nacho:`.
 - [Anrufe](../messages/calls.md) sind in geteilten Channels nicht möglich.
 - Im Space, der angenommen hat, fügen nur Owner und Admins weitere Personen hinzu.
+- Solange ein Channel geteilt ist, lässt er sich nicht archivieren und wird weder Standard- noch Haupt-Channel.
+- Was du schreibst, liegt auch im anderen Space. Bots, Exporte und [verbundene Anwendungen](../integrations/ai-assistants.md) seiner Mitglieder können es dort lesen, auch wenn dein eigener Space für Anwendungen geschlossen ist.
 
 ## Alle geteilten Channels sehen
 

@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type BrowserContext, test as base, expect, type Locator, type Page } from "@playwright/test";
+import { CLIENT_NAME } from "./application.ts";
 import { CONTENT, type Content, type Language, type PersonKey } from "./content.ts";
 import { type Demo, readDemo, sessionFile } from "./state.ts";
 
@@ -39,7 +40,7 @@ async function announceEverything(context: BrowserContext): Promise<void> {
           calls: true,
           linkPreviews: true,
           outboundIntegrations: true,
-          connectedApplications: false,
+          connectedApplications: true,
           providers: [
             { id: "google", name: "Google" },
             { id: "microsoft", name: "Microsoft" },
@@ -101,12 +102,20 @@ async function clipOf(page: Page, parts: Locator[], minWidth: number, padding: n
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
-/** Addresses and slugs are unique to every run of the setup; the pictures show them without what makes them so. */
-async function hideRun(page: Page, slug: string): Promise<void> {
-  const [, language = "", run = ""] = /-(en|de)-([^-]+)$/.exec(slug) ?? [];
+/**
+ * Addresses and slugs are unique to every run of the setup; the pictures show them without what makes them so, at the
+ * address the documentation uses, and call the application of the tests by a name that fits the language.
+ */
+async function hideRun(page: Page, slug: string, assistant: string): Promise<void> {
+  const [, language = "", run = ""] = /-([a-z]{2})-([^-]+)$/.exec(slug) ?? [];
   await page.evaluate(
-    ([domain, ending]) => {
-      const clean = (text: string) => text.replaceAll(domain, "aurora.example").replaceAll(ending, "");
+    ([domain, ending, client, name]) => {
+      const clean = (text: string) =>
+        text
+          .replaceAll(domain, "aurora.example")
+          .replaceAll(ending, "")
+          .replaceAll(client, name)
+          .replace(/https:\/\/app\.nacho\.localhost(:\d+)?/g, "https://chat.example.com");
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
         const text = node.nodeValue ?? "";
@@ -120,7 +129,7 @@ async function hideRun(page: Page, slug: string): Promise<void> {
         }
       }
     },
-    [`${language}-${run}.example`, `-${language}-${run}`] as const,
+    [`${language}-${run}.example`, `-${language}-${run}`, CLIENT_NAME, assistant] as const,
   );
 }
 
@@ -186,7 +195,7 @@ export function picture(name: string, prepare: (stage: Stage) => Promise<Target 
       await Promise.all([...document.images].map((image) => image.decode().catch(() => undefined)));
     });
     await shown.waitForTimeout(400);
-    await hideRun(shown, stage.demo.space.slug);
+    await hideRun(shown, stage.demo.space.slug, stage.content.assistant.name);
     if (language === "de") {
       await germanDates(shown);
     }

@@ -5,14 +5,14 @@ description: Wie du in einem Channel oder einer Direktnachricht sprichst, die Ka
 
 In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bildschirm, direkt im Browser. Alle, die zur Unterhaltung gehören, können ihn starten und beitreten, auch Gäste. Aufgezeichnet wird nichts.
 
-![Ein laufender Anruf über dem Verlauf mit zwei Personen und den Knöpfen für Mikrofon, Kamera, Bildschirm und Verlassen](../../../../assets/screenshots/de/messages/call.webp)
+![Ein laufender Anruf über dem Verlauf mit drei Personen und den Knöpfen für Mikrofon, Kamera, Bildschirm und Verlassen](../../../../assets/screenshots/de/messages/call.webp)
 
 ## Einen Anruf starten oder beitreten
 
 1. Öffne die Unterhaltung und klick auf den Hörer in der Kopfzeile (**Anruf starten**). Läuft schon ein Anruf, heißt der Knopf **Dem Anruf beitreten**.
 2. Erlaube dem Browser, dein Mikrofon zu verwenden.
 
-Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht klingelt es bei den anderen; in einem Channel nur bei denen, die dort über jede Nachricht benachrichtigt werden wollen. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
+Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
 
 ## Während des Anrufs
 

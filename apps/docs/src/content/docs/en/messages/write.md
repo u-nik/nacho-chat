@@ -21,7 +21,7 @@ Without a connection the message shows **Not sent.** Choose **Try again** there 
 
 Select text and use the toolbar, a shortcut, or type the characters of Markdown yourself. Nacho turns them into formatting as you type.
 
-![A message with bold text, a list, a quote and a code block in the history](../../../../assets/screenshots/en/messages/formatted.webp)
+![A message with a code block, code in a line and bold text in the history](../../../../assets/screenshots/en/messages/formatted.webp)
 
 | Format | Typed | Shortcut |
 | --- | --- | --- |
@@ -56,7 +56,7 @@ Point at the message and open the menu with the three dots. On a phone, press an
 - **Edit** opens your message for changes. There is no time limit. Others see **(edited)** next to it; earlier versions are not kept.
 - **Delete …** removes the text and the files for everybody. The line **Message deleted** stays in its place, so replies keep their context.
 
-You can edit only your own messages. Owners and admins can delete messages of others; that is recorded in the [audit log](../space/audit-log.md), without the text.
+You can edit only your own messages. In an archived channel, nothing can be changed or deleted. Owners and admins can delete messages of others; that is recorded in the [audit log](../space/audit-log.md), without the text.
 
 ## Refer to a message
 

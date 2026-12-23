@@ -14,6 +14,7 @@ Terms are sorted by the alphabet.
 | Channel | A conversation about one topic, public or private. [Channels](../channels/channels.md) |
 | Command | A shortcut that begins with a slash, such as `/join`. [Slash commands](../messages/slash-commands.md) |
 | Composer | The field in which you write messages. [Write messages](../messages/write.md) |
+| Connected application | An application, such as an AI assistant, that acts in Nacho as the person who connected it. [Connect an AI assistant](../integrations/ai-assistants.md) |
 | Conversation | A channel or a direct message. |
 | Default channel | A channel that everybody who joins the space is added to. [Manage a channel](../channels/manage.md#default-channels-and-the-main-channel) |
 | Direct message | A conversation between you and one to seven others. [Direct messages](../channels/direct-messages.md) |

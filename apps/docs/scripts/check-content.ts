@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { LOCALES, type Locale } from "../src/lib/site.ts";
 import { PAGES } from "../src/structure.ts";
 
-// Checks the pages against what the build does not know: that both languages have the same pages and the same
+// Checks the pages against what the build does not know: that all languages have the same pages and the same
 // pictures, and that every label a page names in bold stands in the interface of that language, word for word. Part of
 // `npm run lint`, so a renamed button fails here and not at the reader.
 const DOCS = fileURLToPath(new URL("../src/content/docs/", import.meta.url));
@@ -12,23 +12,32 @@ const MESSAGES = new URL("../../web/src/messages/", import.meta.url);
 
 type Catalog = { [key: string]: Catalog | string | ((...values: never[]) => string) };
 
-// Every text of the interface. A text with a value in it is a function: its source holds the fixed parts.
-function texts(catalog: Catalog): { fixed: Set<string>; composed: string[] } {
-  const fixed = new Set<string>();
-  const composed: string[] = [];
+// The texts in the source of a function that puts a value into one: what stands in quotation marks as a whole, and of
+// a template the parts around its values, without the punctuation that leads to them.
+function parts(source: string): string[] {
+  const quoted = [...source.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)].map(([, text = ""]) => text);
+  const templates = [...source.matchAll(/`((?:[^`\\]|\\.)*)`/g)].flatMap(([, text = ""]) => text.split(/\$\{[^}]*\}/));
+  return [...quoted, ...templates.map((text) => text.replace(/^[\s:]+|[\s:]+$/g, ""))].filter((text) => text !== "");
+}
+
+// Every label a page may name.
+function texts(catalog: Catalog): Set<string> {
+  const labels = new Set<string>();
   const walk = (part: Catalog) => {
     for (const value of Object.values(part)) {
       if (typeof value === "string") {
-        fixed.add(value);
+        labels.add(value);
       } else if (typeof value === "function") {
-        composed.push(String(value));
+        for (const part of parts(String(value))) {
+          labels.add(part);
+        }
       } else {
         walk(value);
       }
     }
   };
   walk(catalog);
-  return { fixed, composed };
+  return labels;
 }
 
 const problems: string[] = [];
@@ -39,7 +48,7 @@ interface Content {
   headings: string;
 }
 
-function read(locale: Locale, slug: string, labels: ReturnType<typeof texts>): Content | null {
+function read(locale: Locale, slug: string, labels: Set<string>): Content | null {
   const file = resolve(DOCS, locale, `${slug}.md`);
   const name = `${locale}/${slug}.md`;
   if (!existsSync(file)) {
@@ -48,13 +57,18 @@ function read(locale: Locale, slug: string, labels: ReturnType<typeof texts>): C
   }
   const [, front = "", body = ""] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(readFileSync(file, "utf8")) ?? [];
   for (const field of ["title", "description"]) {
-    if (!new RegExp(`^${field}: \\S`, "m").test(front)) {
+    const value = new RegExp(`^${field}: (.+)$`, "m").exec(front)?.[1]?.trim();
+    if (!value) {
       problems.push(`${name} has no ${field}`);
+    } else if (!/^["']/.test(value) && value.includes(" #")) {
+      problems.push(`${name} needs quotation marks around its ${field}: YAML ends it at " #"`);
     }
   }
   const prose = body.replace(/```[\s\S]*?```/g, "").replace(/`[^`\n]*`/g, "");
-  for (const [, label = ""] of prose.matchAll(/\*\*(.+?)\*\*/g)) {
-    if (!labels.fixed.has(label) && !labels.composed.some((text) => text.includes(label))) {
+  // A label may go over the end of a line, not over the end of a paragraph.
+  for (const [, wrapped = ""] of prose.matchAll(/\*\*((?:(?!\n\n)[\s\S])+?)\*\*/g)) {
+    const label = wrapped.replace(/\s+/g, " ");
+    if (!labels.has(label)) {
       problems.push(`${name} names **${label}**, which the interface does not have`);
     }
   }
@@ -74,21 +88,29 @@ function read(locale: Locale, slug: string, labels: ReturnType<typeof texts>): C
   return { body, images, headings };
 }
 
-const catalogs: Record<Locale, ReturnType<typeof texts>> = {
-  en: texts((await import(new URL("en.ts", MESSAGES).href)).en),
-  de: texts((await import(new URL("de.ts", MESSAGES).href)).de),
-};
+const contents = new Map<Locale, Map<string, Content | null>>();
+for (const locale of LOCALES) {
+  const catalog: Record<string, Catalog> = await import(new URL(`${locale}.ts`, MESSAGES).href);
+  const labels = texts(catalog[locale] ?? {});
+  contents.set(locale, new Map(PAGES.map((slug) => [slug, read(locale, slug, labels)])));
+}
 
-for (const slug of PAGES) {
-  const [en, de] = LOCALES.map((locale) => read(locale, slug, catalogs[locale]));
-  if (!en || !de) {
-    continue;
-  }
-  if (en.images.join() !== de.images.join()) {
-    problems.push(`${slug} shows other pictures in German than in English`);
-  }
-  if (en.headings !== de.headings) {
-    problems.push(`${slug} has other sections in German (${de.headings}) than in English (${en.headings})`);
+// Every other language against the first one.
+const [first, ...others] = LOCALES;
+for (const locale of others) {
+  for (const slug of PAGES) {
+    const [original, translated] = [contents.get(first)?.get(slug), contents.get(locale)?.get(slug)];
+    if (!original || !translated) {
+      continue;
+    }
+    if (original.images.join() !== translated.images.join()) {
+      problems.push(`${locale}/${slug} shows other pictures than ${first}/${slug}`);
+    }
+    if (original.headings !== translated.headings) {
+      problems.push(
+        `${locale}/${slug} has other sections (${translated.headings}) than ${first}/${slug} (${original.headings})`,
+      );
+    }
   }
 }
 

@@ -25,7 +25,7 @@ Bist du der einzige Owner eines Space, nennt Nacho ihn vorher. Mach dort jemand 
 
 ## Was bleibt
 
-Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst.
+Deine Nachrichten und Dateien bleiben in den Spaces, damit Unterhaltungen lesbar bleiben. Statt deines Namens steht dort **Gelöschter Nutzer**. Willst du einzelne Nachrichten entfernen, lösche sie, bevor du deinen Account löschst. Ein privater Channel, in dem ohne dich niemand mehr ist, wird mit allem darin gelöscht.
 
 Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account ohne Spaces.
 
@@ -33,4 +33,5 @@ Mit derselben Adresse kannst du dich später neu registrieren, als neuer Account
 
 - Mitglieder eines Space sehen deinen Namen, dein Bild, deine Rolle, deine E-Mail-Adresse und ob du online bist. Gäste sehen deine E-Mail-Adresse nicht.
 - Niemand sieht, welchen anderen Spaces du angehörst, außer in [geteilten Channels](../channels/shared-channels.md).
-- Owner und Admins können keine Direktnachrichten und privaten Channels lesen, denen sie nicht angehören.
+- Owner und Admins können keine Direktnachrichten und privaten Channels lesen, denen sie nicht angehören. Ausnahme ist eine Unterhaltung, zu der ein Bot gehört: Wer [Bots verwaltet](../integrations/overview.md#wer-sie-einrichten-darf), kann lesen, was der Bot liest.
+- Eine [Anwendung, die jemand verbunden hat](../integrations/ai-assistants.md), liest, was diese Person lesen kann, und ihr Anbieter erhält es.

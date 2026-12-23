@@ -1,8 +1,9 @@
 ---
-import { pagePath } from "../lib/site.ts";
+import { LANGUAGES, LOCALES, pagePath } from "../lib/site.ts";
 
-const en = pagePath("en", "index");
-const de = pagePath("de", "index");
+// The first language of the browser that the documentation has, or else the first one here.
+const starts = LOCALES.map((locale) => ({ locale, label: LANGUAGES[locale].label, path: pagePath(locale, "index") }));
+const first = pagePath(LOCALES[0], "index");
 ---
 
 <!doctype html>
@@ -12,12 +13,14 @@ const de = pagePath("de", "index");
     <meta name="viewport" content="width=device-width" />
     <meta name="robots" content="noindex" />
     <title>Nacho Docs</title>
-    <noscript><meta http-equiv="refresh" content={`0;url=${en}`} /></noscript>
-    <script is:inline define:vars={{ en, de }}>
-      location.replace(navigator.language.toLowerCase().startsWith("de") ? de : en);
+    <noscript><meta http-equiv="refresh" content={`0;url=${first}`} /></noscript>
+    <script is:inline define:vars={{ starts }}>
+      const spoken = navigator.languages.map((language) => language.toLowerCase().split("-")[0]);
+      const known = spoken.map((language) => starts.find(({ locale }) => locale === language)).find(Boolean);
+      location.replace((known ?? starts[0]).path);
     </script>
   </head>
   <body>
-    <p><a href={en}>English</a> · <a href={de} lang="de">Deutsch</a></p>
+    <ul>{starts.map(({ locale, label, path }) => <li><a href={path} lang={locale}>{label}</a></li>)}</ul>
   </body>
 </html>

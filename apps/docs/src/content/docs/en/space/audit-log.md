@@ -22,17 +22,19 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 | Subject | Examples |
 | --- | --- |
 | Space | settings changed, exported, deleted, restored |
-| Members | role changed, deactivated, removed, left |
-| Invitations | sent, accepted, revoked |
+| Members | joined, role changed, deactivated, removed, left |
+| Invitations | sent, sent again, revoked |
 | Channels | created, archived, deleted, shared; people added and removed |
 | Messages and files | messages of others deleted, files blocked |
 | Groups and emoji | created, changed, removed |
 | Integrations | bots, tokens, webhooks, commands, subscriptions and workflows created, changed and removed |
+| [Connected applications](../integrations/ai-assistants.md) | connected, with the permission to read or also write; ended, with the reason |
 
 ## What is not recorded
 
 - The text of messages, also of deleted ones.
 - Sign-ins.
+- What a connected application did. Its messages show that themselves, with “via” and its name.
 - Who read what. Reading the log is not recorded either.
 - The names of private channels and direct messages that you do not belong to. They appear only with their ID.
 

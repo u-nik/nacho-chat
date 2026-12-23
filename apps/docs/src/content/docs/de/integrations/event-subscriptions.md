@@ -100,7 +100,7 @@ Kommt ein Aufruf nicht an, versucht Nacho es erneut: nach 15 Sekunden, dann mit 
 | --- | --- |
 | **Aktiv** | Aufrufe gehen raus |
 | **Pausiert** | Mehr als 1.000 Aufrufe haben gewartet. Eine Minute lang kommt nichts Neues dazu, dann folgt ein `resync`. |
-| **Abgeschaltet** | 24 Stunden lang kam kein Aufruf an. Repariere das System und wähle **Wieder einschalten**. |
+| **Abgeschaltet** | 24 Stunden lang kam kein Aufruf an. Der Bot meldet es den Ownern und der Person, die das Abonnement angelegt hat, per Direktnachricht. Repariere das System und wähle **Wieder einschalten**. |
 | **Aus** | Die Betreiber der Installation haben ausgehende Aufrufe ausgeschaltet |
 
 **Letzte Aufrufe** zeigt die letzten 100 Aufrufe aus 7 Tagen mit Status, Dauer und Zahl der Versuche, ohne ihren Inhalt. Sieh dort zuerst nach, wenn etwas nicht ankommt.

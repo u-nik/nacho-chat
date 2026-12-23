@@ -36,6 +36,7 @@ Andere Channels, die Liste der Channels, Gruppen, Einladungen und Einstellungen 
 | Direktnachrichten an Personen schreiben, die er sieht | Commands und Workflows des Space nutzen |
 | die eingebauten Slash-Commands nutzen | Audit-Protokoll oder Einstellungen sehen |
 | einen Channel oder den Space verlassen | dem Haupt-Channel angehören |
+| | eine Anwendung wie einen KI-Assistenten verbinden |
 
 `@channel` und `@here` sind für Gäste ausgeschaltet. In den [Einstellungen](./settings.md) kannst du sie erlauben, zusammen mit dem Schalter für Mitglieder.
 

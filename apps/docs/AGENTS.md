@@ -26,6 +26,7 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
 
 - One page, one subject. It stands on its own: somebody arrives from a search and reads only this page.
 - Order: what it is in one or two sentences, who may use it, numbered steps, limits, related pages.
+- The site describes `main`, which may be ahead of the installation somebody uses.
 - Say what somebody does and sees, not how it is built. No version numbers, no history, nothing that is only planned.
 - Short sentences, active voice, everyday words. German addresses the reader with "du". English writes "space" in lower
   case.
@@ -36,7 +37,9 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
 - Limits come from `x-limits` in `apps/server/openapi/openapi.yaml` and from the specification. A new or changed limit
   also goes into `reference/limits.md`, a changed right into `reference/permissions.md`.
 - Links between pages are relative links to the file (`../messages/threads.md#follow-a-thread`); the build turns them
-  into addresses. A heading that changes breaks the links to it, and the build says so.
+  into addresses. A heading that changes breaks the links to it, and the build says so. Links to other sites, such as
+  those to `docs/operations.md` on GitHub, are not checked.
+- A `title` or `description` with ` #` or `: ` in it stands in quotation marks: YAML would cut it off.
 - Examples use `https://chat.example.com` and other addresses under `example.com`. Never a real address, name or key.
 
 ## Languages
@@ -44,8 +47,14 @@ the people who use Nacho, published at <https://u-nik.github.io/nacho-chat/>. Wh
 English and German always change together: the same pages, the same pictures in the same order, the same levels of
 headings. German is written, not translated word by word.
 
-A further language needs an entry in `src/lib/site.ts`, its labels in `src/structure.ts`, a folder under
-`src/content/docs/` and `src/assets/screenshots/`, and its people and messages in `tests/e2e/docs/content.ts`.
+A further language needs
+
+- the web client in that language: the check looks for the labels in `apps/web/src/messages/<language>.ts`,
+- an entry in `LOCALES` and `LANGUAGES` in `src/lib/site.ts`, which the site, `llms.txt` and the checks read, and the
+  labels of the sections in `src/structure.ts`,
+- a folder with every page under `src/content/docs/`, and
+- for the pictures, what people write in `tests/e2e/docs/content.ts` and its locale in
+  `tests/e2e/playwright.docs.config.ts`.
 
 ## Screenshots
 

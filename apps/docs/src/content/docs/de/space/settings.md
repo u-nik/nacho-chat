@@ -1,6 +1,6 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen, die Owner und Admins ändern können, von Name und Icon über die Rechte der Mitglieder und Gäste bis zu Vorschauen für Links und der Sprache der Suche.
+description: Alle Einstellungen, die Owner und Admins ändern können, von Name und Icon über die Rechte der Mitglieder und Gäste und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
 ---
 
 Owner und Admins öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
@@ -36,6 +36,12 @@ Owner und Admins dürfen das alles ohnehin. Die Schalter entscheiden, ob auch Mi
 :::note
 **Mitglieder dürfen Bots verwalten** ist ein weitreichendes Recht: Ein Bot kann jeden Channel lesen, zu dem er hinzugefügt wird, und weitergeben, was dort steht. Lass es aus, solange Mitglieder es nicht wirklich brauchen.
 :::
+
+## Verbundene Anwendungen
+
+**Diesen Space für Anwendungen öffnen** ist anfangs aus, und nur Owner ändern es. Ist es an, kann jedes Mitglied eine Anwendung seiner Wahl, etwa einen KI-Assistenten, hier als sich selbst handeln lassen. Wer diese Anwendung anbietet, erhält, was sie liest: alles, was die Person hier sieht, auch private Channels und Direktnachrichten. Solange es aus ist, erreicht keine Anwendung den Space. Mehr dazu unter [Einen KI-Assistenten verbinden](../integrations/ai-assistants.md#einen-space-für-anwendungen-öffnen).
+
+Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet hat.
 
 ## Nachrichten
 

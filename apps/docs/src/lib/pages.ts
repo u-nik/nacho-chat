@@ -65,7 +65,6 @@ export async function pageIndex(locale: Locale): Promise<string> {
     const page = pages.find((candidate) => candidate.slug === slug);
     return `- [${page?.entry.data.title}](${SITE}${markdownPath(locale, slug)}): ${page?.entry.data.description}`;
   };
-  return SECTIONS.map(({ label, pages: slugs }) => `### ${label[locale]}\n\n${slugs.map(line).join("\n")}`).join(
-    "\n\n",
-  );
+  const sections = SECTIONS.map(({ label, pages: slugs }) => `### ${label[locale]}\n\n${slugs.map(line).join("\n")}`);
+  return [line("index"), ...sections].join("\n\n");
 }

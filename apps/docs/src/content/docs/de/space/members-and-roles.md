@@ -25,9 +25,9 @@ Die vollständige Tabelle steht unter [Rechte](../reference/permissions.md).
 1. Öffne das Menü mit den drei Punkten in der Zeile der Person.
 2. Wähle unter **Rolle** die neue Rolle.
 
-Owner können jede Rolle vergeben. Admins können zwischen Admin, Mitglied und Gast wechseln, aber keine Owner ändern.
+Owner können jede Rolle vergeben. Admins können alle Rollen außer Owner vergeben und keine Owner ändern. Nur ein Mitglied kann Gast werden: Mach einen Owner oder Admin zuerst zum Mitglied.
 
-- Wird ein Mitglied zum Gast, verlässt es den Haupt-Channel und behält seine anderen Channels.
+- Wird ein Mitglied zum Gast, verlässt es den Haupt-Channel und alle Gruppen und behält seine anderen Channels.
 - Wird ein Gast zum Mitglied, tritt er den Standard-Channels bei.
 
 ## Mehrere Owner
@@ -43,7 +43,7 @@ Der letzte Owner kann die Rolle weder abgeben noch gehen.
 | Zugang | endet sofort | endet sofort |
 | Nachrichten und Dateien | bleiben | bleiben |
 | Channels und Gruppen | bleiben für später erhalten | gehen verloren |
-| Zurückkommen | **Wieder aktivieren** im Menü der Person | eine neue Einladung, dann als Mitglied |
+| Zurückkommen | **Wieder aktivieren** im Menü der Person | eine neue Einladung, mit der Rolle, die sie nennt |
 | Passt für | eine lange Abwesenheit, einen Gast, der wiederkommen kann | jemanden, der das Team verlassen hat |
 
 Beides steht im Menü der Person: **Deaktivieren** und **Aus dem Space entfernen**. Vor dem Bestätigen sagt Nacho, wie viele private Channels damit ihr letztes Mitglied verlieren. Wird eine Person entfernt, werden solche Channels gelöscht.

@@ -36,6 +36,7 @@ They do not see other channels, the list of channels, groups, invitations or set
 | write direct messages to people they see | use commands and workflows of the space |
 | use the built-in slash commands | see the audit log or settings |
 | leave a channel or the space | belong to the main channel |
+| | connect an application such as an AI assistant |
 
 `@channel` and `@here` are off for guests. In the [settings](./settings.md) you can allow them, together with the switch for members.
 

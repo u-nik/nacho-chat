@@ -14,7 +14,7 @@ You need the permission to [manage bots](./overview.md#who-may-set-them-up) and 
 1. Open the menu of the channel and choose **Webhooks**.
 2. Choose **Create webhook**.
 3. Under **Posts as**, choose **New bot** and give it a name, or choose an existing bot.
-4. Switch on **May use @channel and @here** only if its messages have to address everybody.
+4. Switch on **May use @channel and @here** only if its messages have to address everybody. You need the right to use both yourself.
 5. Choose **Create webhook** and copy the address right away. It is not shown again.
 
 ![The dialog for a new webhook with the choice of the bot and its name](../../../../assets/screenshots/en/integrations/webhook-create.webp)
@@ -86,7 +86,7 @@ In the list of webhooks of the channel:
 - **New address** replaces the address. The old one stops working at once; bot and settings stay.
 - **Revoke** ends the webhook for good. The bot and its messages stay.
 
-A webhook marked **Inactive** posts nothing: its bot was taken out of the channel or removed from the space. Add the bot to the channel again, and it works again.
+A webhook marked **Inactive** posts nothing: its bot was taken out of the channel or removed from the space, or the channel is archived. Add the bot again or reopen the channel, and it works again. If the bot was removed from the space, create a new webhook.
 
 ## Limits
 

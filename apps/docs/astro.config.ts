@@ -2,7 +2,7 @@ import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import { defineConfig, passthroughImageService } from "astro/config";
 import { pageLinks } from "./src/lib/page-links.ts";
-import { BASE, REPOSITORY, SITE } from "./src/lib/site.ts";
+import { BASE, LANGUAGES, LOCALES, REPOSITORY, SITE } from "./src/lib/site.ts";
 import { sidebar } from "./src/structure.ts";
 
 export default defineConfig({
@@ -14,14 +14,11 @@ export default defineConfig({
   markdown: { processor: satteri({ mdastPlugins: [pageLinks({ base: BASE })] }) },
   integrations: [
     starlight({
-      title: { en: "Nacho Docs", de: "Nacho-Doku" },
+      title: Object.fromEntries(LOCALES.map((locale) => [locale, LANGUAGES[locale].title])),
       logo: { src: "./src/assets/logo.svg", alt: "" },
       favicon: "/favicon.svg",
       defaultLocale: "en",
-      locales: {
-        en: { label: "English", lang: "en" },
-        de: { label: "Deutsch", lang: "de" },
-      },
+      locales: Object.fromEntries(LOCALES.map((locale) => [locale, { label: LANGUAGES[locale].label, lang: locale }])),
       social: [{ icon: "github", label: "GitHub", href: REPOSITORY }],
       editLink: { baseUrl: `${REPOSITORY}/edit/main/apps/docs/` },
       sidebar: sidebar(),

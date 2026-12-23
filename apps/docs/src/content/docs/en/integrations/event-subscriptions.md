@@ -100,7 +100,7 @@ If a call does not arrive, Nacho tries again: after 15 seconds, then with growin
 | --- | --- |
 | **Active** | Calls go out |
 | **Paused** | More than 1,000 calls were waiting. Nothing new is added for a minute, then a `resync` follows. |
-| **Switched off** | No call arrived for 24 hours. Repair the system and choose **Switch on again**. |
+| **Switched off** | No call arrived for 24 hours. The bot tells the owners and whoever created the subscription in a direct message. Repair the system and choose **Switch on again**. |
 | **Off** | The operators of the installation have switched outgoing calls off |
 
 **Last calls** shows the last 100 calls of 7 days with status, duration and number of attempts, without their content. Look there first if something does not arrive.

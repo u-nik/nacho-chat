@@ -5,14 +5,14 @@ description: How to talk, use the camera and share the screen in a channel or a 
 
 Every conversation can hold a call: with sound, camera and shared screen, directly in the browser. Everybody who belongs to the conversation can start and join it, guests included. Nothing is recorded.
 
-![A running call above the history with two people and the buttons for microphone, camera, screen and leaving](../../../../assets/screenshots/en/messages/call.webp)
+![A running call above the history with three people and the buttons for microphone, camera, screen and leaving](../../../../assets/screenshots/en/messages/call.webp)
 
 ## Start or join a call
 
 1. Open the conversation and click the phone in its header (**Start a call**). While a call is running, the button says **Join the call**.
 2. Allow the browser to use your microphone.
 
-You join with the microphone on and the camera off. In a direct message, the others hear the call ring; in a channel, only those who want to be notified about every message there. The history shows an entry with the people in the call, from which everybody can join.
+You join with the microphone on and the camera off. In a direct message, the others see that you are calling, with a button to join, or get a notification; in a channel, only those who want to be notified about every message there. The history shows an entry with the people in the call, from which everybody can join.
 
 ## During the call
 

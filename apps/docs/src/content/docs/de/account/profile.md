@@ -36,7 +36,7 @@ Name und Sprache gelten nach **Speichern**. Bilder und die Darstellung gelten so
 2. Öffne das Menü in deiner eigenen Zeile und wähle **Dein Profil in diesem Space**.
 3. Fülle **Anzeigename** aus oder wähle ein **Bild** und speichere.
 
-Bleibt ein Feld leer, gilt die Angabe aus deinem Profil. Verlässt du den Space, ist beides weg.
+Bleibt ein Feld leer, gilt die Angabe aus deinem Profil. Verlässt du den Space, wird das Bild entfernt; der Name bleibt an dem stehen, was du geschrieben hast.
 
 ## Farben für einen Space
 

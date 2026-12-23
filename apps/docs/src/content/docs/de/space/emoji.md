@@ -3,7 +3,7 @@ title: Emoji eines Space
 description: Wie du eigene Bilder als Emoji hinzufügst, sie in Nachrichten und Reaktionen verwendest und wieder entfernst.
 ---
 
-Ein Space kann eigene Emoji haben: das Logo, ein Maskottchen, den laufenden Witz. Alle im Space verwenden sie in Nachrichten und als Reaktion.
+Ein Space kann eigene Emoji haben: das Logo, ein Maskottchen, den Running Gag. Alle im Space verwenden sie in Nachrichten und als Reaktion.
 
 ![Die Seite mit den Emoji des Space und dem Knopf zum Hinzufügen](../../../../assets/screenshots/de/space/emoji.webp)
 

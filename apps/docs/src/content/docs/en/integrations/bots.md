@@ -15,7 +15,7 @@ You need the permission to [manage bots](./overview.md#who-may-set-them-up).
 2. Choose **Create bot**, enter a name and a description and choose **Create**.
 3. Add the bot to the channels it is to work in: menu of the channel → **Members** → **Add**.
 
-A bot has the role Member and sees only the conversations it belongs to. For channels it does not belong to, the API answers `404`, even for public ones.
+A bot has the role Member and sees only the conversations it belongs to, its direct messages included. Whoever manages bots can create a token for each of them and so read what it reads. For channels it does not belong to, the API answers `404`, even for public ones.
 
 ## Create a token
 

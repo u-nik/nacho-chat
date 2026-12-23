@@ -41,7 +41,7 @@ Du bleibst in diesem Browser angemeldet. Beim Abmelden endet die Sitzung in alle
 2. Gib deine E-Mail-Adresse ein und wähle **Link schicken**.
 3. Folge dem Link in der E-Mail und lege ein neues Passwort fest.
 
-Ein neues Passwort beendet deine Sitzungen auf allen anderen Geräten.
+Das neue Passwort beendet alle Sitzungen, auch auf diesem Gerät, und den Zugriff [verbundener Anwendungen](../integrations/ai-assistants.md). Melde dich danach damit an.
 
 ## Weiter geht es mit
 

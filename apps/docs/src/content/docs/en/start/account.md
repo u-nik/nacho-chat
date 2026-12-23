@@ -41,7 +41,7 @@ You stay signed in on this browser. Signing out ends the session in all spaces a
 2. Enter your email address and choose **Send the link**.
 3. Follow the link in the email and set a new password.
 
-A new password ends your sessions on all other devices.
+The new password ends every session, on this device too, and the access of [connected applications](../integrations/ai-assistants.md). Then sign in with it.
 
 ## Next
 

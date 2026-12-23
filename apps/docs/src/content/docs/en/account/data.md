@@ -25,7 +25,7 @@ If you are the only owner of a space, Nacho names it first. Make somebody else a
 
 ## What stays
 
-Your messages and files stay in the spaces, so that conversations remain readable. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account.
+Your messages and files stay in the spaces, so that conversations remain readable. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it.
 
 You can register again with the same address later, as a new account without spaces.
 
@@ -33,4 +33,5 @@ You can register again with the same address later, as a new account without spa
 
 - Members of a space see your name, your picture, your role, your email address and whether you are online. Guests do not see your email address.
 - Nobody sees which other spaces you belong to, except in [shared channels](../channels/shared-channels.md).
-- Owners and admins cannot read direct messages or private channels they do not belong to.
+- Owners and admins cannot read direct messages or private channels they do not belong to. The exception is a conversation with a bot in it: whoever [manages bots](../integrations/overview.md#who-may-set-them-up) can read what the bot reads.
+- An [application somebody connected](../integrations/ai-assistants.md) reads what that person can read, and its provider receives it.

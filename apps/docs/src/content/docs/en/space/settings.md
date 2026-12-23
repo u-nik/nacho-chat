@@ -1,6 +1,6 @@
 ---
 title: Settings of a space
-description: All settings owners and admins can change, from name and icon to what members and guests may do, link previews and the language of the search.
+description: All settings owners and admins can change, from name and icon to what members and guests may do, connected applications, link previews and the language of the search.
 ---
 
 Owners and admins open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.
@@ -36,6 +36,12 @@ Owners and admins may do all of this anyway. The switches decide whether members
 :::note
 **Members may manage bots** is a far-reaching right: a bot can read every channel it is added to and pass on what is written there. Leave it off unless members really need it.
 :::
+
+## Connected applications
+
+**Open this space to applications** is off at first, and only owners change it. When it is on, every member can let an application of their choice, such as an AI assistant, act here as them. Whoever provides that application receives what it reads: everything that person can see here, private channels and direct messages included. As long as it is off, no application reaches the space. More in [Connect an AI assistant](../integrations/ai-assistants.md#open-a-space-to-applications).
+
+The section is missing if the installation has switched off connected applications.
 
 ## Messages
 

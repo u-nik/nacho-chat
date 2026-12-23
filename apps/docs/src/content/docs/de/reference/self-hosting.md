@@ -23,9 +23,11 @@ Manches, was diese Seiten beschreiben, hängt davon ab, wie deine Installation e
 | Thema | Mögliche Unterschiede |
 | --- | --- |
 | Registrierung | Für alle offen, nur für bestimmte Adressen oder nur über den Administrator |
+| Spaces anlegen | Alle oder nur die Administratoren |
 | Anmeldung | Mit Passwort, über Anbieter wie Google oder Microsoft oder beides |
 | [Anrufe](../messages/calls.md) | An oder aus, und wie viele Personen teilnehmen |
 | [Vorschauen für Links](../messages/write.md#vorschauen-für-links) | An oder aus |
 | Ausgehende Aufrufe von [Integrationen](../integrations/overview.md) | An oder aus, und welche Systeme im internen Netz erreichbar sind |
-| Prüfung auf Viren | An oder aus |
+| [Verbundene Anwendungen](../integrations/ai-assistants.md) | An oder aus, und welche Anwendungen die Installation selbst nennt |
+| [Prüfung auf Viren](../messages/files.md#die-prüfung-auf-viren) | An oder aus |
 | Benachrichtigungen | Ob Web-Push und E-Mail eingerichtet sind |

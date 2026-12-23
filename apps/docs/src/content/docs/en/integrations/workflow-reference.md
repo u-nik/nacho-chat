@@ -166,7 +166,8 @@ The step sends a signed `POST` with JSON to an address of yours:
 
 - **Data** holds up to 20 fields of your own, each with a key and a text with variables.
 - **Outputs** names up to 10 keys that Nacho reads from a JSON answer. They become variables of the steps after it.
-- The address has 5 seconds to answer with a status from 200 to 299. After a timeout, `429` or a status from 500 on, Nacho tries again three times within about a minute. Any other answer fails the run.
+- The address has 5 seconds to answer with a status from 200 to 299. After a timeout, a broken connection, `429` or a status from 500 on, Nacho tries again three times within about a minute. Any other answer fails the run.
+- A space sends up to 60 web requests per minute; more have to wait.
 - Because of the retries, the same call can arrive more than once. Recognize it by `run.id` and `step.id`.
 
 Every call is signed with the secret of the workflow. It is shown when you save the first web request; **New secret** replaces it. How to check the signature: [Check the signature](./custom-commands.md#check-the-signature).

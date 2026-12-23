@@ -12,9 +12,10 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Aktion | Owner | Admin | Mitglied | Gast |
 | --- | --- | --- | --- | --- |
 | Die Einstellungen des Space ändern | ja | ja | nein | nein |
+| Den Space für [verbundene Anwendungen](../integrations/ai-assistants.md) öffnen | ja | nein | nein | nein |
 | Mitglieder einladen | ja | ja | Einstellung | nein |
 | Gäste einladen | ja | ja | nein | nein |
-| Ein Mitglied zum Gast machen und zurück | ja | ja | nein | nein |
+| Ein Mitglied zum Gast machen und einen Gast zum Mitglied | ja | ja | nein | nein |
 | Die Rollen Admin und Mitglied vergeben | ja | ja, außer an Owner | nein | nein |
 | Personen deaktivieren oder entfernen | ja | ja, außer Owner | nein | nein |
 | Owner ernennen und zurückstufen | ja | nein | nein | nein |
@@ -38,9 +39,9 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Standard-Channels und Haupt-Channel festlegen | ja | ja | nein | nein |
 | Archivieren und löschen | ja | ja | nein | nein |
 | Mit einem anderen Space teilen | ja | ja | nein | nein |
-| Private Channels ohne aktives Mitglied sehen und löschen | ja | nein | nein | nein |
+| Die Namen aller privaten Channels sehen und die ohne aktives Mitglied löschen | ja, nur über die API | nein | nein | nein |
 
-Owner und Admins haben diese Rechte in öffentlichen Channels und in den privaten, denen sie angehören. In einen privaten Channel kann niemand von außen hineinsehen, egal mit welcher Rolle.
+Owner und Admins haben diese Rechte in öffentlichen Channels und in den privaten, denen sie angehören. Lesen kann einen privaten Channel niemand von außen, egal mit welcher Rolle.
 
 ## Nachrichten
 

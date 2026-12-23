@@ -29,6 +29,7 @@ import {
 import { attach } from "../support/files.ts";
 import { addToGroup, createGroup } from "../support/groups.ts";
 import type { Person } from "../support/person.ts";
+import { connect, sendThrough } from "./application.ts";
 import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
 import { sessionFile, writeDemo } from "./state.ts";
 
@@ -179,6 +180,12 @@ async function reportBuild(page: Page, channel: Conversation, content: Content):
     data: { text: content.buildMessage, iconEmoji: "🚀" },
   });
   expect(response.ok(), `the webhook responds with ${response.status()}`).toBe(true);
+}
+
+/** The version a change of the settings names. */
+async function spaceVersion(page: Page, spaceId: string): Promise<string> {
+  const response = await page.request.get(`/api/v1/spaces/${spaceId}`);
+  return response.headers().etag ?? "";
 }
 
 setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, viewport, colorScheme }, testInfo) => {
@@ -334,6 +341,16 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     clientId: randomUUID(),
     answers: { from: "2027-04-12", to: "2027-04-16", deputy: members.clara, note: content.leave.fill.note },
   });
+
+  // Anna opens the Space to applications, lets one act as her, and it writes for her.
+  await call(
+    anna,
+    "PATCH",
+    `/api/v1/spaces/${spaceId}`,
+    { settings: { membersMayConnectApps: true } },
+    await spaceVersion(anna, spaceId),
+  );
+  await sendThrough(await connect(anna), social, content.assistant.text);
 
   // An emoji of the Space, drawn from Nacho's own picture.
   await openView(anna, "emoji");

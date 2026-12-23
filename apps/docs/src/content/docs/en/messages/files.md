@@ -3,7 +3,7 @@ title: Files
 description: How to send files and pictures, what the check for viruses means, who can open a file and how to remove one.
 ---
 
-![A message with a picture, shown inline, and a document as a card with its name and size](../../../../assets/screenshots/en/messages/files.webp)
+![The composer with two attached files, each with its name and size](../../../../assets/screenshots/en/messages/files.webp)
 
 ## Send files
 
@@ -15,13 +15,13 @@ A message can consist of files alone. PNG, JPEG, GIF and WebP pictures are shown
 
 ## The check for viruses
 
-Every file is checked before anybody can open it.
+If your installation has a virus scanner, every file is checked before anybody can open it. Without one, every file shows **Not checked**.
 
 | Shown on the file | Meaning |
 | --- | --- |
 | **Being checked …** | The check is running, usually for a few seconds. The file cannot be opened yet. |
 | **Blocked** | The check found something. Nobody can open the file, and the sender is told the reason. |
-| **Not checked** | The scanner cannot look inside, for example because an archive is encrypted. The file can be opened; do that only if you trust the sender. |
+| **Not checked** | There is no scanner, or it cannot look inside, for example because an archive is encrypted. The file can be opened; do that only if you trust the sender. |
 
 ## Who can open a file
 

@@ -49,7 +49,7 @@ These limits are the same for every space. Only the number of people in a call c
 | New spaces per account and day | 5 |
 | Address of a space | 2 to 63 characters |
 | Restore a deleted space | within 30 days |
-| Invitations by email per space and day | 200 |
+| Invitations per space and day, by email and link, sent again included | 200 |
 | Invitation by email valid for | 7 days |
 | Invitation link valid for | 1 to 30 days, 1 to 1,000 people |
 | Channels per invitation of a guest | 1 to 20 |
@@ -67,6 +67,8 @@ These limits are the same for every space. Only the number of people in a call c
 | Webhooks per channel | 10 |
 | Workflows per space | 50 |
 | Workflows per channel | 20 |
+| [Connected applications](../integrations/ai-assistants.md) per account | 50 |
+| Access of a connected application | ends after 30 days without use, after 90 days at the latest |
 
 More about workflows is in the [Workflow reference](../integrations/workflow-reference.md#limits).
 

@@ -19,7 +19,7 @@ If a channel has workflows to start by hand, its composer shows a lightning butt
 
 ![The form of a leave request with first day, last day, deputy and note](../../../../assets/screenshots/en/integrations/workflow-form.webp)
 
-Guests cannot start workflows, but they can answer buttons and forms in their channels.
+Guests cannot start workflows by hand; a keyword, a reaction or joining counts for them as well. They can also answer buttons and forms in their channels.
 
 ## Create a workflow
 

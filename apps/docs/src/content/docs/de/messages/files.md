@@ -3,7 +3,7 @@ title: Dateien
 description: Wie du Dateien und Bilder sendest, was die Prüfung auf Viren bedeutet, wer eine Datei öffnen kann und wie du eine entfernst.
 ---
 
-![Eine Nachricht mit einem Bild im Verlauf und einem Dokument als Karte mit Name und Größe](../../../../assets/screenshots/de/messages/files.webp)
+![Das Eingabefeld mit zwei angehängten Dateien, jede mit Name und Größe](../../../../assets/screenshots/de/messages/files.webp)
 
 ## Dateien senden
 
@@ -15,13 +15,13 @@ Eine Nachricht kann auch nur aus Dateien bestehen. Bilder in PNG, JPEG, GIF und 
 
 ## Die Prüfung auf Viren
 
-Jede Datei wird geprüft, bevor sie jemand öffnen kann.
+Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie jemand öffnen kann. Ohne ihn steht an jeder Datei **Nicht geprüft**.
 
 | An der Datei steht | Bedeutung |
 | --- | --- |
 | **Wird geprüft …** | Die Prüfung läuft, meist nur Sekunden. Öffnen lässt sich die Datei noch nicht. |
 | **Blockiert** | Die Prüfung hat etwas gefunden. Niemand kann die Datei öffnen, und wer sie gesendet hat, erfährt den Grund. |
-| **Nicht geprüft** | Der Scanner kann nicht hineinsehen, zum Beispiel weil ein Archiv verschlüsselt ist. Die Datei lässt sich öffnen; tu das nur, wenn du dem Absender vertraust. |
+| **Nicht geprüft** | Es gibt keinen Scanner, oder er kann nicht hineinsehen, zum Beispiel weil ein Archiv verschlüsselt ist. Die Datei lässt sich öffnen; tu das nur, wenn du dem Absender vertraust. |
 
 ## Wer eine Datei öffnen kann
 

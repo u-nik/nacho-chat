@@ -69,6 +69,8 @@ export interface Content {
     fill: { note: string };
   };
   standup: { name: string; text: string };
+  /** The application Anna has connected, and what it writes for her. */
+  assistant: { name: string; text: string };
 }
 
 const en: Content = {
@@ -159,6 +161,10 @@ const en: Content = {
     fill: { note: "I can be reached for the launch." },
   },
   standup: { name: "Standup", text: "Good morning! What are you working on today, and what is in your way?" },
+  assistant: {
+    name: "Assistant",
+    text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
+  },
 };
 
 const de: Content = {
@@ -250,6 +256,10 @@ const de: Content = {
     fill: { note: "Für den Start bin ich erreichbar." },
   },
   standup: { name: "Standup", text: "Guten Morgen! Woran arbeitet ihr heute, und was steht euch im Weg?" },
+  assistant: {
+    name: "Assistent",
+    text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",
+  },
 };
 
 export const CONTENT: Record<Language, Content> = { en, de };

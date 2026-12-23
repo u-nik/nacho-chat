@@ -16,6 +16,7 @@ description: Nacho is a team chat with channels, threads, direct messages, files
 | get fewer or more notifications | [Notifications](./account/notifications.md) |
 | set up a space for your team | [Spaces](./start/spaces.md), then [Members and roles](./space/members-and-roles.md) |
 | automate something without code | [Workflows](./integrations/workflows.md) |
+| use Nacho through your AI assistant | [Connect an AI assistant](./integrations/ai-assistants.md) |
 | connect another system | [Integrations: which one fits](./integrations/overview.md) |
 | know who may do what | [Permissions](./reference/permissions.md) |
 | solve a problem | [Troubleshooting](./reference/troubleshooting.md) |
@@ -31,7 +32,7 @@ Every page covers one subject and stands on its own. It says first what a featur
 
 ## For AI assistants and scripts
 
-Every page is also available as plain Markdown: replace the slash at the end of its address with `.md`, or follow “View as Markdown” below the title. Two indexes help to find the right page:
+Every page is also available as plain Markdown: follow “View as Markdown” below the title, or replace the slash at the end of the address with `.md`. Only this start page is called `index.md`. Two indexes help to find the right page:
 
 - [llms.txt](https://u-nik.github.io/nacho-chat/llms.txt) lists all pages with their descriptions.
 - [en/llms-full.txt](https://u-nik.github.io/nacho-chat/en/llms-full.txt) contains the full text of all English pages in one file.

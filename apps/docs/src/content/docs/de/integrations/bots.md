@@ -15,7 +15,7 @@ Du brauchst das Recht, [Bots zu verwalten](./overview.md#wer-sie-einrichten-darf
 2. Wähle **Bot anlegen**, gib Name und Beschreibung ein und wähle **Anlegen**.
 3. Füge den Bot den Channels hinzu, in denen er arbeiten soll: Menü des Channels → **Mitglieder** → **Hinzufügen**.
 
-Ein Bot hat die Rolle Mitglied und sieht nur die Unterhaltungen, denen er angehört. Für Channels, denen er nicht angehört, antwortet die API mit `404`, auch wenn sie öffentlich sind.
+Ein Bot hat die Rolle Mitglied und sieht nur die Unterhaltungen, denen er angehört, auch seine Direktnachrichten. Wer Bots verwaltet, kann für jeden ein Token erzeugen und so lesen, was er liest. Für Channels, denen er nicht angehört, antwortet die API mit `404`, auch wenn sie öffentlich sind.
 
 ## Ein Token erzeugen
 

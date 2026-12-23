@@ -1,6 +1,6 @@
 ---
 title: Mentions
-description: How to address a person, a group or everybody in a conversation with @, how to refer to a channel with # and who may use @channel and @here.
+description: "How to address a person, a group or everybody in a conversation with @, how to refer to a channel with # and who may use @channel and @here."
 ---
 
 A mention makes sure that a message reaches somebody: they get a notification, and the conversation shows a number with an @.

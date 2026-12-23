@@ -53,7 +53,7 @@ Ein Standard-Channel lässt sich weder archivieren noch löschen noch privat mac
 
 ## Einen Channel archivieren
 
-Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Schalte es wieder aus, um weiterzumachen.
+Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Auch bearbeiten, löschen und anheften lässt sich darin nichts. Schalte es wieder aus, um weiterzumachen.
 
 Archiviere einen Channel, wenn ein Projekt vorbei ist: Nichts geht verloren, und in der Seitenleiste steht er in blasser Schrift.
 

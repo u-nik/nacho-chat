@@ -36,7 +36,7 @@ Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuest
 
 ## Gut zu wissen
 
-- `@channel` und `@here` erreichen in einer Antwort nur, wer dem Thread folgt.
+- `@channel` und `@here` erreichen in einer Antwort nur diejenigen, die dem Thread folgen.
 - Ein stummer Channel macht auch seine Threads stumm.
 - Wird die erste Nachricht gelöscht, bleiben der Thread und seine Antworten.
 - Verlässt du einen Channel, folgst du seinen Threads nicht mehr.

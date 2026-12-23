@@ -23,9 +23,11 @@ Some things these pages describe depend on how your installation is set up. If s
 | Subject | Possible differences |
 | --- | --- |
 | Registration | Open to everybody, only for certain addresses, or only through the administrator |
+| Creating spaces | Everybody, or only the administrators |
 | Sign-in | With a password, through providers such as Google or Microsoft, or both |
 | [Calls](../messages/calls.md) | On or off, and how many people take part |
 | [Link previews](../messages/write.md#link-previews) | On or off |
 | Outgoing calls of [integrations](../integrations/overview.md) | On or off, and which systems of the internal network can be reached |
-| Check for viruses | On or off |
+| [Connected applications](../integrations/ai-assistants.md) | On or off, and which applications the installation names itself |
+| [Check for viruses](../messages/files.md#the-check-for-viruses) | On or off |
 | Notifications | Whether web push and email are set up |

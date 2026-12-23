@@ -25,9 +25,9 @@ The complete table is under [Permissions](../reference/permissions.md).
 1. Open the menu with the three dots in the row of the person.
 2. Choose the new role under **Role**.
 
-Owners can give every role. Admins can switch between admin, member and guest, but not change owners.
+Owners can give every role. Admins can give all roles except owner, and not change owners. Only a member can become a guest: make an owner or admin a member first.
 
-- If a member becomes a guest, they leave the main channel and keep their other channels.
+- If a member becomes a guest, they leave the main channel and all groups, and keep their other channels.
 - If a guest becomes a member, they join the default channels.
 
 ## Several owners
@@ -43,7 +43,7 @@ The last owner can neither give up the role nor leave.
 | Access | ends at once | ends at once |
 | Messages and files | stay | stay |
 | Channels and groups | are kept for later | are lost |
-| Coming back | **Reactivate** in the menu of the person | a new invitation, then as a member |
+| Coming back | **Reactivate** in the menu of the person | a new invitation, with the role it names |
 | Suited for | a long absence, a guest who may return | somebody who has left the team |
 
 You find both in the menu of the person: **Deactivate** and **Remove from space**. Before you confirm, Nacho says how many private channels would lose their last member. When a person is removed, such channels are deleted.

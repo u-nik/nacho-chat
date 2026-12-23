@@ -1,6 +1,6 @@
 ---
 title: Erwähnungen
-description: Wie du mit @ eine Person, eine Gruppe oder alle in einer Unterhaltung ansprichst, mit # auf einen Channel verweist und wer @channel und @here verwenden darf.
+description: "Wie du mit @ eine Person, eine Gruppe oder alle in einer Unterhaltung ansprichst, mit # auf einen Channel verweist und wer @channel und @here verwenden darf."
 ---
 
 Eine Erwähnung sorgt dafür, dass eine Nachricht jemanden erreicht: Die Person wird benachrichtigt, und an der Unterhaltung steht eine Zahl mit einem @.
@@ -26,7 +26,7 @@ Eine Erwähnung hängt an der Person, nicht an der Schreibweise: Ändert jemand 
 
 - Nur wer zur Unterhaltung gehört. Erwähnst du jemand anderen, erfährt die Person nichts davon.
 - Wer die Unterhaltung stummgeschaltet hat, wird nicht benachrichtigt, sieht aber die Zahl mit dem @.
-- In einem Thread erreichen `@channel` und `@here` nur, wer ihm folgt.
+- In einem Thread erreichen `@channel` und `@here` nur diejenigen, die ihm folgen.
 
 ## Wer @channel und @here verwenden darf
 

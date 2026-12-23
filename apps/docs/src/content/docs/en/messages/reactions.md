@@ -5,7 +5,7 @@ description: How to answer a message with an emoji, see who reacted, and why a r
 
 A reaction says “seen”, “agreed” or “thank you” without another message. It notifies nobody.
 
-![A message with several reactions and their numbers](../../../../assets/screenshots/en/messages/reactions.webp)
+![The emoji picker, open next to a message with a reaction](../../../../assets/screenshots/en/messages/reactions.webp)
 
 ## React to a message
 

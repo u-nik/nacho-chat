@@ -5,7 +5,7 @@ description: Wie du mit einem Emoji auf eine Nachricht antwortest, siehst, wer r
 
 Eine Reaktion sagt „gesehen“, „einverstanden“ oder „danke“ ohne weitere Nachricht. Sie benachrichtigt niemanden.
 
-![Eine Nachricht mit mehreren Reaktionen und ihrer Anzahl](../../../../assets/screenshots/de/messages/reactions.webp)
+![Die geöffnete Emoji-Auswahl neben einer Nachricht mit einer Reaktion](../../../../assets/screenshots/de/messages/reactions.webp)
 
 ## Auf eine Nachricht reagieren
 

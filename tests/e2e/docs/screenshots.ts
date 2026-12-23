@@ -8,6 +8,7 @@ import {
   openChannelSettings,
   openMessageMenu,
 } from "../support/chat.ts";
+import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
 import { picture, type Stage } from "./shot.ts";
 
@@ -467,6 +468,58 @@ picture("integrations/overview", async (stage) => {
   await openView(page, stage, "integrations", "integrations");
   await expect(page.getByTestId("bot-card").first()).toBeVisible();
   return undefined;
+});
+
+// The application of the tests runs on this computer and is known to the installation; one people connect comes from its
+// provider, who says who it is.
+const PROVIDER = "assistant.example.com";
+
+picture("integrations/assistant-ask", async ({ as }) => {
+  const page = await as("anna", TALL);
+  await page.route("**/api/v1/account/application-request*", async (route) => {
+    const response = await route.fetch();
+    const asked = (await response.json()) as { application: object };
+    const application = { ...asked.application, host: PROVIDER };
+    const json = { ...asked, application, returnHost: PROVIDER, returnsToDevice: false, confirmation: "none" };
+    await route.fulfill({ response, json });
+  });
+  await page.goto((await askForAccess(page)).path);
+  const form = page.getByTestId("connect-application-form");
+  await expect(form).toBeVisible();
+  return { page, parts: [page.getByRole("heading", { level: 1 }), form], padding: 40 };
+});
+
+picture("integrations/assistant-connected", async ({ as }) => {
+  const page = await as("anna", TALL);
+  await page.route("**/api/v1/account/connected-applications", async (route) => {
+    const response = await route.fetch();
+    const list = (await response.json()) as { items: object[] };
+    await route.fulfill({
+      response,
+      json: { ...list, items: list.items.map((item) => ({ ...item, host: PROVIDER })) },
+    });
+  });
+  await page.goto("/account");
+  const section = page.getByTestId("connected-applications");
+  await expect(section.getByTestId("connected-application")).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
+});
+
+picture("integrations/assistant-via", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.social);
+  const message = messageOf(page, content.assistant.text.slice(0, 20));
+  await expect(message.getByTestId("message-via")).toBeVisible();
+  return { parts: [message], padding: 4 };
+});
+
+picture("space/applications", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, "settings", "settings");
+  const section = page.locator("section", { has: page.getByTestId("setting-membersMayConnectApps") }).last();
+  await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
 });
 
 picture("integrations/workflow-start", async (stage) => {

@@ -19,7 +19,7 @@ Hat ein Channel Workflows, die man von Hand startet, zeigt sein Eingabefeld eine
 
 ![Das Formular eines Urlaubsantrags mit erstem Tag, letztem Tag, Vertretung und Notiz](../../../../assets/screenshots/de/integrations/workflow-form.webp)
 
-Gäste können keine Workflows starten, in ihren Channels aber Buttons und Formulare beantworten.
+Gäste können keine Workflows von Hand starten; Stichwort, Reaktion und Beitritt zählen aber auch bei ihnen. Außerdem können sie in ihren Channels Buttons und Formulare beantworten.
 
 ## Einen Workflow anlegen
 

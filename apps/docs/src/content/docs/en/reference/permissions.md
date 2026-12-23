@@ -12,9 +12,10 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Action | Owner | Admin | Member | Guest |
 | --- | --- | --- | --- | --- |
 | Change the settings of the space | yes | yes | no | no |
+| Open the space to [connected applications](../integrations/ai-assistants.md) | yes | no | no | no |
 | Invite members | yes | yes | setting | no |
 | Invite guests | yes | yes | no | no |
-| Turn a member into a guest and back | yes | yes | no | no |
+| Turn a member into a guest and a guest into a member | yes | yes | no | no |
 | Assign the roles admin and member | yes | yes, except to owners | no | no |
 | Deactivate or remove people | yes | yes, except owners | no | no |
 | Appoint and demote owners | yes | no | no | no |
@@ -38,9 +39,9 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Set the default channels and the main channel | yes | yes | no | no |
 | Archive and delete | yes | yes | no | no |
 | Share with another space | yes | yes | no | no |
-| See and delete private channels without an active member | yes | no | no | no |
+| See the names of all private channels, and delete those without an active member | yes, only through the API | no | no | no |
 
-Owners and admins have these rights in public channels and in the private channels they belong to. Nobody can look into a private channel from outside, whatever their role.
+Owners and admins have these rights in public channels and in the private channels they belong to. Nobody can read a private channel from outside, whatever their role.
 
 ## Messages
 

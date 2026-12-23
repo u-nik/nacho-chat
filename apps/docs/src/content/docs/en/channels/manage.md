@@ -53,7 +53,7 @@ A default channel can be neither archived nor deleted nor made private. Take tha
 
 ## Archive a channel
 
-Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions or files. Switch it off again to continue.
+Switch on **Archived** in the settings, or type `/archive`. The channel stays readable and can be found by the search, but takes no more messages, reactions or files. Nothing in it can be edited, deleted or pinned either. Switch it off again to continue.
 
 Archive a channel when a project is over: nothing is lost, and the sidebar shows it in pale letters.
 

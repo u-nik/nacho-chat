@@ -34,5 +34,6 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Thread | Die Antworten auf eine Nachricht. [Threads](../messages/threads.md) |
 | Token | Ein Schlüssel, mit dem ein Programm als Bot handelt. [Bots](../integrations/bots.md#ein-token-erzeugen) |
 | Unterhaltung | Ein Channel oder eine Direktnachricht. |
+| Verbundene Anwendung | Eine Anwendung, etwa ein KI-Assistent, die in Nacho als die Person handelt, die sie verbunden hat. [Einen KI-Assistenten verbinden](../integrations/ai-assistants.md) |
 | Webhook | Eine Adresse, über die ein anderes System in einen Channel schreibt. [Webhooks](../integrations/webhooks.md) |
 | Workflow | Schritte, die von selbst ablaufen, sobald etwas sie startet. [Einen Workflow bauen](../integrations/workflows.md) |

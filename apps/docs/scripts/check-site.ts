@@ -1,9 +1,10 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BASE, SITE } from "../src/lib/site.ts";
+import { BASE, LOCALES, SITE } from "../src/lib/site.ts";
+import { PAGES } from "../src/structure.ts";
 
-// Reads the built site and follows every link in it: pages, headings, pictures and the Markdown files. Part of
+// Reads the built site and follows every link within it: pages, headings, pictures and the Markdown files. Part of
 // `npm run build`, so nothing is published with a link that leads nowhere.
 const DIST = fileURLToPath(new URL("../dist/", import.meta.url));
 
@@ -21,6 +22,16 @@ function fileOf(path: string): string {
 }
 
 const problems: string[] = [];
+
+// An empty folder would have no broken links either.
+for (const locale of LOCALES) {
+  for (const slug of PAGES) {
+    const file = slug === "index" ? `${locale}/index.html` : `${locale}/${slug}/index.html`;
+    if (!pages.has(file)) {
+      problems.push(`${file} was not built`);
+    }
+  }
+}
 
 function follow(source: string, address: string, base: string) {
   const url = new URL(address.replaceAll("&amp;", "&"), base);
@@ -58,4 +69,4 @@ if (problems.length > 0) {
   process.stderr.write(`${[...new Set(problems)].join("\n")}\n`);
   process.exit(1);
 }
-process.stdout.write(`${pages.size} pages, every link leads somewhere.\n`);
+process.stdout.write(`${pages.size} pages, every link within the site leads somewhere.\n`);

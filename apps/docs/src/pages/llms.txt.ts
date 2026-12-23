@@ -1,6 +1,6 @@
 import type { APIRoute } from "astro";
 import { pageIndex } from "../lib/pages.ts";
-import { BASE, REPOSITORY, SITE } from "../lib/site.ts";
+import { BASE, LANGUAGES, LOCALES, REPOSITORY, SITE } from "../lib/site.ts";
 
 // The entry point for agents (https://llmstxt.org): what Nacho is and every page as Markdown.
 export const GET: APIRoute = async () =>
@@ -14,18 +14,11 @@ Each page answers one topic and stands on its own. Words in bold are labels of t
 interface shows them in that language. Every installation has its own address; the pages write https://chat.example.com
 for it.
 
-- [Everything in English](${SITE}${BASE}/en/llms-full.txt): all English pages in one file
-- [Alles auf Deutsch](${SITE}${BASE}/de/llms-full.txt): all German pages in one file
+${LOCALES.map((locale) => `- ${LANGUAGES[locale].everything.replace("%", `${SITE}${BASE}/${locale}/llms-full.txt`)}`).join("\n")}
 - [Running an installation](${REPOSITORY}/blob/main/docs/operations.md): installation, configuration and operation
 - [API description](${REPOSITORY}/blob/main/apps/server/openapi/openapi.yaml): OpenAPI of the REST API
 
-## English
-
-${await pageIndex("en")}
-
-## Deutsch
-
-${await pageIndex("de")}
+${(await Promise.all(LOCALES.map(async (locale) => `## ${LANGUAGES[locale].label}\n\n${await pageIndex(locale)}`))).join("\n\n")}
 `,
     { headers: { "Content-Type": "text/plain; charset=utf-8" } },
   );

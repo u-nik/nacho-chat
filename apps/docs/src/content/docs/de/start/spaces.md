@@ -41,9 +41,9 @@ Eine Zahl am Icon zählt die ungelesenen Nachrichten dort, eine hervorgehobene Z
 1. Öffne das Menü hinter dem Namen des Space und wähle **Mitglieder**.
 2. Öffne das Menü in deiner eigenen Zeile und wähle **Space verlassen**.
 
-Was du geschrieben hast, bleibt im Space. Der letzte Owner kann nicht gehen: Mach vorher jemand anderen zum Owner oder [lösche den Space](../space/export-and-deletion.md#einen-space-löschen).
+Was du geschrieben hast, bleibt im Space, außer in einem privaten Channel, in dem ohne dich niemand mehr ist: Er wird mit allem darin gelöscht. Der letzte Owner kann nicht gehen: Mach vorher jemand anderen zum Owner oder [lösche den Space](../space/export-and-deletion.md#einen-space-löschen).
 
 ## Grenzen
 
 - Du kannst bis zu 5 Spaces am Tag anlegen und zu bis zu 50 gehören.
-- Gelöschte Spaces zählen nicht mit. Owner können sie 30 Tage lang wiederherstellen.
+- Gelöschte Spaces zählen nicht zu den 50, wohl aber zu den 5 am Tag. Owner können sie 30 Tage lang wiederherstellen.

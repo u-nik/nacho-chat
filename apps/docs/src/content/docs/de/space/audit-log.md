@@ -22,17 +22,19 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 | Thema | Beispiele |
 | --- | --- |
 | Space | Einstellungen geändert, exportiert, gelöscht, wiederhergestellt |
-| Mitglieder | Rolle geändert, deaktiviert, entfernt, gegangen |
-| Einladungen | gesendet, angenommen, zurückgezogen |
+| Mitglieder | beigetreten, Rolle geändert, deaktiviert, entfernt, gegangen |
+| Einladungen | gesendet, erneut gesendet, zurückgezogen |
 | Channels | angelegt, archiviert, gelöscht, geteilt; Personen hinzugefügt und entfernt |
 | Nachrichten und Dateien | Nachrichten anderer gelöscht, Dateien blockiert |
 | Gruppen und Emoji | angelegt, geändert, entfernt |
 | Integrationen | Bots, Tokens, Webhooks, Commands, Abonnements und Workflows angelegt, geändert und entfernt |
+| [Verbundene Anwendungen](../integrations/ai-assistants.md) | verbunden, mit dem Recht zu lesen oder auch zu schreiben; beendet, mit dem Grund |
 
 ## Was nicht festgehalten wird
 
 - Der Text von Nachrichten, auch der von gelöschten.
 - Anmeldungen.
+- Was eine verbundene Anwendung getan hat. Ihre Nachrichten zeigen es selbst, mit „via“ und ihrem Namen.
 - Wer was gelesen hat. Auch das Lesen des Protokolls steht nicht darin.
 - Die Namen privater Channels und Direktnachrichten, denen du nicht angehörst. Sie erscheinen nur mit einer Kennung.
 

@@ -10,7 +10,7 @@ Ein Channel bündelt die Unterhaltung zu einem Thema: ein Projekt, ein Team, ein
 | Art | Wer ihn sieht | Wie du hineinkommst |
 | --- | --- | --- |
 | Öffentlich | Alle Mitglieder des Space finden ihn und sehen Name, Thema, Beschreibung und Mitglieder. Die Nachrichten liest nur, wer beigetreten ist. | Ein Klick auf **Beitreten**. |
-| Privat (Schloss) | Nur seine Mitglieder. Für alle anderen, auch für Owner, gibt es ihn nicht. | Jemand im Channel fügt dich hinzu. |
+| Privat (Schloss) | Nur seine Mitglieder. Andere finden ihn nicht und lesen nichts darin. Owner können erfahren, dass es ihn gibt, mit Name und Zahl der Mitglieder, aber nur über die API. | Jemand im Channel fügt dich hinzu. |
 | **Standard-Channel** | Ein öffentlicher Channel, dem alle von selbst angehören, die dem Space beitreten. | Von selbst; du kannst ihn verlassen. |
 | **Haupt-Channel** | Der eine Standard-Channel, dem immer alle Mitglieder angehören. | Von selbst; niemand kann ihn verlassen. |
 

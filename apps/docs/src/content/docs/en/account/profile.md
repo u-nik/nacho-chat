@@ -36,7 +36,7 @@ Name and language apply after **Save**. Pictures and the appearance apply at onc
 2. Open the menu in your own row and choose **Your profile in this space**.
 3. Enter a **Display name** or choose a **Picture**, and save.
 
-If you leave a field empty, the one from your profile applies. When you leave the space, both are gone.
+If you leave a field empty, the one from your profile applies. When you leave the space, the picture is removed; the name stays next to what you wrote.
 
 ## Colors for a space
 

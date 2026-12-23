@@ -3,7 +3,7 @@ title: Direktnachrichten
 description: Wie du einer Person oder einer kleinen Runde außerhalb von Channels schreibst, wer das sieht und warum die Teilnehmenden immer dieselben bleiben.
 ---
 
-Eine Direktnachricht ist eine private Unterhaltung mit ein bis sieben anderen Personen im selben Space. Niemand sonst sieht sie, auch Owner und Admins nicht.
+Eine Direktnachricht ist eine private Unterhaltung mit ein bis sieben anderen Personen im selben Space. Niemand sonst sieht sie, auch Owner und Admins nicht. Ausnahme ist eine Unterhaltung mit einem Bot: Wer die Bots des Space verwaltet, kann lesen, was der Bot liest.
 
 ![Der Dialog für eine neue Direktnachricht mit zwei ausgewählten Personen](../../../../assets/screenshots/de/channels/direct.webp)
 

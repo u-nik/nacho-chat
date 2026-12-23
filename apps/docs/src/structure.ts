@@ -1,4 +1,4 @@
-import type { Locale } from "./lib/site.ts";
+import { LOCALES, type Locale } from "./lib/site.ts";
 
 // The order of the documentation: the sidebar, llms.txt and the check of the content (scripts/check-content.ts) all
 // read it from here. A page is a file of this name below src/content/docs/<language>/.
@@ -60,6 +60,7 @@ export const SECTIONS: Section[] = [
       "integrations/overview",
       "integrations/workflows",
       "integrations/workflow-reference",
+      "integrations/ai-assistants",
       "integrations/bots",
       "integrations/webhooks",
       "integrations/custom-commands",
@@ -85,7 +86,7 @@ export const PAGES = ["index", ...SECTIONS.flatMap(({ pages }) => pages)];
 export function sidebar() {
   return SECTIONS.map(({ label, pages }) => ({
     label: label.en,
-    translations: { de: label.de },
+    translations: Object.fromEntries(LOCALES.map((locale) => [locale, label[locale]])),
     items: pages.map((slug) => ({ slug })),
   }));
 }
