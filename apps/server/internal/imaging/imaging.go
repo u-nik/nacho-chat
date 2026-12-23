@@ -124,6 +124,11 @@ func decodedBytesPerPixel(mediaType string, data []byte, model color.Model) (int
 	perPixel, channels := 8, 4
 	if _, ok := model.(color.Palette); ok {
 		perPixel, channels = 1, 1
+		if mediaType == TypeGIF {
+			// An interlaced GIF is held twice while its rows are put in order. Which one is, only its first frame
+			// says, behind blocks of any length: each counts so.
+			perPixel = 2
+		}
 	} else {
 		switch model {
 		case color.GrayModel:
@@ -278,6 +283,8 @@ const (
 	// narrowRow is how many pixels a row of a PNG counts as at least: each goes through the decompressor by
 	// itself, which takes as long as about that many pixels.
 	narrowRow = 16
+	// fewRows is how many rows a PNG has at least for the two that its decoder keeps besides to be next to nothing.
+	fewRows = 100
 )
 
 // boundWork refuses an image that takes far more work to decode than others of its size, before it is decoded
@@ -365,7 +372,7 @@ func opaque(img image.Image) bool {
 
 // MakePreview reads an image of the given type and scales it down to fit into maxWidth by maxHeight; an
 // image that already fits keeps its size. maxDecoded bounds the bytes decoding takes, by pixels and their
-// depth (decodedBytesPerPixel): the check reads only the header, so an image that claims more costs nothing.
+// depth (decodedBytesPerPixel): the check decodes nothing, so an image that claims more costs next to nothing.
 // Of a WebP, the file counts as well: Besides the pixels, its decoder keeps a copy of the compressed data.
 // What takes too much work for its size is refused before it is decoded, too (boundWork).
 func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded int) (Preview, error) {
@@ -385,11 +392,15 @@ func MakePreview(mediaType string, data []byte, maxWidth, maxHeight, maxDecoded 
 		// Besides the pixels, the decoder of a lossy WebP keeps a copy of its compressed data: at most the whole file.
 		budget -= len(data)
 	}
-	row := config.Width
+	row, rows := config.Width, config.Height
 	if mediaType == TypePNG {
 		row = max(row, narrowRow)
+		if rows < fewRows {
+			// Besides the image, the decoder keeps the current row and the one before.
+			rows += 2
+		}
 	}
-	if budget <= 0 || row > budget/perPixel/config.Height {
+	if budget <= 0 || row > budget/perPixel/rows {
 		return Preview{}, ErrTooLarge
 	}
 	if err := boundWork(mediaType, data, config); err != nil {

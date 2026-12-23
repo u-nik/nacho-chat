@@ -182,6 +182,7 @@ func namingTransparent(data []byte) []byte {
 // the one of JFIF names luma and chroma whatever Adobe's says, and another in its place takes that back.
 var (
 	adobeRGB = []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 0}
+	adobeYCC = []byte{0xff, 0xee, 0, 14, 'A', 'd', 'o', 'b', 'e', 0, 100, 0, 0, 0, 0, 1}
 	jfif     = []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'I', 'F', 0}
 	jfxx     = []byte{0xff, 0xe0, 0, 7, 'J', 'F', 'X', 'X', 0}
 )
@@ -216,6 +217,12 @@ func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T)
 		named[bytes.Index(colours, []byte{0xff, frame})+10+3*i] = name
 		named[bytes.Index(colours, []byte{0xff, scan})+5+2*i] = name
 	}
+	interlacedGIF := encodeGIF(t, grey)
+	descriptor := bytes.Index(interlacedGIF, []byte{0x2c, 0, 0, 0, 0, side & 0xff, side >> 8, side & 0xff, side >> 8})
+	if descriptor < 0 {
+		t.Fatal("the GIF has no frame")
+	}
+	interlacedGIF[descriptor+9] |= 0x40
 	for _, c := range []struct {
 		name      string
 		mediaType string
@@ -233,6 +240,8 @@ func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T)
 		{"a JPEG that says so only at its end", TypeJPEG, withBlocks(t, colours, end, adobeRGB), 7},
 		{"a JPEG that says so once the header has been read", TypeJPEG, withBlocks(t, withBlocks(t, colours, quantization, jfif), scan, jfxx, adobeRGB), 7},
 		{"a JPEG that takes it back at its end", TypeJPEG, withBlocks(t, withBlocks(t, colours, quantization, adobeRGB), end, jfif), 3},
+		{"the same with a block of Adobe", TypeJPEG, withBlocks(t, withBlocks(t, colours, quantization, adobeRGB), end, adobeYCC), 3},
+		{"an interlaced GIF", TypeGIF, interlacedGIF, 2},
 	} {
 		config, err := decodeConfig(c.mediaType, c.data)
 		if err != nil {
@@ -263,6 +272,35 @@ func TestTheBoundCountsWhatAnImageDecodesIntoBesidesItsColourModel(t *testing.T)
 	}
 	if _, err := MakePreview(TypePNG, transparent, 720, 540, bound-1); !errors.Is(err, ErrTooLarge) {
 		t.Errorf("the same PNG beyond the bound: %v, want ErrTooLarge", err)
+	}
+}
+
+// Besides the image, the decoder of a PNG keeps two of its rows. Of an image with a single row that is twice the image
+// once more.
+func TestTheBoundCountsTheRowsThatTheDecoderOfAPNGKeeps(t *testing.T) {
+	const width = 1 << 18
+	flat := encodePNG(t, filled(width, 1, color.NRGBA{R: 200, A: 100}))
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	_, err := decode(TypePNG, flat)
+	runtime.ReadMemStats(&after)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const counted = 3 * 4 * width
+	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > counted+128<<10 {
+		t.Errorf("decoding took %d bytes, the bound counts %d", allocated, counted)
+	}
+	if _, err := MakePreview(TypePNG, flat, 720, 540, counted); err != nil {
+		t.Errorf("one row at the bound: %v", err)
+	}
+	if _, err := MakePreview(TypePNG, flat, 720, 540, counted-1); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("one row beyond the bound: %v, want ErrTooLarge", err)
+	}
+	// Of an ordinary image the two rows are next to nothing: one of 25 megapixels stays within the bound. What the
+	// test hands over has only its header, which the decoder finds out: it was let through.
+	if _, err := MakePreview(TypePNG, claimingPNG(t, 5000, 5000), 720, 540, previewBound); !errors.Is(err, ErrNotAnImage) {
+		t.Errorf("25 megapixels: %v, want ErrNotAnImage", err)
 	}
 }
 
