@@ -182,6 +182,11 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	if linked.status != http.StatusNoContent {
 		t.Errorf("linking the provider: status %d, body %q", linked.status, linked.body)
 	}
+	// It checks passkeys for the host name of the installation.
+	prepared := into[openapi.PasskeySetup](t, a.call(t, ada, http.MethodPost, "/api/v1/account/passkey-setups", object{"password": ""}), http.StatusOK)
+	if prepared.Options.Rp.Id != passkeyHost {
+		t.Errorf("a passkey would belong to %q, want %q", prepared.Options.Rp.Id, passkeyHost)
+	}
 	// Connected applications: how one finds the server, and the endpoint itself, which wants a token.
 	for _, path := range []string{urls.ResourceMetadataPath, urls.AuthorizationMetadataPath} {
 		if got := a.do(t, anonymous, http.MethodGet, path, nil); got.status != http.StatusOK || got.header.Get("Content-Type") != "application/json" {

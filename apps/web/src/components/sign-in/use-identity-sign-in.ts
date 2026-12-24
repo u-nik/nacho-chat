@@ -10,8 +10,8 @@ export interface IdentitySignIn {
   error: unknown;
 }
 
-// Signing in to the account of a link on the link's own page (docs/specification.md 5.3). An account that has one-time
-// codes by now gets no further here: the server then says that the link holds no more, whichever step came last.
+// Signing in to the account of a link on the link's own page (docs/specification.md 5.3). An account that has a second
+// factor by now gets no further here: the server then says that the link holds no more, whichever step came last.
 export function useIdentitySignIn(email: string, onSignedIn: () => void): IdentitySignIn {
   const [password, setPassword] = useState("");
   // Errors at the field appear only after the first attempt.

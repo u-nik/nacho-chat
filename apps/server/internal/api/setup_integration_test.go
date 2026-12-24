@@ -339,6 +339,9 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
 const testProvider = "test"
 
+// passkeyHost is the host name the passkeys of a test belong to.
+const passkeyHost = "chat.example"
+
 // newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
 func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
 	t.Helper()
@@ -373,6 +376,11 @@ func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The server listens on an IP address, which passkeys do not work with: they belong to a host name of their own here.
+	passkeys, err := auth.NewPasskeys(urls.New(&url.URL{Scheme: "https", Host: passkeyHost}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	livekit := mediatest.New(t)
 	pushes := newPushService(t)
 	// Any key will do: the stand-in for the push service does not check who signs.
@@ -403,6 +411,7 @@ func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)
 			ID: testProvider, Name: "Test", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: idp,
 		}}),
 		PasswordSignIn:       true,
+		Passkeys:             passkeys,
 		LinkPreviews:         true,
 		OutboundIntegrations: true,
 		TrustedProxies:       testProxies,

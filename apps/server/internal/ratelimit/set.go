@@ -42,8 +42,8 @@ const (
 	// Credentials: the changes of the sign-in in the account's settings and the proposal of a secret for one-time
 	// codes. Each change checks the password with a hash that costs memory and time, and a new address gets an email.
 	Credentials Class = "credentials"
-	// SignInFailures: what fails before there is a session, a wrong password, code, link or captcha, counted per IP
-	// address instead of per account. What succeeds is given back (Return).
+	// SignInFailures: what fails before there is a session, a wrong password, code, passkey, link or captcha, counted
+	// per IP address instead of per account. What succeeds is given back (Return).
 	SignInFailures Class = "sign_in_failures"
 )
 

@@ -46,7 +46,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   insufficient_scope: { tone: "error", retryable: false },
   integrations_off: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
-  // Address, password or code did not sign anybody in; the form says so.
+  // Address, password, code or passkey did not sign anybody in; the form says so.
   invalid_credentials: { tone: "warning", retryable: false },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },
@@ -74,7 +74,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   rate_limited: { tone: "warning", retryable: true },
   // A change to the sign-in that needs a recent sign-in, where the account has no password to confirm it with.
   reauthentication_required: { tone: "info", retryable: false },
-  // The step between password and one-time code is over: the sign-in starts again.
+  // The step between password and second factor is over: the sign-in starts again.
   sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
   // Deleted files still fill the storage of the Space; only their final removal, days later, makes room.

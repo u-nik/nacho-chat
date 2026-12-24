@@ -28,14 +28,15 @@ import (
 )
 
 // The built-in sign-in (docs/specification.md 5.3): registration through a link to the address, sign-in with the
-// password and, where the account has them, a one-time code, and a new password through a link. Its answers do not say
-// whether an address has an account; the emails it asks for say that to the mailbox alone. No address, password, code
-// or link goes into a log line or a job: jobs carry IDs, and worker makes the links when it sends them (SignInMail).
+// password and, where the account has a second factor, a one-time code or a passkey, and a new password through a link.
+// Its answers do not say whether an address has an account; the emails it asks for say that to the mailbox alone. No
+// address, password, code or link goes into a log line or a job: jobs carry IDs, and worker makes the links when it
+// sends them (SignInMail).
 
 const (
 	// LinkLifetime is how long a link in an email holds.
 	LinkLifetime = 30 * time.Minute
-	// SecondStepLifetime is how long the step between password and one-time code holds.
+	// SecondStepLifetime is how long the step between password and second factor holds.
 	SecondStepLifetime = 5 * time.Minute
 	purposeSecondStep  = "sign-in-second-step"
 	// productName is the application's name where the installation gave it none of its own.
@@ -51,12 +52,12 @@ const (
 
 // Errors of the built-in sign-in; the API turns each into its code.
 var (
-	// ErrInvalidCredentials means the address, the password or the code did not sign anybody in: an unknown address,
-	// a wrong password, a locked account and a wrong code answer alike.
-	ErrInvalidCredentials = errors.New("auth: address, password or code wrong")
+	// ErrInvalidCredentials means the address, the password, the code or the passkey did not sign anybody in: an unknown
+	// address, a wrong password, a locked account, a wrong code and a refused passkey answer alike.
+	ErrInvalidCredentials = errors.New("auth: address, password, code or passkey wrong")
 	// ErrLinkInvalid means a link from an email is unknown, used, expired or meant for something else.
 	ErrLinkInvalid = errors.New("auth: link unknown, used or expired")
-	// ErrSecondStepExpired means the step between password and code is over: the sign-in starts again.
+	// ErrSecondStepExpired means the step between password and second factor is over: the sign-in starts again.
 	ErrSecondStepExpired = errors.New("auth: second step of the sign-in expired")
 	// ErrRegistrationClosed means nobody registers on this installation.
 	ErrRegistrationClosed = errors.New("auth: registration is off")
@@ -75,9 +76,11 @@ type BuiltIn struct {
 	// providers are the identity providers next to the password; passwordOff: only they sign in (WithProviders).
 	providers   *Providers
 	passwordOff bool
+	// passkeys checks passkeys; nil where the installation's address does not work with them (WithPasskeys).
+	passkeys *Passkeys
 	// appName is the name of the application in this installation (WithAppName), which makes no password with digits.
 	appName string
-	// failures counts the sign-ins refused for a wrong address, password or code, without address or person
+	// failures counts the sign-ins refused for a wrong address, password, code or passkey, without address or person
 	// (docs/specification.md 4.4): the alert NachoSignInErrors watches it.
 	failures prometheus.Counter
 	now      func() time.Time
@@ -90,7 +93,7 @@ func NewBuiltIn(pool *pgxpool.Pool, sessions *Manager, passwords *Passwords, cap
 		jobs: jobs, registration: registration, now: time.Now,
 		failures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "nacho_sign_in_failures_total",
-			Help: "Sign-ins refused for a wrong address, password or one-time code, or unchecked because of too many failures from their IP address.",
+			Help: "Sign-ins refused for a wrong address, password, one-time code or passkey, or unchecked because of too many failures from their IP address.",
 		}),
 	}
 }
@@ -259,17 +262,19 @@ func (b *BuiltIn) queue(ctx context.Context, tx pgx.Tx, args river.JobArgs) erro
 	return nil
 }
 
-// SignInResult is how a sign-in with a password ended: with a session, or with the step for the one-time code.
+// SignInResult is how a sign-in with a password ended: with a session, or with the step for the second factor.
 type SignInResult struct {
 	// SessionToken is the value of the session cookie when the sign-in is done.
 	SessionToken string
-	// SecondStep is the sealed value of the cookie that carries the sign-in to the one-time code.
+	// SecondStep is the sealed value of the cookie that carries the sign-in to the second factor.
 	SecondStep string
+	// OneTimeCodes and Passkeys say which second factors the account has.
+	OneTimeCodes, Passkeys bool
 	// Browser is the value of BrowserCookie when the sign-in is done: the account is known in this browser now.
 	Browser string
 }
 
-// secondStep is what lies between password and one-time code, sealed in a cookie: whose sign-in it is, until when, and
+// secondStep is what lies between password and second factor, sealed in a cookie: whose sign-in it is, until when, and
 // when the password last changed, so that a reset in between ends it. It carries no secret of the account.
 type secondStep struct {
 	AccountID uuid.UUID `json:"a"`
@@ -281,8 +286,8 @@ type secondStep struct {
 // locked account and a wrong password answer alike with ErrInvalidCredentials, after a hash computed all the same.
 // The attempt counts before the hash is checked (claimAttempt), so that attempts at once cannot outrun the lockout, on
 // the counter of the browser where the account is known in it; a sign-in that goes through ends the count. One that
-// leads to the one-time code takes back only its own attempt, with a lockout that attempt set: the password alone does
-// not reset the count for whoever guesses codes, and does not lock out its own code.
+// leads to the second factor takes back only its own attempt, with a lockout that attempt set: the password alone does
+// not reset the count for whoever guesses codes, and does not lock out its own second step.
 func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
 	email = strings.TrimSpace(email)
@@ -346,12 +351,18 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 				return fmt.Errorf("store password with current parameters: %w", err)
 			}
 		}
-		if account.HasTotp {
-			// The right password is no failure, and must not lock out the code that follows; the failures before it
-			// stay counted until the code ends them.
+		// One set up since the account was looked up asks for its step, too.
+		factors, err := queries.GetSecondFactors(ctx, account.ID)
+		if err != nil {
+			return fmt.Errorf("look up second factors: %w", err)
+		}
+		if factors.HasTotp || factors.HasPasskeys {
+			// The right password is no failure, and must not lock out the step that follows; the failures before it
+			// stay counted until that step ends them.
 			if err := claimed.release(ctx, queries); err != nil {
 				return err
 			}
+			result.OneTimeCodes, result.Passkeys = factors.HasTotp, factors.HasPasskeys
 			result.SecondStep, err = b.sealSecondStep(account.ID, current.ChangedAt)
 			return err
 		}
@@ -393,81 +404,116 @@ func (b *BuiltIn) sealSecondStep(accountID uuid.UUID, changed time.Time) (string
 	return encodeSealed(b.box.Seal(purposeSecondStep, payload)), nil
 }
 
+// openSecondStep returns the step between password and second factor that sealed carries, unless it is over.
+func (b *BuiltIn) openSecondStep(sealed string) (secondStep, error) {
+	opened, ok := openSealed(b.box, purposeSecondStep, sealed)
+	var step secondStep
+	if !ok || json.Unmarshal(opened, &step) != nil || b.now().Unix() >= step.Expires {
+		return secondStep{}, ErrSecondStepExpired
+	}
+	return step, nil
+}
+
 // SecondStep checks the one-time code, or a recovery code, of the sign-in that sealed carries
-// (docs/specification.md 5.3). Each attempt counts toward the lockout before it is checked, on the same counter as the
-// password's, in the transaction that holds the one-time codes of the account, so that codes tried at once take their
-// turns and see the count.
+// (docs/specification.md 5.3). An account whose only second factor are passkeys takes a recovery code alone.
 func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
-	opened, ok := openSealed(b.box, purposeSecondStep, sealed)
-	if !ok {
-		return SignInResult{}, ErrSecondStepExpired
-	}
-	var step secondStep
-	if err := json.Unmarshal(opened, &step); err != nil || b.now().Unix() >= step.Expires {
-		return SignInResult{}, ErrSecondStepExpired
+	return b.completeSecondStep(ctx, sealed, func(queries *dbgen.Queries, accountID uuid.UUID) (secondFactorCheck, error) {
+		factor, err := queries.LockSecondFactor(ctx, accountID)
+		oneTimeCodes := err == nil
+		if errors.Is(err, pgx.ErrNoRows) {
+			passkeys, err := queries.LockPasskeys(ctx, accountID)
+			if err != nil {
+				return nil, fmt.Errorf("load passkeys: %w", err)
+			}
+			if len(passkeys) == 0 {
+				// Removed meanwhile, or the account is gone: the sign-in starts again.
+				return nil, ErrSecondStepExpired
+			}
+		} else if err != nil {
+			return nil, fmt.Errorf("load one-time codes: %w", err)
+		}
+		return func() error {
+			if normalized := NormalizeRecoveryCode(code); LooksLikeRecoveryCode(normalized) {
+				used, err := queries.UseRecoveryCode(ctx, dbgen.UseRecoveryCodeParams{AccountID: accountID, CodeHash: HashRecoveryCode(accountID, normalized)})
+				if err != nil {
+					return fmt.Errorf("use recovery code: %w", err)
+				}
+				if used != 1 {
+					return ErrInvalidCredentials
+				}
+				return nil
+			}
+			if !oneTimeCodes {
+				return ErrInvalidCredentials
+			}
+			secretKey, err := b.box.Open(PurposeTOTPSecret, factor.Secret)
+			if err != nil {
+				// Sealed with a key that a rotation has removed since: only a recovery code still signs in.
+				slog.WarnContext(ctx, "secret of one-time codes cannot be opened", "accountId", accountID)
+				return ErrInvalidCredentials
+			}
+			matched, ok := MatchTOTP(secretKey, code, b.now(), factor.LastStep)
+			if !ok {
+				return ErrInvalidCredentials
+			}
+			err = queries.NoteOneTimeCodeStep(ctx, dbgen.NoteOneTimeCodeStepParams{
+				AccountID: accountID, LastStep: matched, Secret: b.box.Seal(PurposeTOTPSecret, secretKey),
+			})
+			if err != nil {
+				return fmt.Errorf("note one-time code: %w", err)
+			}
+			return nil
+		}, nil
+	})
+}
+
+// secondFactorCheck checks what somebody presented as the second factor of an account; ErrInvalidCredentials refuses it.
+type secondFactorCheck func() error
+
+// completeSecondStep ends the sign-in that sealed carries with a session, once a second factor of its account holds.
+// load locks the factor and returns its check, or ErrSecondStepExpired if the account has it no more; it may run twice
+// (db.InTx). Each attempt counts toward the lockout before it is checked, on the same counter as the password's, in the
+// transaction that holds the factor, so that attempts at once take their turns and see the count.
+func (b *BuiltIn) completeSecondStep(ctx context.Context, sealed string, load func(*dbgen.Queries, uuid.UUID) (secondFactorCheck, error)) (SignInResult, error) {
+	step, err := b.openSecondStep(sealed)
+	if err != nil {
+		return SignInResult{}, err
 	}
 	var result SignInResult
+	// A refusal is no error of the transaction: what it counted and used up stays.
 	var refused error
+	refuse := func(err error) error {
+		if errors.Is(err, ErrInvalidCredentials) || errors.Is(err, ErrSecondStepExpired) {
+			refused = err
+			return nil
+		}
+		return err
+	}
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		result, refused = SignInResult{}, nil
 		queries := b.queries.WithTx(tx)
-		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
-		// codes up and removing them lock.
+		// The account, then the second factor, then the password's row: the order in which a reset and the settings lock.
 		if err := queries.ShareAccountForSignIn(ctx, step.AccountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
 		}
-		factor, err := queries.LockSecondFactor(ctx, step.AccountID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			// Removed meanwhile, or the account is gone: the sign-in starts again.
-			refused = ErrSecondStepExpired
-			return nil
-		}
+		check, err := load(queries, step.AccountID)
 		if err != nil {
-			return fmt.Errorf("load one-time codes: %w", err)
+			return refuse(err)
 		}
 		claimed, err := b.claimAttempt(ctx, queries, step.AccountID)
 		if errors.Is(err, errNoAttempt) {
-			refused = ErrInvalidCredentials
-			return nil
+			return refuse(ErrInvalidCredentials)
 		}
 		if err != nil {
 			return err
 		}
 		if claimed.changed.UnixMicro() != step.Changed {
 			// The password changed since the first step.
-			refused = ErrSecondStepExpired
-			return nil
+			return refuse(ErrSecondStepExpired)
 		}
-		if normalized := NormalizeRecoveryCode(code); LooksLikeRecoveryCode(normalized) {
-			used, err := queries.UseRecoveryCode(ctx, dbgen.UseRecoveryCodeParams{AccountID: step.AccountID, CodeHash: HashRecoveryCode(step.AccountID, normalized)})
-			if err != nil {
-				return fmt.Errorf("use recovery code: %w", err)
-			}
-			if used != 1 {
-				refused = ErrInvalidCredentials
-				return nil
-			}
-		} else {
-			var matched int64
-			ok := false
-			secretKey, openErr := b.box.Open(PurposeTOTPSecret, factor.Secret)
-			if openErr == nil {
-				matched, ok = MatchTOTP(secretKey, code, b.now(), factor.LastStep)
-			} else {
-				// Sealed with a key that a rotation has removed since: only a recovery code still signs in.
-				slog.WarnContext(ctx, "secret of one-time codes cannot be opened", "accountId", step.AccountID)
-			}
-			if !ok {
-				refused = ErrInvalidCredentials
-				return nil
-			}
-			err = queries.NoteOneTimeCodeStep(ctx, dbgen.NoteOneTimeCodeStepParams{
-				AccountID: step.AccountID, LastStep: matched, Secret: b.box.Seal(PurposeTOTPSecret, secretKey),
-			})
-			if err != nil {
-				return fmt.Errorf("note one-time code: %w", err)
-			}
+		if err := check(); err != nil {
+			return refuse(err)
 		}
 		result.SessionToken, result.Browser, err = b.signedIn(ctx, queries, claimed)
 		return err
@@ -546,7 +592,7 @@ func lockMailAccount(ctx context.Context, queries *dbgen.Queries, email string) 
 type PasswordResult struct {
 	// SessionToken is set when the link signed the person in: registering, or a password set for an account somebody
 	// else created. A reset signs nobody in, so that a second factor is not passed over; nor does a password set for an
-	// account that got one-time codes meanwhile.
+	// account that got one meanwhile.
 	SessionToken string
 	// Reset reports a password reset: every session of the account ended.
 	Reset bool
@@ -634,9 +680,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 			return err
 		}
 		if taken.Purpose == LinkSetPassword {
-			// One-time codes set up since the link went: the email alone must not pass over them (as ConfirmIdentity).
-			if guarded, err = queries.AccountHasOneTimeCodes(ctx, accountID); err != nil {
-				return fmt.Errorf("look up one-time codes: %w", err)
+			// A second factor set up since the link went: the email alone must not pass over it (as ConfirmIdentity).
+			if guarded, err = queries.AccountHasSecondFactor(ctx, accountID); err != nil {
+				return fmt.Errorf("look up second factors: %w", err)
 			}
 		}
 		if taken.Purpose == LinkRegister {

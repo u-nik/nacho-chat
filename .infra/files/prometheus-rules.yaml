@@ -436,8 +436,8 @@ groups:
   - name: nacho.sign-in
     rules:
       - alert: NachoSignInErrors
-        # Sign-ins api refused for a wrong address, password or one-time code, an unknown address and a locked account
-        # included, or because their IP address failed too often, as a number without address or person (5.3).
+        # Sign-ins api refused for a wrong address, password, one-time code or passkey, an unknown address and a locked
+        # account included, or because their IP address failed too often, as a number without address or person (5.3).
         expr: sum by (namespace) (rate(nacho_sign_in_failures_total[15m])) * 60 > 30
         for: 15m
         labels:
@@ -445,6 +445,6 @@ groups:
         annotations:
           summary: "Unusually many sign-ins fail"
           description: >-
-            For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-            one-time code, on a locked account, or after too many failures from one IP address: someone is guessing passwords, or sign-in is disrupted. The count
-            names no person, and Nacho keeps no history of sign-ins (5.3).
+            For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password, one-time
+            code or passkey, on a locked account, or after too many failures from one IP address: someone is guessing
+            passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).
