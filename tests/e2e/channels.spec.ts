@@ -847,7 +847,8 @@ test("a new main channel: everyone belongs to it, and nobody can leave it", asyn
   await expect(conversationLink(bensPage, main.name)).toHaveCount(0);
 });
 
-test("leaving a channel; a private one disappears with its last member", async ({ page, newSession }) => {
+test("leaving a channel; a private one disappears with its last member", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const open = await createChannel(page, space, `offen-${unique()}`);
   await joinChannel(bensPage, space, open);
@@ -891,7 +892,9 @@ test("leaving a channel; a private one disappears with its last member", async (
 test("whoever is removed from the last opened channel while the page shows another space lands in the main channel when switching back", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
@@ -923,7 +926,9 @@ test("whoever is removed from the last opened channel while the page shows anoth
 test('"Browse channels" also offers leaving; while a join is in progress, "Open" leads nowhere', async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const open = await createChannel(page, space, `raus-${unique()}`);
   await joinChannel(bensPage, space, open);
@@ -989,7 +994,9 @@ test('"Browse channels" also offers leaving; while a join is in progress, "Open"
 test("whoever is removed from a channel loses it immediately; the open view leads back", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const closed = await createChannel(page, space, `intern-${unique()}`, { private: true });
@@ -1040,7 +1047,9 @@ test("whoever is removed from a channel loses it immediately; the open view lead
 test("an earlier response does not bring back what has gone in the meantime, and does not report as gone what has come in the meantime", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const channel = await createChannel(page, space, `kurz-${unique()}`, { private: true });
@@ -1082,6 +1091,7 @@ test("a deleted channel disappears for everyone immediately; the open view leads
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const channel = await createChannel(page, space, `weg-${unique()}`);
   await joinChannel(bensPage, space, channel);
@@ -1119,7 +1129,12 @@ test("a deleted channel disappears for everyone immediately; the open view leads
   expect(await conversationExists(page, channel)).toBe(false);
 });
 
-test("when a channel becomes private, everyone who does not belong to it loses it", async ({ page, newSession, guard }) => {
+test("when a channel becomes private, everyone who does not belong to it loses it", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const channel = await createChannel(page, space, `bald-privat-${unique()}`);
   await openConversation(page, channel.name);

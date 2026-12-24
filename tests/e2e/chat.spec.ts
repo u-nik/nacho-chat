@@ -371,6 +371,7 @@ test("the counter of a space the page does not show drops with a reply sent from
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const rail = railItem(bensPage, space.slug);
   const first = await createChannel(page, space, `eins-${unique()}`);
