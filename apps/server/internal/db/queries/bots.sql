@@ -86,12 +86,17 @@ where space_id = @space_id
 
 -- name: RevokeTokensOfBot :many
 -- Everything a bot that is being removed could still act with.
-update api_tokens
+update api_tokens d
 set revoked_at = now()
-where space_id = @space_id
-  and member_id = @member_id
-  and revoked_at is null
-returning id;
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from api_tokens l
+               where l.space_id = @space_id
+                 and l.member_id = @member_id
+                 and l.revoked_at is null
+               order by l.id
+               for no key update)
+returning d.id;
 
 -- name: TouchBotToken :exec
 -- Notes that the token was used in this hour; within the hour, nothing is written again.

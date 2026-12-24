@@ -15,6 +15,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 )
@@ -253,7 +254,13 @@ func (t *Tenants) inTx(ctx context.Context, fn func(tx pgx.Tx, outbox *Outbox) e
 	return t.inTxWith(ctx, pgx.TxOptions{}, fn)
 }
 
+// inTxWith runs fn in a transaction, once more if it ends in a deadlock (db.Repeat): every way into tenant data comes
+// through here, so what fn fills outside of itself, it has to begin anew. Each run has an outbox of its own.
 func (t *Tenants) inTxWith(ctx context.Context, options pgx.TxOptions, fn func(tx pgx.Tx, outbox *Outbox) error) error {
+	return db.Repeat(ctx, func() error { return t.once(ctx, options, fn) })
+}
+
+func (t *Tenants) once(ctx context.Context, options pgx.TxOptions, fn func(tx pgx.Tx, outbox *Outbox) error) error {
 	tx, err := t.pool.BeginTx(ctx, options)
 	if err != nil {
 		return fmt.Errorf("begin transaction: %w", err)
@@ -304,7 +311,8 @@ type Account struct {
 }
 
 // AsAccount runs fn in a transaction that knows who acts, but no space: for what an account sees across
-// spaces (its memberships, invitations addressed to it) and for the steps that lead into a space (Enter).
+// spaces (its memberships, invitations addressed to it) and for the steps that lead into a space (Enter). fn may run
+// twice (inTxWith).
 func (t *Tenants) AsAccount(ctx context.Context, accountID uuid.UUID, fn func(work *Account) error) error {
 	// A bot has no account and sees nothing across spaces; whatever asks this without one asks by mistake.
 	if accountID == uuid.Nil {
@@ -378,7 +386,7 @@ func admits(space dbgen.Space, member authz.Member, access Access) bool {
 // member: a person through their account, a bot through its member ID. Whoever is not gets the same answer
 // as for a space that does not exist: nothing reveals that the space is there. This is the central check for
 // access to a space (docs/specification.md 5.3). A bot's transaction knows no account, so that whatever the
-// schema shows an account across spaces stays hidden from it.
+// schema shows an account across spaces stays hidden from it. fn may run twice (inTxWith).
 func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID, access Access, fn func(scope *Scope) error) error {
 	var options pgx.TxOptions
 	if access == OwnPart {
@@ -426,7 +434,7 @@ func (t *Tenants) InSpace(ctx context.Context, who Principal, spaceID uuid.UUID,
 var ErrSpaceGone = errors.New("tenant: space does not exist")
 
 // InSpaceAsSystem runs fn bound to the space without a member: for jobs, which act on behalf of the system.
-// A deleted space is included; the job decides what that means for it.
+// A deleted space is included; the job decides what that means for it. fn may run twice (inTxWith).
 func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn func(scope *Scope) error) error {
 	return t.inTx(ctx, func(tx pgx.Tx, outbox *Outbox) error {
 		if err := setSpace(ctx, tx, spaceID); err != nil {
@@ -446,7 +454,8 @@ func (t *Tenants) InSpaceAsSystem(ctx context.Context, spaceID uuid.UUID, fn fun
 
 // Unbound runs fn in a transaction that is bound to nothing. On its own it sees no tenant data at all; it
 // is for the few questions across spaces that the schema answers through functions of their own, and for
-// looking at an invitation whose token somebody presents before signing in (PresentInvitationToken).
+// looking at an invitation whose token somebody presents before signing in (PresentInvitationToken). fn may run twice
+// (inTxWith).
 func (t *Tenants) Unbound(ctx context.Context, fn func(tx pgx.Tx, queries *dbgen.Queries) error) error {
 	return t.inTx(ctx, func(tx pgx.Tx, _ *Outbox) error {
 		return fn(tx, dbgen.New(tx))

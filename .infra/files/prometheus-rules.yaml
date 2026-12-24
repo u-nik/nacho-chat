@@ -132,7 +132,8 @@ groups:
           summary: "Many actions of class {{ $labels.class }} are being rate limited"
           description: >-
             For a quarter of an hour api has rejected more than one action of class {{ $labels.class }} per second: a
-            script, a bug in the client or limits that are too tight (5.7).
+            script, a bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is
+            guessing passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: nacho.database
     rules:
@@ -148,6 +149,18 @@ groups:
           description: >-
             For five minutes more than one request or job at a time has waited in {{ $labels.pod }} for a connection to
             PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+      # Hardly anybody notices one, as Nacho runs such a transaction once more. Every one is a mistake in the order of locks all the same
+      # (5.5), and under load the second run can fail as well.
+      - alert: NachoDatabaseDeadlocks
+        expr: sum by (namespace, role) (increase(nacho_db_deadlocks_total[1h])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Transactions of {{ $labels.role }} waited for each other"
+          description: >-
+            In the past hour PostgreSQL has ended a transaction of {{ $labels.role }} because it and another one waited
+            for each other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their
+            rows in different orders (5.5).
 
   - name: nacho.realtime
     rules:
@@ -424,7 +437,7 @@ groups:
     rules:
       - alert: NachoSignInErrors
         # Sign-ins api refused for a wrong address, password or one-time code, an unknown address and a locked account
-        # included, as a number without address or person (5.3).
+        # included, or because their IP address failed too often, as a number without address or person (5.3).
         expr: sum by (namespace) (rate(nacho_sign_in_failures_total[15m])) * 60 > 30
         for: 15m
         labels:
@@ -433,5 +446,5 @@ groups:
           summary: "Unusually many sign-ins fail"
           description: >-
             For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-            one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
+            one-time code, on a locked account, or after too many failures from one IP address: someone is guessing passwords, or sign-in is disrupted. The count
             names no person, and Nacho keeps no history of sign-ins (5.3).

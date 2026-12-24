@@ -172,6 +172,33 @@ tests:
                 For five minutes more than one request or job at a time has waited in nacho-api-1 for a connection to
                 PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
 
+  - name: Deadlocks in the database
+    interval: 1m
+    input_series:
+      # One in the fifth minute, in one of two pods.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-1"}
+        values: 0x4 1x120
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-2"}
+        values: 0x124
+      # One from before the hour that counts.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="worker", pod="nacho-worker-1"}
+        values: 1x124
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NachoDatabaseDeadlocks
+      - eval_time: 30m
+        alertname: NachoDatabaseDeadlocks
+        exp_alerts:
+          - exp_labels: { severity: info, namespace: nacho, role: api }
+            exp_annotations:
+              summary: Transactions of api waited for each other
+              description: >-
+                In the past hour PostgreSQL has ended a transaction of api because it and another one waited for each
+                other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their rows
+                in different orders (5.5).
+      - eval_time: 90m
+        alertname: NachoDatabaseDeadlocks
+
   - name: Object storage
     interval: 1m
     input_series:
@@ -307,7 +334,8 @@ tests:
               summary: Many actions of class messages are being rate limited
               description: >-
                 For a quarter of an hour api has rejected more than one action of class messages per second: a script, a
-                bug in the client or limits that are too tight (5.7).
+                bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is guessing
+                passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: Realtime
     interval: 1m
@@ -769,5 +797,5 @@ tests:
               summary: Unusually many sign-ins fail
               description: >-
                 For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
-                names no person, and Nacho keeps no history of sign-ins (5.3).
+                one-time code, on a locked account, or after too many failures from one IP address: someone is guessing
+                passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).

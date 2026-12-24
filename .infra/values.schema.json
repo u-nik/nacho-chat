@@ -257,113 +257,82 @@
           ]
         },
         "postgres": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "objectStore": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "clamav": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "rclone": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "kubectl": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "livekit": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,
@@ -478,6 +447,12 @@
         },
         "database": {
           "$ref": "#/definitions/database"
+        },
+        "trustedProxies": {
+          "type": "integer",
+          "description": "How many proxies stand between the browser and api, the ingress controller included; 0: not named.",
+          "minimum": 0,
+          "maximum": 10
         },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
@@ -921,6 +896,10 @@
         "enabled": {
           "type": "boolean"
         },
+        "keepOnUninstall": {
+          "type": "boolean",
+          "description": "Whether the database stays when the release is uninstalled, renamed or pruned."
+        },
         "instances": {
           "type": "integer",
           "minimum": 1
@@ -1040,6 +1019,7 @@
       "additionalProperties": false,
       "required": [
         "enabled",
+        "keepOnUninstall",
         "maxConnections",
         "reservedConnections",
         "migrationLockTimeoutSeconds"
@@ -1772,10 +1752,25 @@
     },
     "nats": {
       "type": "object",
-      "description": "Values of the NATS subchart.",
+      "description": "Values of the NATS subchart, and credentials, which the chart adds.",
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "credentials": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "Refuses connections without credentials. false only for the first of two steps of an upgrade or of a change of the password."
+            },
+            "secret": {
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
+              "description": "Name of the Secret with username, password and routePassword. Empty: the name of the NATS resources."
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -1784,7 +1779,16 @@
       "properties": {
         "url": {
           "type": "string",
-          "pattern": "^(nats://.+)?$"
+          "pattern": "^((nats|tls)://.+)?$|@",
+          "description": "Address without credentials. tls:// connects only over TLS. An address with an @ passes here, because the schema would repeat its password; the templates refuse it."
+        },
+        "auth": {
+          "enum": [
+            "none",
+            "password",
+            "credentials"
+          ],
+          "description": "What the roles sign in with, from the Secret secrets.nats."
         },
         "replicas": {
           "enum": [
@@ -2069,6 +2073,10 @@
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         },
         "calls": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "nats": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }

@@ -45,6 +45,33 @@ where space_id = @space_id
   and (sqlc.narg('conversation_id')::uuid is null or conversation_id = sqlc.narg('conversation_id'))
 order by started_at, id;
 
+-- name: LockCallsOfChannels :exec
+-- The calls that run in channels which may be deleted, with private_only only those of private channels: they end with
+-- the channel, and come before its members in the order of locks.
+select l.id
+from calls l
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where l.space_id = @space_id
+  and l.conversation_id = any (@channel_ids::uuid[])
+  and l.ended_at is null
+  and (not @private_only::boolean or c.kind = 'private')
+order by l.id
+for no key update of l;
+
+-- name: LockJoinsOfChannels :exec
+-- Which sessions joined these calls (LockCallsOfChannels), in the order in which nacho_end_call_joins locks them: they are
+-- forgotten with the call, and whoever ends a session holds its joins before what else the person is signed in with.
+select j.call_id, j.session_id
+from call_joins j
+join calls l on l.space_id = j.space_id and l.id = j.call_id
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where j.space_id = @space_id
+  and l.conversation_id = any (@channel_ids::uuid[])
+  and l.ended_at is null
+  and (not @private_only::boolean or c.kind = 'private')
+order by j.call_id, j.session_id
+for update of j;
+
 -- name: EndCall :one
 -- The end of a call: when the last person left, as far as the media server reported it, or @at when somebody is still
 -- marked as present (a report that got lost) or nobody ever joined. Never before its start.

@@ -1,6 +1,7 @@
 import { TriangleAlert } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from "react";
 import { FormField } from "@/components/form/form-field";
+import { Fact } from "@/components/layout/fact";
 import { SpaceIcon } from "@/components/space/space-icon";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -187,17 +188,6 @@ function Warning({ children, testId }: { children: ReactNode; testId: string }) 
       <TriangleAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-warning" />
       {children}
     </p>
-  );
-}
-
-function Fact({ term, children, testId }: { term: string; children: ReactNode; testId: string }) {
-  return (
-    <div className="flex min-w-0 flex-col">
-      <dt className="text-caption text-muted">{term}</dt>
-      <dd className="text-label wrap-anywhere" data-testid={testId}>
-        {children}
-      </dd>
-    </div>
   );
 }
 

@@ -61,6 +61,7 @@ func (w *InvitationEmailWorker) Work(ctx context.Context, job *river.Job[Invitat
 
 	var message *mail.Message
 	err = w.tenants.InSpaceAsSystem(ctx, job.Args.SpaceID, func(scope *tenant.Scope) error {
+		message = nil
 		invitation, err := scope.Queries.GetInvitationForDelivery(ctx, dbgen.GetInvitationForDeliveryParams{
 			SpaceID: job.Args.SpaceID,
 			ID:      job.Args.InvitationID,
@@ -212,6 +213,7 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 	var message *mail.Message
 	var recipient dbgen.GetMailRecipientRow
 	err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		message = nil
 		var err error
 		recipient, err = scope.Queries.GetMailRecipient(ctx, args.Recipient)
 		if errors.Is(err, pgx.ErrNoRows) {

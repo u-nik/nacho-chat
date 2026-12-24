@@ -15,7 +15,8 @@ objectStore:
 nats:
   enabled: false
 externalNats:
-  url: nats://nats.queue.example:4222
+  url: tls://nats.queue.example:4222
+  auth: password
   replicas: 3
 clamav:
   enabled: false

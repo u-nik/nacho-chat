@@ -413,25 +413,42 @@ limit @max_rows;
 
 -- name: DeleteThreadSubscriptionsOfMember :exec
 -- Whoever leaves the Space no longer follows any thread in it.
-delete from thread_subscriptions
-where space_id = @space_id
-  and member_id = @member_id;
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = @space_id
+                      and l.member_id = @member_id
+                    order by l.root_id
+                    for update);
 
 -- name: DeleteThreadSubscriptionsOfMemberIn :exec
 -- Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
-delete from thread_subscriptions
-where space_id = @space_id
-  and conversation_id = @conversation_id
-  and member_id = @member_id;
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = @space_id
+                      and l.conversation_id = @conversation_id
+                      and l.member_id = @member_id
+                    order by l.root_id
+                    for update);
 
 -- name: DeleteThreadSubscriptionsLeftIn :exec
 -- What members who no longer belong to the conversation still follow there: rows from before leaving a
 -- channel removed them. Before everyone is added to the channel at once. No index leads to the
 -- subscriptions of a conversation: the statement reads those of the Space, once per such change.
-delete from thread_subscriptions ts
-where ts.space_id = @space_id
-  and ts.conversation_id = @conversation_id
-  and not exists (select 1 from conversation_members cm
-                  where cm.space_id = ts.space_id
-                    and cm.conversation_id = ts.conversation_id
-                    and cm.member_id = ts.member_id);
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and (d.root_id, d.member_id) in (select ts.root_id, ts.member_id
+                                   from thread_subscriptions ts
+                                   where ts.space_id = @space_id
+                                     and ts.conversation_id = @conversation_id
+                                     and not exists (select 1 from conversation_members cm
+                                                     where cm.space_id = ts.space_id
+                                                       and cm.conversation_id = ts.conversation_id
+                                                       and cm.member_id = ts.member_id)
+                                   order by ts.root_id, ts.member_id
+                                   for update of ts);

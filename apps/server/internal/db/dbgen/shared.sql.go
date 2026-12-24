@@ -883,6 +883,51 @@ func (q *Queries) ListAccountStandIns(ctx context.Context, arg ListAccountStandI
 	return items, nil
 }
 
+const listDirectMessagesSharedAlong = `-- name: ListDirectMessagesSharedAlong :many
+select direct.conversation_id
+from shared_conversations direct
+join conversations c on c.space_id = direct.space_id and c.id = direct.conversation_id
+where direct.space_id = $1
+  and direct.ended_at is null
+  and c.kind not in ('public', 'private')
+  and direct.peer_space_id in (select l.peer_space_id
+                               from shared_conversations l
+                               join conversations channel on channel.space_id = l.space_id and channel.id = l.conversation_id
+                               where l.space_id = $1
+                                 and l.conversation_id = any ($2::uuid[])
+                                 and l.ended_at is null
+                                 and (channel.kind = 'private'
+                                      or (channel.kind = 'public' and not $3::boolean)))
+`
+
+type ListDirectMessagesSharedAlongParams struct {
+	SpaceID     uuid.UUID
+	ChannelIds  []uuid.UUID
+	PrivateOnly bool
+}
+
+// The direct messages the Space shares with the other Spaces it shares these channels with: they end with the last
+// shared channel. With private_only, only private channels among them count: those go with their last member.
+func (q *Queries) ListDirectMessagesSharedAlong(ctx context.Context, arg ListDirectMessagesSharedAlongParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listDirectMessagesSharedAlong, arg.SpaceID, arg.ChannelIds, arg.PrivateOnly)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var conversation_id uuid.UUID
+		if err := rows.Scan(&conversation_id); err != nil {
+			return nil, err
+		}
+		items = append(items, conversation_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExternalMembersFor = `-- name: ListExternalMembersFor :many
 select member_id, peer_member_id
 from external_members
@@ -1797,14 +1842,18 @@ func (q *Queries) RemoveClosedChannelInvitations(ctx context.Context, arg Remove
 }
 
 const removeExternalMembersOfPeer = `-- name: RemoveExternalMembersOfPeer :many
-delete from conversation_members cm
-using external_members e
-where cm.space_id = $1
-  and cm.conversation_id = $2
-  and e.space_id = cm.space_id
-  and e.member_id = cm.member_id
-  and e.peer_space_id = $3
-returning cm.member_id
+delete from conversation_members d
+where d.space_id = $1
+  and d.conversation_id = $2
+  and d.member_id in (select cm.member_id
+                      from conversation_members cm
+                      join external_members e on e.space_id = cm.space_id and e.member_id = cm.member_id
+                      where cm.space_id = $1
+                        and cm.conversation_id = $2
+                        and e.peer_space_id = $3
+                      order by cm.member_id
+                      for update of cm)
+returning d.member_id
 `
 
 type RemoveExternalMembersOfPeerParams struct {
@@ -1836,18 +1885,21 @@ func (q *Queries) RemoveExternalMembersOfPeer(ctx context.Context, arg RemoveExt
 }
 
 const removeUnsharedExternalMembers = `-- name: RemoveUnsharedExternalMembers :exec
-update memberships m
+update memberships d
 set status = 'removed', updated_at = now()
-from external_members e
-where m.space_id = $1
-  and e.space_id = m.space_id
-  and e.member_id = m.id
-  and e.peer_space_id = $2
-  and m.status = 'active'
-  and not exists (select 1
-                  from conversation_members cm
-                  join shared_conversations l on l.space_id = cm.space_id and l.conversation_id = cm.conversation_id
-                  where cm.space_id = m.space_id and cm.member_id = m.id and l.ended_at is null)
+where d.space_id = $1
+  and d.id in (select m.id
+               from memberships m
+               join external_members e on e.space_id = m.space_id and e.member_id = m.id
+               where m.space_id = $1
+                 and e.peer_space_id = $2
+                 and m.status = 'active'
+                 and not exists (select 1
+                                 from conversation_members cm
+                                 join shared_conversations l on l.space_id = cm.space_id and l.conversation_id = cm.conversation_id
+                                 where cm.space_id = m.space_id and cm.member_id = m.id and l.ended_at is null)
+               order by m.id
+               for no key update of m)
 `
 
 type RemoveUnsharedExternalMembersParams struct {
@@ -1941,11 +1993,16 @@ func (q *Queries) RevokeOpenChannelInvitations(ctx context.Context, arg RevokeOp
 }
 
 const revokeOpenChannelInvitationsOfSpace = `-- name: RevokeOpenChannelInvitationsOfSpace :execrows
-update channel_invitations
+update channel_invitations d
 set revoked_at = now()
-where space_id = $1
-  and revoked_at is null
-  and accepted_at is null
+where d.space_id = $1
+  and d.id in (select l.id
+               from channel_invitations l
+               where l.space_id = $1
+                 and l.revoked_at is null
+                 and l.accepted_at is null
+               order by l.id
+               for no key update)
 `
 
 // Takes back every open invitation of a Space that is being deleted: restoring it does not make them valid again.

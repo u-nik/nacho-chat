@@ -494,6 +494,7 @@ func (s *Service) enableOnce(ctx context.Context, actor Actor, spaceID, botID, s
 	var view openapi.EventSubscription
 	changed := false
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		view, changed = openapi.EventSubscription{}, false
 		if _, err := lockBot(ctx, scope, botID); err != nil {
 			return err
 		}
@@ -601,8 +602,9 @@ func deliveryView(row dbgen.ListEventDeliveriesRow) openapi.EventDelivery {
 
 // ListEventDeliveries returns the last calls of a subscription, the newest first.
 func (s *Service) ListEventDeliveries(ctx context.Context, actor Actor, spaceID, botID, subscriptionID uuid.UUID) (openapi.EventDeliveryList, error) {
-	list := openapi.EventDeliveryList{Items: []openapi.EventDelivery{}}
+	var list openapi.EventDeliveryList
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.EventDeliveryList{Items: []openapi.EventDelivery{}}
 		if err := mayManageBots(scope); err != nil {
 			return err
 		}

@@ -11,6 +11,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -33,6 +34,10 @@ const (
 type InvitationCleanupArgs struct{}
 
 func (InvitationCleanupArgs) Kind() string { return "invitation_cleanup" }
+
+func (InvitationCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type InvitationCleanupWorker struct {
 	river.WorkerDefaults[InvitationCleanupArgs]
@@ -116,6 +121,10 @@ type CommandResponseCleanupArgs struct{}
 
 func (CommandResponseCleanupArgs) Kind() string { return "command_response_cleanup" }
 
+func (CommandResponseCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type CommandResponseCleanupWorker struct {
 	river.WorkerDefaults[CommandResponseCleanupArgs]
 	tenants *tenant.Tenants
@@ -177,6 +186,10 @@ const (
 type EmojiCleanupArgs struct{}
 
 func (EmojiCleanupArgs) Kind() string { return "emoji_cleanup" }
+
+func (EmojiCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type EmojiCleanupWorker struct {
 	river.WorkerDefaults[EmojiCleanupArgs]

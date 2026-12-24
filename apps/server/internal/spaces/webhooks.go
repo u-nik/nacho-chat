@@ -354,6 +354,7 @@ func (s *Service) VerifyHook(ctx context.Context, webhookID, presented string) (
 	found := false
 	if parseErr == nil {
 		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			stored, found = noSecret, false
 			var err error
 			row, err = queries.IncomingWebhookOf(ctx, id)
 			if errors.Is(err, pgx.ErrNoRows) {

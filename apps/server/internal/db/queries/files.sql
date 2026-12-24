@@ -90,17 +90,22 @@ returning *;
 -- for this conversation counts, what is not yet attached to any message and in which the virus scan found
 -- nothing, even if a tab missed the event for it. A file that waits with a scheduled message goes only with
 -- that message (scheduled_message_id), and a message sent now takes none of those.
-update files
+update files d
 set message_id = @message_id,
-    position   = array_position(@file_ids::uuid[], id)
-where space_id = @space_id
-  and id = any (@file_ids::uuid[])
-  and conversation_id = @conversation_id
-  and uploader_id = @uploader_id
-  and message_id is null
-  and scheduled_message_id is not distinct from sqlc.narg(scheduled_message_id)::uuid
-  and status in ('scanning', 'released')
-  and deleted_at is null
+    position   = array_position(@file_ids::uuid[], d.id)
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.id = any (@file_ids::uuid[])
+                 and f.conversation_id = @conversation_id
+                 and f.uploader_id = @uploader_id
+                 and f.message_id is null
+                 and f.scheduled_message_id is not distinct from sqlc.narg(scheduled_message_id)::uuid
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 returning *;
 
 -- name: ListAttachments :many
@@ -140,22 +145,32 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFilesOfMessageDeleted :exec
-update files
+update files d
 set deleted_at = now()
-where space_id = @space_id
-  and message_id = @message_id
-  and deleted_at is null;
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from files l
+               where l.space_id = @space_id
+                 and l.message_id = @message_id
+                 and l.deleted_at is null
+               order by l.id
+               for no key update);
 
 -- name: MarkFilesOfConversationDeleted :exec
 -- The files of a deleted channel, before it is removed for good.
-update files f
+update files d
 set deleted_at = now()
-where f.space_id = @space_id
-  and f.conversation_id = @conversation_id
-  and f.deleted_at is null
-  and exists (select
-              from conversations c
-              where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null);
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.conversation_id = @conversation_id
+                 and f.deleted_at is null
+                 and exists (select
+                             from conversations c
+                             where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null)
+               order by f.id
+               for no key update);
 
 -- name: AbandonFiles :one
 select nacho_abandon_files(@created_before, @max_rows);
