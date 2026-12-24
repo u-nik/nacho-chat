@@ -30,6 +30,22 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{ include "nacho.commonLabels" . }}
 {{- end }}
 
+{{- /*
+The annotations that keep the database when the release goes, its name changes or ArgoCD prunes
+(postgres.keepOnUninstall, docs/specification.md 7.1): on the Cluster, whose volumes go with it, and on what it needs to
+go on writing its backup. Neither Helm nor ArgoCD then deletes them; nothing without the switch.
+*/}}
+{{- define "nacho.keepAnnotations" -}}
+{{- if .Values.postgres.keepOnUninstall -}}
+helm.sh/resource-policy: keep
+{{ include "nacho.argoKeepAnnotation" . }}
+{{- end -}}
+{{- end }}
+
+{{- define "nacho.argoKeepAnnotation" -}}
+argocd.argoproj.io/sync-options: Prune=false,Delete=false
+{{- end }}
+
 {{- /* What selects the pods of a component: (dict "root" . "component" "api") */}}
 {{- define "nacho.selectorLabels" -}}
 app.kubernetes.io/name: nacho
@@ -357,6 +373,11 @@ With replicas of 4 or more, the pods form a distributed setup that spreads every
 erasure coding (docs/specification.md 10, question 2); they find each other through a headless Service. serviceName
 and podManagementPolicy cannot be changed on a StatefulSet, and a single drive does not become a distributed setup:
 a single pod therefore keeps the shape it had before the distributed setup.
+Kubernetes and Helm leave the volumes when the StatefulSet goes. ArgoCD does not where it tracks by the label
+app.kubernetes.io/instance: Kubernetes copies the labels of the selector to every claim, and without the StatefulSet
+ArgoCD takes the claims for resources of the application that are no longer wanted. The annotation keeps them
+(docs/specification.md 7.1). volumeClaimTemplates cannot be changed either: a StatefulSet from before the annotation goes
+on without it where lookup sees it, that is, with Helm.
 (dict "root" . "component" "object-store" "secret" <Secret with accessKey and secretKey> "values" <storage,
 resources, replicas and the pod settings of nacho.podSpec> "affinity" <affinity of the pod or nothing>)
 */}}
@@ -366,6 +387,10 @@ resources, replicas and the pod settings of nacho.podSpec> "affinity" <affinity 
 {{- $replicas := int (.values.replicas | default 1) }}
 {{- if or (lt $replicas 1) (and (gt $replicas 1) (lt $replicas 4)) (gt $replicas 16) }}
 {{- fail (printf "%s: replicas is 1 or 4 to 16; RustFS forms a distributed setup only from four pods on" .component) }}
+{{- end }}
+{{- $annotated := true }}
+{{- range dig "spec" "volumeClaimTemplates" list (lookup "apps/v1" "StatefulSet" $root.Release.Namespace $name) }}
+{{- $annotated = hasKey (.metadata.annotations | default dict) "argocd.argoproj.io/sync-options" }}
 {{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -455,6 +480,10 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        {{- if $annotated }}
+        annotations:
+          {{- include "nacho.argoKeepAnnotation" $root | nindent 10 }}
+        {{- end }}
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .values.storage.storageClass }}

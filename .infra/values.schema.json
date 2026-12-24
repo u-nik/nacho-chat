@@ -896,6 +896,10 @@
         "enabled": {
           "type": "boolean"
         },
+        "keepOnUninstall": {
+          "type": "boolean",
+          "description": "Whether the database stays when the release is uninstalled, renamed or pruned."
+        },
         "instances": {
           "type": "integer",
           "minimum": 1
@@ -1015,6 +1019,7 @@
       "additionalProperties": false,
       "required": [
         "enabled",
+        "keepOnUninstall",
         "maxConnections",
         "reservedConnections",
         "migrationLockTimeoutSeconds"

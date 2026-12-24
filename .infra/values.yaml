@@ -9,7 +9,9 @@
 # anything is installed.
 
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
-# characters.
+# characters. It stays as it is once the installation holds data: under another prefix, database and files start empty
+# next to the old ones. Helm refuses that for the database of the same release; under another release name, and with
+# ArgoCD, which renders the chart without the cluster, nobody notices (docs/operations.md, Uninstalling).
 fullnameOverride: ""
 
 # Before installing, the chart checks that the cluster offers the APIs it needs for what is switched on
@@ -338,6 +340,10 @@ signInRateLimit:
 # (apps/server/internal/db).
 postgres:
   enabled: true
+  # The database stays when the release is uninstalled, its name changes or ArgoCD prunes or deletes it: the Cluster of
+  # CloudNativePG, with its volumes, and what it writes its backup with. Whoever wants to delete it does so in a step of
+  # its own (docs/operations.md, Uninstalling). false: it goes with the release, and with it the data.
+  keepOnUninstall: true
   # 2 or more: a standby on another node takes over within seconds if the primary fails (production: 2). With one,
   # the chart leaves out CloudNativePG's PodDisruptionBudget, which would otherwise block draining its node.
   instances: 1

@@ -22,6 +22,10 @@ metadata:
   name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   instances: {{ .Values.postgres.instances }}
   {{- if eq (int .Values.postgres.instances) 1 }}

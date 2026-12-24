@@ -149,6 +149,10 @@ metadata:
   name: {{ $fullname }}-backup-region
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 type: Opaque
 stringData:
   region: {{ $region | quote }}
@@ -159,6 +163,10 @@ metadata:
   name: {{ $fullname }}-backup
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   # The plugin removes full backups and WAL that no point in time of the last days needs anymore.
   retentionPolicy: {{ printf "%dd" (int $b.retentionDays) | quote }}
