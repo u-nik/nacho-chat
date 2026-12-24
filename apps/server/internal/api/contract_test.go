@@ -261,6 +261,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"eventSubscriptionUrlLength":     spaces.MaxEventSubscriptionURLLength,
 		"eventDeliveryTimeoutSeconds":    int(spaces.EventDeliveryTimeout / time.Second),
 		"eventDeliveryRetryHours":        int(spaces.EventDeliveryRetry / time.Hour),
+		"eventDeliveriesPerMinute":       spaces.MaxEventDeliveriesPerMinute,
 		"eventDeliveriesWaiting":         spaces.MaxEventDeliveriesWaiting,
 		"eventPauseSeconds":              int(spaces.EventPause / time.Second),
 		"eventDeliveriesListed":          spaces.MaxEventDeliveriesListed,

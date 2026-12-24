@@ -130,6 +130,7 @@ var Order = Rules{
 		// What goes out.
 		{Table: "event_subscriptions"},
 		{Table: "event_deliveries", Under: "event_subscriptions", By: "subscription_id"},
+		{Table: "event_delivery_budgets"},
 		{Table: "river_job"},
 		{Table: "river_leader"},
 		{Table: "river_queue"},

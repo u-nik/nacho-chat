@@ -28,7 +28,8 @@ import (
 // How the calls of event subscriptions get to their addresses (docs/specification.md 3.26, 5.9). What happened is
 // collected where a transaction collects its events; right before it commits, Enqueue queues one call per
 // subscription that may hear of it, as a row of event_deliveries and a job. worker makes the call, checks then whether
-// the bot may still read what it is about, and retries with growing pauses for EventDeliveryRetry.
+// the bot may still read what it is about, and retries with growing pauses for EventDeliveryRetry. Which call goes when
+// is in turns.go.
 
 const (
 	// QueueWebhooks is the queue of the calls: an address that hangs fills only this one.
@@ -211,6 +212,13 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	if len(jobs) == 0 {
 		return nil
 	}
+	waiting, err := queries.CountPendingDeliveriesOfSpace(ctx, dbgen.CountPendingDeliveriesOfSpaceParams{SpaceID: spaceID, MaxRows: eventManyWaiting})
+	if err != nil {
+		return fmt.Errorf("count waiting calls of space: %w", err)
+	}
+	for i := range jobs {
+		jobs[i].InsertOpts = &river.InsertOpts{Priority: callPriority(int(waiting) + i)}
+	}
 	if err := queries.InsertEventDeliveries(ctx, rows); err != nil {
 		return fmt.Errorf("note calls of event subscriptions: %w", err)
 	}
@@ -320,12 +328,15 @@ func (EventDeliveryArgs) InsertOpts() river.InsertOpts {
 type EventDeliveryWorker struct {
 	river.WorkerDefaults[EventDeliveryArgs]
 	service *Service
+	gate    *callGate
 	results *prometheus.CounterVec
+	waits   *prometheus.CounterVec
 }
 
-// NewEventDeliveryWorker returns the worker of the calls; results counts them, if given.
-func NewEventDeliveryWorker(service *Service, results *prometheus.CounterVec) *EventDeliveryWorker {
-	return &EventDeliveryWorker{service: service, results: results}
+// NewEventDeliveryWorker returns the worker of the calls, of which it runs at most perSpace of one space at once;
+// results counts them (NewEventDeliveryMetric) and waits how often one was put off (NewEventDeliveryWaitMetric).
+func NewEventDeliveryWorker(service *Service, perSpace int, results, waits *prometheus.CounterVec) *EventDeliveryWorker {
+	return &EventDeliveryWorker{service: service, gate: newCallGate(perSpace, service.now), results: results, waits: waits}
 }
 
 func (w *EventDeliveryWorker) Timeout(*river.Job[EventDeliveryArgs]) time.Duration {
@@ -350,14 +361,23 @@ func retryPause(attempt int) time.Duration {
 	return wait
 }
 
-func (w *EventDeliveryWorker) count(result string) {
-	if w.results != nil {
-		w.results.WithLabelValues(result).Inc()
-	}
+// putOff sends a call back into the queue until its turn. A snooze counts no attempt.
+func (w *EventDeliveryWorker) putOff(waits *errCallWaits) error {
+	w.waits.WithLabelValues(waits.line.reason).Inc()
+	return river.JobSnooze(w.gate.turn(waits))
 }
 
 func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeliveryArgs]) error {
+	space := job.Args.SpaceID
+	if !w.gate.enter(ctx, space) {
+		return w.putOff(&errCallWaits{line: waitingLine{of: space, reason: waitsForSlot}, until: w.service.now().Add(eventLimitPause)})
+	}
+	defer w.gate.leave(space)
 	result, err := w.service.deliver(ctx, job.Args, job.CreatedAt)
+	var waits *errCallWaits
+	if errors.As(err, &waits) {
+		return w.putOff(waits)
+	}
 	var cancelled *river.JobCancelError
 	if err != nil && queue.LastAttempt(ctx, job.JobRow) && !errors.As(err, &cancelled) {
 		// River discards the job after this attempt. A failing address gives up by the time long before (deliver);
@@ -373,7 +393,7 @@ func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeli
 		}
 	}
 	if result != "" {
-		w.count(result)
+		w.results.WithLabelValues(result).Inc()
 	}
 	return err
 }
@@ -386,15 +406,19 @@ type preparedCall struct {
 	// sealed is the secret as the subscription keeps it, to tell whether it is still the one when the attempt is noted.
 	sealed []byte
 	call   openapi.EventCall
-	// retry says that the call was attempted before, last at attempted.
-	retry     bool
-	attempted *time.Time
+	// expired says that the call is a retry whose time is over (EventDeliveryRetry): it is not made. failing says then
+	// that its address failed until recently, as far as anybody knows.
+	expired bool
+	failing bool
+	// tries says that the call tries an address again that kept timing out, alone (admit).
+	tries bool
 }
 
 // deliver makes one call and notes how it went. It returns the result for the metric, empty where nothing was to be
-// done, and the error that has River retry the call; after EventDeliveryRetry it gives up.
+// done, and the error that has River retry the call; after EventDeliveryRetry it gives up. errCallWaits says that the
+// call has to wait and was not made.
 func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued time.Time) (string, error) {
-	prepared, dropped, err := s.prepareCall(ctx, args)
+	prepared, dropped, err := s.prepareCall(ctx, args, queued)
 	switch {
 	case err != nil:
 		return "", err
@@ -403,12 +427,10 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 	case prepared == nil:
 		return "", nil
 	}
-	if prepared.retry && s.now().Sub(queued) >= EventDeliveryRetry {
+	if prepared.expired {
 		// A retry that comes after the call's time, as the last pause before it may reach beyond: it is given up without
-		// being made. Its failure tells of the address now only if it was recent: after worker stood still, nobody
-		// knows whether the address still fails.
-		recent := prepared.attempted != nil && s.now().Sub(*prepared.attempted) <= expiredFailureRecent
-		expired, err := s.expireCall(ctx, args, recent)
+		// being made.
+		expired, err := s.expireCall(ctx, args, prepared.failing)
 		if err != nil || !expired {
 			return "", err
 		}
@@ -451,12 +473,13 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 // true where the call is not made: the installation switched outbound integrations off, the subscription is
 // disabled, or was disabled since the call was queued, or no longer wants the type, the bot was removed or no longer
 // belongs to the conversation. Neither a call nor dropped means there is nothing to do: the subscription, or the
-// space, is gone, or the call was made.
-func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*preparedCall, bool, error) {
+// space, is gone, or the call was made. errCallWaits says that the call has to wait. A retry whose time is over waits
+// for nothing: it is not made any more (expired).
+func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs, queued time.Time) (*preparedCall, bool, error) {
 	var row dbgen.GetEventSubscriptionForDeliveryRow
-	dropped := false
+	dropped, expired := false, false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		dropped = false
+		dropped, expired = false, false
 		var err error
 		row, err = scope.Queries.GetEventSubscriptionForDelivery(ctx, dbgen.GetEventSubscriptionForDeliveryParams{
 			SpaceID: args.SpaceID, SubscriptionID: args.SubscriptionID, DeliveryID: args.DeliveryID,
@@ -469,6 +492,11 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 			args.Generation != row.Generation || (!system && !slices.Contains(row.EventTypes, args.Type))) {
 			dropped = true
 			return s.dropCall(ctx, scope.Queries, args)
+		}
+		now := s.now()
+		expired = row.Attempts > 0 && now.Sub(queued) >= EventDeliveryRetry
+		if row.State == string(openapi.DeliveryPending) && !expired && row.HeldUntil != nil && row.HeldUntil.After(now) {
+			return waitsForEndOfHold(args, *row.HeldUntil)
 		}
 		return nil
 	})
@@ -490,11 +518,16 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 	err = s.tenants.InSpace(ctx, tenant.Bot(row.MemberID), args.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
 		dropped = false
 		allowed, err := s.fillCall(ctx, scope, args, &call)
-		if err != nil || allowed {
+		switch {
+		case err != nil:
 			return err
+		case !allowed:
+			dropped = true
+			return s.dropCall(ctx, scope.Queries, args)
+		case expired:
+			return nil
 		}
-		dropped = true
-		return s.dropCall(ctx, scope.Queries, args)
+		return s.admit(ctx, scope, args, row.HeldUntil)
 	})
 	var refused *apierror.Error
 	if errors.As(err, &refused) {
@@ -514,8 +547,12 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 		slog.WarnContext(ctx, "secret of event subscription cannot be opened", "space", args.SpaceID, "subscription", args.SubscriptionID, "error", err)
 		signingSecret = nil
 	}
+	// What the last attempt came to tells of the address now only if it was recent, as does the hold after its timeouts:
+	// after worker stood still, nobody knows whether the address still fails.
+	recently := func(at *time.Time) bool { return at != nil && s.now().Sub(*at) <= expiredFailureRecent }
 	return &preparedCall{
-		address: row.Url, secret: signingSecret, sealed: row.Secret, call: call, retry: row.Attempts > 0, attempted: row.AttemptedAt,
+		address: row.Url, secret: signingSecret, sealed: row.Secret, call: call,
+		expired: expired, failing: recently(row.AttemptedAt) || recently(row.HeldUntil), tries: !expired && row.HeldUntil != nil,
 	}, false, nil
 }
 
@@ -612,9 +649,9 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 // nothing of it. Nor does it learn of an attempt at an address it no longer has, which says nothing about the one it
 // has now, or of the failure of one signed with a secret it no longer has, which an address that knows the new one
 // rejects. A call that was delivered ends the run of failures of its subscription, and a resync that was delivered
-// tells the gap it names; one that failed starts the run, and a call given up after EventDeliveryRetry while all calls
-// failed disables the subscription, and whoever it concerns is told. The subscription is locked before its calls, as
-// for every change of it.
+// tells the gap it names; one that failed starts the run, one that timed out counts toward its hold (noteTimeouts), and a
+// call given up after EventDeliveryRetry while all calls failed disables the subscription, and whoever it concerns is
+// told. The subscription is locked before its calls, as for every change of it.
 func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared *preparedCall, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
@@ -654,6 +691,10 @@ func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared
 		case !bytes.Equal(current.Secret, prepared.sealed):
 			// The secret was replaced while the call was under way: its next attempt is signed with the new one.
 		default:
+			timedOut := *outcome.failure == string(openapi.EventDeliveryErrorTimeout)
+			if err := s.noteTimeouts(ctx, scope, args.SubscriptionID, current, timedOut, prepared.tries); err != nil {
+				return err
+			}
 			if err := s.noteFailure(ctx, scope, args.SubscriptionID, givingUp); err != nil {
 				return err
 			}

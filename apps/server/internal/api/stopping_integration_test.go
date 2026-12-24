@@ -108,7 +108,7 @@ func TestACallOfASubscriptionStandsTheStopOfItsPod(t *testing.T) {
 	job := lastAttemptOf[spaces.EventDeliveryArgs](t, a)
 	work := func(ctx context.Context, caller spaces.EventCaller) error {
 		service, _ := a.servicesCalling(t, caller)
-		return spaces.NewEventDeliveryWorker(service, nil).Work(ctx, job)
+		return spaces.NewEventDeliveryWorker(service, 1, spaces.NewEventDeliveryMetric(), spaces.NewEventDeliveryWaitMetric()).Work(ctx, job)
 	}
 
 	// Cut off: the address is not to blame, and the call still waits.

@@ -178,7 +178,7 @@ findings:
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
   | 10 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |
-  | 11 | event subscriptions, then jobs |
+  | 11 | event subscriptions, then the budget of their calls; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
   when a statement locks several rows of a kind in no order, and when a query locks a table that has no place yet. An

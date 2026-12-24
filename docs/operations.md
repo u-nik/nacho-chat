@@ -802,7 +802,13 @@ challenge, when a subscription is created, gets a new address or is enabled agai
 - `nacho_event_deliveries_total` counts the calls by result (`delivered`, `failed`, `given_up`, `dropped`),
   `nacho_outbound_requests_total` with the purpose `event_subscription` by what the address answered. A backlog in
   the queue `webhooks` raises `NachoJobsBehind` like any other queue: then the worker pods do not keep up with the
-  calls, usually because many addresses answer slowly; more pods help.
+  calls, usually because many addresses answer slowly; more pods help. One Space with many calls waiting for slow
+  addresses is enough to raise it, without any other Space waiting: `nacho_event_deliveries_deferred_total` with the
+  reason `limit` then grows by several a second (below).
+- One Space does not hold up the others: it makes at most 600 calls a minute and takes at most 5 of the 20 calls a pod
+  makes at once, and an address that times out five times in a row is left alone for half a minute, then longer each
+  time, up to ten minutes. `nacho_event_deliveries_deferred_total` counts how often a call was put off for that, by
+  `reason` (`budget`, `limit`, `timeouts`), never by Space; a call that waits long counts more than once.
 - Each call is a row in `event_deliveries` until it is finished; of the finished ones, the last 100 per subscription
   stay. A subscription with more than 1,000 calls waiting pauses for a minute, so a Space cannot fill the queue
   without end.
