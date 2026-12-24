@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 # A newer push to a pull request cancels the run before it. Every other run is a group of its own, which nothing cancels
-# and which waits for no other; only the browser tests line up (below).
+# and which waits for no other: a release needs the run of its own commit (release.yml).
 concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
@@ -99,11 +99,6 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
-    # Pushes in a row do not take every runner the account may use at once: a newer run waits for the one before it
-    # instead of cancelling it, and of those waiting only the newest stays. The others end as cancelled.
-    concurrency:
-      group: ci-browser-tests-${{ github.ref }}-${{ matrix.part }}
-      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
