@@ -624,7 +624,7 @@ func TestDatabaseLimits(t *testing.T) {
 	}{
 		"api":      {10, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
 		"realtime": {5, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
-		"worker":   {35, DatabaseTimeouts{5 * time.Second, time.Minute, 30 * time.Second, time.Minute}, 42, set},
+		"worker":   {37, DatabaseTimeouts{5 * time.Second, time.Minute, 30 * time.Second, time.Minute}, 42, set},
 		"migrate":  {2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 3 * time.Second}, 2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 7 * time.Second}},
 	} {
 		setAPIEnv(t, migrateLogin)

@@ -190,6 +190,9 @@ const (
 	callWorkers = 10
 	// signInWorkers is how many emails of the sign-in a pod sends at once (auth.QueueSignIn).
 	signInWorkers = 4
+	// purgeWorkers is how many channels and spaces a pod removes for good at once (chat.QueuePurges): with years of
+	// messages each keeps the database busy for minutes. More than two take turns.
+	purgeWorkers = 2
 )
 
 // queues is every queue a pod of the worker role works, with how many of its jobs run at once.
@@ -208,6 +211,7 @@ func queues() map[string]river.QueueConfig {
 		spaces.QueueWebhooks:    {MaxWorkers: webhookWorkers},
 		chat.QueueCalls:         {MaxWorkers: callWorkers},
 		auth.QueueSignIn:        {MaxWorkers: signInWorkers},
+		chat.QueuePurges:        {MaxWorkers: purgeWorkers},
 	}
 }
 
@@ -313,6 +317,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
+		return nil, err
+	}
+	if err := river.AddWorkerSafely(workers, spaces.NewRemovalWorker(tenants, jobs)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {

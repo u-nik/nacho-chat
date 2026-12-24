@@ -545,7 +545,8 @@ type MarkFilesOfConversationDeletedParams struct {
 	ConversationID *uuid.UUID
 }
 
-// The files of a deleted channel, before it is removed for good.
+// What is left of the files of a deleted channel once its messages are gone, before it is removed for good: those that
+// were uploaded and not sent.
 func (q *Queries) MarkFilesOfConversationDeleted(ctx context.Context, arg MarkFilesOfConversationDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfConversationDeleted, arg.SpaceID, arg.ConversationID)
 	return err
@@ -566,6 +567,25 @@ type MarkFilesOfMessageDeletedParams struct {
 
 func (q *Queries) MarkFilesOfMessageDeleted(ctx context.Context, arg MarkFilesOfMessageDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfMessageDeleted, arg.SpaceID, arg.MessageID)
+	return err
+}
+
+const markFilesOfMessagesDeleted = `-- name: MarkFilesOfMessagesDeleted :exec
+update files
+set deleted_at = now()
+where space_id = $1
+  and message_id = any ($2::uuid[])
+  and deleted_at is null
+`
+
+type MarkFilesOfMessagesDeletedParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// The files of messages that are about to go for good with their channel or their Space.
+func (q *Queries) MarkFilesOfMessagesDeleted(ctx context.Context, arg MarkFilesOfMessagesDeletedParams) error {
+	_, err := q.db.Exec(ctx, markFilesOfMessagesDeleted, arg.SpaceID, arg.MessageIds)
 	return err
 }
 

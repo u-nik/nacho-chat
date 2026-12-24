@@ -746,8 +746,8 @@ func exportActions(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID, no
 
 // ExportSpace is everything in the space that the owner can read: settings, members, the public channels
 // and the conversations the owner belongs to, with their messages, and the audit log. Only owners export,
-// also from a space that is deleted and can still be restored; the export goes into the audit log. An
-// owner who loses the role meanwhile gets no further page.
+// also from a space that is deleted, until worker begins to remove it for good; the export goes into the audit
+// log. An owner who loses the role meanwhile gets no further page, nor does anybody once the removal has begun.
 func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID) (*Export, error) {
 	var (
 		exporter      uuid.UUID
@@ -816,6 +816,9 @@ func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, 
 	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.ExportSpace, scope.Settings()) {
 			return apierror.Forbidden()
+		}
+		if scope.Space.PurgeStartedAt != nil {
+			return apierror.SpacePurgeStarted()
 		}
 		if err := db.AllowLonger(ctx, scope.Tx, exportPartTimeout); err != nil {
 			return err

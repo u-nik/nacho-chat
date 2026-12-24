@@ -886,7 +886,8 @@ export interface paths {
          * Undo the deletion
          * @description Owners only, within the time limit. Afterwards the Space is there for all members again. A deleted
          *     Space does not count toward the Spaces of an account; whoever brings it back needs a free slot for it,
-         *     as when creating (`limit_reached`).
+         *     as when creating (`limit_reached`). Once its final removal has begun, nothing brings it back
+         *     (`space_purge_started`).
          */
         delete: operations["deleteSpaceDeletion"];
         options?: never;
@@ -905,8 +906,8 @@ export interface paths {
         };
         /**
          * Export of the Space
-         * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
-         *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
+         * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
+         *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
          *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
@@ -914,7 +915,7 @@ export interface paths {
          *     export is recorded in the audit log (`space.exported`).
          *
          *     The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
-         *     meantime, the export aborts.
+         *     meantime, or the final removal of the Space begins, the export aborts.
          */
         get: operations["getSpaceExport"];
         put?: never;
@@ -4443,6 +4444,13 @@ export interface components {
              * @description From then on the Space is finally removed.
              */
             purgeAt: string;
+            /**
+             * Format: date-time
+             * @description When the final removal began; `null` before. From then on the Space can neither be restored nor
+             *     exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as `null`.
+             */
+            purgeStartedAt?: string | null;
         };
         AccountDeletionCheck: {
             /** @description The Spaces in which the person is the last active owner, by name. */

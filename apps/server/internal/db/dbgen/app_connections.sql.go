@@ -472,7 +472,7 @@ func (q *Queries) ListConnectedSpaces(ctx context.Context, arg ListConnectedSpac
 }
 
 const listSpacesForConnection = `-- name: ListSpacesForConnection :many
-select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, m.role as member_role
+select s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, m.role as member_role
 from memberships m
 join spaces s on s.id = m.space_id
 where m.account_id = $1
@@ -523,6 +523,7 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 			&i.Space.GuestsMayMentionChannel,
 			&i.Space.MembersMayAddEmoji,
 			&i.Space.MembersMayConnectApps,
+			&i.Space.PurgeStartedAt,
 			&i.MemberRole,
 		); err != nil {
 			return nil, err
@@ -536,7 +537,7 @@ func (q *Queries) ListSpacesForConnection(ctx context.Context, accountID *uuid.U
 }
 
 const listSpacesOfAppConnections = `-- name: ListSpacesOfAppConnections :many
-select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, m.role as member_role
+select r.connection_id, s.id, s.slug, s.name, s.icon, s.plan, s.sso_organization, s.members_may_invite, s.members_may_create_channels, s.members_may_mention_channel, s.invitation_links_enabled, s.version, s.created_by, s.created_at, s.updated_at, s.deleted_at, s.purge_at, s.file_quota, s.search_language, s.icon_image_id, s.link_previews, s.members_may_manage_groups, s.members_may_manage_bots, s.guests_may_mention_channel, s.members_may_add_emoji, s.members_may_connect_apps, s.purge_started_at, m.role as member_role
 from app_connection_spaces r
 join memberships m on m.space_id = r.space_id and m.account_id = r.account_id
 join spaces s on s.id = r.space_id
@@ -596,6 +597,7 @@ func (q *Queries) ListSpacesOfAppConnections(ctx context.Context, arg ListSpaces
 			&i.Space.GuestsMayMentionChannel,
 			&i.Space.MembersMayAddEmoji,
 			&i.Space.MembersMayConnectApps,
+			&i.Space.PurgeStartedAt,
 			&i.MemberRole,
 		); err != nil {
 			return nil, err

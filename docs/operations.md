@@ -355,8 +355,8 @@ max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
   the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
   a rollout because PostgreSQL accepts no more connections.
 
-The production profile needs 3 × 16 + 3 × 9 + 3 × 37 + 20 = 206, and with autoscaling up to six pods each
-7 × 16 + 7 × 9 + 7 × 37 + 20 = 454; the minimal defaults need 128.
+The production profile needs 3 × 16 + 3 × 9 + 3 × 39 + 20 = 212, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 39 + 20 = 468; the minimal defaults need 132.
 
 - **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
   `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
@@ -1202,6 +1202,14 @@ its node has CPUs, but at least four.
   before the upgrade. A PgBouncer in between has to know the new settings first ("External data stores"), or the
   migration of the new pods cannot connect and the rollout stops there.
 
+The release that removes deleted Spaces in batches (its release notes say "removal of a Space"; specification 5.9)
+builds three indexes while the previous build keeps running. Requests go on meanwhile, but the build waits for every
+transaction in the database that began before it, a `pg_dump` for example: until that ends, the first new pod stays in
+its init container, and the others wait for it. The pool of `worker` grows by two connections per pod; the chart checks
+`postgres.maxConnections`, and an external PostgreSQL needs the room as well ("Database connections"). The jobs run in
+a queue of their own, `purges`, which a `worker` of the release before does not work. Such a `worker` still removes
+Spaces the way it did, also one whose removal has begun; nothing needs to be observed for that.
+
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
 made during the rollout waits there for a new `worker`, and the run that waits for it goes on then. Nothing needs to be
@@ -1468,6 +1476,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck |
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
+| NachoSpaceRemovalOverdue | Which Space, and whether its removal has begun: `select id, purge_at, purge_started_at from spaces where purge_at < now() order by purge_at`. Then its job: `select state, attempt, scheduled_at, errors[cardinality(errors)] from river.river_job where kind = 'space_removal' and args->>'spaceId' = '<id>' order by id desc`. An error there says what holds it up; the job tries again at least every hour by itself, and a job the queue has given up is queued again within the hour. `running` or `available` without an error: the Space is large, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. No job at all: `worker` is not running or `space_purge` fails; its log says why. The Space can no longer be restored once `purge_started_at` is set, so there is nothing to save by stopping the job. Never delete the Space by hand: that skips the job that removes its files |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
 | NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If the log of `nacho-backup-offsite` says `REFUSED`, the backup storage in the cluster has lost what the copy outside it still holds: do not repeat the run, look at the storage first (The backup storage was emptied). New backups still reach the target. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |

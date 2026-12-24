@@ -277,8 +277,8 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 		},
 		CreatedAt: space.CreatedAt,
 	}
-	if space.DeletedAt != nil && space.PurgeAt != nil {
-		view.Deletion = &openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}
+	if deletion, deleted := deletionView(space); deleted {
+		view.Deletion = &deletion
 	}
 	if space.IconImageID != nil {
 		address := urls.SpaceIcon(space.ID.String(), space.IconImageID.String())

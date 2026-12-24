@@ -359,6 +359,7 @@ export const en: Messages = {
     last_way_in: "Without this link you could not sign in any more. Link another provider first.",
     sign_in_expired: "Signing in took too long. Please start again.",
     slug_taken: "This address is already taken.",
+    space_purge_started: "The space is being removed for good and can no longer be restored or exported.",
     temporarily_unavailable: "The server is very busy right now. Please try again in a moment.",
     unauthenticated: "You are no longer signed in.",
     unknown_command: "There is no such command. /help shows them all.",
@@ -500,6 +501,7 @@ export const en: Messages = {
       title: (name) => `${name} is deleted`,
       text: (date) =>
         `Nobody can use the space any more, and it will be removed for good on ${date}. Until then every owner can restore it.`,
+      removing: "The space is being removed for good. It can no longer be restored or exported.",
       restore: "Restore",
       restoring: "Restoring …",
       export: "Export first",

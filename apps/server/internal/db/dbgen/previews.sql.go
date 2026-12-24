@@ -360,11 +360,12 @@ func (q *Queries) ListShownPreviews(ctx context.Context, arg ListShownPreviewsPa
 	return items, nil
 }
 
-const lockDeletedConversation = `-- name: LockDeletedConversation :exec
+const lockDeletedConversation = `-- name: LockDeletedConversation :execrows
 select 1
 from conversations
 where space_id = $1
   and id = $2
+  and deleted_at is not null
 for update
 `
 
@@ -373,10 +374,14 @@ type LockDeletedConversationParams struct {
 	ID      uuid.UUID
 }
 
-// The purge holds the deleted channel before its messages, in the order every transaction locks them.
-func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedConversationParams) error {
-	_, err := q.db.Exec(ctx, lockDeletedConversation, arg.SpaceID, arg.ID)
-	return err
+// The purge holds the deleted channel before its messages, in the order every transaction locks them. No row if the
+// channel is gone already, or was never deleted.
+func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, lockDeletedConversation, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const lockMessageOfPreviews = `-- name: LockMessageOfPreviews :one
@@ -426,28 +431,6 @@ func (q *Queries) LockMessageOfPreviews(ctx context.Context, arg LockMessageOfPr
 		&i.Via,
 	)
 	return i, err
-}
-
-const lockMessagesOfConversation = `-- name: LockMessagesOfConversation :exec
-select 1
-from messages
-where space_id = $1
-  and conversation_id = $2
-order by id
-for update
-`
-
-type LockMessagesOfConversationParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-}
-
-// Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
-// for, as the removal of the messages would wait for them. In the order of their ID, as the search index
-// jobs lock several messages.
-func (q *Queries) LockMessagesOfConversation(ctx context.Context, arg LockMessagesOfConversationParams) error {
-	_, err := q.db.Exec(ctx, lockMessagesOfConversation, arg.SpaceID, arg.ConversationID)
-	return err
 }
 
 const markPreviewRemoved = `-- name: MarkPreviewRemoved :exec
@@ -527,26 +510,26 @@ func (q *Queries) NotePreview(ctx context.Context, arg NotePreviewParams) (int64
 	return result.RowsAffected(), nil
 }
 
-const notePreviewImagesOfConversationRemoved = `-- name: NotePreviewImagesOfConversationRemoved :exec
+const notePreviewImagesOfMessagesRemoved = `-- name: NotePreviewImagesOfMessagesRemoved :exec
 insert into link_preview_images_removed (space_id, object_key)
 select distinct l.space_id, l.image_key
 from link_previews l
-         join messages m on m.space_id = l.space_id and m.id = l.message_id
 where l.space_id = $1
-  and m.conversation_id = $2
+  and l.message_id = any ($2::uuid[])
   and l.image_key is not null
 order by l.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
-type NotePreviewImagesOfConversationRemovedParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
+type NotePreviewImagesOfMessagesRemovedParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
 }
 
-// Then the pictures of its previews are noted for removal, each once, also where several previews share one.
-func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, arg NotePreviewImagesOfConversationRemovedParams) error {
-	_, err := q.db.Exec(ctx, notePreviewImagesOfConversationRemoved, arg.SpaceID, arg.ConversationID)
+// The pictures of the previews of messages that are about to go for good are noted for removal, each once, also where
+// several previews share one. The messages are locked before (LockMessagesToPurge).
+func (q *Queries) NotePreviewImagesOfMessagesRemoved(ctx context.Context, arg NotePreviewImagesOfMessagesRemovedParams) error {
+	_, err := q.db.Exec(ctx, notePreviewImagesOfMessagesRemoved, arg.SpaceID, arg.MessageIds)
 	return err
 }
 

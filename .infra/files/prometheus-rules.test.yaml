@@ -355,6 +355,34 @@ tests:
                 For a quarter of an hour every scan has ended without a result. New files stay blocked until clamd
                 responds again (5.10).
 
+  - name: Removal of deleted Spaces
+    interval: 1h
+    input_series:
+      # Two pods report the same Space, which becomes due after two hours and is never removed.
+      - series: nacho_space_purge_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
+        values: 0 0 0+3600x40
+      - series: nacho_space_purge_delay_seconds{namespace="nacho", pod="nacho-worker-2"}
+        values: 0 0 0+3600x40
+      # Removed within a day, and nothing is due again until much later.
+      - series: nacho_space_purge_delay_seconds{namespace="removed", pod="nacho-worker-1"}
+        values: 0+3600x23 0x20
+      # Nothing is due.
+      - series: nacho_space_purge_delay_seconds{namespace="idle", pod="nacho-worker-1"}
+        values: 0x45
+    alert_rule_test:
+      # Due for exactly a day.
+      - eval_time: 26h
+        alertname: NachoSpaceRemovalOverdue
+      - eval_time: 27h
+        alertname: NachoSpaceRemovalOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho }
+            exp_annotations:
+              summary: A deleted Space is still there although its time is over
+              description: >-
+                A deleted Space should have been removed for good 1d 1h 0m 0s ago and still exists with its messages
+                (3.2). Its removal fails, does not run or is still under way (5.9).
+
   - name: Queue without a count
     interval: 1m
     input_series:

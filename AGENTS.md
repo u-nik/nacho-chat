@@ -162,8 +162,9 @@ findings:
   (`reaction_keys`) lock messages without their conversation, several at once in the order of their ID and with `for no
   key update`. This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
   for each other cannot arise this way. The link preview job likewise locks one message without its conversation, and
-  before its previews, as editing and deleting do. The purge of a deleted channel locks the channel and then all its
-  messages in the order of their ID, before anything else. Whoever creates rows that reference a conversation and a
+  before its previews, as editing and deleting do. The purge of a deleted channel locks the channel and then a
+  batch of its messages in the order of their ID, before anything else; the removal of a deleted Space locks each batch
+  of messages the same way, without their conversations (specification 5.9). Whoever creates rows that reference a conversation and a
   message without changing them (notifications) holds both in this order with `for key share`: this shows whether they
   still exist and holds up only whoever locks them with `for update`. Sending locks the conversation that way and
   therefore waits until such a short transaction ends, just as that transaction in turn waits for sending; the two never

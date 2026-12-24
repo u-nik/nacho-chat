@@ -59,7 +59,7 @@ var (
 		Connect: 5 * time.Second, Statement: 15 * time.Second, Lock: 5 * time.Second, IdleInTransaction: 30 * time.Second,
 	}}
 	realtimeDatabase = databaseDefaults{poolSize: 5, timeouts: apiDatabase.timeouts}
-	workerDatabase   = databaseDefaults{poolSize: 35, timeouts: DatabaseTimeouts{
+	workerDatabase   = databaseDefaults{poolSize: 37, timeouts: DatabaseTimeouts{
 		Connect: 5 * time.Second, Statement: time.Minute, Lock: 30 * time.Second, IdleInTransaction: time.Minute,
 	}}
 	// migrate takes as long as a migration needs, but does not wait long for a lock: whoever wants the table after it
