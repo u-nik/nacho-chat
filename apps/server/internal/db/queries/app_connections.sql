@@ -77,9 +77,14 @@ values (@space_id, @connection_id, @account_id);
 -- name: LeaveAppConnections :exec
 -- Whoever leaves a Space, or is removed, takes it out of their connections: coming back does not let an application in
 -- again (specification 3.30).
-delete from app_connection_spaces
-where space_id = @space_id
-  and account_id = @account_id;
+delete from app_connection_spaces d
+where d.space_id = @space_id
+  and d.connection_id in (select l.connection_id
+                          from app_connection_spaces l
+                          where l.space_id = @space_id
+                            and l.account_id = @account_id
+                          order by l.connection_id
+                          for update);
 
 -- name: CreateAppConnectionToken :exec
 insert into app_connection_tokens (token_hash, connection_id, account_id, kind, expires_at)
@@ -178,7 +183,11 @@ where token_hash = @token_hash
   and account_id = @account_id;
 
 -- name: EndAppConnections :one
-select nacho_end_connections(@account_id, sqlc.narg(connection_id), sqlc.narg(provider), @reason::text, @by_person)::integer;
+select nacho_end_connections(@account_id, null, sqlc.narg(provider), @reason::text, @by_person)::integer;
+
+-- name: EndAppConnection :one
+-- One connection of an account. The codes nobody exchanged yet stay.
+select nacho_end_connections(@account_id, @connection_id::uuid, null, @reason::text, @by_person)::integer;
 
 -- name: RemoveExpiredAppConnections :one
 select nacho_remove_expired_connections(@max_rows)::integer;

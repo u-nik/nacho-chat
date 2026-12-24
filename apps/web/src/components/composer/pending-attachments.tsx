@@ -31,6 +31,7 @@ export function PendingAttachments({ items, locked, onRetry, onRemove }: Pending
             ? describeError(item.error, messages.errors, {
                 unknown: texts.refusedByStore,
                 limit_reached: texts.quota,
+                storage_occupied: texts.occupied(LIMITS.deletedFileDays),
                 rate_limited: texts.uploadsPerHour(LIMITS.uploadsPerMemberAndHour),
               })
             : null;

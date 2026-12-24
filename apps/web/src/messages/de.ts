@@ -58,6 +58,12 @@ const deletesPrivateChannels = (count: number) =>
   plural.select(count) === "one"
     ? `Damit wird auch ${count} privater Channel gelöscht, der kein anderes Mitglied hat.`
     : `Damit werden auch ${count} private Channels gelöscht, die kein anderes Mitglied haben.`;
+// Was mit einem Mitglied gehen kann, das entfernt wird: die offenen Einladungen, die es erzeugt hat, per E-Mail und als
+// Link.
+const revokesInvitations = (count: number) =>
+  plural.select(count) === "one"
+    ? `Auch ${count} offene Einladung dieser Person zurückziehen`
+    : `Auch ${count} offene Einladungen und Links dieser Person zurückziehen`;
 const hits = (count: number) => `${count} Treffer`;
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
@@ -252,14 +258,20 @@ export const de = {
     submit: "Anmelden",
     submitting: "Wird angemeldet …",
     forgot: "Passwort vergessen?",
+    refused:
+      "Die E-Mail-Adresse oder das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder über „Passwort vergessen?“ ein neues setzen.",
     noAccount: "Noch keinen Account?",
     register: "Account anlegen",
     passwordSet: "Dein neues Passwort ist gespeichert. Melde dich damit an.",
-    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse.`,
+    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse und kein häufiges Passwort.`,
     passwordErrors: {
-      too_short: (min: number) => `Das Passwort braucht mindestens ${min} Zeichen.`,
+      too_short: (min: number) =>
+        `Das Passwort braucht mindestens ${min} Zeichen. Leerzeichen am Anfang und Ende zählen nicht.`,
       too_long: "Das Passwort ist zu lang.",
       not_allowed: "Das Passwort darf nicht deine E-Mail-Adresse sein.",
+      too_common: "Dieses Passwort steht auf Listen häufiger Passwörter. Bitte wähle ein anderes.",
+      too_simple:
+        "Dieses Passwort ist leicht zu erraten: ein wiederholtes Zeichen, eine Folge wie 1234567890 oder ein Name mit Ziffern.",
     },
     code: {
       title: "Einmalcode eingeben",
@@ -268,7 +280,8 @@ export const de = {
       submit: "Bestätigen",
       submitting: "Wird geprüft …",
       back: "« Zurück zur Anmeldung",
-      wrong: "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt.",
+      wrong:
+        "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
       usePasskey: "Stattdessen einen Passkey nutzen",
       recovery: {
         title: "Wiederherstellungscode eingeben",
@@ -284,7 +297,8 @@ export const de = {
       useCode: "Stattdessen einen Einmalcode nutzen",
       useRecoveryCode: "Stattdessen einen Wiederherstellungscode nutzen",
       back: "« Zurück zur Anmeldung",
-      wrong: "Der Passkey wurde nicht angenommen, oder der Account ist für einige Minuten gesperrt.",
+      wrong:
+        "Der Passkey wurde nicht angenommen, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
       gone: "Dein Account hat hier keinen Passkey mehr. Geh zurück und melde dich neu an.",
       problems: {
         cancelled:
@@ -339,22 +353,45 @@ export const de = {
       continueWith: (name: string) => `Weiter mit ${name}`,
       linking: {
         account: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode oder Passkey, falls du so etwas nutzt. Falls nicht, verbindet ihn auch der Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode oder Passkey, falls du so etwas nutzt. Falls nicht, verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.`,
         accountLinkOnly: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne in diesem Browser den Link, den wir an diese Adresse geschickt haben.`,
         confirm: (name: string, email: string) =>
-          `Wir haben einen Link an ${email} geschickt. Öffne ihn, um die Anmeldung mit ${name} abzuschließen.`,
+          `Wir haben einen Link an ${email} geschickt. Öffne ihn in diesem Browser, um die Anmeldung mit ${name} abzuschließen.`,
       },
     },
     confirmIdentity: {
       title: "Anmeldung bestätigen",
-      text: "Mit der Bestätigung verbindest du die Anmeldung über deinen Anbieter mit deinem Account bei Nacho.",
+      existing: (name: string) =>
+        `Jemand hat sich über ${name} mit der Adresse dieses Accounts angemeldet. Bestätigst du das, öffnet diese Anmeldung bei ${name} den Account. Bestätige nur, wenn du das warst.`,
+      created: (name: string, email: string) =>
+        `Jemand hat sich über ${name} mit der Adresse ${email} angemeldet. Bestätigst du das, legt Nacho dafür einen Account an, den diese Anmeldung bei ${name} öffnet. Bestätige nur, wenn du das warst.`,
+      provider: "Anbieter",
+      identity: "Dort angemeldet als",
+      account: "Account bei Nacho",
+      newAccount: "Neuer Account bei Nacho",
+      elsewhere: "Diese Anmeldung hat nicht in diesem Browser begonnen",
+      signedInHere: "Hast du sie nicht selbst in einem anderen Browser begonnen, wähle „Das war ich nicht“.",
+      signInFirst: (email: string) =>
+        `Warst du das, melde dich hier zuerst am Account ${email} an, oder öffne den Link in dem Browser, in dem sie begonnen hat.`,
+      noWayIn:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat, oder melde dich noch einmal über den Anbieter an.",
+      otherBrowser:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat: Nur dort legt er den Account an. Oder melde dich hier noch einmal über den Anbieter an.",
+      signedInAs: (email: string) =>
+        `Dieser Browser ist an einem anderen Account angemeldet, ${email}. Eine Anmeldung hier tritt an dessen Stelle.`,
       submit: "Bestätigen",
       submitting: "Wird bestätigt …",
+      reject: "Das war ich nicht",
+      rejecting: "Wird abgelehnt …",
+      rejected: "Der Link gilt nicht mehr, und er hat nichts verbunden.",
       linked: (name: string) => `${name} ist jetzt mit deinem Account verbunden. Melde dich damit an.`,
+      linkedHere: (name: string) =>
+        `${name} ist jetzt mit deinem Account verbunden. Ab jetzt kannst du dich damit anmelden.`,
       continueWith: (name: string) => `Weiter mit ${name}`,
+      open: "Nacho öffnen",
       missing: "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
-      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Melde dich noch einmal über deinen Anbieter an.",
+      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt oder abgelehnt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Willst du sie noch verbinden, melde dich noch einmal über deinen Anbieter an. Welche Anbieter verbunden sind, zeigen die Einstellungen deines Accounts.",
     },
     confirmEmail: {
       title: "Neue Adresse bestätigen",
@@ -407,9 +444,13 @@ export const de = {
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
     link_invalid: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, oder seine Zeit ist abgelaufen.",
+    link_other_browser:
+      "Diese Anmeldung hat in einem anderen Browser begonnen. Melde dich zuerst an dem Account an, um den es geht.",
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    membership_ended:
+      "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Du brauchst eine neue.",
     member_of_other_space:
       "Die Person ist auch Mitglied des anderen Space und nimmt dort am geteilten Channel teil, nicht hier.",
     message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
@@ -423,6 +464,7 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    storage_occupied: "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
     temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
@@ -954,6 +996,8 @@ export const de = {
     // Der Objektspeicher nennt keinen Grund, den die Person lesen könnte.
     refusedByStore: "Der Speicher hat die Datei nicht angenommen.",
     quota: "Der Speicherplatz dieses Space ist voll.",
+    occupied: (days: number) =>
+      `Gelöschte Dateien belegen noch den Speicher dieses Space. Platz wird frei, sobald sie endgültig entfernt werden, ${days} Tage nach dem Löschen.`,
     uploadsPerHour: (perHour: number) =>
       `Du hast in diesem Space in der letzten Stunde ${perHour} Dateien angemeldet. Versuche es später noch einmal.`,
     retry: "Erneut versuchen",
@@ -1519,6 +1563,7 @@ export const de = {
       title: (name: string) => `${name} entfernen?`,
       text: "Die Person verliert sofort den Zugang zu diesem Space. Ihre Nachrichten bleiben erhalten.",
       privateChannels: deletesPrivateChannels,
+      invitations: revokesInvitations,
       confirm: "Entfernen",
     },
     confirmLeave: {
@@ -1912,6 +1957,17 @@ export const de = {
       title: "Mitglieder und Gäste",
       members: "Aktive Mitglieder",
       guests: "Aktive Gäste",
+    },
+    storage: {
+      title: "Speicher",
+      description: (days: number) =>
+        `Eine gelöschte Datei bleibt noch ${days} Tage im Speicher. Sobald die Dateien in Benutzung oder alle Dateien zusammen ihre Grenze erreichen, kann niemand mehr etwas hochladen.`,
+      used: "In Benutzung",
+      of: (size: string, limit: string) => `${size} von ${limit}`,
+      kept: "Nach dem Löschen aufbewahrt",
+      removedOn: (date: string) => `Wird am ${date} endgültig entfernt`,
+      removedBetween: (first: string, last: string) => `Wird zwischen dem ${first} und dem ${last} endgültig entfernt`,
+      occupied: "Alle Dateien zusammen, mit Vorschaubildern",
     },
     search: {
       title: "Suche",
@@ -3739,6 +3795,10 @@ export const de = {
       deactivated: {
         title: "Deine Mitgliedschaft ist deaktiviert",
         text: "Ein Admin hat deine Mitgliedschaft in diesem Space deaktiviert. Wende dich an die Admins des Space.",
+      },
+      ended: {
+        title: "Du brauchst eine neue Einladung",
+        text: "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Bitte die Admins des Space um eine neue.",
       },
       notFound: {
         title: "Einladung nicht gefunden",

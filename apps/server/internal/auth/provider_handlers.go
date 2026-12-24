@@ -181,7 +181,8 @@ func (h *Handlers) providerCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	result, err := h.builtIn.SignInThrough(ctx, provider, tokens, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+	browser := linkBrowser(r)
+	result, err := h.builtIn.SignInThrough(ctx, provider, tokens, browser, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 	switch {
 	case errors.Is(err, ErrNoAddress):
 		slog.WarnContext(ctx, "sign-in at provider without a usable address rejected", "requestId", requestID, "provider", provider.ID)
@@ -212,6 +213,8 @@ func (h *Handlers) providerCallback(w http.ResponseWriter, r *http.Request) {
 		h.redirect(w, r, urls.LocalPath(state.ReturnTo, "/"))
 		return
 	}
+	// Whether an email went or not: the cookie tells no more than the page does.
+	http.SetCookie(w, h.providerCookie(LinkBrowserCookie, browser, int(LinkLifetime.Seconds())))
 	linking := linkingConfirm
 	if result.Existing {
 		http.SetCookie(w, h.providerCookie(PendingIdentityCookie, result.Pending, int(PendingIdentityLifetime.Seconds())))

@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -145,7 +146,7 @@ func (w *RequestWorker) Work(ctx context.Context, job *river.Job[RequestArgs]) e
 			"spaceId", job.Args.SpaceID, "runId", job.Args.RunID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt failed for another reason than the call: the run fails with error, as in RunWorker.
@@ -212,6 +213,10 @@ func (s *Service) request(ctx context.Context, args RequestArgs, jobID int64, la
 	if came.failure == "" {
 		var retry bool
 		came, retry = s.call(ctx, args, prepared)
+		if came.failure != "" && queue.Stopped(ctx) {
+			// The pod stops and cut the call off, which says nothing about the system: another pod makes it again.
+			return ctx.Err()
+		}
 		// A refusal of a call signed with a secret that "New secret" replaced while it was out says nothing about the
 		// new one, which the system may know already: the next attempt signs with that.
 		if !retry && came.failure != "" && came.status != nil {
@@ -231,7 +236,10 @@ func (s *Service) request(ctx context.Context, args RequestArgs, jobID int64, la
 		slog.InfoContext(ctx, "web request step failed its run", "spaceId", args.SpaceID, "runId", args.RunID,
 			"failure", came.failure, "host", hostOf(prepared.address), "status", statusOf(came))
 	}
-	_, err = s.note(ctx, run, jobID, &prepared.step, came, true)
+	// The answer is noted also while the pod stops: without it, the next attempt would make the call again.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	_, err = s.note(noteCtx, run, jobID, &prepared.step, came, true)
 	return err
 }
 
@@ -242,6 +250,7 @@ func (s *Service) prepareRequest(ctx context.Context, args RequestArgs, jobID in
 	var prepared *preparedRequest
 	gone := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		prepared, gone = nil, false
 		run, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil

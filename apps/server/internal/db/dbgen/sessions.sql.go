@@ -128,7 +128,7 @@ func (q *Queries) CreateSessionFrom(ctx context.Context, arg CreateSessionFromPa
 
 const deleteExpiredAppSignInCodes = `-- name: DeleteExpiredAppSignInCodes :execrows
 delete from app_sign_in_codes
-where expires_at <= now()
+where code_hash in (select l.code_hash from app_sign_in_codes l where l.expires_at <= now() for update skip locked)
 `
 
 func (q *Queries) DeleteExpiredAppSignInCodes(ctx context.Context) (int64, error) {
@@ -141,10 +141,11 @@ func (q *Queries) DeleteExpiredAppSignInCodes(ctx context.Context) (int64, error
 
 const deleteExpiredEmailLinks = `-- name: DeleteExpiredEmailLinks :execrows
 delete from email_links
-where expires_at <= now()
+where id in (select l.id from email_links l where l.expires_at <= now() for update skip locked)
 `
 
-// The links in emails that nobody used in time (specification 5.3).
+// The links in emails that nobody used in time (specification 5.3). One that somebody holds goes the next time: this
+// way the removal waits for nobody.
 func (q *Queries) DeleteExpiredEmailLinks(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteExpiredEmailLinks)
 	if err != nil {
@@ -155,7 +156,7 @@ func (q *Queries) DeleteExpiredEmailLinks(ctx context.Context) (int64, error) {
 
 const deleteExpiredSessions = `-- name: DeleteExpiredSessions :many
 delete from sessions
-where expires_at <= now()
+where id in (select l.id from sessions l where l.expires_at <= now() order by l.id for update)
 returning id
 `
 
@@ -239,7 +240,7 @@ func (q *Queries) DeleteSessionWithCopies(ctx context.Context, id uuid.UUID) ([]
 
 const deleteSessionsOfAccount = `-- name: DeleteSessionsOfAccount :many
 delete from sessions
-where account_id = $1
+where id in (select l.id from sessions l where l.account_id = $1 order by l.id for update)
 returning id
 `
 

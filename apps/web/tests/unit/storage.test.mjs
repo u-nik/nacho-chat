@@ -47,8 +47,10 @@ test("signing out deletes everything of the account and nothing of others", () =
   writeAccountValue("a2", "last-space", "s2");
   window.localStorage.setItem("fremd", "bleibt");
   writeSessionText("connect-choice", "{}");
+  writeSessionText("identity-link", "secret");
   clearAccountStorage("a1");
   assert.equal(readSessionText("connect-choice"), null);
+  assert.equal(readSessionText("identity-link"), null);
   assert.equal(readAccountValue("a1", "last-space"), null);
   assert.equal(readAccountValue("a1", "theme"), null);
   assert.equal(readAccountValue("a2", "last-space"), "s2");

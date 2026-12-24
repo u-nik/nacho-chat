@@ -92,3 +92,9 @@ export function withConsequence(
 ): string {
   return count === undefined || count <= 0 ? text : `${text} ${consequence(count)}`;
 }
+
+// Whether the offer to revoke the invitations of somebody who is removed starts out checked: whoever managed the Space
+// invited on its behalf, and their links may be anywhere.
+export function revokesInvitationsAtFirst(role: Member["role"]): boolean {
+  return role === "owner" || role === "admin";
+}

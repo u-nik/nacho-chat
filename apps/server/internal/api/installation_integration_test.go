@@ -131,7 +131,7 @@ func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 		{"off", installation.Registration{Mode: installation.RegistrationOff}, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := newAppWith(t, installation.Settings{Registration: tc.registration})
+			a := newAppWith(t, installation.Settings{Registration: tc.registration, SpaceCreation: installation.SpaceCreationEveryone})
 			a.startWorker(t)
 			ada := a.person(t, "ada")
 			acme := a.space(t, ada, "acme")
@@ -147,6 +147,9 @@ func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 
 			if _, register := begin("/auth/register"); register != tc.registerPage {
 				t.Errorf("/auth/register opens the registration: %t, want %t", register, tc.registerPage)
+			}
+			if offered := a.publicConfig(t).Registration; offered != tc.registerPage {
+				t.Errorf("the page tells the web client that anybody may register: %t, want %t", offered, tc.registerPage)
 			}
 			for address, mayRegister := range map[string]bool{"New@Listed.example": tc.listed, "new@other.example": tc.other} {
 				a.invite(t, ada, acme, address)

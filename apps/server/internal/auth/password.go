@@ -7,13 +7,16 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/crypto/argon2"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/commonpasswords"
 )
 
 // Passwords are hashed with Argon2id (RFC 9106) and stored as a PHC string with their parameters,
@@ -164,8 +167,13 @@ func decodePHC(encoded string) (PasswordParams, []byte, []byte, error) {
 }
 
 // CheckPassword returns the code of a field error for a new password, or "" if it is acceptable: at least
-// MinPasswordLength characters, at most MaxPasswordBytes, valid text, and not the address (docs/specification.md 5.3).
-func CheckPassword(password, email string) string {
+// MinPasswordLength characters, at most MaxPasswordBytes, valid text, not the address, not on the list of common
+// passwords and none of the simple patterns (docs/specification.md 5.3). names are those that make no password with
+// digits: the application's and the person's; what stands before the @ of the address, or before a + there, counts as one. Only a new password
+// is checked: one that was set before a rule came stays valid.
+func CheckPassword(password, email string, names ...string) string {
+	local, _, _ := strings.Cut(email, "@")
+	local, _, _ = strings.Cut(local, "+")
 	switch {
 	case password == "":
 		return apierror.FieldRequired
@@ -173,10 +181,59 @@ func CheckPassword(password, email string) string {
 		return apierror.FieldInvalid
 	case len(password) > MaxPasswordBytes:
 		return apierror.FieldTooLong
-	case utf8.RuneCountInString(password) < MinPasswordLength:
+	case utf8.RuneCountInString(strings.TrimSpace(password)) < MinPasswordLength:
+		// Without the spaces around it, which the list does not see either: "password" and two spaces is neither long
+		// enough nor on the list of longer ones.
 		return apierror.FieldTooShort
 	case email != "" && strings.EqualFold(strings.TrimSpace(password), strings.TrimSpace(email)):
 		return apierror.FieldNotAllowed
+	case commonpasswords.Contains(password):
+		return apierror.FieldTooCommon
+	case simplePassword(commonpasswords.Fold(password), append(names, local)):
+		return apierror.FieldTooSimple
 	}
 	return ""
+}
+
+// simplePassword reports whether a password, in lower case, follows a pattern that is tried early and that no list
+// holds in all its forms: one character over and over, digits or letters in a row, or a name with digits.
+func simplePassword(password string, names []string) bool {
+	runes := []rune(password)
+	repeated, up, down := true, true, true
+	for i := 1; i < len(runes); i++ {
+		repeated = repeated && runes[i] == runes[i-1]
+		up = up && follows(runes[i-1], runes[i])
+		down = down && follows(runes[i], runes[i-1])
+	}
+	return repeated || up || down || nameWithDigits(password, names)
+}
+
+// follows reports whether b comes right after a, as on a keyboard: 0 after 9, and a after z.
+func follows(a, b rune) bool {
+	switch {
+	case a == '9':
+		return b == '0'
+	case a == 'z':
+		return b == 'a'
+	case a >= '0' && a < '9', a >= 'a' && a < 'z':
+		return b == a+1
+	}
+	return false
+}
+
+// nameWithDigits reports whether the letters of a password, in lower case, are one of the names or a part of one, such
+// as the first name. A single letter is no name: too many passwords have just one.
+func nameWithDigits(password string, names []string) bool {
+	noLetter := func(r rune) bool { return !unicode.IsLetter(r) }
+	letters := strings.Join(strings.FieldsFunc(password, noLetter), "")
+	if utf8.RuneCountInString(letters) < 2 {
+		return false
+	}
+	for _, name := range names {
+		parts := strings.FieldsFunc(strings.ToLower(name), noLetter)
+		if letters == strings.Join(parts, "") || slices.Contains(parts, letters) {
+			return true
+		}
+	}
+	return false
 }

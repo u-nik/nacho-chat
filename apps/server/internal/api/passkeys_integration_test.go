@@ -7,11 +7,16 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 )
 
 // Passkeys (docs/specification.md 5.3, #158) through HTTP: added in the settings, used at the sign-in, named in the
@@ -29,7 +34,7 @@ func assertion(answer auth.PasskeyAssertion) object {
 }
 
 func TestPasskeysThroughHTTP(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
 	browser := a.registered(t, "grace@example.com", password, 0)
@@ -150,5 +155,60 @@ func TestAPasskeyCompletesTheSignInThatLinksAProvider(t *testing.T) {
 	security := into[openapi.AccountSecurity](t, a.do(t, other, http.MethodGet, "/api/v1/account/security", nil), http.StatusOK)
 	if len(security.Providers) != 1 || security.Providers[0].Provider != testProvider {
 		t.Errorf("the linked providers: %+v", security.Providers)
+	}
+}
+
+// A refused passkey counts for its address like a wrong password, and an address that failed too often gets no further
+// answer checked (docs/specification.md 5.3, "Brake per IP address"). What the brake refuses counts as a refused sign-in.
+func TestRefusedPasskeysAreBrakedPerAddress(t *testing.T) {
+	registry := prometheus.NewRegistry()
+	a := newAppOf(t, testenv.Database(t), func(deps *api.Dependencies) {
+		deps.Installation, deps.Providers, deps.Metrics = everybody, nil, registry
+	})
+	a.startWorker(t)
+	const password = "correct horse battery"
+	browser := a.registered(t, "grace@example.com", password, 0)
+	setup := into[openapi.PasskeySetup](t, a.sendJSON(t, browser, http.MethodPost, "/api/v1/account/passkey-setups", object{"password": password}), http.StatusOK)
+	authenticator := authtest.NewAuthenticator("https://" + passkeyHost)
+	into[openapi.CreatedPasskey](t, a.sendJSON(t, browser, http.MethodPost, "/api/v1/account/passkeys",
+		object{"setupToken": setup.SetupToken, "name": "Laptop", "credential": attestation(authenticator.Make(setup.Options.Challenge, setup.Options.User.Id))}), http.StatusOK)
+	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 2, Every: time.Hour}}, nil))
+
+	// The installation of the tests names one proxy: the last entry of X-Forwarded-For is the browser's address.
+	other := a.browser(t)
+	send := func(path string, body any) answer {
+		header := a.writing()
+		header["Content-Type"] = "application/json"
+		header["X-Forwarded-For"] = "203.0.113.7"
+		return a.request(t, other, http.MethodPost, path, header, jsonBody(t, body))
+	}
+	if first := send("/auth/sign-ins", object{"email": "grace@example.com", "password": password}); first.status != http.StatusOK {
+		t.Fatalf("the password: %d %s", first.status, first.body)
+	}
+	challenge := into[openapi.PasskeyChallenge](t, send("/auth/passkey-challenges", object{}), http.StatusOK)
+	wrong := object{"challengeToken": challenge.ChallengeToken, "credential": assertion(authenticator.Answer("another challenge"))}
+	for range 2 {
+		if refused := send("/auth/sign-in-passkeys", wrong); !refused.failed(t, http.StatusUnauthorized, "invalid_credentials") {
+			t.Fatalf("an answer to another challenge: %d %s", refused.status, refused.body)
+		}
+	}
+	for _, path := range []string{"/auth/sign-in-passkeys", "/auth/passkey-challenges"} {
+		if braked := send(path, wrong); !braked.failed(t, http.StatusTooManyRequests, "rate_limited") || braked.header.Get("Retry-After") == "" {
+			t.Errorf("%s after two failures: %d %s, Retry-After %q", path, braked.status, braked.body, braked.header.Get("Retry-After"))
+		}
+	}
+	// The two refused answers and the braked one; asking for a challenge is no sign-in.
+	families, err := registry.Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var counted float64
+	for _, family := range families {
+		if family.GetName() == "nacho_sign_in_failures_total" {
+			counted = family.GetMetric()[0].GetCounter().GetValue()
+		}
+	}
+	if counted != 3 {
+		t.Errorf("%v refused sign-ins counted, want 3", counted)
 	}
 }

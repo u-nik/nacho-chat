@@ -61,8 +61,9 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off 
 // ListChannels returns the channels a workflow is switched on in, as far as the acting member sees them, and how
 // many more there are in private channels they do not belong to.
 func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) (openapi.WorkflowChannelList, error) {
-	list := openapi.WorkflowChannelList{Items: []openapi.WorkflowChannel{}}
+	var list openapi.WorkflowChannelList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.WorkflowChannelList{Items: []openapi.WorkflowChannel{}}
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}
@@ -303,8 +304,9 @@ func (s *Service) Deactivate(ctx context.Context, who tenant.Principal, spaceID,
 // out. A direct message has none. A guest sees none of what the space has built for itself, in their own channel
 // either (docs/specification.md 3.3).
 func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelWorkflowList, error) {
-	list := openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
+	var list openapi.ChannelWorkflowList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
 		if !scope.Member.SeesWholeSpace() {
 			return apierror.Forbidden()
 		}

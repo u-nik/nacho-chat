@@ -108,3 +108,24 @@ func TestJobsWithoutTraceStartOne(t *testing.T) {
 		t.Errorf("spans = %v; want one root span without an error", spans)
 	}
 }
+
+// A job that goes back into the queue because its pod stops has not failed either; one that gave up for good has.
+func TestAJobPutBackByTheStopIsNoErrorInItsTrace(t *testing.T) {
+	recorder := tracingtest.Record(t)
+	stopped, stop := context.WithCancel(context.Background())
+	stop()
+	job := &rivertype.JobRow{Kind: "file_scan", Queue: "scans", Attempt: 1}
+	broken := errors.New("clamd: i/o timeout")
+	for _, result := range []error{broken, river.JobCancel(broken)} {
+		err := (&traceJobs{}).Work(stopped, job, func(ctx context.Context) error {
+			return (&watchJobs{}).Work(ctx, job, func(context.Context) error { return result })
+		})
+		if !errors.Is(err, broken) {
+			t.Fatalf("Work = %v, want the error passed on", err)
+		}
+	}
+	spans := recorder.Ended()
+	if len(spans) != 2 || spans[0].Status().Code == codes.Error || spans[1].Status().Code != codes.Error {
+		t.Errorf("spans = %v; want the first without an error, the second with one", spans)
+	}
+}

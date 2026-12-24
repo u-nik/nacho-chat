@@ -898,6 +898,27 @@ func (e HelloEventType) Valid() bool {
 	}
 }
 
+// Defines values for IdentityLookupNext.
+const (
+	IdentityLookupConfirm      IdentityLookupNext = "confirm"
+	IdentityLookupOtherBrowser IdentityLookupNext = "other_browser"
+	IdentityLookupSignInFirst  IdentityLookupNext = "sign_in"
+)
+
+// Valid indicates whether the value is a known member of the IdentityLookupNext enum.
+func (e IdentityLookupNext) Valid() bool {
+	switch e {
+	case IdentityLookupConfirm:
+		return true
+	case IdentityLookupOtherBrowser:
+		return true
+	case IdentityLookupSignInFirst:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvitationKind.
 const (
 	Email InvitationKind = "email"
@@ -2323,7 +2344,7 @@ type AccountExport struct {
 
 	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-	// are left, the passkeys by name and date, the linked identity providers.
+	// are left, the passkeys by name and date, the linked identity providers, the browsers the account is known in.
 	SignIn *ExportedSignIn `json:"signIn,omitempty"`
 
 	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
@@ -3923,6 +3944,13 @@ type ExportedFormAnswers struct {
 	WorkflowName string             `json:"workflowName"`
 }
 
+// ExportedKnownBrowser A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+// passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+type ExportedKnownBrowser struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Since     time.Time `json:"since"`
+}
+
 // ExportedMember defines model for ExportedMember.
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
@@ -4109,9 +4137,10 @@ type ExportedSession struct {
 
 // ExportedSignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 // was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-// are left, the passkeys by name and date, the linked identity providers.
+// are left, the passkeys by name and date, the linked identity providers, the browsers the account is known in.
 type ExportedSignIn struct {
-	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
+	EmailConfirmedAt time.Time              `json:"emailConfirmedAt"`
+	KnownBrowsers    []ExportedKnownBrowser `json:"knownBrowsers"`
 
 	// OneTimeCodesSince Missing without one-time codes.
 	OneTimeCodesSince *time.Time        `json:"oneTimeCodesSince"`
@@ -4204,7 +4233,8 @@ type ExportedWorkflowRun struct {
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Code What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-	// values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+	// values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+	// `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
 	// treat an unknown value like `invalid`.
 	Code string `json:"code"`
 
@@ -4451,6 +4481,53 @@ type IdentityConfirmed struct {
 type IdentityLinkRequest struct {
 	Password *string `json:"password,omitempty"`
 	Provider string  `json:"provider"`
+}
+
+// IdentityLookup defines model for IdentityLookup.
+type IdentityLookup struct {
+	// BeganHere Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+	// begun it, also where this browser may confirm the link.
+	BeganHere bool `json:"beganHere"`
+
+	// Email The address of the account that the link is about.
+	Email string `json:"email"`
+
+	// Existing Whether the account exists; otherwise confirming creates it.
+	Existing bool `json:"existing"`
+
+	// Identity What the provider calls the identity: its user name there, otherwise the address it reported or its
+	// subject. Whoever has the identity may have chosen it.
+	Identity string `json:"identity"`
+
+	// Next What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+	// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+	// link works only in the browser in which the sign-in began.
+	Next IdentityLookupNext `json:"next"`
+
+	// Provider The ID of the provider.
+	Provider string `json:"provider"`
+
+	// SignIn With `sign_in`, how the account signs in; otherwise no way at all.
+	SignIn IdentityLookupSignIn `json:"signIn"`
+
+	// SignedIn Whether this browser is signed in to the account of the link.
+	SignedIn bool `json:"signedIn"`
+
+	// SignedInAs With `sign_in`, the address of another account that this browser is signed in to.
+	SignedInAs *string `json:"signedInAs,omitempty"`
+}
+
+// IdentityLookupNext What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+// link works only in the browser in which the sign-in began.
+type IdentityLookupNext string
+
+// IdentityLookupSignIn With `sign_in`, how the account signs in; otherwise no way at all.
+type IdentityLookupSignIn struct {
+	Password bool `json:"password"`
+
+	// Providers The IDs of the providers linked to the account.
+	Providers []string `json:"providers"`
 }
 
 // ImageSize defines model for ImageSize.
@@ -4715,6 +4792,11 @@ type Member struct {
 	// account.
 	// Empty for a deleted account.
 	Name string `json:"name"`
+
+	// OpenInvitations How many open invitations, by email and as links, the member created or renewed last:
+	// `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+	// `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
+	OpenInvitations *int `json:"openInvitations,omitempty"`
 
 	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
 	// deactivating the member leaves them without an active member, and owners can then delete them
@@ -6095,6 +6177,40 @@ type SpaceSettingsUpdate struct {
 	SearchLanguage *SearchLanguage `json:"searchLanguage,omitempty"`
 }
 
+// SpaceStorage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+// database do not count.
+type SpaceStorage struct {
+	// FirstRemovalAt From when the first of the files in `kept` is removed, usually within an hour. Missing if there are none.
+	FirstRemovalAt *time.Time `json:"firstRemovalAt,omitempty"`
+
+	// Kept Deleted files whose content is not removed yet, with their thumbnails, and files that were uploaded but never
+	// confirmed. A file that was registered and never uploaded counts for up to two hours.
+	Kept int64 `json:"kept"`
+
+	// LastRemovalAt From when the last of the files in `kept` as they are now is removed. Very many at once take several hours.
+	// Missing if there are none.
+	LastRemovalAt *time.Time `json:"lastRemovalAt,omitempty"`
+
+	// Limit Up to where `occupied` may grow: twice the quota. Copies in shared channels take it further, and so does
+	// lowering the quota. A Space that deleted a lot before the server had this bound can be beyond it at first.
+	Limit int64 `json:"limit"`
+
+	// Occupied Everything together, with the thumbnails of the files in use. Thumbnails made before the server counted them
+	// are missing.
+	Occupied int64 `json:"occupied"`
+
+	// Quota Up to where `used` may grow. Copies in shared channels take it further, and so does lowering the quota.
+	Quota int64 `json:"quota"`
+
+	// Used Files that are not deleted, blocked ones included. One that is registered but not uploaded counts for one
+	// hour.
+	Used int64 `json:"used"`
+}
+
 // SpaceUpdate defines model for SpaceUpdate.
 type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
@@ -6110,6 +6226,14 @@ type SpaceUsage struct {
 
 	// Members Active members of every role except guest; a bot counts as neither.
 	Members int `json:"members"`
+
+	// Storage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+	// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+	// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+	// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+	// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+	// database do not count.
+	Storage *SpaceStorage `json:"storage,omitempty"`
 }
 
 // ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so
@@ -7367,6 +7491,9 @@ type InvitationToken = string
 // Limit defines model for Limit.
 type Limit = int
 
+// LinkBrowser defines model for LinkBrowser.
+type LinkBrowser = string
+
 // MemberId defines model for MemberId.
 type MemberId = openapi_types.UUID
 
@@ -7728,6 +7855,14 @@ type ListMembersParams struct {
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
 
+// DeleteMemberParams defines parameters for DeleteMember.
+type DeleteMemberParams struct {
+	// RevokeInvitations `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+	// `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+	// earlier release ignores it: the member goes, the invitations stay.
+	RevokeInvitations *bool `form:"revokeInvitations,omitempty" json:"revokeInvitations,omitempty"`
+}
+
 // GetMemberAvatarParams defines parameters for GetMemberAvatar.
 type GetMemberAvatarParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -7829,8 +7964,23 @@ type ListWorkflowRunsParams struct {
 
 // CreateIdentityConfirmationParams defines parameters for CreateIdentityConfirmation.
 type CreateIdentityConfirmationParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+
 	// UnderscoreUnderscoreHostNachoReturn The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo.
 	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
+}
+
+// CreateIdentityLookupParams defines parameters for CreateIdentityLookup.
+type CreateIdentityLookupParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+}
+
+// CreateIdentityRejectionParams defines parameters for CreateIdentityRejection.
+type CreateIdentityRejectionParams struct {
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for a sign-in with the password (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
 }
 
 // CreatePasskeyChallengeParams defines parameters for CreatePasskeyChallenge.
@@ -8029,6 +8179,12 @@ type CreateEmailConfirmationJSONRequestBody = EmailConfirmation
 
 // CreateIdentityConfirmationJSONRequestBody defines body for CreateIdentityConfirmation for application/json ContentType.
 type CreateIdentityConfirmationJSONRequestBody = EmailConfirmation
+
+// CreateIdentityLookupJSONRequestBody defines body for CreateIdentityLookup for application/json ContentType.
+type CreateIdentityLookupJSONRequestBody = EmailConfirmation
+
+// CreateIdentityRejectionJSONRequestBody defines body for CreateIdentityRejection for application/json ContentType.
+type CreateIdentityRejectionJSONRequestBody = EmailConfirmation
 
 // CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
 type CreatePasswordResetJSONRequestBody = PasswordResetRequest
@@ -9109,7 +9265,7 @@ type ServerInterface interface {
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
-	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams)
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
@@ -9251,6 +9407,12 @@ type ServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request, params CreateIdentityConfirmationParams)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams)
 	// CreatePasskeyChallenge A challenge for the passkeys of a sign-in
 	// (POST /auth/passkey-challenges)
 	CreatePasskeyChallenge(w http.ResponseWriter, r *http.Request, params CreatePasskeyChallengeParams)
@@ -15103,8 +15265,24 @@ func (siw *ServerInterfaceWrapper) DeleteMember(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteMemberParams
+
+	// ------------- Optional query parameter "revokeInvitations" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "revokeInvitations", r.URL.Query(), &params.RevokeInvitations, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revokeInvitations"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revokeInvitations", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteMember(w, r, spaceId, memberId)
+		siw.Handler.DeleteMember(w, r, spaceId, memberId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17051,6 +17229,21 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 	{
 		var cookie *http.Cookie
 
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	{
+		var cookie *http.Cookie
+
 		if cookie, err = r.Cookie("__Host-nacho-return"); err == nil {
 			var value string
 			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-return", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
@@ -17065,6 +17258,76 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateIdentityConfirmation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityLookup operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityLookup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityLookupParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityLookup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityRejection operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityRejection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityRejectionParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityRejection(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17439,6 +17702,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/email-confirmations", wrapper.CreateEmailConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-lookups", wrapper.CreateIdentityLookup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-rejections", wrapper.CreateIdentityRejection)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-confirmations", wrapper.CreateIdentityConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/security", wrapper.GetAccountSecurity)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/password", wrapper.PutAccountPassword)
@@ -24555,6 +24820,7 @@ func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.R
 type DeleteMemberRequestObject struct {
 	SpaceId  SpaceId  `json:"spaceId"`
 	MemberId MemberId `json:"memberId"`
+	Params   DeleteMemberParams
 }
 
 type DeleteMemberResponseObject interface {
@@ -26583,6 +26849,80 @@ func (response CreateIdentityConfirmationdefaultJSONResponse) VisitCreateIdentit
 	return err
 }
 
+type CreateIdentityLookupRequestObject struct {
+	Params CreateIdentityLookupParams
+	Body   *CreateIdentityLookupJSONRequestBody
+}
+
+type CreateIdentityLookupResponseObject interface {
+	VisitCreateIdentityLookupResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityLookup200JSONResponse IdentityLookup
+
+func (response CreateIdentityLookup200JSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityLookupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityLookupdefaultJSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityRejectionRequestObject struct {
+	Params CreateIdentityRejectionParams
+	Body   *CreateIdentityRejectionJSONRequestBody
+}
+
+type CreateIdentityRejectionResponseObject interface {
+	VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityRejection204Response struct {
+}
+
+func (response CreateIdentityRejection204Response) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateIdentityRejectiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityRejectiondefaultJSONResponse) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePasskeyChallengeRequestObject struct {
 	Params CreatePasskeyChallengeParams
 }
@@ -27453,6 +27793,12 @@ type StrictServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(ctx context.Context, request CreateIdentityConfirmationRequestObject) (CreateIdentityConfirmationResponseObject, error)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(ctx context.Context, request CreateIdentityLookupRequestObject) (CreateIdentityLookupResponseObject, error)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(ctx context.Context, request CreateIdentityRejectionRequestObject) (CreateIdentityRejectionResponseObject, error)
 	// CreatePasskeyChallenge A challenge for the passkeys of a sign-in
 	// (POST /auth/passkey-challenges)
 	CreatePasskeyChallenge(ctx context.Context, request CreatePasskeyChallengeRequestObject) (CreatePasskeyChallengeResponseObject, error)
@@ -31922,11 +32268,12 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 }
 
 // DeleteMember operation middleware
-func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId) {
+func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams) {
 	var request DeleteMemberRequestObject
 
 	request.SpaceId = spaceId
 	request.MemberId = memberId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeleteMember(ctx, request.(DeleteMemberRequestObject))
@@ -33292,6 +33639,72 @@ func (sh *strictHandler) CreateIdentityConfirmation(w http.ResponseWriter, r *ht
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateIdentityConfirmationResponseObject); ok {
 		if err := validResponse.VisitCreateIdentityConfirmationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityLookup operation middleware
+func (sh *strictHandler) CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams) {
+	var request CreateIdentityLookupRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityLookupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityLookup(ctx, request.(CreateIdentityLookupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityLookup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityLookupResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityRejection operation middleware
+func (sh *strictHandler) CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams) {
+	var request CreateIdentityRejectionRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityRejectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityRejection(ctx, request.(CreateIdentityRejectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityRejection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityRejectionResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityRejectionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

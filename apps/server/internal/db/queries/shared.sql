@@ -91,6 +91,24 @@ where space_id = @space_id
   and ended_at is null
 order by conversation_id;
 
+-- name: ListDirectMessagesSharedAlong :many
+-- The direct messages the Space shares with the other Spaces it shares these channels with: they end with the last
+-- shared channel. With private_only, only private channels among them count: those go with their last member.
+select direct.conversation_id
+from shared_conversations direct
+join conversations c on c.space_id = direct.space_id and c.id = direct.conversation_id
+where direct.space_id = @space_id
+  and direct.ended_at is null
+  and c.kind not in ('public', 'private')
+  and direct.peer_space_id in (select l.peer_space_id
+                               from shared_conversations l
+                               join conversations channel on channel.space_id = l.space_id and channel.id = l.conversation_id
+                               where l.space_id = @space_id
+                                 and l.conversation_id = any (@channel_ids::uuid[])
+                                 and l.ended_at is null
+                                 and (channel.kind = 'private'
+                                      or (channel.kind = 'public' and not @private_only::boolean)));
+
 -- name: ListSharedConversationsOfMember :many
 -- The shared conversations a member belongs to: whose copies show the member's name and picture.
 select l.conversation_id
@@ -193,30 +211,37 @@ order by cm.member_id;
 -- name: RemoveExternalMembersOfPeer :many
 -- Ends the conversations' membership of the external members of the other Space, once the link has ended: they stay
 -- the authors of what they wrote.
-delete from conversation_members cm
-using external_members e
-where cm.space_id = @space_id
-  and cm.conversation_id = @conversation_id
-  and e.space_id = cm.space_id
-  and e.member_id = cm.member_id
-  and e.peer_space_id = @peer_space_id
-returning cm.member_id;
+delete from conversation_members d
+where d.space_id = @space_id
+  and d.conversation_id = @conversation_id
+  and d.member_id in (select cm.member_id
+                      from conversation_members cm
+                      join external_members e on e.space_id = cm.space_id and e.member_id = cm.member_id
+                      where cm.space_id = @space_id
+                        and cm.conversation_id = @conversation_id
+                        and e.peer_space_id = @peer_space_id
+                      order by cm.member_id
+                      for update of cm)
+returning d.member_id;
 
 -- name: RemoveUnsharedExternalMembers :exec
 -- External members of the other Space who belong to no conversation shared with it any more count as removed: they
 -- are shown as former members and nothing picks them.
-update memberships m
+update memberships d
 set status = 'removed', updated_at = now()
-from external_members e
-where m.space_id = @space_id
-  and e.space_id = m.space_id
-  and e.member_id = m.id
-  and e.peer_space_id = @peer_space_id
-  and m.status = 'active'
-  and not exists (select 1
-                  from conversation_members cm
-                  join shared_conversations l on l.space_id = cm.space_id and l.conversation_id = cm.conversation_id
-                  where cm.space_id = m.space_id and cm.member_id = m.id and l.ended_at is null);
+where d.space_id = @space_id
+  and d.id in (select m.id
+               from memberships m
+               join external_members e on e.space_id = m.space_id and e.member_id = m.id
+               where m.space_id = @space_id
+                 and e.peer_space_id = @peer_space_id
+                 and m.status = 'active'
+                 and not exists (select 1
+                                 from conversation_members cm
+                                 join shared_conversations l on l.space_id = cm.space_id and l.conversation_id = cm.conversation_id
+                                 where cm.space_id = m.space_id and cm.member_id = m.id and l.ended_at is null)
+               order by m.id
+               for no key update of m);
 
 -- name: GetMessageAnywhere :one
 -- A message by its ID, in whichever conversation of the Space it stands: the original of a copy, or the root of a reply.
@@ -285,10 +310,10 @@ where r.space_id = @space_id
 -- The copy of a file of the other Space's message, recorded before its object is copied: not attached and not
 -- released yet, so that nobody sees it and the cleanup of unsent uploads withdraws it if it never gets further.
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, original_id)
+                   thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, original_id)
 values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @media_type, @object_key, 'uploading', sqlc.narg('width'),
         sqlc.narg('height'), sqlc.narg('thumbnail_key'), sqlc.narg('thumbnail_width'), sqlc.narg('thumbnail_height'),
-        @original_id);
+        sqlc.narg('thumbnail_size'), @original_id);
 
 -- name: ListPendingFileCopies :many
 -- The copies of these files of the other Space that are recorded and not attached yet.
@@ -334,11 +359,16 @@ returning *;
 
 -- name: RevokeOpenChannelInvitationsOfSpace :execrows
 -- Takes back every open invitation of a Space that is being deleted: restoring it does not make them valid again.
-update channel_invitations
+update channel_invitations d
 set revoked_at = now()
-where space_id = @space_id
-  and revoked_at is null
-  and accepted_at is null;
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from channel_invitations l
+               where l.space_id = @space_id
+                 and l.revoked_at is null
+                 and l.accepted_at is null
+               order by l.id
+               for no key update);
 
 -- name: RevokeOpenChannelInvitations :execrows
 -- Takes back what is still open for a channel: before a new invitation, and when the channel is shared or gone.

@@ -160,11 +160,20 @@ where m.space_id = @space_id
   and not exists (select 1 from accounts a where a.id = m.account_id and a.deleted_at is not null);
 
 -- name: UpdateMembership :exec
+-- ended_at follows the status: set when the membership ends, cleared when the member comes back. It is the time of the
+-- clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
+-- an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
+-- order in which members and invitations change.
 update memberships
 set role         = @role,
-    status       = @status,
+    status       = @status::text,
     display_name = @display_name,
     guest_until  = sqlc.narg('guest_until'),
+    ended_at     = case
+                       when @status::text <> 'removed' then null
+                       when status = 'removed' then ended_at
+                       else clock_timestamp()
+                   end,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
@@ -211,6 +220,7 @@ set account_id   = null,
     away         = false,
     guest_until  = null,
     colors       = null,
+    ended_at     = case when status = 'removed' then coalesce(ended_at, updated_at) else clock_timestamp() end,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;

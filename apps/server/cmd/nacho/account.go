@@ -96,7 +96,7 @@ func accountTools(ctx context.Context) (*auth.BuiltIn, func(), error) {
 	if err != nil {
 		return nil, nil, err
 	}
-	nats, err := events.Connect(cfg.NATSURL, "nacho-account", ops.NewRegistry())
+	nats, err := events.Connect(cfg.NATS, "nacho-account", ops.NewRegistry())
 	if err != nil {
 		pool.Close()
 		return nil, nil, err

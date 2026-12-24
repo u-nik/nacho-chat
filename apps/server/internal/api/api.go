@@ -87,6 +87,8 @@ var publicOperations = map[string]bool{
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
+	"CreateIdentityLookup":       true,
+	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
 }
 
@@ -102,13 +104,17 @@ var signInOperations = map[string]bool{
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
+	"CreateIdentityLookup":       true,
+	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
 }
 
 // Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account,
-// AllowToken one for a bot's token with half the burst, or each says how long it has to wait.
+// AllowToken one for a bot's token with half the burst, or each says how long it has to wait. Return gives back one that
+// Allow took and that does not count after all.
 type Limits interface {
 	Allow(class ratelimit.Class, key string) (bool, time.Duration)
+	Return(class ratelimit.Class, key string)
 	AllowToken(class ratelimit.Class, key string) (bool, time.Duration)
 }
 
@@ -213,16 +219,16 @@ type Server struct {
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
-// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
+// register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
 // commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
-// leaves them free; caller calls the systems of custom commands, nil where the installation runs none.
-func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
+// leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none.
+func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
 	server := &Server{
 		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
 	}
-	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits}
+	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits, trustedProxies: trustedProxies, brakedSignIn: builtIn.CountBraked}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
 		openapi.StrictHTTPServerOptions{
 			RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
@@ -270,6 +276,10 @@ type guard struct {
 	tokens   Tokens
 	public   *urls.Public
 	limits   Limits
+	// trustedProxies is how many proxies the installation names in front of api, 0 for none named.
+	trustedProxies int
+	// brakedSignIn counts a sign-in that the brake refused, next to those the sign-in refuses itself.
+	brakedSignIn func()
 }
 
 func safeMethod(method string) bool {
@@ -296,7 +306,7 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		if publicOperations[operationID] {
-			return g.beforeSession(ctx, w, r, request, next)
+			return g.beforeSession(ctx, w, r, request, next, operationID)
 		}
 		identity, err := g.sessions.Authenticate(ctx, r)
 		if errors.Is(err, auth.ErrNoSession) {
@@ -314,6 +324,8 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+		// A password in the settings counts on the counter of the browser, where the account is known in it.
+		ctx = auth.WithBrowser(ctx, r)
 		// A few operations of a signed-in person set a cookie too, such as the intent to link a provider.
 		jar := &cookieJar{}
 		ctx = context.WithValue(ctx, cookieJarKey{}, jar)
@@ -325,14 +337,17 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 	}
 }
 
-// beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the session the
-// browser holds for a sign-in to replace, and a jar for the cookies it sets, which go out with its answer.
-func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc) (any, error) {
+// beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the accounts
+// known in it, the session it holds, for a sign-in to replace and for the link of a sign-in through a provider to see,
+// and a jar for the cookies it sets, which go out with its answer. Failures count for the IP address (braked).
+func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc, operationID string) (any, error) {
 	jar := &cookieJar{}
 	ctx = context.WithValue(ctx, cookieJarKey{}, jar)
 	ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+	ctx = auth.WithBrowser(ctx, r)
 	ctx = context.WithValue(ctx, previousSessionKey{}, func() { g.sessions.EndReplaced(ctx, r) })
-	response, err := next(ctx, w, r, request)
+	ctx = context.WithValue(ctx, browserSessionKey{}, func() (auth.Identity, error) { return g.sessions.Authenticate(ctx, r) })
+	response, err := g.braked(ctx, r, operationID, func() (any, error) { return next(ctx, w, r, request) })
 	if err != nil {
 		return response, err
 	}
@@ -341,6 +356,9 @@ func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *htt
 }
 
 type previousSessionKey struct{}
+
+// browserSessionKey holds how an operation that needs no session learns of the one the browser has all the same.
+type browserSessionKey struct{}
 
 // asBot authenticates a request with a bot's token. It needs neither the CSRF header nor an allowed origin:
 // a token is no ambient credential that a page of another origin could make a browser send. What it may do

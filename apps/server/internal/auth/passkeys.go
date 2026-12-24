@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -227,7 +228,8 @@ func (b *BuiltIn) PreparePasskey(ctx context.Context, accountID, sessionID uuid.
 	}
 	var changed int64
 	var email string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		changed = 0
 		queries := b.queries.WithTx(tx)
 		current, err := queries.LockCredentials(ctx, accountID)
 		switch {
@@ -317,7 +319,8 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 	}
 	var added dbgen.AddPasskeyRow
 	var codes []string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		codes = nil
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
@@ -395,10 +398,14 @@ func (b *BuiltIn) RemovePasskey(ctx context.Context, accountID, sessionID, passk
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := lockSecondFactors(ctx, queries, accountID); err != nil {
 			return err
+		}
+		// Before the password's row, in the order the sign-in's second step locks them.
+		if _, err := queries.LockPasskeys(ctx, accountID); err != nil {
+			return fmt.Errorf("lock passkeys: %w", err)
 		}
 		if err := stillChecked(ctx, queries, accountID, checked); err != nil {
 			return err
@@ -454,10 +461,10 @@ func (b *BuiltIn) ChallengePasskeys(ctx context.Context, sealed string) (Passkey
 // SignInWithPasskey checks the answer of a passkey for the sign-in that sealed carries (docs/specification.md 5.3). Like
 // a one-time code, each attempt counts toward the lockout before it is checked, in the transaction that holds the
 // passkeys of the account: answers at once take their turns, and each sees the counter of the one before.
-func (b *BuiltIn) SignInWithPasskey(ctx context.Context, sealed, token string, answer PasskeyAssertion) (_ string, err error) {
+func (b *BuiltIn) SignInWithPasskey(ctx context.Context, sealed, token string, answer PasskeyAssertion) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
 	if b.passkeys == nil {
-		return "", apierror.NotFound()
+		return SignInResult{}, apierror.NotFound()
 	}
 	return b.completeSecondStep(ctx, sealed, func(queries *dbgen.Queries, accountID uuid.UUID) (secondFactorCheck, error) {
 		rows, err := queries.LockPasskeys(ctx, accountID)

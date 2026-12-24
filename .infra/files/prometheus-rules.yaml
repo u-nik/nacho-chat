@@ -22,6 +22,21 @@ groups:
           description: >-
             For five minutes no pod of {{ $labels.deployment }} has been ready. For nacho-clamd this often means that
             the signatures are older than two days (5.10).
+      # The old pods keep running while a rollout is stuck, so no other alert fires. Kubernetes sets the condition to
+      # false after ten minutes without progress (progressDeadlineSeconds), which is why there is no `for`. nacho-livekit
+      # is left out: its one pod is replaced, not rolled, and NachoDeploymentUnavailable says so sooner.
+      - alert: NachoRolloutStuck
+        expr: |
+          max by (namespace, deployment) (
+            kube_deployment_status_condition{deployment=~"nacho-(api|realtime|worker|clamd)", condition="Progressing", status="false"}
+          ) == 1
+        labels:
+          severity: warning
+        annotations:
+          summary: "The rollout of {{ $labels.deployment }} does not finish"
+          description: >-
+            For ten minutes no new pod of {{ $labels.deployment }} has become ready. Often its init container migrate
+            fails or hangs. The pods of the release before keep running, but nothing newer reaches anybody (4.4).
       # The chart's object stores. A distributed setup (objectStore.replicas 4 or more) needs more than half of its
       # pods to write; a single pod is gone entirely with one failure.
       - alert: NachoStoreUnavailable
@@ -117,7 +132,8 @@ groups:
           summary: "Many actions of class {{ $labels.class }} are being rate limited"
           description: >-
             For a quarter of an hour api has rejected more than one action of class {{ $labels.class }} per second: a
-            script, a bug in the client or limits that are too tight (5.7).
+            script, a bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is
+            guessing passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: nacho.database
     rules:
@@ -133,6 +149,18 @@ groups:
           description: >-
             For five minutes more than one request or job at a time has waited in {{ $labels.pod }} for a connection to
             PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+      # Hardly anybody notices one, as Nacho runs such a transaction once more. Every one is a mistake in the order of locks all the same
+      # (5.5), and under load the second run can fail as well.
+      - alert: NachoDatabaseDeadlocks
+        expr: sum by (namespace, role) (increase(nacho_db_deadlocks_total[1h])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Transactions of {{ $labels.role }} waited for each other"
+          description: >-
+            In the past hour PostgreSQL has ended a transaction of {{ $labels.role }} because it and another one waited
+            for each other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their
+            rows in different orders (5.5).
 
   - name: nacho.realtime
     rules:
@@ -362,11 +390,54 @@ groups:
             For a quarter of an hour {{ $labels.pod }} has been failing to write WAL to the backup. While this lasts,
             the database cannot be restored to a point in time after its start, and the WAL fills the volume (7.4).
 
+  - name: nacho.volumes
+    rules:
+      # How full each volume of the chart is, from 0 to 1, by space and by inodes: an object store creates several files
+      # per object and can run out of those first. What the file system keeps for root counts as used. The kubelet
+      # reports volumes only where the storage driver supports it; a file system without a fixed number of inodes
+      # reports 0, which gives no value.
+      - record: namespace_persistentvolumeclaim:nacho_volume_used:ratio
+        expr: |
+          max by (namespace, persistentvolumeclaim, resource) (
+            label_replace(
+              1 - kubelet_volume_stats_available_bytes{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store)-[0-9]+"}
+                / kubelet_volume_stats_capacity_bytes,
+              "resource", "space", "", ""
+            )
+            or label_replace(
+              1 - kubelet_volume_stats_inodes_free{persistentvolumeclaim=~"nacho-postgres-[0-9]+|data-nacho-(object-store|backup-store)-[0-9]+"}
+                / (kubelet_volume_stats_inodes > 0),
+              "resource", "inodes", "", ""
+            )
+          )
+      - alert: NachoVolumeFilling
+        expr: namespace_persistentvolumeclaim:nacho_volume_used:ratio > 0.8
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.persistentvolumeclaim }} is filling up"
+          description: >-
+            For a quarter of an hour more than 80% of {{ $labels.persistentvolumeclaim }} has been in use
+            ({{ $labels.resource }}), now {{ $value | humanizePercentage }}. Expand it before it is full (4.4).
+      - alert: NachoVolumeAlmostFull
+        expr: namespace_persistentvolumeclaim:nacho_volume_used:ratio > 0.9
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $labels.persistentvolumeclaim }} is almost full"
+          description: >-
+            For five minutes more than 90% of {{ $labels.persistentvolumeclaim }} has been in use
+            ({{ $labels.resource }}), now {{ $value | humanizePercentage }}. A full volume of the database stops
+            everything, one of the files refuses uploads, and one of the backups stops the backup, after which the WAL
+            fills the volume of the database (4.4).
+
   - name: nacho.sign-in
     rules:
       - alert: NachoSignInErrors
         # Sign-ins api refused for a wrong address, password, one-time code or passkey, an unknown address and a locked
-        # account included, as a number without address or person (5.3).
+        # account included, or because their IP address failed too often, as a number without address or person (5.3).
         expr: sum by (namespace) (rate(nacho_sign_in_failures_total[15m])) * 60 > 30
         for: 15m
         labels:
@@ -375,5 +446,5 @@ groups:
           summary: "Unusually many sign-ins fail"
           description: >-
             For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password, one-time
-            code or passkey, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
-            names no person, and Nacho keeps no history of sign-ins (5.3).
+            code or passkey, on a locked account, or after too many failures from one IP address: someone is guessing
+            passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).

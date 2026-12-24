@@ -4,10 +4,14 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  createInvitationLink,
   createSpace,
   errorToast,
   expectInSpace,
   holdReads,
+  invitationRow,
+  inviteByEmail,
+  linkRow,
   memberRow,
   muteEvents,
   openSpaceMenu,
@@ -471,6 +475,74 @@ test("a dialog without private channels to name says nothing about them", async 
   await expect(dialog).toContainText(ben.name);
   await expect(dialog).not.toContainText("private Channels");
   await cancelAlert(page);
+});
+
+/** Ben, made an Admin by Anna, creates an invitation link and invites somebody by email, whose address comes back. */
+async function inviteAsAdmin(page: Page, { ben, bensPage }: Pair): Promise<string> {
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "admin").click();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "admin");
+  await bensPage.reload();
+  await openView(bensPage, "invitations");
+  await createInvitationLink(bensPage);
+  const { email } = newPerson();
+  await inviteByEmail(bensPage, email);
+  return email;
+}
+
+test("whoever removes an Admin is offered to revoke their open invitations, checked beforehand", async ({
+  page,
+  newSession,
+}) => {
+  const pair = await spaceWithMember(page, newSession);
+  const { ben } = pair;
+  const menu = memberRow(page, ben).getByTestId("member-menu");
+  const dialog = page.getByTestId("alert-dialog");
+  const choice = dialog.getByTestId("alert-choice");
+
+  // Without an open invitation of Ben's there is nothing to offer; the link he joined through is Anna's.
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await expect(dialog).toContainText(ben.name);
+  await expect(choice).toHaveCount(0);
+  await cancelAlert(page);
+
+  const invited = await inviteAsAdmin(page, pair);
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  // Focus starts on the choice, so that a screen reader says what it is about and that it is checked.
+  await expect(choice).toHaveAccessibleName("Auch 2 offene Einladungen und Links dieser Person zurückziehen");
+  await expect(choice).toBeFocused();
+  await expect(choice).toBeChecked();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+  await expect(memberRow(page, ben)).toHaveCount(0);
+
+  // Only Anna's own link is left.
+  await openView(page, "invitations");
+  await expect(linkRow(page)).toHaveCount(1);
+  await expect(invitationRow(page, invited)).toHaveCount(0);
+  await expect(page.getByTestId("invitation-row")).toHaveCount(1);
+});
+
+test("the invitations of a plain member who is removed stay unless the box is checked", async ({ page, newSession }) => {
+  const pair = await spaceWithMember(page, newSession);
+  const { ben } = pair;
+  const invited = await inviteAsAdmin(page, pair);
+  const menu = memberRow(page, ben).getByTestId("member-menu");
+  await menu.click();
+  await roleOption(page, "member").click();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
+
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await expect(page.getByTestId("alert-choice")).not.toBeChecked();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+
+  await openView(page, "invitations");
+  await expect(invitationRow(page, invited)).toBeVisible();
+  await expect(linkRow(page)).toHaveCount(2);
 });
 
 test("another click while the member is still being looked up asks only once, and focus returns to the menu", async ({

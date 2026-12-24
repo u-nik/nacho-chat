@@ -63,8 +63,14 @@ func handleOf(who owner) string { return base64.RawURLEncoding.EncodeToString(wh
 // passwordStep signs in with the password and returns what carries the sign-in to the second factor.
 func (f *builtInFixture) passwordStep(t *testing.T, who owner) string {
 	t.Helper()
-	result, err := f.signIn.SignIn(context.Background(), who.address, passkeyPassword)
-	if err != nil || result.SecondStep == "" || result.SessionToken != "" {
+	return f.passwordStepFrom(t, context.Background(), who)
+}
+
+// passwordStepFrom is the same in the browser of ctx (browserWith).
+func (f *builtInFixture) passwordStepFrom(t *testing.T, ctx context.Context, who owner) string {
+	t.Helper()
+	result, err := f.signIn.SignIn(ctx, who.address, passkeyPassword)
+	if err != nil || result.SecondStep == "" || result.SessionToken != "" || result.Browser != "" {
 		t.Fatalf("the password of an account with a passkey: %+v, %v", result, err)
 	}
 	return result.SecondStep
@@ -113,8 +119,8 @@ func TestAPasskeyIsTheSecondFactor(t *testing.T) {
 		t.Errorf("the options for the browser: %+v", request.Options)
 	}
 	authenticator.Counter = 7
-	token, err := f.signIn.SignInWithPasskey(ctx, result.SecondStep, request.Token, authenticator.Answer(request.Options.Challenge.String()))
-	if err != nil || f.sessionOf(t, token) == uuid.Nil {
+	signedIn, err := f.signIn.SignInWithPasskey(ctx, result.SecondStep, request.Token, authenticator.Answer(request.Options.Challenge.String()))
+	if err != nil || f.sessionOf(t, signedIn.SessionToken) == uuid.Nil {
 		t.Fatalf("SignInWithPasskey: %v", err)
 	}
 	var counter int64
@@ -129,7 +135,7 @@ func TestAPasskeyIsTheSecondFactor(t *testing.T) {
 	if _, err := f.signIn.SecondStep(ctx, f.passwordStep(t, who), "123456"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("six digits without one-time codes: %v", err)
 	}
-	if token, err := f.signIn.SecondStep(ctx, f.passwordStep(t, who), codes[0]); err != nil || token == "" {
+	if signedIn, err := f.signIn.SecondStep(ctx, f.passwordStep(t, who), codes[0]); err != nil || signedIn.SessionToken == "" {
 		t.Errorf("a recovery code: %v", err)
 	}
 	if _, err := f.signIn.SecondStep(ctx, f.passwordStep(t, who), codes[0]); !errors.Is(err, auth.ErrInvalidCredentials) {
@@ -322,7 +328,7 @@ func TestAnAnswerOfAPasskeyThatDoesNotHold(t *testing.T) {
 	if err := signedIn("", request, mine.Answer(request.Options.Challenge.String())); !errors.Is(err, auth.ErrSecondStepExpired) {
 		t.Errorf("without a first step: %v", err)
 	}
-	if err := f.signIn.ChangePassword(ctx, who.accountID, who.session, passkeyPassword, "a new horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, who.accountID, who.session, passkeyPassword, "a new horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if err := signedIn(step, request, mine.Answer(request.Options.Challenge.String())); !errors.Is(err, auth.ErrSecondStepExpired) {
@@ -405,6 +411,10 @@ func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = settings.Rollback(ctx) }()
+			var holder int
+			if err := settings.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+				t.Fatal(err)
+			}
 			if _, err := settings.Exec(ctx, "select id from accounts where id = $1 for no key update", who.accountID); err != nil {
 				t.Fatal(err)
 			}
@@ -420,7 +430,7 @@ func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
 				result, err := f.signIn.SignIn(ctx, who.address, passkeyPassword)
 				done <- answer{result, err}
 			}()
-			f.waitForBlocked(t, settings)
+			f.waitFor(t, holder)
 			if err := settings.Commit(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -430,6 +440,49 @@ func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
 				t.Errorf("the sign-in after it: %+v, %v; want the step for it and no session", got.result, got.err)
 			}
 		})
+	}
+}
+
+// A passkey counts on the same counters as a one-time code: refused ones from a known browser on that browser's, even
+// while the account is locked, and the one that passes makes the browser known anew.
+func TestAPasskeyCountsOnTheBrowserToo(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	who := f.owner(t, "ada@example.com")
+	known := f.signInFrom(t, "", who.address)
+	authenticator, _, _ := f.addPasskey(t, who, "Laptop")
+	f.lockFromOutsideWithPasskeys(t, who)
+
+	ctx := browserWith(known)
+	step := f.passwordStepFrom(t, ctx, who)
+	if _, err := f.signIn.SignInWithPasskey(ctx, step, f.challenge(t, step).Token, auth.PasskeyAssertion{}); !errors.Is(err, auth.ErrInvalidCredentials) {
+		t.Fatalf("no answer of a passkey: %v", err)
+	}
+	if counts := f.browserFailures(t, who.accountID); counts[len(counts)-1] != 1 {
+		t.Errorf("the browsers counted %v after a refused passkey, want 1 for the last one", counts)
+	}
+	request := f.challenge(t, step)
+	signedIn, err := f.signIn.SignInWithPasskey(ctx, step, request.Token, authenticator.Answer(request.Options.Challenge.String()))
+	if err != nil || signedIn.SessionToken == "" || signedIn.Browser == "" || signedIn.Browser == known {
+		t.Fatalf("the passkey from the known browser: %+v, %v", signedIn, err)
+	}
+	if n := f.failures(t, who.accountID); n != 10 {
+		t.Errorf("%d failures of the account after its owner signed in, want the 10 from elsewhere", n)
+	}
+}
+
+// lockFromOutsideWithPasskeys locks an account from a browser it is not known in, by someone who has the password and no
+// passkey.
+func (f *builtInFixture) lockFromOutsideWithPasskeys(t *testing.T, who owner) {
+	t.Helper()
+	ctx := browserWith("")
+	step := f.passwordStepFrom(t, ctx, who)
+	for range 10 {
+		if _, err := f.signIn.SignInWithPasskey(ctx, step, f.challenge(t, step).Token, auth.PasskeyAssertion{}); !errors.Is(err, auth.ErrInvalidCredentials) {
+			t.Fatalf("no answer of a passkey: %v", err)
+		}
+	}
+	if !f.lockedOut(t, "", who.address, passkeyPassword) {
+		t.Fatal("ten refused passkeys did not lock the account")
 	}
 }
 
@@ -560,7 +613,7 @@ func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
 
 	// A new password ends a challenge that the old one confirmed.
 	late := prepare(t, who)
-	if err := f.signIn.ChangePassword(ctx, who.accountID, who.session, passkeyPassword, "a new horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, who.accountID, who.session, passkeyPassword, "a new horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if err := add(who, late.Token, "Phone", make(authtest.NewAuthenticator(passkeyOrigin), late, who)); !fieldError(err, "setupToken", "invalid") {
@@ -629,17 +682,17 @@ func TestNoEmailPassesOverAPasskey(t *testing.T) {
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	who := f.owner(t, "guarded@example.com")
-	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-late", who.address, ""), "en"); err != nil {
+	if _, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-late", who.address, ""), f.browser, "en"); err != nil {
 		t.Fatal(err)
 	}
 	link := f.identityLink(t, who.address)
 	f.addPasskey(t, who, "Laptop")
 	f.deliver(t)
-	if _, err := f.signIn.ConfirmIdentity(ctx, link); !errors.Is(err, auth.ErrLinkInvalid) {
+	if _, err := f.signIn.ConfirmIdentity(ctx, link, f.here()); !errors.Is(err, auth.ErrLinkInvalid) {
 		t.Errorf("a link from before the passkey: %v", err)
 	}
 	before := len(f.outbox.To(who.address))
-	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-guarded", who.address, ""), "en")
+	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-guarded", who.address, ""), f.browser, "en")
 	f.deliver(t)
 	if err != nil || !result.Existing || result.LinkSent || result.Pending == "" || len(f.outbox.To(who.address)) != before {
 		t.Errorf("an account with a passkey: %+v, %v", result, err)

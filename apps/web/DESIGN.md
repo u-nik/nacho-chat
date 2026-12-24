@@ -358,8 +358,9 @@ Below the `md` breakpoint (768 px), the layout is narrow:
   bottom (`bottom-viewport`, at most 85% of the height, `rounded-t-surface`).
 
 Below the `sm` breakpoint (640 px), a dialog fills the visible area (`fill-viewport`, without radius, border and shadow).
-A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons. Nothing scrolls
-sideways from 320 px on.
+A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons, and between
+them at most one checkbox for what can happen along with it, which then has the focus first. Nothing scrolls sideways
+from 320 px on.
 
 In the history, a message is a row of the 40 px avatar, a 12 px gap and the text, at most `max-w-3xl` wide; the author
 is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its

@@ -344,6 +344,10 @@ test("a new password: the current one confirms it, other devices are signed out,
   await dialog.getByTestId("password-change-new").fill(person.email);
   await dialog.getByTestId("password-change-submit").click();
   await expect(dialog.getByTestId("password-change-new-error")).toHaveAttribute("data-code", "not_allowed");
+  guard.allowStatus(400, "/api/v1/account/password");
+  await dialog.getByTestId("password-change-new").fill("Password123");
+  await dialog.getByTestId("password-change-submit").click();
+  await expect(dialog.getByTestId("password-change-new-error")).toHaveAttribute("data-code", "too_common");
   await dialog.getByTestId("password-change-new").fill(newPassword);
   await dialog.getByTestId("password-change-submit").click();
   await expect(page.getByTestId("toast-password-changed")).toBeVisible();

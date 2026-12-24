@@ -50,8 +50,9 @@ const (
 	callEmptyGrace = 2 * time.Minute
 	callAttempts   = 10
 	// callJobTimeout bounds one run of a job of calls: a request to the media server takes up to five seconds, and the
-	// comparison makes one for everybody it takes out.
-	callJobTimeout = 5 * time.Minute
+	// comparison makes one for everybody it takes out; whoever is left has their turn at the next. Short enough that
+	// the queue takes a job up again soon after its pod died (docs/specification.md 5.9).
+	callJobTimeout = 2 * time.Minute
 )
 
 // errMedia marks a failure of the media server. The metric of its requests and its alert report it, so a job that
@@ -264,6 +265,7 @@ func (s *Service) StartCall(ctx context.Context, who tenant.Principal, spaceID, 
 	var result openapi.Call
 	var created bool
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		created = false
 		// The lock on the conversation puts starts in a row: a second one finds the first.
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
@@ -799,6 +801,7 @@ func (s *Service) checkCall(ctx context.Context, args CallCheckArgs) (bool, erro
 	var out []removal
 	ended := false
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		out, ended = nil, false
 		locked, err := scope.Queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: args.SpaceID, ID: args.CallID})
 		if err != nil {
 			return fmt.Errorf("lock call: %w", err)
@@ -1005,8 +1008,9 @@ func (w *CallLeaveWorker) Work(ctx context.Context, job *river.Job[CallLeaveArgs
 		return s.remove(ctx, room, removal{identity: args.MemberID.String(), join: args.JoinID})
 	}
 	var rooms []string
-	closing := ""
+	var closing string
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		rooms, closing = nil, ""
 		running, err := scope.Queries.ListRunningCalls(ctx, dbgen.ListRunningCallsParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
 		if err != nil {
 			return fmt.Errorf("look up running calls: %w", err)

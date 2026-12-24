@@ -156,10 +156,15 @@ func (h *Handlers) begin(w http.ResponseWriter, r *http.Request, register bool) 
 }
 
 // signsInAgain reports whether somebody who is signed in signs in once more before they go to returnTo: the page that
-// connects an application, where they have no password to confirm with and signed in more than ten minutes ago. The new
-// session replaces the one they have.
+// connects an application, where they have no password to confirm with and signed in more than ten minutes ago, and the
+// page of a sign-in's link, which sends only somebody who is signed in to another account. The new session replaces the
+// one they have.
 func (h *Handlers) signsInAgain(ctx context.Context, identity Identity, returnTo string) (bool, error) {
-	if path, _, _ := strings.Cut(returnTo, "?"); path != urls.ConnectApplicationPath || h.builtIn == nil {
+	path, _, _ := strings.Cut(returnTo, "?")
+	if path == urls.ConfirmIdentityPath {
+		return true, nil
+	}
+	if path != urls.ConnectApplicationPath || h.builtIn == nil {
 		return false, nil
 	}
 	confirmation, err := h.builtIn.ConfirmationOf(ctx, identity.AccountID, identity.SessionID)

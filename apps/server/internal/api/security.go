@@ -93,10 +93,11 @@ func (s *Server) PutAccountPassword(ctx context.Context, request openapi.PutAcco
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	err = builtIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, optional(request.Body.CurrentPassword), request.Body.NewPassword)
+	browser, err := builtIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, optional(request.Body.CurrentPassword), request.Body.NewPassword)
 	if err != nil {
 		return nil, securityError(err)
 	}
+	setCookie(ctx, auth.NewBrowserCookie(browser))
 	return openapi.PutAccountPassword204Response{}, nil
 }
 

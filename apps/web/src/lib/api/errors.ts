@@ -55,11 +55,15 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   // A link from an email that is used, expired or unknown: the page offers to ask for a new one.
   link_invalid: { tone: "warning", retryable: false },
+  // The link of a sign-in through a provider, opened in another browser than the one that began it: the account signs in
+  // there first.
+  link_other_browser: { tone: "warning", retryable: false },
   // Unlinking a provider would leave the account without a way to sign in.
   last_way_in: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
   member_of_other_space: { tone: "warning", retryable: false },
+  membership_ended: { tone: "warning", retryable: false },
   message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
@@ -73,6 +77,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   // The step between password and second factor is over: the sign-in starts again.
   sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
+  // Deleted files still fill the storage of the Space; only their final removal, days later, makes room.
+  storage_occupied: { tone: "warning", retryable: false },
   // The database broke off a statement that took too long: a moment later the call can succeed.
   temporarily_unavailable: { tone: "warning", retryable: true },
   unauthenticated: { tone: "info", retryable: false },
