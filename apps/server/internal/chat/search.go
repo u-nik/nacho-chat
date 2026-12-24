@@ -105,7 +105,7 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 // index, as candidates, and a query under row-level security picks those the member finds: in such a query itself,
 // PostgreSQL cannot use the index (docs/specification.md 5.11). Fewer candidates than asked for are all there are. If
 // there are more and the page is not full, because the member or a filter leaves out most of them, SearchMessages goes
-// on behind the last candidate: it can start from the conversations, and is the faster one then.
+// on behind the last candidate: more candidates would mostly be read in vain, and it may start from the conversations.
 func searchPage(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams) ([]dbgen.SearchMessagesRow, error) {
 	candidates, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{
 		SearchLanguage: search.SearchLanguage,

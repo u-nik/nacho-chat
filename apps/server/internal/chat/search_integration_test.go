@@ -24,8 +24,8 @@ import (
 // 1 to archiveSize says "message", every second one "common", every 10,000th "rare". A smaller space next to it says
 // the same. The conversations and members carry fixed names, of which id makes their IDs.
 //
-//	everywhere: a member of both conversations, the hall and the attic room
-//	attic:      a member of the attic room alone, in which two messages of 1,000 are
+//	everywhere: a member of all conversations: the hall, the attic room and the cellar
+//	attic:      a member of the attic room and the cellar alone, in each of which two messages of 1,000 are
 const archiveSize = 50_000
 
 func newArchive(t *testing.T) *testenv.DB {
@@ -39,14 +39,14 @@ func newArchive(t *testing.T) *testenv.DB {
 		 select md5(s)::uuid, md5(s || a)::uuid, md5(a)::uuid, 'member', 'active'
 		 from unnest('{archive,other}'::text[]) s, unnest('{everywhere,attic}'::text[]) a`,
 		`insert into conversations (space_id, id, kind, name)
-		 select md5(s)::uuid, md5(s || c)::uuid, 'private', c from unnest('{archive,other}'::text[]) s, unnest('{hall,attic-room}'::text[]) c`,
+		 select md5(s)::uuid, md5(s || c)::uuid, 'private', c from unnest('{archive,other}'::text[]) s, unnest('{hall,attic-room,cellar}'::text[]) c`,
 		`insert into conversation_members (space_id, conversation_id, member_id)
 		 select md5(s)::uuid, md5(s || c)::uuid, md5(s || a)::uuid
-		 from unnest('{archive,other}'::text[]) s, (values ('hall', 'everywhere'), ('attic-room', 'everywhere'), ('attic-room', 'attic')) v (c, a)`,
+		 from unnest('{archive,other}'::text[]) s, (values ('hall', 'everywhere'), ('attic-room', 'everywhere'), ('attic-room', 'attic'), ('cellar', 'everywhere'), ('cellar', 'attic')) v (c, a)`,
 		// The ID grows with the number, as it does with the time in the application.
 		fmt.Sprintf(`insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, search_indexed)
 		 select md5(s)::uuid, (lpad(to_hex(i), 12, '0') || substr(md5(s || i), 13))::uuid,
-		        md5(s || case when i %% 1000 < 2 then 'attic-room' else 'hall' end)::uuid, i,
+		        md5(s || case when i %% 1000 < 2 then 'attic-room' when i %% 1000 < 4 then 'cellar' else 'hall' end)::uuid, i,
 		        md5(s || case when i %% 4 = 0 then 'attic' else 'everywhere' end)::uuid, gen_random_uuid(),
 		        'message ' || i || case when i %% 2 = 0 then ' common' else '' end || case when i %% 10000 = 0 then ' rare' else '' end, true
 		 from (values ('archive', %d), ('other', 10000)) v (s, size), generate_series(1, size) i`, archiveSize),
@@ -214,7 +214,8 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 }
 
 // Whatever the candidates of the index leave open, the search finds the same as somebody who reads every message of
-// the space, page by page, in the same order: for a member who may read hardly any of them, and with every filter.
+// the space, page by page, in the same order: for a member who may read hardly any of them, with every filter, and
+// without what was deleted.
 func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 	database := newArchive(t)
 	owner := database.Owner(t)
@@ -235,6 +236,8 @@ func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
 		 select space_id, gen_random_uuid(), conversation_id, author_id, 'notes.txt', 5, 'spaces/' || id, 'released', id, 1
 		 from messages where seq % 5000 = 0`,
 		"update messages set deleted_at = now(), body = '' where seq % 3500 = 0",
+		// Its messages stay in the index until it is purged.
+		"update conversations set deleted_at = now() where name = 'cellar'",
 	} {
 		if _, err := owner.Exec(t.Context(), statement); err != nil {
 			t.Fatalf("%s: %v", statement, err)
