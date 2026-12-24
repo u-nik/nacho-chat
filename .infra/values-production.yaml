@@ -53,7 +53,7 @@ clamav:
   replicas: 2
   signatures: official
 
-# Continuous backup of the database and daily backup of the files into a storage of their own, on a node apart from
+# Continuous backup of the database and hourly backup of the files into a storage of their own, on a node apart from
 # both. The target of the copy outside the cluster belongs to the environment (backup.offsite).
 backup:
   enabled: true

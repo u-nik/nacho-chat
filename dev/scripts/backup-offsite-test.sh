@@ -222,8 +222,8 @@ a_mass_deletion_of_files() {
   holds nacho-db/nacho-postgres/wals/new.gz
   holds "nacho-db/nacho-postgres/wals/$(date -u -d "@$((now - 3 * 86400))" +%Y%m%d)/1.gz"
 }
-# After a loss, the sync of the files fills current/ again at night, but not deleted/: the few files missing there are
-# all of their kind.
+# After a loss, the sync of the files fills current/ again within the hour, but not deleted/: the few files missing
+# there are all of their kind.
 the_night_after_a_loss() {
   for number in $(seq 1 20); do object "nacho-files/deleted/$(day 5)/spaces/b/$number"; done
   copied 3
