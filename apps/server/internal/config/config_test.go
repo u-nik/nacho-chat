@@ -47,6 +47,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_CALLS_PUBLIC_URL": "", "NACHO_CALLS_API_URL": "", "NACHO_CALLS_API_KEY": "", "NACHO_CALLS_API_SECRET": "",
 		"NACHO_CALLS_MAX_PARTICIPANTS": "", "NACHO_MCP_ENABLED": "", "NACHO_MCP_APPLICATIONS": "",
 		"NACHO_NATS_USER": "", "NACHO_NATS_PASSWORD": "", "NACHO_NATS_CREDENTIALS": "",
+		"NACHO_CLIENT_ERROR_REPORTS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -808,6 +809,22 @@ func TestLinkPreviewsAndOutboundCalls(t *testing.T) {
 		if _, err := LoadWorker(); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("%s=%q: err = %v", name, value, err)
 		}
+	}
+}
+
+// An installation takes the errors of its web clients unless it switches them off.
+func TestClientErrorReports(t *testing.T) {
+	setAPIEnv(t, nil)
+	if api, err := LoadAPI(); err != nil || !api.ClientErrorReports {
+		t.Errorf("by default: %v, %v", api.ClientErrorReports, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_CLIENT_ERROR_REPORTS": "false"})
+	if api, err := LoadAPI(); err != nil || api.ClientErrorReports {
+		t.Errorf("switched off: %v, %v", api.ClientErrorReports, err)
+	}
+	setAPIEnv(t, map[string]string{"NACHO_CLIENT_ERROR_REPORTS": "off"})
+	if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_CLIENT_ERROR_REPORTS") {
+		t.Errorf("a value that is no switch: %v", err)
 	}
 }
 

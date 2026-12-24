@@ -2301,6 +2301,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report an error of the web client
+         * @description The web client reports an error nobody caught, reduced to what says where it is (specification 4.4): never its
+         *     message, an address, an ID or anything a person wrote. A body with an unknown field, or with a value of another
+         *     form than the one described, is refused as a whole with `invalid_request`, and nothing of it is noted. A report
+         *     becomes one line in the log and counts in a metric. Of the header `User-Agent` only the family of the browser
+         *     and its major version are kept. A session is not needed: errors before the sign-in count as well. `rate_limited`
+         *     beyond what a session may report, or, without one, the address the request comes from. `not_found` where the
+         *     installation takes no reports (`clientErrorReports.enabled`). The browser reports violations of the content
+         *     security policy by itself, in the forms of those standards, to `POST /api/v1/csp-reports`.
+         */
+        post: operations["createClientError"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations": {
         parameters: {
             query?: never;
@@ -7101,6 +7128,29 @@ export interface components {
          *     hyphens, for example `hotkeys-mac`.
          */
         ClientSettingKey: string;
+        /** @description An error of the web client without its message (specification 4.4). */
+        ClientErrorReport: {
+            /** @description Build of the page. */
+            build: string;
+            /**
+             * @description `uncaught` for an error nobody caught, `rejection` for a promise rejected the same way, `render` for an
+             *     error that an error boundary of the interface caught.
+             * @enum {string}
+             */
+            kind: "uncaught" | "rejection" | "render";
+            /** @description Name of the error, such as `TypeError`; `NonError` for a thrown value that is no error. */
+            name: string;
+            /**
+             * @description Places in the files of the build, the innermost first, as `file:line:column`; `document` stands for the
+             *     script of the page itself. Frames elsewhere, such as in the browser, and the names of functions are left out.
+             */
+            stack: string[];
+            /**
+             * @description Pattern of the route the page shows, such as `/s/$slug/c/$conversationId`, never the address; missing
+             *     before the client knows it.
+             */
+            route?: string;
+        };
         /**
          * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
          *     stores the value as it came, without spaces, and never reads it.
@@ -12098,6 +12148,32 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Bootstrap"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createClientError: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Set by the browser. */
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorReport"];
+            };
+        };
+        responses: {
+            /** @description The report is noted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

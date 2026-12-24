@@ -2903,6 +2903,9 @@ type ChannelWorkflowList struct {
 	Items []ChannelWorkflow `json:"items"`
 }
 
+// ClientErrorReport An error of the web client without its message (specification 4.4).
+type ClientErrorReport = json.RawMessage
+
 // ClientSetting A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
 // stores the value as it came, without spaces, and never reads it.
 type ClientSetting struct {
@@ -7585,6 +7588,12 @@ type GetBootstrapParams struct {
 	SpaceId *openapi_types.UUID `form:"spaceId,omitempty" json:"spaceId,omitempty"`
 }
 
+// CreateClientErrorParams defines parameters for CreateClientError.
+type CreateClientErrorParams struct {
+	// UserAgent Set by the browser.
+	UserAgent *string `json:"User-Agent,omitempty"`
+}
+
 // GetInvitationIconParams defines parameters for GetInvitationIcon.
 type GetInvitationIconParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -8053,6 +8062,9 @@ type PutAccountPasswordJSONRequestBody = PasswordChange
 
 // CreateRecoveryCodesJSONRequestBody defines body for CreateRecoveryCodes for application/json ContentType.
 type CreateRecoveryCodesJSONRequestBody = PasswordConfirmation
+
+// CreateClientErrorJSONRequestBody defines body for CreateClientError for application/json ContentType.
+type CreateClientErrorJSONRequestBody = ClientErrorReport
 
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
@@ -8897,6 +8909,9 @@ type ServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request, token InvitationToken)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
@@ -10122,6 +10137,47 @@ func (siw *ServerInterfaceWrapper) GetChannelInvitationPreview(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChannelInvitationPreview(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateClientError operation middleware
+func (siw *ServerInterfaceWrapper) CreateClientError(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateClientErrorParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "User-Agent" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("User-Agent")]; found {
+		var UserAgent string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "User-Agent", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "User-Agent", valueList[0], &UserAgent, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "User-Agent", Err: err})
+			return
+		}
+
+		params.UserAgent = &UserAgent
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateClientError(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17810,6 +17866,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}/icon", wrapper.GetInvitationIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bootstrap", wrapper.GetBootstrap)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/client-errors", wrapper.CreateClientError)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.ListChannels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
@@ -19192,6 +19249,40 @@ type GetChannelInvitationPreviewdefaultJSONResponse struct {
 }
 
 func (response GetChannelInvitationPreviewdefaultJSONResponse) VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateClientErrorRequestObject struct {
+	Params CreateClientErrorParams
+	Body   *CreateClientErrorJSONRequestBody
+}
+
+type CreateClientErrorResponseObject interface {
+	VisitCreateClientErrorResponse(w http.ResponseWriter) error
+}
+
+type CreateClientError204Response struct {
+}
+
+func (response CreateClientError204Response) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateClientErrordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateClientErrordefaultJSONResponse) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -27283,6 +27374,9 @@ type StrictServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(ctx context.Context, request GetChannelInvitationPreviewRequestObject) (GetChannelInvitationPreviewResponseObject, error)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(ctx context.Context, request CreateClientErrorRequestObject) (CreateClientErrorResponseObject, error)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(ctx context.Context, request GetInvitationRequestObject) (GetInvitationResponseObject, error)
@@ -28722,6 +28816,39 @@ func (sh *strictHandler) GetChannelInvitationPreview(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetChannelInvitationPreviewResponseObject); ok {
 		if err := validResponse.VisitGetChannelInvitationPreviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateClientError operation middleware
+func (sh *strictHandler) CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams) {
+	var request CreateClientErrorRequestObject
+
+	request.Params = params
+
+	var body CreateClientErrorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateClientError(ctx, request.(CreateClientErrorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateClientError")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateClientErrorResponseObject); ok {
+		if err := validResponse.VisitCreateClientErrorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

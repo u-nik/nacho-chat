@@ -221,6 +221,9 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 	if !cfg.OutboundIntegrations {
 		slog.Info("outbound integrations switched off")
 	}
+	if !cfg.ClientErrorReports {
+		slog.Info("reports of errors in the web client switched off")
+	}
 	if cfg.TrustedProxies == 0 {
 		slog.Info("no trusted proxies named: too many failures before sign-in from one address only hold it up")
 	}
@@ -253,6 +256,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		Calls:                 calls,
 		CallPeople:            cfg.Calls.MaxParticipants,
 		ConnectedApplications: cfg.MCP.Enabled,
+		ClientErrorReports:    cfg.ClientErrorReports,
 		Applications:          namedApplications(cfg.MCP),
 		ManageBucket:          cfg.ObjectStore.ManageBucket,
 		UploadOrigins:         cfg.ObjectStore.UploadOrigins,

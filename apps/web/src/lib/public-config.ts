@@ -35,6 +35,9 @@ const schema = z.object({
   // Whether people may connect applications (3.30); without, neither the profile nor a Space's settings show anything of
   // it. A pod of the previous release does not name it and has none.
   connectedApplications: z.boolean().default(false),
+  // Whether the client reports its errors to the installation (4.4). A pod of the previous release does not name it and
+  // has no route for them. The script in index.html reads it as well: it speaks up when this module cannot.
+  clientErrorReports: z.boolean().default(false),
 });
 
 export type PublicConfig = z.infer<typeof schema>;
@@ -47,5 +50,5 @@ function read(): PublicConfig {
   return schema.parse(JSON.parse(element.textContent));
 }
 
-// The api role writes the values into index.html on every delivery. The only place that reads them.
+// The api role writes the values into index.html on every delivery. The only place in the bundle that reads them.
 export const publicConfig = read();

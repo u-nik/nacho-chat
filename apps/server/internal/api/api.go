@@ -17,6 +17,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clienterrors"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -90,10 +91,12 @@ var publicOperations = map[string]bool{
 	"CreateIdentityLookup":       true,
 	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
+	// The errors of the web client (client_errors.go), also of the pages before the sign-in.
+	"CreateClientError": true,
 }
 
 // signInOperations need no session but are closed to tokens (x-token: forbidden): a bot does not sign in, and an
-// answer to a request with a token never sets a cookie (docs/specification.md 5.3).
+// answer to a request with a token never sets a cookie (docs/specification.md 5.3). Nor does a bot run the web client.
 var signInOperations = map[string]bool{
 	"GetCaptchaChallenge":        true,
 	"CreateRegistration":         true,
@@ -107,6 +110,7 @@ var signInOperations = map[string]bool{
 	"CreateIdentityLookup":       true,
 	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
+	"CreateClientError":          true,
 }
 
 // Limits brakes frequent actions (ratelimit.Set): Allow takes one action of a class for an account,
@@ -185,6 +189,8 @@ var limitedOperations = map[string]ratelimit.Class{
 	"DeletePasskey":         ratelimit.Credentials,
 	"CreateIdentityLink":    ratelimit.Credentials,
 	"DeleteAccountIdentity": ratelimit.Credentials,
+	// Per session, and without one per address (allowReport).
+	"CreateClientError": ratelimit.ClientErrors,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member
@@ -215,6 +221,9 @@ type Server struct {
 	chat          *chat.Service
 	commands      *commands.Service
 	workflows     *workflows.Service
+	// clientErrors takes the reports of the web client; nil where the installation wants none, and then the operation
+	// answers not_found.
+	clientErrors *clienterrors.Log
 }
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
@@ -222,11 +231,13 @@ var _ openapi.StrictServerInterface = (*Server)(nil)
 // register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
 // commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
-// leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none.
-func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
+// leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none; clientErrors
+// takes the errors of the web client, nil where the installation wants no reports.
+func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service, clientErrors *clienterrors.Log) *Connected {
 	server := &Server{
 		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,
+		clientErrors: clientErrors,
 	}
 	guard := &guard{sessions: sessions, tokens: tokens, public: public, limits: limits, trustedProxies: trustedProxies, brakedSignIn: builtIn.CountBraked}
 	strict := openapi.NewStrictHandlerWithOptions(server, []openapi.StrictMiddlewareFunc{guard.middleware},
@@ -247,6 +258,9 @@ func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn,
 	routes.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		apierror.Write(w, r, apierror.NotFound())
 	})
+	if clientErrors != nil {
+		routes.Handle("POST "+urls.PolicyReportsPath, policyReports(clientErrors, public, guard))
+	}
 	mux.Handle("/api/", noPage(routes))
 	// The operations of the built-in sign-in lie under /auth/, next to the routes that lead the browser there.
 	for _, pattern := range SignInPaths {
@@ -306,6 +320,12 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		if publicOperations[operationID] {
+			// Reports of errors count as frequent actions; what takes a password or a code counts its failures (braked).
+			if class, limited := limitedOperations[operationID]; limited {
+				if allowed, wait := g.allowReport(ctx, r, class); !allowed {
+					return nil, apierror.RateLimited(wait)
+				}
+			}
 			return g.beforeSession(ctx, w, r, request, next, operationID)
 		}
 		identity, err := g.sessions.Authenticate(ctx, r)

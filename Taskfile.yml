@@ -479,6 +479,17 @@ tasks:
           *"api.trustedProxies is 2, or 0"*) ;;
           *) echo "api.trustedProxies=1 with signInRateLimit.ipDepth=1: refused for another reason: $refusal" >&2; exit 1 ;;
         esac
+      # The reports of errors in the web client are on by default, and clientErrorReports.enabled=false tells api and
+      # leaves their routes off the limit before sign-in (4.4).
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set signInRateLimit.enabled=true
+        | grep -c -F -e 'NACHO_CLIENT_ERROR_REPORTS' -e 'path: /api/v1/')" = 2
+      - >-
+        test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set signInRateLimit.enabled=true --set clientErrorReports.enabled=false
+        | grep -F -A1 -e 'NACHO_CLIENT_ERROR_REPORTS' -e 'path: /api/v1/' | tr -s ' \n' ' ')"
+        = ' - name: NACHO_CLIENT_ERROR_REPORTS value: "false" '
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example
