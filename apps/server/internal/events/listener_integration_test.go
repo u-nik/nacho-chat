@@ -217,10 +217,11 @@ func TestMoreThanTheProcessCanTakeIsDroppedAndReportedOnce(t *testing.T) {
 	l := listener(t, testenv.NATS(t), 8)
 	gaps := make(chan struct{}, 64)
 	l.OnGap(func() { gaps <- struct{}{} })
-	release := make(chan struct{})
+	held, release := make(chan struct{}, 64), make(chan struct{})
 	var received int
 	var mu sync.Mutex
 	handle := func(string, []byte) {
+		held <- struct{}{}
 		<-release
 		mu.Lock()
 		defer mu.Unlock()
@@ -233,8 +234,17 @@ func TestMoreThanTheProcessCanTakeIsDroppedAndReportedOnce(t *testing.T) {
 	}
 	settle(t, l)
 
-	// The handler is stuck on the first event; of the rest only what fits waits.
-	for i := range 200 {
+	// The handler is stuck on the first event; of the rest only what fits waits. The rest comes once the handler has the
+	// first: before that, it would take a place among those that wait.
+	if err := publish.Publish("test.flood.a", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first event did not reach the handler")
+	}
+	for i := range 199 {
 		if err := publish.Publish([]string{"test.flood.a", "test.flood.b"}[i%2], []byte("x")); err != nil {
 			t.Fatal(err)
 		}

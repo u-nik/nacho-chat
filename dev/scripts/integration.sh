@@ -5,7 +5,8 @@
 # for example `-run TestName ./internal/auth/`.
 #
 # NACHO_TEST_PARALLEL is how many tests of one package run at once. They wait more than they compute, so it may be more
-# than there are processors; what bounds it is how many databases PostgreSQL works on at once. CI sets its own value.
+# than there are processors; what bounds it is how many databases PostgreSQL works on at once: on a laptop with ten
+# processors, sixteen took longer than eight. CI sets it on its own.
 set -eu
 
 parallel=${NACHO_TEST_PARALLEL:-8}
@@ -101,7 +102,7 @@ done
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
 # internal/api takes about four minutes with -race on the CI runner; go test's own limit of ten per package leaves room for
-# a slow one. An argument -parallel given to this script comes later and wins.
+# a slow one. With few tests at once it needs more: -timeout 20m. Arguments given to this script come later and win.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
