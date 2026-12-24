@@ -22,6 +22,7 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 	}
 	var result openapi.ReadState
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.ReadState{}
 		conversation, own, err := find(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -62,8 +63,9 @@ func (s *Service) SetReadState(ctx context.Context, who tenant.Principal, spaceI
 // Unread returns, for every space the person is an active member of, how much they have not read there; through an
 // application, for those its connection reaches.
 func (s *Service) Unread(ctx context.Context, who tenant.Principal) (openapi.UnreadCounts, error) {
-	counts := openapi.UnreadCounts{Spaces: []openapi.UnreadCount{}}
+	var counts openapi.UnreadCounts
 	err := s.tenants.AsAccount(ctx, who.AccountID, func(work *tenant.Account) error {
+		counts = openapi.UnreadCounts{Spaces: []openapi.UnreadCount{}}
 		reaches, err := work.Reaches(ctx, who)
 		if err != nil {
 			return err

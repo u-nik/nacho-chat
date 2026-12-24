@@ -131,6 +131,8 @@ func (w world) bodies() map[string]struct {
 		"createPasswordReset":        {body: object{"email": "nobody@example.com"}},
 		"createPassword":             {body: object{"token": "not a link", "password": "not a password"}},
 		"createEmailConfirmation":    {body: object{"token": "not a link"}},
+		"createIdentityLookup":       {body: object{"token": "not a link"}},
+		"createIdentityRejection":    {body: object{"token": "not a link"}},
 		"createIdentityConfirmation": {body: object{"token": "not a link"}},
 		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
 		"deleteAccountIdentity":      {body: object{"password": "not a password"}},

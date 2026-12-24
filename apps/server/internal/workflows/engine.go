@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -98,7 +99,7 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 			"spaceId", job.Args.SpaceID, "runId", job.Args.RunID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: the history says that the run did not go through instead of showing it as running.
@@ -226,6 +227,7 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 	var found *due
 	gone := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		found, gone = nil, false
 		run, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil
@@ -1005,6 +1007,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 	failure := result.failure
 	ended, outcome, trigger := true, "", ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		ended, outcome, trigger = true, "", ""
 		var answers map[string]string
 		if result.waitFor != uuid.Nil {
 			// The message comes before the run: held until the run waits, a choice, the expiry or the deletion of the
@@ -1289,7 +1292,7 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: discarded, the job would leave the run waiting for good, its buttons no longer able to tell
@@ -1310,6 +1313,7 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs) error {
 	var triggers []string
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		triggers = nil
 		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
@@ -1420,6 +1424,7 @@ func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) erro
 	type ending struct{ trigger, state string }
 	var endings []ending
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		endings = nil
 		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
@@ -1534,6 +1539,7 @@ func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen
 func (s *Service) cancel(ctx context.Context, args RunArgs, jobID int64) error {
 	trigger := ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		trigger = ""
 		run, err := scope.Queries.LockWorkflowRun(ctx, dbgen.LockWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil
@@ -1576,6 +1582,10 @@ const (
 type RunCleanupArgs struct{}
 
 func (RunCleanupArgs) Kind() string { return "workflow_run_cleanup" }
+
+func (RunCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type RunCleanupWorker struct {
 	river.WorkerDefaults[RunCleanupArgs]

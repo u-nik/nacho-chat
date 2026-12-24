@@ -131,7 +131,7 @@ var firstInvitation = invitationCursor{CreatedAt: time.Date(9999, 12, 31, 0, 0, 
 // out. Links stay in the list while the space has links switched off: they count again once it switches
 // them back on, and whoever manages invitations has to see and be able to revoke them until then.
 func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.InvitationList, error) {
-	list := openapi.InvitationList{Items: []openapi.Invitation{}}
+	var list openapi.InvitationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -141,6 +141,7 @@ func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid
 		return list, err
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.InvitationList{Items: []openapi.Invitation{}}
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -516,6 +517,48 @@ func (s *Service) RevokeInvitation(ctx context.Context, actor Actor, spaceID, in
 	})
 }
 
+// openInvitationsOf counts, for whoever may both remove the member and revoke invitations, the open invitations
+// the member created: what RemoveMember withdraws if asked to. For anybody else, and for a member who is gone
+// already, it is nil.
+func openInvitationsOf(ctx context.Context, scope *tenant.Scope, member openapi.Member) (*int, error) {
+	if member.Status == openapi.MemberStatusRemoved || !scope.Member.CanRemove(member.Id, authz.Role(member.Role)) ||
+		!scope.Member.Can(authz.Invite, scope.Settings()) {
+		return nil, nil
+	}
+	count, err := scope.Queries.CountOpenInvitationsOf(ctx, dbgen.CountOpenInvitationsOfParams{SpaceID: scope.Space.ID, CreatedBy: member.Id})
+	if err != nil {
+		return nil, fmt.Errorf("count open invitations of member: %w", err)
+	}
+	open := int(count)
+	return &open, nil
+}
+
+// revokeInvitationsOf ends every open invitation the member created, each on record as if it were revoked
+// alone. The caller holds the lock of the space and has checked the right to revoke invitations.
+func revokeInvitationsOf(ctx context.Context, scope *tenant.Scope, memberID uuid.UUID) error {
+	revoked, err := scope.Queries.RevokeInvitationsOf(ctx, dbgen.RevokeInvitationsOfParams{SpaceID: scope.Space.ID, CreatedBy: memberID})
+	if err != nil {
+		return fmt.Errorf("revoke invitations of member: %w", err)
+	}
+	if len(revoked) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, len(revoked))
+	emails := make([]*string, len(revoked))
+	for i, invitation := range revoked {
+		ids[i], emails[i] = invitation.ID, invitation.Email
+	}
+	err = audit.RecordEach(ctx, scope.Queries, scope.Space.ID, audit.Event{
+		Action:     audit.InvitationRevoked,
+		Actor:      scope.Member.ID,
+		TargetType: audit.TargetInvitation,
+	}, ids)
+	if err != nil {
+		return err
+	}
+	return invitationsChanged(ctx, scope.Queries, scope.Outbox, scope.Space, emails...)
+}
+
 // ResendInvitation gives an e-mail invitation a new link and a new deadline and sends it again.
 func (s *Service) ResendInvitation(ctx context.Context, actor Actor, spaceID, invitationID uuid.UUID) (openapi.Invitation, error) {
 	token, hash := secret.NewToken()
@@ -611,26 +654,39 @@ func invitationBehind(ctx context.Context, queries *dbgen.Queries, accountID uui
 	return presentedInvitation{account: account, invitation: invitation, space: space}, nil
 }
 
+// predatesEnd refuses an account whose membership ended after the invitation was made: whoever was removed or
+// left comes back only through one from after that (docs/specification.md 3.4).
+func predatesEnd(ctx context.Context, queries *dbgen.Queries, spaceID, invitationID, accountID uuid.UUID) error {
+	ended, err := queries.EndedSinceInvitation(ctx, dbgen.EndedSinceInvitationParams{SpaceID: spaceID, ID: invitationID, AccountID: &accountID})
+	if err != nil {
+		return fmt.Errorf("compare invitation with the end of the membership: %w", err)
+	}
+	if ended {
+		return apierror.MembershipEnded()
+	}
+	return nil
+}
+
 // refusal says why the invitation is not open to the account that presents it, or nil if it is
 // (docs/specification.md 3.4): a link is open to everybody who is signed in, an invitation by e-mail only to
-// the account with the invited address, and both only until they run out, are revoked or used up. Whether
-// that account then gets in is for join to say: a deactivated member or an account without a name does not.
+// the account with the invited address, both only until they run out, are revoked or used up, and neither to
+// somebody whose membership ended after it was made. Whether that account then gets in is for join to say: a
+// deactivated member or an account without a name does not.
 func (s *Service) refusal(ctx context.Context, queries *dbgen.Queries, presented presentedInvitation) error {
 	invitation, space := presented.invitation, presented.space
 	if !s.open(invitation, space) {
 		return apierror.InvitationGone()
 	}
-	if invitation.Kind != kindEmail {
-		return nil
+	if invitation.Kind == kindEmail {
+		forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: space.ID, ID: invitation.ID, Email: presented.account.Email})
+		if err != nil {
+			return fmt.Errorf("compare invited address: %w", err)
+		}
+		if !forAccount {
+			return apierror.InvitationNotForYou()
+		}
 	}
-	forAccount, err := queries.InvitationIsFor(ctx, dbgen.InvitationIsForParams{SpaceID: space.ID, ID: invitation.ID, Email: presented.account.Email})
-	if err != nil {
-		return fmt.Errorf("compare invited address: %w", err)
-	}
-	if !forAccount {
-		return apierror.InvitationNotForYou()
-	}
-	return nil
+	return predatesEnd(ctx, queries, space.ID, invitation.ID, presented.account.ID)
 }
 
 // PreviewInvitation shows where the link with this token leads, before anybody accepts it.
@@ -707,8 +763,11 @@ func (s *Service) InvitationIcon(ctx context.Context, actor Actor, token string)
 			err = s.refusal(ctx, work.Queries, presented)
 		}
 		var refused *apierror.Error
-		if errors.As(err, &refused) && (refused.Code == apierror.CodeInvitationGone || refused.Code == apierror.CodeInvitationNotForYou) {
-			return apierror.NotFound()
+		if errors.As(err, &refused) {
+			switch refused.Code {
+			case apierror.CodeInvitationGone, apierror.CodeInvitationNotForYou, apierror.CodeMembershipEnded:
+				return apierror.NotFound()
+			}
 		}
 		if err != nil {
 			return err
@@ -742,10 +801,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	// gives is read only once it is locked, so both are locked here; under the lock of the space neither
 	// changes. An invitation for a member has no channels, one for a guest locks the defaults for nothing.
 	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
-	if err := s.channels.MemberJoining(ctx, change); err != nil {
-		return none, false, err
-	}
-	guestChannels, err := s.channels.GuestJoining(ctx, change, invitationID)
+	guestChannels, err := s.channels.InvitedJoining(ctx, change, invitationID)
 	if err != nil {
 		return none, false, err
 	}
@@ -790,6 +846,11 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	}
 	if known && membership.Status == statusDeactivated {
 		return none, false, apierror.MemberDeactivated()
+	}
+	if known {
+		if err := predatesEnd(ctx, queries, spaceID, invitationID, account.ID); err != nil {
+			return none, false, err
+		}
 	}
 	// Members of a space are shown by name; nobody gets into one without.
 	if account.Name == "" {
@@ -961,7 +1022,7 @@ type accountInvitationCursor struct {
 // ListAccountInvitations returns a page of the open invitations to the address of the account, across
 // spaces. It is what the space switcher offers to accept.
 func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.AccountInvitationList, error) {
-	list := openapi.AccountInvitationList{Items: []openapi.AccountInvitation{}}
+	var list openapi.AccountInvitationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -971,6 +1032,7 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 		return list, err
 	}
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		list = openapi.AccountInvitationList{Items: []openapi.AccountInvitation{}}
 		queries := work.Queries
 		account, err := queries.GetAccount(ctx, actor.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1079,6 +1141,7 @@ func (s *Service) AddressOf(ctx context.Context, token string) (address InvitedA
 		return InvitedAddress{}, false, nil
 	}
 	err = s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		address, ok = InvitedAddress{}, false
 		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
 			return err
 		}

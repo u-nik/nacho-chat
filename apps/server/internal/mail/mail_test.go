@@ -26,6 +26,9 @@ type server struct {
 	// recipientReply and messageReply answer RCPT and the end of DATA when set, instead of accepting.
 	recipientReply string
 	messageReply   string
+	// beforeData and beforeAnswer run before the server answers DATA and the end of the message.
+	beforeData   func()
+	beforeAnswer func()
 }
 
 func newServer(t *testing.T) *server {
@@ -70,6 +73,9 @@ func (s *server) serve() {
 			s.to = append(s.to, strings.TrimSpace(line[len("RCPT TO:"):]))
 			say("250 ok")
 		case command == "DATA":
+			if s.beforeData != nil {
+				s.beforeData()
+			}
 			say("354 go ahead")
 			var data strings.Builder
 			for {
@@ -82,6 +88,9 @@ func (s *server) serve() {
 				}
 				// A client doubles a dot at the start of a line; the server takes it away again.
 				data.WriteString(strings.TrimPrefix(part, "."))
+			}
+			if s.beforeAnswer != nil {
+				s.beforeAnswer()
 			}
 			if s.messageReply != "" {
 				say(s.messageReply)
@@ -296,6 +305,71 @@ func TestSendGivesUpOnASilentServer(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("sending did not stop at the deadline of its context")
+	}
+}
+
+// A pod that stops cancels the email it is sending. As long as the server does not have all of it, the sender breaks off
+// at once, and nothing was sent.
+func TestSendBreaksOffWhenCancelledBeforeTheServerHasTheMessage(t *testing.T) {
+	s := newServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	held := make(chan struct{})
+	s.beforeData = func() {
+		cancel()
+		<-held
+	}
+	started := time.Now()
+	err := s.sender(t).Send(ctx, Message{To: "ada@example.com", Subject: "Hi", Body: "x"})
+	if err == nil {
+		t.Fatal("a cancelled message counts as sent")
+	}
+	if took := time.Since(started); took > 2*time.Second {
+		t.Errorf("breaking off took %s", took)
+	}
+	close(held)
+	s.wait(t)
+	if s.data != "" {
+		t.Errorf("the server took the message %q", s.data)
+	}
+}
+
+// A server that has the whole message may have taken it. The sender hears it out although it is cancelled: otherwise the
+// message would go out a second time.
+func TestSendHearsTheAnswerToACompleteMessageAlsoWhenCancelled(t *testing.T) {
+	for reply, sent := range map[string]bool{"": true, "451 4.3.0 try again later": false} {
+		s := newServer(t)
+		ctx, cancel := context.WithCancel(t.Context())
+		s.messageReply = reply
+		s.beforeAnswer = func() {
+			cancel()
+			time.Sleep(300 * time.Millisecond)
+		}
+		err := s.sender(t).Send(ctx, Message{To: "ada@example.com", Subject: "Hi", Body: "x"})
+		if (err == nil) != sent {
+			t.Errorf("the server answered %q: Send = %v", reply, err)
+		}
+		s.wait(t)
+	}
+}
+
+// Nobody waits for a server that never answers.
+func TestSendDoesNotWaitForeverForTheAnswerWhenCancelled(t *testing.T) {
+	s := newServer(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	held := make(chan struct{})
+	t.Cleanup(func() { close(held) })
+	s.beforeAnswer = func() {
+		cancel()
+		<-held
+	}
+	sender := s.sender(t)
+	sender.answerWait = 400 * time.Millisecond
+	started := time.Now()
+	if err := sender.Send(ctx, Message{To: "ada@example.com", Subject: "Hi", Body: "x"}); err == nil {
+		t.Fatal("a message without an answer counts as sent")
+	}
+	if took := time.Since(started); took < sender.answerWait || took > sender.answerWait+3*time.Second {
+		t.Errorf("the sender waited %s, want about %s", took, sender.answerWait)
 	}
 }
 

@@ -12,7 +12,7 @@ objectStore:
     endpoint: http://object-store.stores.svc:9000
     publicURL: https://files.nacho.localhost:8443
 externalNats:
-  url: nats://nats.stores.svc:4222
+  url: tls://nats.stores.svc:4222
 clamav:
   external:
     address: clamd.stores.svc:3310

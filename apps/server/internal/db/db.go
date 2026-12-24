@@ -56,8 +56,9 @@ func milliseconds(limit time.Duration) int64 {
 	return max(1, limit.Milliseconds())
 }
 
-// Open gives a role its pool, no larger than cfg allows.
-func Open(ctx context.Context, cfg config.Database, applicationName string) (*pgxpool.Pool, error) {
+// Open gives a role its pool, no larger than cfg allows. watchers see every statement on it as well; the integration
+// tests check the order of locks that way (internal/lockorder).
+func Open(ctx context.Context, cfg config.Database, applicationName string, watchers ...pgx.QueryTracer) (*pgxpool.Pool, error) {
 	poolCfg, err := pgxpool.ParseConfig(DSN(cfg, applicationName))
 	if err != nil {
 		// The parse error of pgx can quote the connection string; only the target is safe to report.
@@ -69,7 +70,7 @@ func Open(ctx context.Context, cfg config.Database, applicationName string) (*pg
 	}
 	// A span for every query of a request or job that is traced, and the time spent waiting for a connection
 	// (docs/specification.md 4.4).
-	poolCfg.ConnConfig.Tracer = &poolTracer{Queries: tracing.Queries{}}
+	poolCfg.ConnConfig.Tracer = &poolTracer{watchers: append([]pgx.QueryTracer{tracing.Queries{}}, watchers...)}
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database %s: %w", cfg, err)

@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -378,7 +379,7 @@ func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeli
 		return w.putOff(waits)
 	}
 	var cancelled *river.JobCancelError
-	if err != nil && job.Attempt >= job.MaxAttempts && !errors.As(err, &cancelled) {
+	if err != nil && queue.LastAttempt(ctx, job.JobRow) && !errors.As(err, &cancelled) {
 		// River discards the job after this attempt. A failing address gives up by the time long before (deliver);
 		// what gets here failed otherwise, by the database or a run cut short, and never reached that give-up. The row
 		// would wait for good, counting toward the pause, so it is given up here, without counting against the address.
@@ -442,9 +443,16 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 		outcome.failure = &failure
 	} else {
 		outcome = s.callAddress(ctx, prepared.address, prepared.secret, prepared.call)
+		if outcome.failure != nil && queue.Stopped(ctx) {
+			// The pod stops and cut the call off, which says nothing about the address: another pod makes it again.
+			return "", ctx.Err()
+		}
 	}
 	givingUp := outcome.failure != nil && s.now().Sub(queued) >= EventDeliveryRetry
-	noted, err := s.noteCall(ctx, args, prepared, outcome, givingUp)
+	// The answer is noted also while the pod stops: without it, the next attempt would make the call again.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	noted, err := s.noteCall(noteCtx, args, prepared, outcome, givingUp)
 	if err != nil {
 		return "", err
 	}
@@ -471,6 +479,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs, queue
 	var row dbgen.GetEventSubscriptionForDeliveryRow
 	dropped, expired := false, false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		dropped, expired = false, false
 		var err error
 		row, err = scope.Queries.GetEventSubscriptionForDelivery(ctx, dbgen.GetEventSubscriptionForDeliveryParams{
 			SpaceID: args.SpaceID, SubscriptionID: args.SubscriptionID, DeliveryID: args.DeliveryID,
@@ -507,6 +516,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs, queue
 	}
 	// What the call is about is read as the bot: a bot that was removed, or a space that was deleted, gets nothing.
 	err = s.tenants.InSpace(ctx, tenant.Bot(row.MemberID), args.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
+		dropped = false
 		allowed, err := s.fillCall(ctx, scope, args, &call)
 		switch {
 		case err != nil:
@@ -568,6 +578,7 @@ func (s *Service) dropCall(ctx context.Context, queries *dbgen.Queries, args Eve
 func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs, recent bool) (bool, error) {
 	expired := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		expired = false
 		_, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -644,6 +655,7 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared *preparedCall, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		noted = false
 		current, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -800,6 +812,7 @@ func (w *EventSubscriptionNoticeWorker) Work(ctx context.Context, job *river.Job
 	var slug string
 	var recipients []noticeRecipient
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		recipients = nil
 		if scope.Space.DeletedAt != nil {
 			return pgx.ErrNoRows
 		}

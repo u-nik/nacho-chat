@@ -35,7 +35,8 @@ type Message struct {
 }
 
 // Sender delivers a message or says why not. An error means nothing was accepted; the caller may try again
-// unless Permanent says that trying again is pointless.
+// unless Permanent says that trying again is pointless. A server that was handed the whole message and never said what
+// became of it counts as one that did not accept it.
 type Sender interface {
 	Send(ctx context.Context, message Message) error
 }
@@ -119,15 +120,22 @@ type Config struct {
 	FromName string
 }
 
-const sendTimeout = 30 * time.Second
+const (
+	sendTimeout = 30 * time.Second
+	// answerWait is how long a cancelled Send still waits for the server to say whether it took a message it has been
+	// handed in full.
+	answerWait = 6 * time.Second
+)
 
 type SMTP struct {
 	config Config
 	now    func() time.Time
+	// answerWait is the constant of that name; tests shorten it.
+	answerWait time.Duration
 }
 
 func NewSMTP(config Config) *SMTP {
-	return &SMTP{config: config, now: time.Now}
+	return &SMTP{config: config, now: time.Now, answerWait: answerWait}
 }
 
 func singleLine(value string) bool {
@@ -191,6 +199,9 @@ func writeQuoted(out *bytes.Buffer, text string) error {
 	return body.Close()
 }
 
+// Send hands the message to the mail server. When ctx is cancelled, it breaks off at once as long as the server does not
+// have all of the message. After that it waits a little for the answer: a message the server took must not go out a
+// second time.
 func (s *SMTP) Send(ctx context.Context, message Message) error {
 	payload, err := s.encode(message)
 	if err != nil {
@@ -212,6 +223,10 @@ func (s *SMTP) Send(ctx context.Context, message Message) error {
 			return fmt.Errorf("mail: set deadline: %w", err)
 		}
 	}
+	// Cancelling reaches the connection the same way. TLS wraps it, and its deadline holds there as well.
+	wire := conn
+	release := context.AfterFunc(ctx, func() { _ = wire.SetDeadline(time.Now()) })
+	defer func() { release() }()
 	tlsConfig := &tls.Config{ServerName: s.config.Host, MinVersion: tls.VersionTLS12}
 	if s.config.Security == TLS {
 		conn = tls.Client(conn, tlsConfig)
@@ -247,6 +262,15 @@ func (s *SMTP) Send(ctx context.Context, message Message) error {
 	if _, err := data.Write(payload); err != nil {
 		return refusal(StepMessage, err)
 	}
+	// Closing ends the message, and from then on the server may have taken it.
+	if !release() {
+		return fmt.Errorf("mail: %s: %w", StepMessage, ctx.Err())
+	}
+	release = context.AfterFunc(ctx, func() {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			_ = wire.SetDeadline(time.Now().Add(s.answerWait))
+		}
+	})
 	if err := data.Close(); err != nil {
 		return refusal(StepMessage, err)
 	}

@@ -84,13 +84,13 @@ const (
 	createPasswordPath  = "/create-password"
 	resetPasswordPath   = "/reset-password"
 	confirmEmailPath    = "/confirm-email"
-	confirmIdentityPath = "/confirm-identity"
+	ConfirmIdentityPath = "/confirm-identity"
 )
 
 // IdentityLink is the address in an email that links an identity of a provider to an account, or creates the
 // account for it.
 func (p *Public) IdentityLink(token string) string {
-	return p.Absolute(confirmIdentityPath) + "#" + url.PathEscape(token)
+	return p.Absolute(ConfirmIdentityPath) + "#" + url.PathEscape(token)
 }
 
 // ConfirmEmailLink is the address in an email that confirms a new address of an account.

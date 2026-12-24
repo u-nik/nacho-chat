@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -359,6 +360,7 @@ func (s *Service) Choose(ctx context.Context, who tenant.Principal, spaceID, con
 	}
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.Message{}
 		// A bot chooses nothing: the route is closed to tokens.
 		if scope.Member.Bot {
 			return apierror.Forbidden()
@@ -576,7 +578,7 @@ func (w *ActionsExpireWorker) Work(ctx context.Context, job *river.Job[ActionsEx
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return nil
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: the buttons could not be marked. Past their time they show as expired and take no choice

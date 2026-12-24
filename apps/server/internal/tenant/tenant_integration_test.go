@@ -434,6 +434,7 @@ func rejectedByPolicy(err error) bool {
 
 func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 	w := newWorld(t)
+	w.database.AnyOrder()
 	ctx := context.Background()
 
 	err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
@@ -754,6 +755,44 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 	}
 }
 
+// The application may lock where a connection reaches, as it does before it takes a Space out of one, for which PostgreSQL
+// asks for the right to change the row. It changes none: a Space only comes to a connection or goes.
+func TestTheSpacesOfAConnectionAreLockedButNeverChanged(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	for _, door := range []struct {
+		name  string
+		shown int
+		run   func(statement func(tx pgx.Tx) error) error
+	}{
+		{"in the space", 1, func(statement func(tx pgx.Tx) error) error {
+			return w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error { return statement(scope.Tx) })
+		}},
+		{"as the account", 2, func(statement func(tx pgx.Tx) error) error {
+			return w.tenants.AsAccount(ctx, w.ada, func(work *tenant.Account) error { return statement(work.Tx) })
+		}},
+	} {
+		err := door.run(func(tx pgx.Tx) error {
+			if n := count(t, tx, "select count(*) from (select 1 from app_connection_spaces order by space_id, connection_id for update) locked"); n != door.shown {
+				t.Errorf("%s: %d rows locked, want %d", door.name, n, door.shown)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Errorf("%s: %v", door.name, err)
+		}
+		for _, column := range []string{"connection_id", "account_id", "space_id"} {
+			err := door.run(func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, "update app_connection_spaces set "+column+" = "+column)
+				return err
+			})
+			if !rejectedByPolicy(err) {
+				t.Errorf("%s: a change of %s ends with %v, want it refused", door.name, column, err)
+			}
+		}
+	}
+}
+
 func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
@@ -890,6 +929,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 
 func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
 	w := newWorld(t)
+	w.database.AnyOrder()
 	ctx := context.Background()
 
 	// icons are the pictures of spaces the token shows, and how many of them are that of acme.
@@ -1589,6 +1629,36 @@ func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
 	}
 	if err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(*tenant.Scope) error { return nil }); err != nil || len(out.seen) != 2 {
 		t.Fatalf("a transaction without events: error = %v, the publisher was called %d times, want 2", err, len(out.seen))
+	}
+}
+
+// A transaction that ends in a deadlock runs once more, and only what the second run did counts: its events go out, those
+// of the first do not.
+func TestATransactionRunsOnceMoreAfterADeadlock(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	out := &recorder{committed: func() bool { return true }}
+	tenants := tenant.New(w.database.Pool, out)
+	runs := 0
+	err := tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(scope *tenant.Scope) error {
+		runs++
+		if _, err := scope.Tx.Exec(ctx, "update spaces set name = name || $2 where id = $1", w.acme, fmt.Sprint(runs)); err != nil {
+			return err
+		}
+		scope.Emit(events.ToSpace(w.acme), map[string]int{"run": runs})
+		if runs == 1 {
+			return fmt.Errorf("lock member: %w", &pgconn.PgError{Code: "40P01"})
+		}
+		return nil
+	})
+	if err != nil || runs != 2 {
+		t.Fatalf("%d runs ended with %v, want two and no error", runs, err)
+	}
+	if n := count(t, w.owner, "select count(*) from spaces where id = $1 and name like '%2' and name not like '%12'", w.acme); n != 1 {
+		t.Error("the space does not carry the change of the second run alone")
+	}
+	if len(out.published) != 1 || out.published[0].Payload.(map[string]int)["run"] != 2 {
+		t.Errorf("published %+v, want the event of the second run", out.published)
 	}
 }
 
