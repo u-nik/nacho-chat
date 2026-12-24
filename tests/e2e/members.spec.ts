@@ -22,7 +22,7 @@ import {
   signUp,
   type SpaceSeed,
 } from "./support/app.ts";
-import { addToChannel, createChannel, ownMemberId } from "./support/chat.ts";
+import { addToChannel, call, createChannel, mainChannel, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/sign-in.ts";
 import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
@@ -31,6 +31,7 @@ import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
+const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
 
 interface Pair {
   anna: Person;
@@ -390,6 +391,31 @@ test("a removed member no longer sees the Space after reloading", async ({ page,
   // The start page no longer leads there.
   await bensPage.getByTestId("space-not-found-home").click();
   await expect(bensPage.getByTestId("start")).toBeVisible();
+});
+
+test("a tab asks for nothing more in a Space its person is removed from, even for a reload that was still to come", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithMember(page, newSession);
+  const { spaceId } = await mainChannel(page, space);
+  const member = `/api/v1/spaces/${spaceId}/members/${await ownMemberId(bensPage, space)}`;
+  // What Ben's tab reloads spread out waits the whole second, and his new list of Spaces takes longer than that.
+  await bensPage.evaluate(() => {
+    Math.random = () => 0.999;
+  });
+  const asked = bensPage.waitForRequest((request) => SPACE_LIST_PATH.test(new URL(request.url()).pathname));
+  const reloaded = bensPage.waitForResponse((response) => MEMBER_LIST_PATH.test(new URL(response.url()).pathname));
+  const release = await holdReads(bensPage, SPACE_LIST_PATH);
+  await call(page, "PATCH", member, { role: "admin" });
+  await Promise.all([asked, reloaded]);
+  await call(page, "DELETE", member);
+
+  // The reloads are due while the tab still shows the Space. The answer to one would be a 404, which fails the test.
+  await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+  await expect(memberRow(bensPage, ben)).toBeVisible();
+  await release();
+  await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 });
 
 test("if an action fails on an outdated version, the list then shows the server's version", async ({

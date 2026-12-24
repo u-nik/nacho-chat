@@ -121,6 +121,19 @@ function spread(reload: () => void): void {
   setTimeout(reload, Math.random() * SPACE_RELOAD_SPREAD_MS);
 }
 
+// The same for what belongs to a Space. By the time the delay is over, the person may have lost the Space themselves:
+// asking for something in it would only bring an error. If their list of Spaces is loading right now, the new one counts.
+function spreadIn(queryClient: QueryClient, spaceId: string, reload: () => void): void {
+  spread(() => {
+    void (async () => {
+      await fetchSettled(queryClient, spaceQueries.list().queryKey);
+      if (isMemberOf(queryClient, spaceId)) {
+        reload();
+      }
+    })();
+  });
+}
+
 // The person belongs to different conversations than before. The event arrives as soon as the connection follows the
 // new ones; a history that loaded before (a channel the person was just added to) may have missed an edit.
 function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
@@ -182,23 +195,17 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
   void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(spaceId), refetchType: "none" });
-  spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
+  spreadIn(
+    queryClient,
+    spaceId,
+    () => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }),
+  );
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   const lookups = memberKeys.detailsOf(spaceId);
   // A member who was loaded, or is being loaded right now, may have left: the creator at the start of a channel then
   // goes unnamed (specification 3.16). What is shown loads again after its own delay, the rest when it is shown next.
-  reloadLaterUnder(queryClient, lookups, (reload) =>
-    spread(() => {
-      void (async () => {
-        // The person may have lost the Space themselves (below).
-        await fetchSettled(queryClient, spaceQueries.list().queryKey);
-        if (isMemberOf(queryClient, spaceId)) {
-          reload();
-        }
-      })();
-    }),
-  );
+  reloadLaterUnder(queryClient, lookups, (reload) => spreadIn(queryClient, spaceId, reload));
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
   void queryClient.invalidateQueries({ queryKey: lookups, predicate: (query) => query.state.status === "error" });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.
@@ -206,18 +213,10 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
   // loaded: they reload spread out, like the conversations.
   groupsChanged(queryClient, spaceId);
-  spread(() => {
-    void (async () => {
-      // By the time the delay is over, the person may have lost the Space themselves: the event then applied to them as
-      // well. If their list of Spaces is loading right now, the new one counts.
-      await fetchSettled(queryClient, spaceQueries.list().queryKey);
-      if (!isMemberOf(queryClient, spaceId)) {
-        return;
-      }
-      void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
-      // A public channel someone is looking at without belonging to it is in no list.
-      void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
-    })();
+  spreadIn(queryClient, spaceId, () => {
+    void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+    // A public channel someone is looking at without belonging to it is in no list.
+    void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
   });
 }
 
@@ -280,7 +279,7 @@ function groupsChanged(queryClient: QueryClient, spaceId: string): void {
   // A fetch already under way read the groups before this change; its end would remove the mark that counting a new
   // message relies on (applyMessage).
   reloadAfterFetch(queryClient, list.queryKey);
-  spread(() => {
+  spreadIn(queryClient, spaceId, () => {
     void queryClient.refetchQueries({ ...list, type: "active" });
     void queryClient.refetchQueries({ ...members, type: "active" });
   });
@@ -292,7 +291,7 @@ function commandsChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: commandQueries.list(spaceId).queryKey, exact: true };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
   void queryClient.invalidateQueries({ queryKey: customCommandQueries.list(spaceId).queryKey, exact: true });
-  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
 // An emoji of the Space came or went (3.28): the picker, the list after `:` and the settings read the list. Everybody in
@@ -300,7 +299,7 @@ function commandsChanged(queryClient: QueryClient, spaceId: string): void {
 function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: customEmojiQueries.list(spaceId).queryKey, exact: true };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
-  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
@@ -440,7 +439,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       }
       return;
     case "workflows.changed":
-      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, spread);
+      workflowsChanged(
+        queryClient,
+        workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey,
+        (reload) => spreadIn(queryClient, event.spaceId, reload),
+      );
       return;
     case "call.changed":
       callChanged(queryClient, event.spaceId, event.conversationId);
