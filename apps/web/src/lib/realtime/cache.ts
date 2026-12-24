@@ -71,6 +71,31 @@ function isMemberOf(queryClient: QueryClient, spaceId: string): boolean {
   return spaces?.items.some((space) => space.id === spaceId) ?? false;
 }
 
+// Whether the person has a conversation in their list or is looking at it right now.
+function isConcerned(queryClient: QueryClient, spaceId: string, conversationId: string): boolean {
+  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
+  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
+  return viewed || (list?.items.some((entry) => entry.id === conversationId) ?? false);
+}
+
+// Reloads a conversation that has changed, for whoever it concerns. A list that is loading right now may bring the
+// conversation as it was before the change: whether it does shows only once the list is there.
+function reloadIfConcerned(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  const reload = () => {
+    // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
+    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+  };
+  if (isConcerned(queryClient, spaceId, conversationId)) {
+    reload();
+    return;
+  }
+  void fetchSettled(queryClient, conversationQueries.list(spaceId).queryKey).then(() => {
+    if (isConcerned(queryClient, spaceId, conversationId)) {
+      reload();
+    }
+  });
+}
+
 // A conversation is new, changed or deleted. Only whoever has it in their list or is looking at it right now is
 // affected.
 function conversationChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
@@ -90,13 +115,8 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, (reload) =>
     spreadIn(queryClient, spaceId, reload),
   );
-  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
-  const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
-  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
-  if (listed || viewed) {
-    // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
-    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
-  } else if (!showsList(queryClient, spaceId)) {
+  reloadIfConcerned(queryClient, spaceId, conversationId);
+  if (!isConcerned(queryClient, spaceId, conversationId) && !showsList(queryClient, spaceId)) {
     // Without the Space's list, nobody knows whether the conversation was one of the person's own: if it was deleted,
     // its unread messages drop out of the Space's counter. A public channel changes for the whole Space at the same
     // moment; the requests are therefore spread out.
@@ -107,14 +127,7 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
 // Somebody joined or left a call, or it started or ended (3.29). All members of the conversation hear it at the same
 // moment: the reloads are spread out. Whoever is in the call learns the rest from the media server.
 function callChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
-  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
-  const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
-  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
-  if (listed || viewed) {
-    spreadIn(queryClient, spaceId, () => {
-      reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
-    });
-  }
+  spreadIn(queryClient, spaceId, () => reloadIfConcerned(queryClient, spaceId, conversationId));
 }
 
 // What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all

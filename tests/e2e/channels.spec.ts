@@ -1086,6 +1086,30 @@ test("an earlier response does not bring back what has gone in the meantime, and
   await expect(bensPage.getByTestId("toast-conversation-gone")).toHaveCount(0);
 });
 
+test("a new channel shows everyone who joined, also while the list was still loading", async ({ page, newSession }) => {
+  const events: string[] = [];
+  page.on("websocket", (socket) => {
+    socket.on("framereceived", ({ payload }) => events.push(payload.toString()));
+  });
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  // Ben's joining the Space reloads Anna's list after a delay: that is over.
+  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
+
+  // Anna's list loads the new channel, and the response gets stuck on the way.
+  const lists = await holdResponses(page, CONVERSATION_LIST_PATH);
+  const channel = await createChannel(page, space, `frisch-${unique()}`);
+  const told = () =>
+    events.filter((event) => event.includes('"conversation.changed"') && event.includes(channel.id)).length;
+  await expect.poll(() => lists.waiting()).toBeGreaterThan(0);
+  await expect.poll(told).toBe(1);
+  // Meanwhile Ben joins: the response does not know that, and the channel is not in the list yet.
+  await joinChannel(bensPage, space, channel);
+  await expect.poll(told).toBe(2);
+  await lists.release();
+  await openConversation(page, channel.name);
+  await expect(page.getByTestId("conversation-members")).toHaveAttribute("data-count", "2");
+});
+
 test("a deleted channel disappears for everyone immediately; the open view leads back", async ({
   page,
   newSession,
