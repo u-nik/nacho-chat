@@ -30,7 +30,7 @@ import (
 
 // optional are the dependencies api does without. Every other one is required; a new one that is not is named here.
 var optional = []string{
-	"AppName", "PasswordSignIn", "Providers", "Captcha", "LinkPreviews", "OutboundIntegrations", "Calls", "CallPeople",
+	"AppName", "TrustedProxies", "PasswordSignIn", "Providers", "Captcha", "LinkPreviews", "OutboundIntegrations", "Calls", "CallPeople",
 	"ConnectedApplications", "Applications", "ManageBucket", "UploadOrigins",
 }
 

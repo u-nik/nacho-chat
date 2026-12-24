@@ -87,8 +87,13 @@ type Dependencies struct {
 
 	// Optional: off, or without effect, at the zero value.
 
-	// AppName is the name under which browsers install the app; empty keeps the product name of the build.
+	// AppName is the name under which browsers install the app, and which a new password must not be with digits; empty
+	// keeps the product name of the build.
 	AppName string
+	// TrustedProxies is how many proxies stand between browsers and api, each of which adds the address it was called
+	// from to X-Forwarded-For; 0, and too many failures before sign-in only hold an address up (docs/specification.md
+	// 5.3).
+	TrustedProxies int
 	// PasswordSignIn lets people sign in with a password of Nacho's own; false, and only Providers do.
 	PasswordSignIn bool
 	// Providers are the identity providers of the built-in sign-in; nil for none.
@@ -189,7 +194,7 @@ func New(deps Dependencies) (*Role, error) {
 	// 5.3).
 	sessions := auth.NewManager(deps.Pool, deps.Box, deps.Bus, jobs).WithPlatformAdmins(deps.Installation.PlatformAdmins).WithProviders(deps.Providers)
 	builtIn := auth.NewBuiltIn(deps.Pool, sessions, deps.Passwords, deps.Captcha, deps.Box, jobs, deps.Installation.Registration).
-		WithProviders(deps.Providers, deps.PasswordSignIn)
+		WithProviders(deps.Providers, deps.PasswordSignIn).WithAppName(deps.AppName)
 	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
 	deps.Metrics.MustRegister(builtIn)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
@@ -269,7 +274,7 @@ func New(deps Dependencies) (*Role, error) {
 	deps.Metrics.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
 	accountService := accounts.NewService(deps.Pool, tenants, deps.Push, deps.Installation.SpaceCreation, jobs)
-	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(tenants), deps.Public, deps.Limits, accountService, spaceService, chatService, caller, workflowService)
+	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(tenants), deps.Public, deps.Limits, deps.TrustedProxies, accountService, spaceService, chatService, caller, workflowService)
 	if deps.ConnectedApplications {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, deps.Public, site.AppName(), deps.Metrics))

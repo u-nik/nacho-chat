@@ -188,17 +188,26 @@ type Event struct {
 	Data map[string]any
 }
 
+func (e Event) encodedData() ([]byte, error) {
+	if len(e.Data) == 0 {
+		return []byte("{}"), nil
+	}
+	data, err := json.Marshal(e.Data)
+	if err != nil {
+		return nil, fmt.Errorf("encode audit event: %w", err)
+	}
+	return data, nil
+}
+
 // Record writes event for the space the transaction of queries is bound to.
 func Record(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, event Event) error {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return err
 	}
-	data := []byte("{}")
-	if len(event.Data) > 0 {
-		if data, err = json.Marshal(event.Data); err != nil {
-			return fmt.Errorf("encode audit event: %w", err)
-		}
+	data, err := event.encodedData()
+	if err != nil {
+		return err
 	}
 	params := dbgen.InsertAuditEventParams{
 		SpaceID:    spaceID,
@@ -215,6 +224,39 @@ func Record(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, even
 	}
 	if err := queries.InsertAuditEvent(ctx, params); err != nil {
 		return fmt.Errorf("record audit event %s: %w", event.Action, err)
+	}
+	return nil
+}
+
+// RecordEach writes event once for each of targets, which take the place of its Target, in one statement: what a
+// member does to many objects at once is on record like each of them alone.
+func RecordEach(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, event Event, targets []uuid.UUID) error {
+	if len(targets) == 0 {
+		return nil
+	}
+	data, err := event.encodedData()
+	if err != nil {
+		return err
+	}
+	ids := make([]uuid.UUID, len(targets))
+	for i := range ids {
+		if ids[i], err = uuid.NewV7(); err != nil {
+			return err
+		}
+	}
+	params := dbgen.InsertAuditEventsParams{
+		SpaceID:    spaceID,
+		Ids:        ids,
+		Action:     event.Action,
+		TargetType: event.TargetType,
+		TargetIds:  targets,
+		Data:       data,
+	}
+	if event.Actor != uuid.Nil {
+		params.ActorID = &event.Actor
+	}
+	if err := queries.InsertAuditEvents(ctx, params); err != nil {
+		return fmt.Errorf("record audit events %s: %w", event.Action, err)
 	}
 	return nil
 }

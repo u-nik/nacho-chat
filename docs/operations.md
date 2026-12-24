@@ -91,7 +91,7 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
@@ -166,15 +166,16 @@ that are open at the same time.
 
 Before a release, whoever cuts it installs the chart in kind clusters (`task test:install:…`) and runs the check of the
 NetworkPolicies and the browser tests against each, except the minimal defaults, which have neither (specification
-7.5); CI runs only the minimal defaults and the bundled installation. A version tag publishes nothing from a commit on
-which one of them failed.
+7.5), apart from the two tests around uninstalling; CI runs only the minimal defaults and the bundled installation. A
+version tag publishes nothing from a commit on which one of them failed.
 
 | Installation | Kubernetes | Outside the chart | Browser tests |
 |---|---|---|---|
 | Everything bundled, with the production profile | The oldest and the newest supported version (`KUBERNETES_VERSIONS` in `Taskfile.yml`) | SMTP (Mailpit) | All |
 | The minimal defaults (`dev/values.local.yaml` over the defaults, without the profile), with the Secrets from the chart's job | The newest | SMTP (Mailpit) | None; every pod ready and `helm test` |
-| Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
+| Every data store outside the chart (`tests/chart/external.yaml`) | The newest | PostgreSQL 17 with TLS, NATS with JetStream on three nodes, with TLS and a user, an S3 service (RustFS) for files and one for backups, `clamd`, in a namespace of their own | Sign-in, a message between two people, upload with scan and thumbnail, search, export |
 | Keycloak as the only identity provider (`tests/chart/install/keycloak-provider.yaml`: the password off, Keycloak trusted with `accounts: all` and `followSession`) | The newest | Keycloak from the official image, in a namespace of its own (`sso`) and under a path prefix | The sign-in leads straight to Keycloak and a new person arrives with the name Keycloak knows, the settings offer no password; signing out ends the session at Keycloak, and Keycloak's end ends it in Nacho |
+| The minimal defaults with the backup in the cluster (`task test:install:reinstall`), uninstalled and installed again | The newest | SMTP (Mailpit) | An account, a message and a file from before `helm uninstall` are there after the new installation; the restore check with the backup from before |
 
 Every one of them runs calls with the chart's media server (`dev/values.local.yaml`). kind passes no UDP to the laptop,
 so the browser reaches the media only through TURN over TLS, as behind a firewall that lets only HTTPS through;
@@ -188,7 +189,8 @@ not installed; so are an organization that signs in only through its own identit
 (`tests/chart/organization.yaml`), and the extension points for existing clusters (`tests/chart/extensions.yaml`), and
 `task check` checks what they render to (`dev/scripts/chart-extensions.sh`). Every installation also runs `helm test`
 (`task test:chart`). Locally, with the local cluster stopped: `task test:install:minimal`, `task test:install:oldest`,
-`task test:install:external` and `task test:install:keycloak`, each in a kind cluster of its own.
+`task test:install:external`, `task test:install:keycloak` and `task test:install:reinstall`, each in a kind cluster of
+its own.
 
 ## Existing clusters
 
@@ -258,13 +260,24 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
         issuerRef: { kind: ClusterIssuer, name: letsencrypt }
   ```
 - A `digest` per image (`image.server.digest` and so on; `image.postgres` takes `@sha256:…` in its reference): the
-  runtime pulls exactly the image whose signature was verified.
+  runtime pulls exactly the image whose signature was verified. For every image but the server's and those of NATS, the
+  chart brings tag and digest itself (`files/image-values.yaml` in the chart). Another `repository` or `tag` goes without
+  the chart's digest, so set the one that belongs to it as well.
 - `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
   not mounted. The restore check keeps its own, with the right to create its copy, and so does the job that generates
   Secrets, with the right to create them (`secrets.generate`, Secrets).
 - `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
-  NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
+  NATS takes its own (`nats.global.image.registry`). The digests stay, so the mirror has to hold the images unchanged: a
+  registry that fetches them itself does, and so does a copy with every platform (`crane copy`, `skopeo copy --all`,
+  `docker buildx imagetools create`). `docker pull` and `docker push` leave only one platform, with another digest, and
+  the pods then stay at `ImagePullBackOff`. For such a mirror, name the tags (`image.rclone.tag` and so on,
+  `image.postgres` without `@sha256:…`), which drops the digests. What the chart asks for with an installation's values:
+
+  ```sh
+  helm template nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> --set checkAPIs=false \
+    --values values.yaml | grep -oE 'image(Name)?: .*' | sort -u
+  ```
 - Routing through Gateway API instead of Ingress. The Gateway exists beforehand, accepts routes from the namespace
   (`allowedRoutes`) and terminates TLS for the two hostnames, with calls also for `hosts.calls` (TURN under
   `hosts.turn` takes a route of its own, Calls); the NetworkPolicies let its proxy in:
@@ -286,6 +299,8 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   otherwise set `signInRateLimit.enabled: false`.
 - `networkPolicies`: where the Ingress controller or the Gateway's proxy, Prometheus and the CloudNativePG operator run.
   The default rule closes every pod in the namespace, not only those of Nacho.
+- Whoever installs or upgrades with Helm needs the right to list the `Cluster` resources of CloudNativePG in the
+  namespace and to read its StatefulSets: the chart looks at both first (Uninstalling, Upgrades).
 
 ## External data stores
 
@@ -328,7 +343,21 @@ backs it up there; the chart's backup covers only what it runs itself.
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
   names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
-  `externalNats.replicas`.
+  `externalNats.replicas`. Messages go over it in full, and whoever may publish there can send events in anybody's name:
+  let nobody but Nacho use its subjects.
+
+  - `externalNats.auth` says what the roles sign in with, from the Secret `nacho-nats` (`secrets.nats`): `password`
+    (`username`, `password`), `credentials` (a credentials file of NATS, `.creds`, in the field `credentials`) or, by
+    default, `none`. The address in `externalNats.url` never holds credentials; the chart refuses it.
+  - With `tls://nats.example:4222`, the roles connect only over TLS and check the certificate against the public
+    authorities and those in `extraCA`. `nats://` sends the password in the clear, unless NATS itself demands TLS: only
+    for a NATS in the same cluster.
+  - Its user needs to publish and subscribe to `evt.>`, `acct.*`, `typ.>`, `pres.*`, `sess.*.ended` and `tok.*.ended`;
+    for the store of presence also to publish to `$JS.API.INFO`, `$JS.API.STREAM.INFO.KV_presence`,
+    `$JS.API.STREAM.CREATE.KV_presence`, `$JS.API.STREAM.UPDATE.KV_presence`, `$JS.API.DIRECT.GET.KV_presence.>` and
+    `$KV.presence.>`, and to subscribe to `_INBOX.>`. That is what the bundled NATS allows.
+  - To make a NATS in use ask for credentials without a pause, set `externalNats.auth` first: a NATS without users takes
+    a connection with credentials as well. Once the roles have been rolled out, let NATS ask for them.
 - ClamAV (`clamav.enabled: false`, `clamav.external.address`): a `clamd` with the settings of `files/clamd.conf`. Without
   an address, every file shows as "not scanned".
 
@@ -387,11 +416,81 @@ signIn:
     expireSeconds: 900
 ```
 
-The emails of the sign-in (the link to register, the link to a new password, the notices) go through the SMTP server
-in `smtp` like every other email, from `worker`; without it nobody can register. `signInRateLimit` limits the routes of
-the sign-in per IP address; the lockout of an account after failed passwords applies either way. The NetworkPolicies let
-only Prometheus, the pod of `helm test` and the peers of `signIn.backchannelFrom` (below) reach the internal port of
-`api`.
+The emails of the sign-in (the link to register, the link to a new password, the notices) go through the SMTP server in
+`smtp` like every other email, from `worker`; without it nobody can register. `signInRateLimit` limits the routes of the
+sign-in per IP address; the lockout of an account after failed passwords and the brake below apply either way. The
+NetworkPolicies let only Prometheus, the pod of `helm test` and the peers of `signIn.backchannelFrom` (below) reach the
+internal port of `api`.
+
+A new password must not be on the list of common passwords that comes with the server, nor follow a simple pattern such
+as a name with digits (specification 5.3). Passwords that exist stay valid. Nothing is configured and no service asked.
+
+### The brake per IP address
+
+The lockout counts per account and does not see one password tried on many. `api` therefore counts what fails before
+sign-in per IP address as well: a wrong password, one-time code, link or captcha solution. An address may fail 30 times
+at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it (`429`), the
+right password included. Successes do not count. The brake is always on and needs no particular Ingress controller, but
+it has to know whose address it counts:
+
+```yaml
+api:
+  trustedProxies: 1
+```
+
+`api.trustedProxies` is the number of proxies between the browser and `api`, the Ingress controller or the Gateway's
+proxy included. Each writes the address it was called from at the end of `X-Forwarded-For`; `api` takes the entry that
+many places from the end and believes nothing in front of it, which anybody can make up.
+
+| In front of `api` | `trustedProxies` |
+|---|---|
+| The Ingress controller, which sees the addresses of the browsers: its Service has `externalTrafficPolicy: Local`, or the load balancer speaks the PROXY protocol | `1` |
+| The Ingress controller behind a load balancer that passes connections on, with `externalTrafficPolicy: Cluster` and without the PROXY protocol: it sees the address of a node instead of the browser's | `0`, until that is changed |
+| A proxy or CDN in front of the Ingress controller, each adding one entry. The controller has to trust the proxy, or it replaces the header with an entry of its own (Traefik: `forwardedHeaders.trustedIPs` of the entry point) | `2`, and one more for each further proxy |
+| A load balancer that adds two entries, the browser's address and its own, as Google's Application Load Balancers do, straight in front of `api` | `2` |
+
+Not every controller adds an entry: Traefik replaces the header if it does not trust whoever calls it, and
+ingress-nginx always does unless both `use-forwarded-headers` and `compute-full-forwarded-for` are on. The header then
+has one entry, the address the controller sees. The number is `1` if that is the browser's. If a proxy stands in front,
+it is the proxy's, and so everybody's: leave the number at `0` until the controller trusts the proxy and passes its
+entries on.
+
+With `use-forwarded-headers` alone, ingress-nginx writes the address it finds in the header it receives, and `1` is
+right. Limit `proxy-real-ip-cidr` to the proxies in front of it then; otherwise anybody can make the address up.
+
+`signInRateLimit.ipDepth` counts only the proxies in front of Traefik. Where it names some, `api.trustedProxies` is one
+more, and the chart refuses any other number but `0`.
+
+- **With `0`** (the default, in the production profile too), `api` knows only the address of the connection: behind a
+  proxy that is the proxy's, and so the same for everybody. Refusing it would let anybody lock out all others with 30
+  wrong passwords. `api` then refuses nobody: once there were too many failures, each attempt, of everybody, waits two
+  seconds. That slows down whoever tries one password after the other, not a script that sends many at once: against
+  that, name the proxies or set up a limit at the Ingress controller. The lockout per account remains either way.
+- **Too high** a number does the same: a request with fewer entries than named only waits. But whoever writes entries of
+  their own then chooses the address `api` counts, and the brake no longer holds them.
+- **Too low** a number takes a proxy for the browser. Then everybody shares one count, and 30 wrong passwords lock
+  everybody out for as long as they go on. If in doubt, leave it at `0`.
+
+To check the number, let a script fail with an address that has no account, and leave it running:
+
+```sh
+origin=https://app.nacho.example
+while sleep 0.2; do
+  curl --silent --output /dev/null --write-out '%{http_code} after %{time_total} s\n' "$origin/auth/sign-ins" \
+    --header "Origin: $origin" --header 'X-Nacho-Csrf: 1' --header 'Content-Type: application/json' \
+    --data '{"email":"nobody@nacho.example","password":"a wrong password"}'
+done
+```
+
+About 30 answers per pod of `api` are `401`, then nearly all are `429`. If they stay `401` and begin to take two
+seconds, the number is `0` or too high. **While the script runs**, sign in from another network, such as a phone
+without Wi-Fi: if that is refused ("That was too much in a short time"), the number is too low, and anybody can lock
+everybody out. Ten seconds after the script has stopped, the test says nothing any more, because the next attempt is
+free again. The log of `api` has a line "too many failures before sign-in from one address" for each braked attempt,
+with `refused` true or false and without the address.
+
+People behind one address, in an office or a mobile network, share its count. Mistyping hardly uses it up, but one of
+them can keep the others from signing in there on purpose.
 
 ### Identity providers
 
@@ -430,6 +529,10 @@ signIn:
 - An address that has an account already links the provider only after the link sent to it, or after signing in with the
   account's password in the same browser; an account with one-time codes only by the latter. People link and unlink
   providers in the settings of their account, as long as one way to sign in remains.
+- The link works in the browser in which the sign-in began. Opened in another one, on the phone for instance, it asks
+  for the sign-in to the account first; a new address gets its account only where the sign-in began. Links sent before
+  the upgrade to the release that brings this count as opened in another browser. Its page names the provider, the
+  identity and the account, and "This was not me" makes the link invalid.
 - `followSession` keeps the provider's refresh token: the session ends when the provider's does, and signing out of
   Nacho ends the provider's session. Use it only for a provider that keeps a refresh token valid when it issues a new
   one (a Keycloak realm does by default; turn off "Revoke Refresh Token"), with an end-session endpoint. Its client gets
@@ -487,10 +590,16 @@ kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.c
 # Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
 # address gets a notice. Make sure first that it is really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
-# A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
-# person connected (mcp) lose their access.
+# A device was lost or stolen: every session of the account ends, the desktop app's too, the applications the person
+# connected (mcp) lose their access, and wrong passwords from any browser count toward the lockout of the account again
+# (during the rollout of the release that brings this, run it again once every pod is new).
 kubectl exec deploy/nacho-api -c api -- /app/nacho account end-sessions anna@example.com
 ```
+
+Somebody cannot sign in because others try wrong passwords on their account: they can still sign in with a browser in
+which they signed in with their password in the last 90 days, whose attempts count apart (specification 5.3, "Known
+browsers"), or set a new password with "Forgot your password?", which ends the lockout. Otherwise it ends by itself,
+after 15 minutes at the latest once the attempts stop.
 
 The commands exit with 1 when no account carries the address (or, for `create`, when one does already) and with 2 for
 a command they do not know. With the password off (`signIn.password.enabled: false`), `create` refuses: the providers
@@ -523,6 +632,7 @@ To be decided before the first installation:
   cluster).
 - `signIn.google` and `signIn.microsoft`: only once the applications have been created there (10, question 4).
 - `smtp`: host, port and sender of the provider.
+- `api.trustedProxies`: how many proxies stand in front of `api` (The brake per IP address).
 
 ## Settings of the installation
 
@@ -892,8 +1002,8 @@ room at the first join (`room.auto_create: true`), removes it 20 seconds after t
 how browsers reach its media and TURN is up to whoever runs it. Nacho uses its tokens, three calls of its room service
 (`ListParticipants`, `RemoveParticipant`, `DeleteRoom`) and its webhooks. Every key that LiveKit knows can sign tokens
 for Nacho's rooms; the comparison every minute takes out anybody Nacho did not let in, but until then they are in the
-call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The chart brings LiveKit v1.13.11; try another version
-before relying on it.
+call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The version
+that the chart brings is in its `files/image-values.yaml`; try another one before relying on it.
 
 ### Sizing of calls
 
@@ -972,7 +1082,7 @@ whoever raises pools, pods and `postgres.maxConnections` far beyond them raises 
 The table below lists every Secret and its fields. Without External Secrets and with `secrets.generate` (the default), a
 job of the chart creates before every installation and upgrade (hook `PreSync` in ArgoCD, `pre-install` and
 `pre-upgrade` in Helm) the Secrets that need nothing but random values, that the values switch on, and that are missing:
-`nacho-app`, and with the bundled data stores `nacho-db-app`, `nacho-db-migrate`, `nacho-object-store` and
+`nacho-app`, and with the bundled data stores `nacho-db-app`, `nacho-db-migrate`, `nacho-nats`, `nacho-object-store` and
 `nacho-backup-store`, as well as `nacho-push`, `nacho-captcha` and, with the chart's media server of calls,
 `nacho-calls`. It never reads or changes a Secret that exists: whoever wants values of their own creates the Secret
 before the installation, and a later change stays. The others are always created before the installation: SMTP, the
@@ -981,14 +1091,14 @@ server. The job needs the right to create a ServiceAccount, a Role and a RoleBin
 without it, switch it off (`secrets.generate: false`) and create every Secret beforehand.
 
 The generated Secrets do not belong to the release: `helm uninstall` and ArgoCD's pruning leave them, because the data
-they open may still be there. Their values exist only in the cluster. Copy them to a place outside it after the first
-installation, for example into a password vault, and recreate them from there before reinstalling after the cluster is
-lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the job creates
-because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates anew at the
-restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open the secrets of
-custom commands and event subscriptions or the one-time codes of accounts, also those sealed with a key added after the
-copy was made. The same holds for a Secret of these names that you created yourself: the job leaves it, the list below
-does not show it, and only your copy brings it back.
+they open may still be there (Uninstalling). Their values exist only in the cluster. Copy them to a place outside it
+after the first installation, for example into a password vault, and recreate them from there before reinstalling after
+the cluster is lost (Restore). Update the copy after every change: a rotation, a value changed by hand, and a Secret the
+job creates because a switch was turned on later or a new release needs it; whatever the copy lacks, the job generates
+anew at the restore. Without the session keys of `nacho-app`, a restored database signs everybody out and cannot open
+the secrets of custom commands and event subscriptions or the one-time codes of accounts, also those sealed with a key
+added after the copy was made. The same holds for a Secret of these names that you created yourself: the job leaves it,
+the list below does not show it, and only your copy brings it back.
 
 Four cases need care:
 
@@ -1024,6 +1134,7 @@ is up to the cluster; the chart knows only its name. Only the Secrets that the o
 | `nacho/nacho-app` | `NACHO_SECRET_KEYS` | The session keys: 32 bytes in Base64, several separated by commas (5.3) |
 | `nacho/nacho-db-app` | `username` = `nacho_app`, `password` | freely chosen |
 | `nacho/nacho-db-migrate` | `username` = `nacho_migrate`, `password` | freely chosen |
+| `nacho/nacho-nats` | `username`, `password`, `routePassword` | freely chosen for the chart's NATS: what the roles sign in with, and its nodes to each other. Only letters and digits, and no line break at the end: with another `routePassword`, several nodes do not start and write it into their log. The name is that of the resources of NATS, or `nats.credentials.secret`. For an external NATS, `username` and `password` or `credentials`, the content of a credentials file, from there (only with `externalNats.auth`) |
 | `nacho/nacho-object-store` | `accessKey`, `secretKey` | freely chosen for the chart's storage, otherwise from the S3 service; whoever holds it can serve scripts on the application's origin (specification 4.2) |
 | `nacho/nacho-backup-store` | `accessKey`, `secretKey` | likewise, for the backup storage, also as to scripts: a restore brings `web/` back |
 | `nacho/nacho-backup-offsite` | `accessKey`, `secretKey`, `cryptPassword`, `cryptSalt` | credentials from the target outside the cluster; the two rclone crypt keys freely chosen (only with `backup.offsite.enabled`) |
@@ -1039,6 +1150,8 @@ of version 2 at `secret` (the path depends on the store):
 ```sh
 bao kv put -mount=secret nacho/nacho-app NACHO_SECRET_KEYS="$(openssl rand -base64 32)"
 bao kv put -mount=secret nacho/nacho-db-app username=nacho_app password="$(openssl rand -hex 32)"
+bao kv put -mount=secret nacho/nacho-nats username=nacho password="$(openssl rand -hex 32)" \
+  routePassword="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-captcha hmacKey="$(openssl rand -hex 32)"
 bao kv put -mount=secret nacho/nacho-calls apiKey="$(openssl rand -hex 10)" apiSecret="$(openssl rand -hex 32)"
 # Web Push: the 32 bytes of a private key on P-256 in base64url.
@@ -1202,6 +1315,27 @@ its node has CPUs, but at least four.
   before the upgrade. A PgBouncer in between has to know the new settings first ("External data stores"), or the
   migration of the new pods cannot connect and the rollout stops there.
 
+The release after which uninstalling keeps the data (its release notes say "uninstalling"; specification 7.1) protects
+an installation only once it has been rolled out: upgrade under the old name, and rename, prune or uninstall only
+afterwards. The volumes of the file storage and of the backup storage need a step by hand. ArgoCD deletes them with
+their StatefulSets if it tracks resources by the label `app.kubernetes.io/instance`, its default before version 3, so
+the release puts an annotation on them, which Kubernetes gives only to new volumes. Give it to the existing ones, with
+Helm too, in case ArgoCD takes over later:
+
+```sh
+kubectl annotate pvc --selector 'app.kubernetes.io/component in (object-store,backup-store)' --overwrite \
+  argocd.argoproj.io/sync-options=Prune=false,Delete=false
+```
+
+With Helm, that is all. With ArgoCD, also when it takes over an installation from before only later, the sync fails
+otherwise: Kubernetes refuses the annotation on a StatefulSet that exists (`updates to statefulset spec for fields other
+than … are forbidden`). Suspend the automatic sync, remove the StatefulSets without their pods, and sync with the new
+release:
+
+```sh
+kubectl delete statefulset nacho-object-store nacho-backup-store --cascade=orphan --ignore-not-found
+```
+
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
 made during the rollout waits there for a new `worker`, and the run that waits for it goes on then. Nothing needs to be
@@ -1308,6 +1442,42 @@ Meanwhile a `worker` of the release before sends what an application scheduled, 
 channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
 write in a release before this one does so as soon as a new `api` pod answers it.
 
+The release that makes the bundled NATS ask for credentials (its release notes say "NATS credentials"; specification
+5.8) can cost the live delivery a pause. Its pods sign in with the Secret `nacho-nats`; those of the release before it
+connect without credentials, and once NATS has refused them twice, they give up until they are replaced. Without a pause
+for them, it takes two steps, with ArgoCD two commits:
+
+1. Upgrade with `nats.credentials.required: false`. The new pods sign in, and NATS still lets everybody in, so that the
+   old ones keep their connection. Wait for the rollout of all three roles (`kubectl rollout status
+   deployment/<name>`).
+2. Take the value out again. NATS restarts and from then on refuses whoever has no credentials. With three nodes, those
+   that have restarted log `authentication error` for the others (`rid:`) until these have restarted too; the cluster
+   stays whole meanwhile.
+
+In one step, the upgrade works as well: from the restart of NATS until the last old pod is gone, people whose browser is
+connected to an old pod of `realtime` hear nothing new, and nobody hears live of what an old pod of `api` or `worker`
+stores. Nothing stored is lost; a browser catches up when its pod goes and it connects to a new one, or when it is
+reloaded. Either way NATS restarts, in the first step because its monitoring port moves into the pod: a single node
+interrupts live delivery for up to half a minute, three restart one after the other.
+
+- With External Secrets or with `secrets.generate: false`, create the Secret, or its entry in OpenBao, before the
+  upgrade (Secrets). Without it, NATS and the new pods wait with `CreateContainerConfigError`.
+- Whoever read the monitoring port of NATS (8222) from another pod takes the exporter of the subchart instead
+  (`nats.promExporter.enabled`), which the NetworkPolicies open to Prometheus.
+- An external NATS without credentials keeps working as before: `externalNats.auth` is `none` by default. If
+  `externalNats.url` holds a user and a password, the chart now refuses to render: create the Secret `nacho-nats` with
+  `username` and `password`, take them out of the address and set `externalNats.auth: password` in the same upgrade.
+  A token in the address (`nats://<token>@…`) has no counterpart, and NATS takes either a token or users: let it ask for
+  nothing first, upgrade with `externalNats.auth: password`, and then give it the user.
+- Values with a list of their own under `nats.container.patch` need the entry with `nacho.natsProbesPatch` from
+  `.infra/values.yaml` in it: without it, the probes keep a second way to ask, Kubernetes refuses the StatefulSet, and
+  the upgrade fails.
+
+The release that brings the brake per IP address (its release notes say "brake failures before sign-in"; specification
+5.3) keeps every password valid and needs nothing at once. Until `api.trustedProxies` names the proxies in front of
+`api`, it refuses no address, and after too many failures the sign-in of everybody waits two seconds: count them and set
+the number (The brake per IP address).
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1318,6 +1488,17 @@ before that release keep their state: nothing makes thumbnails for them afterwar
 job an old `worker` pod takes while the rollout runs, and for a job that waits during a rollback: such a pod finishes
 it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
 on thumbnails of such images.
+
+From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
+in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:
+the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
+deleted Space wait until the next upgrade. To have them done before that, move them as the owner of the database, once
+the rollout of the older `worker` has finished:
+`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
+
+From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
+to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
+before the upgrade. The pods of the data stores restart once, although their images stay the same, PostgreSQL's included.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is
@@ -1428,7 +1609,9 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   whoever manages the workflow gives it a new secret in the editor and hands that to its systems. Every
   sign-in with a one-time code seals the account's secret anew with the first key; an account
   that signed in with no code during the 30 days gets its codes refused afterwards and signs in with a recovery code,
-  then sets the one-time codes up again (or you remove them for it).
+  then sets the one-time codes up again (or you remove them for it). A browser in which nobody signed in with
+  a password since the new key moved to the front is no longer known to its accounts once the old key is gone; its
+  attempts count toward the lockout of the account until the next sign-in with the password there.
 - The client secrets of the identity providers (`secrets.identityProviders`): `api` and `worker` read them at their
   start. Where a provider accepts two secrets at once, add the new one there, put it into the Secret, restart both
   roles and only then remove the old one; otherwise sign-ins through the provider, and the renewals of the sessions it
@@ -1443,6 +1626,23 @@ and reaches the pods only at their next start (`kubectl rollout restart deployme
   deployment/nacho-worker`); until all run with the new pair, joins and the media server's reports fail, and the
   restart of the media server breaks off the calls that run (Calls). With an existing media server, add the new pair
   to its keys and its webhook first and remove the old one only after the restart.
+- `password` and `routePassword` of `nacho-nats`: NATS and the roles read them at their start. Without a pause, as in the
+  upgrade that brought them: roll out `nats.credentials.required: false`, so that NATS lets everybody in; change the
+  Secret and restart the roles (`kubectl rollout restart deployment/nacho-api deployment/nacho-realtime
+  deployment/nacho-worker`); once they have been rolled out, take the value out again, which restarts NATS with the new
+  passwords. Meanwhile the NetworkPolicies alone keep others out. If the old password has become known, change the
+  Secret and then replace every pod of NATS at once, and the roles with them:
+
+  ```sh
+  kubectl delete pod --selector app.kubernetes.io/name=nats,app.kubernetes.io/instance=nacho
+  kubectl rollout restart deployment/nacho-api deployment/nacho-realtime deployment/nacho-worker
+  ```
+
+  Live delivery pauses until all run with the new one; a pod that NATS refuses in between keeps trying. Do not restart
+  the StatefulSet instead (`kubectl rollout restart`): it replaces one node after the other, and the first of three has
+  another `routePassword` than the two that are left, never becomes ready and holds up the rest. The same happens to a
+  node that restarts for another reason once the Secret has changed, so do not leave it at that. With an external NATS,
+  let it take both users for the time in which the roles restart.
 - Database passwords: CloudNativePG sets that of `nacho_app` from its Secret as soon as it changes; afterwards restart
   the roles. This has not been rehearsed yet.
 
@@ -1460,8 +1660,8 @@ Every alert says in its description what it means; this section says where to lo
 | NachoServerErrors | Logs of `api` with the level `ERROR`, and `WARN` for "request ran into a limit of the database" (`503`, "Database connections"); the `requestId` from an error message in the client leads to the request |
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
 | NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
-| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7) |
-| NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own |
+| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address) |
+| NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own. "nats not connected" with `Authorization Violation` in the log of a role: its credentials are not those of NATS; one of the two has not been restarted since the Secret `nacho-nats` changed (Rotating keys) |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
 | NachoPresenceFailing | Logs of `realtime`, `worker` and `nacho-nats`: the store is in NATS JetStream (5.8) |
@@ -1474,7 +1674,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
-| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
 
 ## Restore
 
@@ -1701,3 +1901,114 @@ Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `t
   object and deleted ones were there again as before the damage.
 
 Not rehearsed is removing and recreating `nacho-postgres` itself in a running cluster.
+
+## Uninstalling
+
+Uninstalling the chart deletes no data, and neither does another name prefix or what ArgoCD prunes or deletes
+(specification 7.1). Deleting them is a step of its own, at the end of this section. This is left of the release
+`nacho`:
+
+| What stays | Why |
+|---|---|
+| The database: the `Cluster` `nacho-postgres` with its pods, Services and volumes. It goes on running | Its annotations for Helm and ArgoCD (`postgres.keepOnUninstall`, on by default) |
+| With the backup of the database, the `ObjectStore` `nacho-backup` and the Secret `nacho-backup-region` | The same annotations: the database writes its backup with them |
+| The volumes of the file storage and of the backup storage: the claims `data-nacho-object-store-<n>` and `data-nacho-backup-store-<n>` | Kubernetes keeps the volumes of a StatefulSet that goes; ArgoCD does because of an annotation on them |
+| The Secrets the chart's job generated, and those created by hand | They do not belong to the release (Secrets) |
+
+Everything else goes. With External Secrets, the Secrets are part of that and come back from the store with the next
+installation. The daily `Backup` objects go too; the full backups they list stay in the backup storage. The same is left
+of a store that is switched off, for example for an external PostgreSQL (`postgres.enabled: false`), until you delete it
+by its names, with the lines for that store at the end of this section. ArgoCD shows an application as out of sync as long as something is there that it may not prune.
+
+Three things to know about the time without the release:
+
+- The annotations are there only once a release that has them has been rolled out. An installation from before is
+  upgraded first, under its old name (Upgrades), and only then uninstalled, renamed or deleted in ArgoCD.
+- The NetworkPolicies go: every pod in the cluster reaches the database then, and only its passwords protect it.
+- The chart's backup storage does not run, so the database collects its WAL on its own volume, and hands it over once
+  the storage is back. With a storage outside the chart, it goes on writing there, except with External Secrets: the
+  Secret with the keys of the storage goes. For more than a few days, stop the database; its volumes stay:
+
+  ```sh
+  kubectl annotate cluster nacho-postgres --overwrite cnpg.io/hibernation=on
+  ```
+
+  Start it again right before the next installation, whose migrations wait for it: `cnpg.io/hibernation=off`.
+
+### Coming back
+
+Install the chart again with the same release name, namespace and values (Getting a release). Helm takes over what
+carries its release, the storages find their volumes by name, and the job leaves the Secrets that are there: accounts,
+sessions, messages and files are as before. If the Secrets were deleted, recreate them from your copy first (Secrets).
+
+Under another release name, two things are needed. `fullnameOverride` keeps the old name prefix, because everything
+that stayed is found by its name; without it, the installation comes up empty, and nothing refuses. And Helm refuses to
+take over what belongs to another release (`invalid ownership metadata`): name the new one in the annotations, here for
+the release `chat`.
+
+```sh
+for kept in cluster/nacho-postgres objectstore/nacho-backup secret/nacho-backup-region; do   # the last two: with backup
+  kubectl annotate "$kept" --overwrite meta.helm.sh/release-name=chat meta.helm.sh/release-namespace=nacho
+done
+helm install chat oci://ghcr.io/u-nik/nacho-chat/nacho --version "$version" --namespace nacho \
+  --values values.yaml --set fullnameOverride=nacho
+```
+
+ArgoCD takes over what it finds under its names without asking. The other way round, from ArgoCD to Helm, what stayed
+belongs to no release of Helm: set the same annotations, also where the name stays, and install with
+`--force-conflicts`, because the fields still belong to ArgoCD (`conflict with "argocd-controller"`). In another
+namespace, the data are not there: rebuild the installation from the backup (Restore, The cluster is lost).
+
+### Another name prefix
+
+With another `fullnameOverride`, everything would start empty next to the old data. Helm refuses that before it changes
+anything: "the database of the release nacho is the Cluster nacho-postgres, but with the name prefix …". Set the prefix
+back, as the message says. ArgoCD renders the chart without looking into the cluster, so nothing refuses there: the
+installation comes up empty. The old data are still there: set the prefix back, and delete what was created under the
+other one by its names, as at the end of this section with `prefix=` set to the other one, and not the namespace. The
+same holds, also with Helm, for an installation with an external PostgreSQL, whose files alone are in the cluster.
+
+To start with an empty database on purpose and keep the old one, take the old one out of the release first. It stays
+only with its annotations: where the command below does not print `keep`, upgrade first, under the old name and with
+`postgres.keepOnUninstall` on. It goes on running, but without the chart's backup storage, whose name changes too: stop
+it as above.
+
+```sh
+kubectl get cluster nacho-postgres --output jsonpath='{.metadata.annotations.helm\.sh/resource-policy}'
+kubectl label cluster nacho-postgres app.kubernetes.io/instance-
+```
+
+The data cannot be renamed. They move under another prefix only through a backup in a storage outside the chart
+(`backup.store.external`), as after the loss of the cluster (Restore, The cluster is lost), also after taking the old
+database out of the release.
+
+### Deleting everything
+
+This cannot be undone. If the namespace holds nothing but Nacho, uninstall and delete the namespace, with all volumes
+and Secrets in it:
+
+```sh
+helm uninstall nacho --namespace nacho   # or delete the application in ArgoCD
+kubectl delete namespace nacho
+```
+
+Otherwise, one by one, by the names with the prefix whose data are to go, once nothing runs under it anymore. The labels
+carry only the release, not the prefix, and would also match what stays.
+
+```sh
+prefix=nacho
+kubectl delete cluster "$prefix-postgres"   # the database with its volumes
+kubectl delete cluster "$prefix-restore-copy" --ignore-not-found   # left over if a restore check was running
+kubectl delete "objectstore/$prefix-backup" "secret/$prefix-backup-region" --ignore-not-found   # with backup
+kubectl delete $(kubectl get pvc --output name | grep -E "/data-$prefix-(object|backup)-store-[0-9]+$")
+for name in app db-app db-migrate object-store backup-store push captcha calls; do
+  kubectl delete secret "$prefix-$name" --ignore-not-found
+done
+kubectl get secrets --selector app.kubernetes.io/component=generated-secret   # left: names of your own under `secrets`
+```
+
+What was created by hand goes by hand: the Secrets for SMTP, the identity providers and the copy outside the cluster,
+and `Backup` objects such as the one of the first installation. cert-manager leaves the Secrets with the TLS
+certificates. Outside the cluster, delete the copy at its target (`backup.offsite`), with its earlier versions, the
+backup in a storage outside the chart, the entries in OpenBao and your copy of the generated Secrets. A StorageClass
+with `reclaimPolicy: Retain` keeps the volumes themselves: `kubectl get pv`.

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { linkSecret, localReturnTo, passwordProblem, providerName } from "../../src/lib/sign-in.ts";
+import { ApiError } from "../../src/lib/api/errors.ts";
+import { linkSecret, localReturnTo, passwordErrorCode, passwordProblem, providerName } from "../../src/lib/sign-in.ts";
 
 test("a new password follows the rules of the server", () => {
   assert.equal(passwordProblem("", "ada@example.com"), "required");
   assert.equal(passwordProblem("123456789", "ada@example.com"), "too_short");
+  assert.equal(passwordProblem("  password  ", "ada@example.com"), "too_short");
   assert.equal(passwordProblem("0123456789", "ada@example.com"), null);
   // Characters, not UTF-16 units: ten emoji are ten characters.
   assert.equal(passwordProblem("🔑".repeat(10), "ada@example.com"), null);
@@ -14,6 +16,25 @@ test("a new password follows the rules of the server", () => {
   assert.equal(passwordProblem("ä".repeat(513), "ada@example.com"), "too_long");
   assert.equal(passwordProblem(" Ada@Example.com ", "ada@example.com"), "not_allowed");
   assert.equal(passwordProblem("ada@example.com", ""), null);
+});
+
+test("the server's error for a new password keeps the codes only a password has", () => {
+  const refused = (code) =>
+    new ApiError({
+      code: "invalid_request",
+      message: "",
+      status: 400,
+      requestId: "",
+      fields: [{ field: "password", code }],
+    });
+  for (const code of ["too_common", "too_simple", "too_short", "not_allowed"]) {
+    assert.equal(passwordErrorCode(refused(code), "password"), code);
+  }
+  // A rule of a newer server still says that the password is not accepted.
+  assert.equal(passwordErrorCode(refused("too_new"), "password"), "invalid");
+  assert.equal(passwordErrorCode(refused("too_common"), "newPassword"), null);
+  assert.equal(passwordErrorCode(new Error("offline"), "password"), null);
+  assert.equal(passwordErrorCode(null, "password"), null);
 });
 
 test("the secret of a link comes from the fragment and nowhere else", () => {

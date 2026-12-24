@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base32"
 	"errors"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -15,6 +16,8 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
+	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
 // signedIn signs an account in once more and returns the token and the session's ID.
@@ -55,19 +58,19 @@ func TestChangingThePasswordEndsTheOtherSessions(t *testing.T) {
 	hereID := f.sessionOf(t, here)
 	there, _ := f.signedIn(t, "changer@example.com", "correct horse battery")
 
-	if err := f.signIn.ChangePassword(ctx, accountID, hereID, "wrong horse battery", "a new horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, hereID, "wrong horse battery", "a new horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("a wrong current password: %v", err)
 	}
 	if failures := f.failures(t, accountID); failures != 1 {
 		t.Errorf("failures after a wrong current password: %d", failures)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "short"); !fieldError(err, "newPassword", "too_short") {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "short"); !fieldError(err, "newPassword", "too_short") {
 		t.Errorf("a short new password: %v", err)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "Changer@Example.com"); !fieldError(err, "newPassword", "not_allowed") {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "Changer@Example.com"); !fieldError(err, "newPassword", "not_allowed") {
 		t.Errorf("the address as the new password: %v", err)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "a new horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, hereID, "correct horse battery", "a new horse battery"); err != nil {
 		t.Fatalf("ChangePassword: %v", err)
 	}
 	if failures := f.failures(t, accountID); failures != 0 {
@@ -105,17 +108,17 @@ func TestWithoutAPasswordAChangeNeedsAFreshSignIn(t *testing.T) {
 	if _, err := f.db.Pool.Exec(ctx, "update sessions set created_at = now() - interval '11 minutes' where id = $1", sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "a fresh horse battery"); !errors.Is(err, auth.ErrReauthenticationRequired) {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "a fresh horse battery"); !errors.Is(err, auth.ErrReauthenticationRequired) {
 		t.Errorf("a session older than ten minutes: %v", err)
 	}
 	if _, err := f.db.Pool.Exec(ctx, "update sessions set created_at = now() where id = $1", sessionID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "a fresh horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "a fresh horse battery"); err != nil {
 		t.Fatalf("a fresh session: %v", err)
 	}
 	f.signedIn(t, "fresh@example.com", "a fresh horse battery")
-	if err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "another horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, sessionID, "", "another horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("with a password, an empty current one: %v", err)
 	}
 }
@@ -233,7 +236,7 @@ func TestOneTimeCodesGoOnWithACodeOfTheApp(t *testing.T) {
 	if err != nil || result.SecondStep == "" {
 		t.Fatalf("SignIn: %+v, %v", result, err)
 	}
-	if token, err := f.signIn.SecondStep(ctx, result.SecondStep, codes[0]); err != nil || token == "" {
+	if signedIn, err := f.signIn.SecondStep(ctx, result.SecondStep, codes[0]); err != nil || signedIn.SessionToken == "" {
 		t.Errorf("a recovery code: %v", err)
 	}
 
@@ -463,7 +466,7 @@ func TestAResetVoidsAPendingAddress(t *testing.T) {
 		t.Fatal(err)
 	}
 	pending = f.link(t, "intruder@example.com")
-	if err := f.signIn.ChangePassword(ctx, accountID, sessionID, "a new horse battery", "a third horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, sessionID, "a new horse battery", "a third horse battery"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.signIn.ConfirmEmailChange(ctx, pending); !errors.Is(err, auth.ErrLinkInvalid) {
@@ -481,7 +484,7 @@ func TestALockedAccountChangesNothing(t *testing.T) {
 	if _, err := f.db.Pool.Exec(ctx, "update account_credentials set failed_attempts = 10, locked_until = now() + interval '5 minutes' where account_id = $1", accountID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.signIn.ChangePassword(ctx, accountID, sessionID, "correct horse battery", "a new horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, sessionID, "correct horse battery", "a new horse battery"); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("a new password while locked: %v", err)
 	}
 	if err := f.signIn.RequestEmailChange(ctx, accountID, sessionID, "elsewhere@example.com", "correct horse battery", "en"); !errors.Is(err, auth.ErrInvalidCredentials) {
@@ -546,4 +549,36 @@ func TestANoticeThatCannotGoLeavesNoAddress(t *testing.T) {
 	if err := work(unreachable, 25); err == nil || left(unreachable) {
 		t.Errorf("the last failed attempt: %v, left %v", err, left(unreachable))
 	}
+
+	// A pod that stops costs no attempt (docs/specification.md 5.9): the notice waits for another, also at the last one,
+	// and one that went out while the pod stopped does not go out again.
+	f.outbox.SetFail(false)
+	stopping := moved("old@example.com", "new@example.com")
+	f.outbox.SetFail(true)
+	atLast := func(ctx context.Context, sender mail.Sender) error {
+		worker := auth.NewEmailNoticeWorker(f.db.Pool, urls.New(&url.URL{Scheme: "https", Host: "chat.example"}), sender)
+		return worker.Work(ctx, &river.Job[auth.EmailNoticeArgs]{
+			JobRow: &rivertype.JobRow{Attempt: 25, MaxAttempts: 25}, Args: auth.EmailNoticeArgs{NoticeID: stopping},
+		})
+	}
+	stopped, stop := context.WithCancel(ctx)
+	if err := atLast(stopped, stoppingMail{Sender: f.outbox, stop: stop}); err == nil || !left(stopping) {
+		t.Errorf("an attempt that the stop cut off: %v, left %v", err, left(stopping))
+	}
+	f.outbox.SetFail(false)
+	stopped, stop = context.WithCancel(ctx)
+	if err := atLast(stopped, stoppingMail{Sender: f.outbox, stop: stop}); err != nil || left(stopping) {
+		t.Errorf("a notice that went out while the pod stopped: %v, left %v", err, left(stopping))
+	}
+}
+
+// stoppingMail is a mail server during whose answer the pod stops.
+type stoppingMail struct {
+	mail.Sender
+	stop func()
+}
+
+func (m stoppingMail) Send(ctx context.Context, message mail.Message) error {
+	defer m.stop()
+	return m.Sender.Send(ctx, message)
 }

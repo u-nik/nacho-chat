@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 )
 
 // The account's security in the settings (docs/specification.md 5.3, phase 3) through HTTP.
@@ -103,7 +104,7 @@ func TestAccountSecurityThroughHTTP(t *testing.T) {
 	if answer := a.sendJSON(t, browser, http.MethodPut, "/api/v1/account/password", map[string]string{"currentPassword": "correct horse battery", "newPassword": "short"}); !answer.failed(t, http.StatusBadRequest, "invalid_request") || strings.Join(answer.fields(t), ",") != "newPassword: too_short" {
 		t.Errorf("a short new password: %d %s", answer.status, answer.body)
 	}
-	if answer := a.sendJSON(t, browser, http.MethodPut, "/api/v1/account/password", map[string]string{"currentPassword": "correct horse battery", "newPassword": "a new horse battery"}); answer.status != http.StatusNoContent {
+	if answer := a.sendJSON(t, browser, http.MethodPut, "/api/v1/account/password", map[string]string{"currentPassword": "correct horse battery", "newPassword": "a new horse battery"}); answer.status != http.StatusNoContent || cookieNamed(answer, auth.BrowserCookie) == nil {
 		t.Fatalf("password change: %d %s", answer.status, answer.body)
 	}
 	if answer := a.do(t, other, http.MethodGet, "/api/v1/account", nil); answer.status != http.StatusUnauthorized {
@@ -142,7 +143,7 @@ func TestAccountSecurityThroughHTTP(t *testing.T) {
 	if export.status != http.StatusOK || json.Unmarshal(export.body, &file) != nil {
 		t.Fatalf("export: %d", export.status)
 	}
-	if file.SignIn == nil || file.SignIn.PasswordChangedAt == nil || file.SignIn.OneTimeCodesSince == nil || file.SignIn.RecoveryCodesLeft != 10 || len(file.SignIn.Providers) != 0 {
+	if file.SignIn == nil || file.SignIn.PasswordChangedAt == nil || file.SignIn.OneTimeCodesSince == nil || file.SignIn.RecoveryCodesLeft != 10 || len(file.SignIn.Providers) != 0 || len(file.SignIn.KnownBrowsers) != 1 {
 		t.Errorf("the sign-in in the export: %+v", file.SignIn)
 	}
 	for _, secret := range append([]string{setup.Secret, "$argon2id$"}, codes.RecoveryCodes...) {

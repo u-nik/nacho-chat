@@ -38,6 +38,7 @@ func everythingOn() map[string]string {
 		"NACHO_PUSH_VAPID_PRIVATE_KEY": base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32)),
 		"NACHO_PUSH_HOSTS":             "push.nacho.example",
 		"NACHO_RATE_LIMIT_FACTOR":      "2",
+		"NACHO_TRUSTED_PROXIES":        "3",
 		"NACHO_CAPTCHA_KEY":            "a key of at least sixteen characters",
 		"NACHO_SIGN_IN_PASSWORD":       "true",
 		"NACHO_SIGN_IN_PROVIDERS": `[{"id":"company","name":"Company","issuer":"https://sso.example.com","clientId":"nacho",` +
@@ -119,7 +120,7 @@ func TestEveryOptionOfTheConfigurationArrivesAtAPI(t *testing.T) {
 			t.Errorf("with every option on, api gets no %s", field.Name)
 		}
 	}
-	if on.AppName != "Acme Chat" || on.CallPeople != 7 || on.WebDir != "/app/web" ||
+	if on.AppName != "Acme Chat" || on.TrustedProxies != 3 || on.CallPeople != 7 || on.WebDir != "/app/web" ||
 		!on.Push.Enabled() || !on.Push.Allowed("https://push.nacho.example/browser") ||
 		on.Public.Origin() != "https://app.nacho.example" || on.Store.PublicOrigin() != "https://files.nacho.example" ||
 		on.Calls.PublicURL().Host != "calls.nacho.example" || !slices.Equal(on.UploadOrigins, []string{"https://desktop.nacho.example"}) {
@@ -157,6 +158,7 @@ func TestEveryOptionOfTheConfigurationArrivesAtAPI(t *testing.T) {
 		off   []string
 	}{
 		"NACHO_APP_NAME":              {"", []string{"AppName"}},
+		"NACHO_TRUSTED_PROXIES":       {"", []string{"TrustedProxies"}},
 		"NACHO_SIGN_IN_PASSWORD":      {"false", []string{"PasswordSignIn"}},
 		"NACHO_SIGN_IN_PROVIDERS":     {"", []string{"Providers"}},
 		"NACHO_CAPTCHA_KEY":           {"", []string{"Captcha"}},

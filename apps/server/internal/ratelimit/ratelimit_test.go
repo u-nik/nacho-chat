@@ -98,3 +98,31 @@ func TestQuietKeysAreForgotten(t *testing.T) {
 		t.Fatalf("%d buckets after the second sweep, want only mia's", n)
 	}
 }
+
+// An action given back leaves the bucket as if it had not been: only what counts in the end empties it, and never more
+// than the burst comes back.
+func TestAnActionGivenBackDoesNotCount(t *testing.T) {
+	c := &clock{at: time.Unix(1_000_000, 0)}
+	limiter := New(Rule{Burst: 2, Every: time.Hour}, c.now)
+	for i := range 5 {
+		if ok, _ := limiter.Allow("office"); !ok {
+			t.Fatalf("action %d refused though the ones before were given back", i+1)
+		}
+		limiter.Return("office")
+	}
+	limiter.Return("office")
+	limiter.Return("nobody")
+	if limiter.Len() != 1 {
+		t.Errorf("%d buckets, want one: giving back makes none", limiter.Len())
+	}
+	limiter.Allow("office")
+	limiter.Allow("office")
+	if ok, _ := limiter.Allow("office"); ok {
+		t.Error("giving back filled the bucket beyond its burst")
+	}
+	// While two are under way, a third waits for one of them: many at once do not outrun the bucket.
+	limiter.Return("office")
+	if ok, _ := limiter.Allow("office"); !ok {
+		t.Error("the action given back is not there for the next one")
+	}
+}

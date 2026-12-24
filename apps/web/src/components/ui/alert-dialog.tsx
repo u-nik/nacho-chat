@@ -9,7 +9,7 @@ import { FocusOriginContext, useDialogOrigin, useFocusOrigin } from "./use-focus
 import { useLayer } from "./use-layer";
 
 // A confirmation prompt is a layer: the browser's back button cancels it. It stays a card in the middle on a phone too:
-// it holds one question and two buttons.
+// it holds one question, at most one checkbox and two buttons.
 export function AlertDialog(props: ComponentProps<typeof AlertDialogPrimitive.Root>) {
   const { open, onOpenChange } = props;
   const origin = useFocusOrigin(open);

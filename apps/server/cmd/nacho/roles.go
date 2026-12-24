@@ -165,7 +165,7 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-api", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-api", registry)
 	if err != nil {
 		return err
 	}
@@ -221,6 +221,9 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 	if !cfg.OutboundIntegrations {
 		slog.Info("outbound integrations switched off")
 	}
+	if cfg.TrustedProxies == 0 {
+		slog.Info("no trusted proxies named: too many failures before sign-in from one address only hold it up")
+	}
 	return api.Dependencies{
 		Pool:                  pool,
 		Bus:                   bus,
@@ -235,6 +238,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		Limits:                ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil),
 		Metrics:               metrics,
 		AppName:               cfg.AppName,
+		TrustedProxies:        cfg.TrustedProxies,
 		PasswordSignIn:        cfg.SignIn.Password,
 		Providers:             signInProviders(cfg.SignIn, public),
 		Captcha:               captcha,
@@ -274,7 +278,7 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-realtime", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-realtime", registry)
 	if err != nil {
 		return err
 	}
@@ -364,7 +368,7 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-worker", registry)
 	if err != nil {
 		return err
 	}

@@ -49,9 +49,11 @@ const (
 	CodeLastWayIn                Code = "last_way_in"
 	CodeLimitReached             Code = "limit_reached"
 	CodeLinkInvalid              Code = "link_invalid"
+	CodeLinkOtherBrowser         Code = "link_other_browser"
 	CodeMainChannel              Code = "main_channel"
 	CodeMemberDeactivated        Code = "member_deactivated"
 	CodeMemberOfOtherSpace       Code = "member_of_other_space"
+	CodeMembershipEnded          Code = "membership_ended"
 	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
@@ -77,8 +79,8 @@ const (
 var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
-	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
@@ -92,6 +94,9 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
+	FieldTooCommon = "too_common"
+	FieldTooSimple = "too_simple"
 )
 
 type FieldError struct {
@@ -130,6 +135,12 @@ func SignInExpired() *Error {
 // LinkInvalid answers a link from an email that is unknown, used, expired or meant for something else.
 func LinkInvalid() *Error {
 	return &Error{Status: http.StatusGone, Code: CodeLinkInvalid, Message: "the link is no longer valid"}
+}
+
+// LinkOtherBrowser answers a link of a sign-in through a provider that this browser may not confirm: another one began
+// the sign-in, and nobody is signed in here to the account of the link. The link still holds.
+func LinkOtherBrowser() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeLinkOtherBrowser, Message: "the sign-in began in another browser"}
 }
 
 // CaptchaFailed answers a registration whose captcha is missing, wrong, expired or used.
@@ -351,6 +362,12 @@ func NameRequired() *Error {
 
 func MemberDeactivated() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
+}
+
+// MembershipEnded answers a former member who comes back with an invitation from before they were removed or
+// left: only one made after that brings them back.
+func MembershipEnded() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeMembershipEnded, Message: "membership in this space ended after the invitation was made"}
 }
 
 const (

@@ -173,6 +173,10 @@ type testOutbound struct {
 	*applicationDocuments
 }
 
+// testProxies is how many proxies the installation of the tests names: a request without X-Forwarded-For has passed none
+// of them, and its address is not certain (httpx.ClientAddress).
+const testProxies = 1
+
 // testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
 type testLimits struct {
 	set atomic.Pointer[ratelimit.Set]
@@ -186,6 +190,10 @@ func newTestLimits() *testLimits {
 
 func (l *testLimits) Allow(class ratelimit.Class, key string) (bool, time.Duration) {
 	return l.set.Load().Allow(class, key)
+}
+
+func (l *testLimits) Return(class ratelimit.Class, key string) {
+	l.set.Load().Return(class, key)
 }
 
 func (l *testLimits) AllowToken(class ratelimit.Class, key string) (bool, time.Duration) {
@@ -397,6 +405,7 @@ func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)
 		PasswordSignIn:       true,
 		LinkPreviews:         true,
 		OutboundIntegrations: true,
+		TrustedProxies:       testProxies,
 		Calls: media.New(media.Config{
 			PublicURL: &url.URL{Scheme: "https", Host: "calls.nacho.example"}, APIURL: livekit.URL,
 			Key: mediatest.Key, Secret: mediatest.Secret,

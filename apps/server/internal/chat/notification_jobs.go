@@ -24,6 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -759,7 +760,10 @@ func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) err
 			}
 		}
 	}
-	return w.settle(ctx, job.ID, args)
+	// Also while the pod stops: what is not settled goes out a second time.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	return w.settle(noteCtx, job.ID, args)
 }
 
 // send delivers the e-mail of a run to the account's address (docs/specification.md 5.3). Outside of the transaction:
@@ -788,6 +792,10 @@ func (w *DigestWorker) send(ctx context.Context, args DigestArgs, found digest) 
 type NotificationCleanupArgs struct{}
 
 func (NotificationCleanupArgs) Kind() string { return "notification_cleanup" }
+
+func (NotificationCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type NotificationCleanupWorker struct {
 	river.WorkerDefaults[NotificationCleanupArgs]

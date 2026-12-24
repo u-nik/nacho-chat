@@ -355,7 +355,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   is completed after reconnecting or marked as failed.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
-  `src/lib/alertdialog.ts`.
+  `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.
 - Every modal layer is on the layer stack in `src/lib/layers.ts`: Dialog, AlertDialog and Sheet register themselves
   through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
   own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
@@ -390,8 +390,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
   `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
-  connects an application, for when `api` leads back to it (`connect-choice`); it goes with the tab, or when the person
-  signs out there. Outside of this, only the service worker
+  connects an application, for when `api` leads back to it (`connect-choice`), and the secret of the link of a sign-in
+  through a provider, while the person signs in at another provider to confirm it (`identity-link`); both go with the
+  tab, or when the person signs out there. Outside of this, only the service worker
   remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.

@@ -12,6 +12,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
@@ -46,9 +47,10 @@ func (*traceJobs) Work(ctx context.Context, job *rivertype.JobRow, doInner func(
 			attribute.Int("nacho.job.attempt", job.Attempt)))
 	defer span.End()
 	err := doInner(ctx)
-	// A job that waits for later has not failed.
+	// A job that waits for later has not failed, and neither has one that goes back because its pod stops (watchJobs).
 	var snooze *rivertype.JobSnoozeError
-	if err != nil && !errors.As(err, &snooze) {
+	putBack := queue.Stopped(ctx) && errors.Is(err, context.Canceled)
+	if err != nil && !putBack && !errors.As(err, &snooze) {
 		span.SetStatus(codes.Error, "")
 	}
 	return err

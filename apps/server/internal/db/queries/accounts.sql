@@ -42,15 +42,14 @@ returning id, email, name, locale, version, created_at, notify_browser, notify_p
 select exists (select 1 from accounts where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8") and deleted_at is null);
 
 -- name: ListAccountsWithEmail :many
--- The accounts an invitation by email is addressed to. The sign-in confirmed the address of each (specification
+-- The accounts invitations by email are addressed to. The sign-in confirmed the address of each (specification
 -- 5.3); an account whose deletion has begun is left out. An address belongs to one account (accounts_email_key), so
--- there is one at most.
+-- there are at most as many as addresses.
 select id
 from accounts
-where lower(email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
+where lower(email) in (select lower(invited collate "pg_c_utf8") from unnest(@emails::text[]) as invited)
   and deleted_at is null
-order by id
-limit 10;
+order by id;
 
 -- name: LockAccount :one
 -- Serializes what changes the number of Spaces of an account (create, join, restore), and the deletion of the

@@ -1,0 +1,20 @@
+# The images the chart uses where `image` in values.yaml leaves them open, each by tag and digest: the runtime pulls
+# exactly this image, and the tag only names it. The names are those under `image`; the server's image is missing,
+# because its tag is the version of the chart. NATS comes with its own chart (Chart.yaml).
+#
+# A file of its own so that Dependabot keeps the digests up to date (.github/dependabot.yml): it finds an image only
+# under a key `image`, a digest only as part of the reference, and both only in a file with `values` in its name.
+postgres:
+  image: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie@sha256:ebf3919504d7523a63e8e2fee9b051211de714644b36469275558c624afd50ec
+objectStore:
+  image: docker.io/rustfs/rustfs:1.0.7@sha256:69bd3c4d8d79b74723bfd68c9fbd9085155d4d4b44a5a136d87502f3075cc68c
+# With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the Alpine one
+# exists only for amd64.
+clamav:
+  image: docker.io/clamav/clamav-debian:1.5.5@sha256:cae7b04f62d66416f2355847b4b300df1d6c18244a15cc6ec1733665eafac9a4
+rclone:
+  image: docker.io/rclone/rclone:1.71.2@sha256:3103526c506266a9ecdf064efe99bf3677d92ef6407af124d8c56b4f49cbaa51
+kubectl:
+  image: docker.io/alpine/kubectl:1.36.4@sha256:a2cd8ee034cbe04d651e565b3373299b31921de5c2af86490559e21b3e197808
+livekit:
+  image: docker.io/livekit/livekit-server:v1.13.11@sha256:25cd902de7cacbd5f1f779f6a6ac1eae20ba8f56b0935934ce6b0ab80d1e3d20

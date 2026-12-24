@@ -171,8 +171,14 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	if !register.failed(t, http.StatusBadRequest, "captcha_failed") {
 		t.Errorf("registration without the captcha: status %d, body %q", register.status, register.body)
 	}
+	ada := a.person(t, "ada")
+	// The name of the installation with digits is no password.
+	named := a.call(t, ada, http.MethodPut, "/api/v1/account/password", object{"currentPassword": "", "newPassword": "acme-chat-2026"})
+	if !named.failed(t, http.StatusBadRequest, "invalid_request") || !strings.Contains(string(named.body), "too_simple") {
+		t.Errorf("the name of the installation as a password: status %d, body %q", named.status, named.body)
+	}
 	// The built-in sign-in knows the provider: it prepares linking it to an account.
-	linked := a.call(t, a.person(t, "ada"), http.MethodPost, "/api/v1/account/identity-links", object{"provider": testProvider, "password": ""})
+	linked := a.call(t, ada, http.MethodPost, "/api/v1/account/identity-links", object{"provider": testProvider, "password": ""})
 	if linked.status != http.StatusNoContent {
 		t.Errorf("linking the provider: status %d, body %q", linked.status, linked.body)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -278,6 +279,10 @@ func (w *SearchIndexWorker) Work(ctx context.Context, job *river.Job[SearchIndex
 type SearchSweepArgs struct{}
 
 func (SearchSweepArgs) Kind() string { return "search_sweep" }
+
+func (SearchSweepArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type SearchSweepWorker struct {
 	river.WorkerDefaults[SearchSweepArgs]

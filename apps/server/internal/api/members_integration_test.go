@@ -515,6 +515,7 @@ func TestDeactivatedAndRemovedMembersAreOut(t *testing.T) {
 	}
 	// A new invitation brings them back as the member they were, with the name they chose, but without
 	// the role: that went with the membership.
+	_, token = a.link(t, ada, acme, nil)
 	back := into[openapi.InvitationAcceptance](t, a.call(t, cy, http.MethodPut, "/api/v1/invitations/"+token+"/acceptance", nil), http.StatusCreated)
 	if back.Member.Id != cyMember || back.Member.Role != openapi.RoleMember || back.Member.Name != "Cyrus" || back.Member.Status != openapi.MemberStatusActive {
 		t.Errorf("member after coming back = %+v, want the id %s as plain member", back.Member, cyMember)

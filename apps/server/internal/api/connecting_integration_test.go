@@ -1178,8 +1178,12 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 		if query.Get("problem") != tc.problem || query.Has("write") || strings.Contains(query.Encode(), "horse") {
 			t.Errorf("with the password %q: %v", tc.wrong, query)
 		}
-		if n := a.count(t, "select failed_attempts from account_credentials where account_id = $1", grace.id); n != tc.attempts {
+		// The account is known in the browser it registered in: the attempt counts there, not on the account's counter.
+		if n := a.count(t, "select failed_attempts from account_browsers where account_id = $1", grace.id); n != tc.attempts {
 			t.Errorf("with the password %q: %d attempts, want %d", tc.wrong, n, tc.attempts)
+		}
+		if n := a.count(t, "select failed_attempts from account_credentials where account_id = $1", grace.id); n != 0 {
+			t.Errorf("with the password %q: %d attempts on the account's counter", tc.wrong, n)
 		}
 	}
 	form.Set("password", password)
@@ -1232,6 +1236,7 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 	// The same through "Forgot password".
 	signIn(grace.client, next)
 	a.connected(t, grace, false, acme)
+	eventually(t, "the notice about the new password", func() bool { return len(a.outbox.To("grace@example.com")) == 2 })
 	before := len(a.outbox.To("grace@example.com"))
 	if answer := a.postBefore(t, a.browser(t), "/auth/password-resets", map[string]string{"email": "grace@example.com", "captcha": ""}); answer.status != http.StatusAccepted {
 		t.Fatalf("reset: %d %s", answer.status, answer.body)
