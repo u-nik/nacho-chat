@@ -1595,7 +1595,7 @@ deleted Space wait until the next upgrade. To have them done before that, move t
 the rollout of the older `worker` has finished:
 `UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
 
-From the release on that keeps stored workflows apart from today's limits (specification v0.104, 3.25), a workflow that
+From the release on that keeps stored workflows apart from today's limits (specification v0.106, 3.25), a workflow that
 a later release wrote with a trigger or a step this one does not know shows "Needs a newer version" in its list, during a
 rollout and after going back a release. It starts nothing and stays as it is; its schedule and the runs under way are
 tried again every five minutes and go on by themselves once a pod of the later release takes them. What happened in a
