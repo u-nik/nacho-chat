@@ -456,6 +456,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 	var row dbgen.GetEventSubscriptionForDeliveryRow
 	dropped := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		dropped = false
 		var err error
 		row, err = scope.Queries.GetEventSubscriptionForDelivery(ctx, dbgen.GetEventSubscriptionForDeliveryParams{
 			SpaceID: args.SpaceID, SubscriptionID: args.SubscriptionID, DeliveryID: args.DeliveryID,
@@ -487,6 +488,7 @@ func (s *Service) prepareCall(ctx context.Context, args EventDeliveryArgs) (*pre
 	}
 	// What the call is about is read as the bot: a bot that was removed, or a space that was deleted, gets nothing.
 	err = s.tenants.InSpace(ctx, tenant.Bot(row.MemberID), args.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
+		dropped = false
 		allowed, err := s.fillCall(ctx, scope, args, &call)
 		if err != nil || allowed {
 			return err
@@ -539,6 +541,7 @@ func (s *Service) dropCall(ctx context.Context, queries *dbgen.Queries, args Eve
 func (s *Service) expireCall(ctx context.Context, args EventDeliveryArgs, recent bool) (bool, error) {
 	expired := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		expired = false
 		_, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -615,6 +618,7 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared *preparedCall, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		noted = false
 		current, err := scope.Queries.LockEventSubscriptionOfCall(ctx, dbgen.LockEventSubscriptionOfCallParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -767,6 +771,7 @@ func (w *EventSubscriptionNoticeWorker) Work(ctx context.Context, job *river.Job
 	var slug string
 	var recipients []noticeRecipient
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		recipients = nil
 		if scope.Space.DeletedAt != nil {
 			return pgx.ErrNoRows
 		}

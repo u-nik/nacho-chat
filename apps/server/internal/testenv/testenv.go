@@ -22,6 +22,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/lockorder"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 )
@@ -67,14 +68,21 @@ type DB struct {
 	Pool    *pgxpool.Pool
 	App     config.Database
 	Migrate config.Database
+	// anyOrder is set by AnyOrder.
+	anyOrder bool
 }
+
+// AnyOrder lets the transactions of this test lock their rows in any order: for a test that calls single queries on
+// purpose, without what the server locks before them.
+func (d *DB) AnyOrder() { d.anyOrder = true }
 
 // templateDB is the database this test binary migrated once; every test gets a copy of it, which takes a fraction
 // of the time migrating takes. It stays until the throwaway server of the test run goes. A copy lacks settings and
 // grants on the database itself (alter database, grant … on database), which no migration makes.
 var templateDB struct {
 	sync.Mutex
-	name string
+	name   string
+	schema lockorder.Schema
 }
 
 // migrated returns the name of the database with the schema of this build, migrated by the migration role on the
@@ -103,6 +111,10 @@ func migrated(ctx context.Context, t *testing.T, conn *pgx.Conn, admin config.Da
 	if err := migrate.Run(ctx, cfg); err != nil {
 		t.Fatalf("migrate template database: %v", err)
 	}
+	schema, err := lockSchema(ctx, cfg)
+	if err != nil {
+		t.Fatalf("read schema of template database: %v", err)
+	}
 	// A database is copied only while nobody is connected to it.
 	if _, err := conn.Exec(ctx, "alter database "+quoted+" allow_connections false"); err != nil {
 		t.Fatalf("close template database: %v", err)
@@ -110,8 +122,18 @@ func migrated(ctx context.Context, t *testing.T, conn *pgx.Conn, admin config.Da
 	if _, err := conn.Exec(ctx, "select pg_terminate_backend(pid) from pg_stat_activity where datname = $1", name); err != nil {
 		t.Fatalf("end connections to template database: %v", err)
 	}
-	templateDB.name = name
+	templateDB.name, templateDB.schema = name, schema
 	return name
+}
+
+// lockSchema reads what the check of the locks has to know of the schema.
+func lockSchema(ctx context.Context, cfg config.Database) (lockorder.Schema, error) {
+	conn, err := pgx.Connect(ctx, db.DSN(cfg, "nacho-test-schema"))
+	if err != nil {
+		return lockorder.Schema{}, err
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	return lockorder.ReadSchema(ctx, conn)
 }
 
 // Database makes the database of one test. configure changes how the application role connects, such as the size of its
@@ -166,7 +188,17 @@ func Database(t *testing.T, configure ...func(*config.Database)) *DB {
 		change(&result.App)
 	}
 
-	result.Pool, err = db.Open(ctx, result.App, "nacho-test")
+	// Every transaction on the pool locks its rows in the order of lockorder.Order, or the test fails (AnyOrder).
+	locks := lockorder.NewWatch(lockorder.Order, templateDB.schema)
+	t.Cleanup(func() {
+		if result.anyOrder {
+			return
+		}
+		for _, violation := range locks.Violations() {
+			t.Errorf("order of locks: %s", violation)
+		}
+	})
+	result.Pool, err = db.Open(ctx, result.App, "nacho-test", locks)
 	if err != nil {
 		t.Fatalf("open test database: %v", err)
 	}

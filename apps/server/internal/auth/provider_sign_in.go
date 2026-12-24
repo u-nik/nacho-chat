@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -130,7 +131,7 @@ func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens 
 		return b.sendNewIdentityLink(ctx, provider, tokens, email, browser, language)
 	}
 	var token string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -165,7 +166,8 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, tokens 
 	if account.HasTotp && b.PasswordSignIn() {
 		return result, nil
 	}
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result.LinkSent = false
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, account.ID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
@@ -201,7 +203,8 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, tokens 
 // sendNewIdentityLink sends the link that confirms a new address a provider reported without vouching for it.
 func (b *BuiltIn) sendNewIdentityLink(ctx context.Context, provider *Provider, tokens Tokens, email, browser, language string) (ProviderSignIn, error) {
 	result := ProviderSignIn{Email: email}
-	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result.LinkSent = false
 		queries := b.queries.WithTx(tx)
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))
 		if err != nil || !allowed {
@@ -285,7 +288,7 @@ func (b *BuiltIn) openPending(sealed string) (pendingIdentity, bool) {
 // linkAndTell links an identity to an account under the lock of its links, and tells the address. A link in an email
 // that would link the same identity goes: its page would offer to turn down what is linked by now.
 func (b *BuiltIn) linkAndTell(ctx context.Context, accountID uuid.UUID, provider, subject string) error {
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
@@ -322,7 +325,8 @@ func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string, visitor Lin
 		return IdentityConfirmation{}, ErrLinkInvalid
 	}
 	var result IdentityConfirmation
-	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result = IdentityConfirmation{}
 		queries := b.queries.WithTx(tx)
 		link, provider, err := b.identityLink(ctx, queries, hash)
 		if err != nil {
@@ -429,7 +433,7 @@ func (b *BuiltIn) UnlinkIdentity(ctx context.Context, accountID, sessionID uuid.
 		return err
 	}
 	var ended []uuid.UUID
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)

@@ -3,19 +3,37 @@ package db
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
-
-	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 )
 
-// poolTracer watches a pool: what runs on its connections, and how long callers wait for one. The statistics of pgx
-// know only waits that ended with a connection, and only once they have. In a pool that is stuck, those are none.
+// poolTracer watches a pool: what runs on its connections, how often that ends in a deadlock, and how long callers wait
+// for a connection. The statistics of pgx know only waits that ended with one, and only once they have. In a pool that
+// is stuck, those are none.
 type poolTracer struct {
-	tracing.Queries
-	waits waits
+	watchers  []pgx.QueryTracer
+	waits     waits
+	deadlocks atomic.Int64
+}
+
+func (t *poolTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	for _, watcher := range t.watchers {
+		ctx = watcher.TraceQueryStart(ctx, conn, data)
+	}
+	return ctx
+}
+
+func (t *poolTracer) TraceQueryEnd(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryEndData) {
+	if IsDeadlock(data.Err) {
+		t.deadlocks.Add(1)
+	}
+	for _, watcher := range t.watchers {
+		watcher.TraceQueryEnd(ctx, conn, data)
+	}
 }
 
 func (t *poolTracer) TraceAcquireStart(ctx context.Context, _ *pgxpool.Pool, _ pgxpool.TraceAcquireStartData) context.Context {
@@ -62,10 +80,11 @@ func (w *waits) settle(now time.Time) {
 // poolCollector reports a pool at the time of a scrape (docs/specification.md 4.4).
 type poolCollector struct {
 	pool        *pgxpool.Pool
-	waits       *waits
+	tracer      *poolTracer
 	connections *prometheus.Desc
 	largest     *prometheus.Desc
 	waited      *prometheus.Desc
+	deadlocks   *prometheus.Desc
 }
 
 // PoolMetrics describes the pool of a role, which must come from Open.
@@ -80,10 +99,10 @@ func PoolMetrics(pool *pgxpool.Pool, role string) prometheus.Collector {
 		waited: prometheus.NewDesc("nacho_db_connection_wait_seconds_total",
 			"Time spent waiting for a connection of the pool, added up over everyone who waits. Its rate is how many wait at a time.",
 			nil, labels),
+		deadlocks: prometheus.NewDesc("nacho_db_deadlocks_total",
+			"Transactions that PostgreSQL ended because they and others waited for each other. The server runs its own once more.", nil, labels),
 	}
-	if tracer, ok := pool.Config().ConnConfig.Tracer.(*poolTracer); ok {
-		collector.waits = &tracer.waits
-	}
+	collector.tracer, _ = pool.Config().ConnConfig.Tracer.(*poolTracer)
 	return collector
 }
 
@@ -91,6 +110,7 @@ func (c *poolCollector) Describe(descs chan<- *prometheus.Desc) {
 	descs <- c.connections
 	descs <- c.largest
 	descs <- c.waited
+	descs <- c.deadlocks
 }
 
 func (c *poolCollector) Collect(metrics chan<- prometheus.Metric) {
@@ -99,7 +119,8 @@ func (c *poolCollector) Collect(metrics chan<- prometheus.Metric) {
 	metrics <- prometheus.MustNewConstMetric(c.connections, prometheus.GaugeValue, float64(inUse), "in_use")
 	metrics <- prometheus.MustNewConstMetric(c.connections, prometheus.GaugeValue, float64(stat.IdleConns()), "idle")
 	metrics <- prometheus.MustNewConstMetric(c.largest, prometheus.GaugeValue, float64(stat.MaxConns()))
-	if c.waits != nil {
-		metrics <- prometheus.MustNewConstMetric(c.waited, prometheus.CounterValue, c.waits.sum(time.Now()).Seconds())
+	if c.tracer != nil {
+		metrics <- prometheus.MustNewConstMetric(c.waited, prometheus.CounterValue, c.tracer.waits.sum(time.Now()).Seconds())
+		metrics <- prometheus.MustNewConstMetric(c.deadlocks, prometheus.CounterValue, float64(c.tracer.deadlocks.Load()))
 	}
 }

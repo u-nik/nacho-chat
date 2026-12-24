@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -201,7 +202,7 @@ func (b *BuiltIn) Register(ctx context.Context, email, captchaPayload, language 
 			return ErrCaptcha
 		}
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if solution != nil {
 			taken, err := queries.RememberCaptchaSolution(ctx, dbgen.RememberCaptchaSolutionParams{Signature: solution, ExpiresAt: solutionExpires})
@@ -324,7 +325,8 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 		}
 	}
 	var result SignInResult
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result = SignInResult{}
 		queries := b.queries.WithTx(tx)
 		// The account before its password, as a reset and the settings lock them.
 		if err := queries.ShareAccountForSignIn(ctx, account.ID); err != nil {
@@ -407,7 +409,8 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ SignIn
 	}
 	var result SignInResult
 	var refused error
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result, refused = SignInResult{}, nil
 		queries := b.queries.WithTx(tx)
 		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
 		// codes up and removing them lock.
@@ -488,18 +491,18 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		account, err := lockMailAccount(ctx, queries, email)
+		if err != nil {
+			return err
+		}
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))
 		if err != nil {
 			return fmt.Errorf("count email: %w", err)
 		}
-		account, err := queries.GetMailAccountByEmail(ctx, email)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
+		if account == nil || !allowed {
 			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("look up account: %w", err)
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -514,6 +517,29 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 		}
 		return b.queue(ctx, tx, SignInLinkArgs{LinkID: id})
 	})
+}
+
+// lockMailAccount returns the account that carries an address, locked before its links, or nil. The address counts as it
+// is under the lock: an account that got another one while this waited has removed its links, and none may follow to
+// the old address. Nor does one follow for an account that took the address in that moment, which this has not locked;
+// whoever asks again gets it.
+func lockMailAccount(ctx context.Context, queries *dbgen.Queries, email string) (*dbgen.GetMailAccountByEmailRow, error) {
+	// An address without an account goes the same way with no ID, which locks nothing: the round trips an account costs.
+	found, err := queries.GetMailAccountByEmail(ctx, email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("look up account: %w", err)
+	}
+	if err := queries.LockAccountLinks(ctx, found.ID); err != nil {
+		return nil, fmt.Errorf("lock links: %w", err)
+	}
+	account, err := queries.GetMailAccountByEmail(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && account.ID != found.ID) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up account again: %w", err)
+	}
+	return &account, nil
 }
 
 // PasswordResult is what setting a password through a link did.
@@ -563,7 +589,8 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	var result PasswordResult
 	var ended []uuid.UUID
 	var guarded bool
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result, ended, guarded = PasswordResult{}, nil, false
 		queries := b.queries.WithTx(tx)
 		if link.AccountID != nil {
 			if err := queries.LockAccountLinks(ctx, *link.AccountID); err != nil {

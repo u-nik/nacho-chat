@@ -54,6 +54,7 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 	var result openapi.Conversation
 	var created bool
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result, created = openapi.Conversation{}, false
 		// Nobody writes to themselves: a conversation has at least two people in it.
 		if slices.Contains(others, scope.Member.ID) {
 			return invalidMembers(apierror.FieldInvalid)
@@ -64,6 +65,7 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 		}
 		members := append([]uuid.UUID{scope.Member.ID}, others...)
 		key := directKey(members)
+		locked := false
 		existing := func() (bool, error) {
 			conversation, err := scope.Queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: spaceID, DmKey: &key})
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -73,7 +75,12 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 				return false, fmt.Errorf("look up direct conversation: %w", err)
 			}
 			if external != nil {
-				if err := s.shareDirect(ctx, scope, conversation.ID, *external); err != nil {
+				if !locked {
+					// A link starts under the lock of the space only (lockEnding).
+					if link, err := activeLink(ctx, scope.Queries, spaceID, conversation.ID); err != nil || link == nil {
+						return false, err
+					}
+				} else if err := s.shareDirect(ctx, scope, conversation.ID, *external); err != nil {
 					return false, err
 				}
 			}
@@ -89,6 +96,11 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 			return err
 		}
 		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		locked = true
+		// The channel shared with the other space may have ended while this waited.
+		if external, err = s.directPartnerOutside(ctx, scope, others); err != nil {
 			return err
 		}
 		if found, err := existing(); found || err != nil {
@@ -180,7 +192,7 @@ func (s *Service) directPartnerOutside(ctx context.Context, scope *tenant.Scope,
 
 // shareDirect links a direct message with an external member to its copy in the other space, unless it is linked
 // already: a job creates the copy there, or finds the one there is and has this side follow it (SharedDirectWorker).
-// The lock of the conversation puts two who open it at once in a row.
+// The caller holds the lock of the space, which puts two who open it at once in a row.
 func (s *Service) shareDirect(ctx context.Context, scope *tenant.Scope, conversationID uuid.UUID, external dbgen.ListExternalMembersOfRow) error {
 	if _, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID}); err != nil {
 		return fmt.Errorf("lock direct conversation: %w", err)

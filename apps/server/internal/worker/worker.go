@@ -66,7 +66,7 @@ func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Dura
 
 func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCleanupArgs]) error {
 	var removed []uuid.UUID
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, w.pool, func(tx pgx.Tx) error {
 		var err error
 		if removed, err = w.queries.WithTx(tx).DeleteExpiredSessions(ctx); err != nil {
 			return err

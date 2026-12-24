@@ -360,6 +360,7 @@ func (s *Service) Choose(ctx context.Context, who tenant.Principal, spaceID, con
 	}
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.Message{}
 		// A bot chooses nothing: the route is closed to tokens.
 		if scope.Member.Bot {
 			return apierror.Forbidden()

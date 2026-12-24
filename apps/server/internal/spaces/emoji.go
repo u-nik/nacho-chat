@@ -98,7 +98,7 @@ type emojiCursor struct {
 // ListCustomEmoji returns a page of the emoji of a space that are not removed, by name. Every member and guest sees
 // them: whoever may write uses them.
 func (s *Service) ListCustomEmoji(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.CustomEmojiList, error) {
-	list := openapi.CustomEmojiList{Items: []openapi.CustomEmoji{}}
+	var list openapi.CustomEmojiList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -112,6 +112,7 @@ func (s *Service) ListCustomEmoji(ctx context.Context, actor Actor, spaceID uuid
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.CustomEmojiList{Items: []openapi.CustomEmoji{}}
 		rows, err := scope.Queries.ListCustomEmoji(ctx, dbgen.ListCustomEmojiParams{
 			SpaceID: spaceID, AfterName: position.Name, MaxRows: int32(size + 1),
 		})

@@ -2,7 +2,6 @@ package chat
 
 import (
 	"bytes"
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -221,6 +220,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		}
 	}
 	err := w.service.tenants.InSpaceAsSystem(ctx, run.spaceID, func(scope *tenant.Scope) error {
+		read = candidatePage{}
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
@@ -343,18 +343,6 @@ func compareIDs(a, b uuid.UUID) int {
 	return bytes.Compare(a[:], b[:])
 }
 
-// compareFlags orders false before true.
-func compareFlags(a, b bool) int {
-	switch {
-	case a == b:
-		return 0
-	case b:
-		return -1
-	default:
-		return 1
-	}
-}
-
 // tell notes for each member that the message concerns them and, for those it did not know of yet, lets
 // their browsers hear of it and queues what reaches them elsewhere. Running it again adds nothing. The
 // transaction is short and takes its locks in a fixed order, the one of whoever sends into the
@@ -362,31 +350,18 @@ func compareFlags(a, b bool) int {
 // That holds for the transactions of the application; what the job client does to its rows on its own
 // (the scheduler, the completer) is its business and short.
 func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted, members []told) error {
-	type group struct {
-		kind         string
-		mail         bool
-		notFollowing bool
+	notifications := dbgen.AddNotificationsParams{
+		SpaceID: spaceID, MessageID: about.message.ID, ConversationID: about.message.ConversationID,
+		ThreadRootID: about.message.ThreadRootID, Seq: about.message.Seq,
 	}
-	groups := map[group][]uuid.UUID{}
 	byMember := make(map[uuid.UUID]told, len(members))
 	for _, member := range members {
-		key := group{kind: member.kind, mail: member.mail, notFollowing: member.notFollowing}
-		groups[key] = append(groups[key], member.memberID)
+		notifications.MemberIds = append(notifications.MemberIds, member.memberID)
+		notifications.Kinds = append(notifications.Kinds, member.kind)
+		notifications.MailPending = append(notifications.MailPending, member.mail)
+		notifications.NotFollowing = append(notifications.NotFollowing, member.notFollowing)
 		byMember[member.memberID] = member
 	}
-	keys := make([]group, 0, len(groups))
-	for key := range groups {
-		keys = append(keys, key)
-	}
-	slices.SortFunc(keys, func(a, b group) int {
-		if a.kind != b.kind {
-			return cmp.Compare(a.kind, b.kind)
-		}
-		if a.mail != b.mail {
-			return compareFlags(a.mail, b.mail)
-		}
-		return compareFlags(a.notFollowing, b.notFollowing)
-	})
 	s := w.service
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 		if scope.Space.DeletedAt != nil {
@@ -415,35 +390,23 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 			return errEditedMeanwhile
 		}
 		var mailed, woken []uuid.UUID
-		for _, key := range keys {
-			// Whoever left the conversation or muted it since they were read is not among added.
-			added, err := scope.Queries.AddNotifications(ctx, dbgen.AddNotificationsParams{
-				SpaceID:        spaceID,
-				MemberIds:      groups[key],
-				MessageID:      about.message.ID,
-				ConversationID: about.message.ConversationID,
-				Kind:           key.kind,
-				ThreadRootID:   about.message.ThreadRootID,
-				Seq:            about.message.Seq,
-				MailPending:    key.mail,
-				NotFollowing:   key.notFollowing,
+		// Whoever left the conversation or muted it since they were read is not among added.
+		added, err := scope.Queries.AddNotifications(ctx, notifications)
+		if err != nil {
+			return fmt.Errorf("store notifications: %w", err)
+		}
+		for _, memberID := range added {
+			member := byMember[memberID]
+			// The event names the message and nothing of it: a browser that shows a notification asks for it.
+			scope.Emit(events.ToMember(spaceID, memberID), openapi.NotificationEvent{
+				Type: openapi.NotificationCreated, SpaceId: spaceID, ConversationId: about.message.ConversationID,
+				MessageId: about.message.ID, Kind: openapi.NotificationKind(member.kind),
 			})
-			if err != nil {
-				return fmt.Errorf("store notifications: %w", err)
+			if member.mail {
+				mailed = append(mailed, memberID)
 			}
-			for _, memberID := range added {
-				member := byMember[memberID]
-				// The event names the message and nothing of it: a browser that shows a notification asks for it.
-				scope.Emit(events.ToMember(spaceID, memberID), openapi.NotificationEvent{
-					Type: openapi.NotificationCreated, SpaceId: spaceID, ConversationId: about.message.ConversationID,
-					MessageId: about.message.ID, Kind: openapi.NotificationKind(member.kind),
-				})
-				if member.mail {
-					mailed = append(mailed, memberID)
-				}
-				if member.wake {
-					woken = append(woken, member.accountID)
-				}
+			if member.wake {
+				woken = append(woken, member.accountID)
 			}
 		}
 		// All jobs in a few statements (one for the e-mails, one or two for the pushes) and in a fixed
@@ -636,6 +599,7 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 	var found digest
 	s := w.service
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		found = digest{}
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}

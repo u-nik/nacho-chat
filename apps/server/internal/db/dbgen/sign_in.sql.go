@@ -268,7 +268,7 @@ func (q *Queries) DeleteAccountBrowser(ctx context.Context, arg DeleteAccountBro
 
 const deleteAccountBrowsers = `-- name: DeleteAccountBrowsers :exec
 delete from account_browsers
-where account_id = $1
+where id in (select l.id from account_browsers l where l.account_id = $1 order by l.id for update)
 `
 
 // After a new password and with the end of every session, the account is known in no browser any more.
@@ -278,11 +278,13 @@ func (q *Queries) DeleteAccountBrowsers(ctx context.Context, accountID uuid.UUID
 }
 
 const deleteAccountLinks = `-- name: DeleteAccountLinks :exec
-delete from email_links
-where account_id = $1
+delete from email_links d
+where d.account_id = $1
+  and d.purpose in (select l.purpose from email_links l where l.account_id = $1 order by l.id for update)
 `
 
-// The links an account still has, sent to an address that may no longer be its own.
+// The links an account still has, sent to an address that may no longer be its own. They are named by their purpose, of
+// which an account has one link each: a link that is replaced at this moment gets another ID, and must go all the same.
 func (q *Queries) DeleteAccountLinks(ctx context.Context, accountID *uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteAccountLinks, accountID)
 	return err
@@ -300,21 +302,27 @@ func (q *Queries) DeleteEmailNotice(ctx context.Context, id uuid.UUID) error {
 
 const deleteExpiredAccountBrowsers = `-- name: DeleteExpiredAccountBrowsers :exec
 delete from account_browsers
-where expires_at <= now()
+where id in (select l.id from account_browsers l where l.expires_at <= now() for update skip locked)
 `
 
+// One that somebody holds goes the next time.
 func (q *Queries) DeleteExpiredAccountBrowsers(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredAccountBrowsers)
 	return err
 }
 
 const deleteExpiredSignInBrakes = `-- name: DeleteExpiredSignInBrakes :exec
-with solutions as (delete from captcha_solutions where expires_at <= now())
+with solutions as (
+    delete from captcha_solutions
+    where signature in (select l.signature from captcha_solutions l where l.expires_at <= now() for update skip locked))
 delete from email_sends
-where window_started_at <= now() - interval '1 hour'
+where address_hash in (select l.address_hash
+                       from email_sends l
+                       where l.window_started_at <= now() - interval '1 hour'
+                       for update skip locked)
 `
 
-// What the captcha and the limit on emails no longer need.
+// What the captcha and the limit on emails no longer need. What somebody holds goes the next time.
 func (q *Queries) DeleteExpiredSignInBrakes(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredSignInBrakes)
 	return err
@@ -354,8 +362,13 @@ func (q *Queries) DeleteOneTimeCodes(ctx context.Context, accountID uuid.UUID) (
 }
 
 const deleteRecoveryCodes = `-- name: DeleteRecoveryCodes :exec
-delete from account_recovery_codes
-where account_id = $1
+delete from account_recovery_codes d
+where d.account_id = $1
+  and d.code_hash in (select l.code_hash
+                      from account_recovery_codes l
+                      where l.account_id = $1
+                      order by l.code_hash
+                      for update)
 `
 
 func (q *Queries) DeleteRecoveryCodes(ctx context.Context, accountID uuid.UUID) error {

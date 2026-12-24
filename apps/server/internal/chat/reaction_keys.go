@@ -55,6 +55,7 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 	for range rounds {
 		var listed, batch []uuid.UUID
 		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			listed, batch = nil, nil
 			var err error
 			listed, err = scope.Queries.ListMessagesWithUnkeyedReactions(ctx, dbgen.ListMessagesWithUnkeyedReactionsParams{
 				SpaceID: spaceID, After: after, MaxRows: reactionKeysBatch,

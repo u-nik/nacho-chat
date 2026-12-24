@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
@@ -194,7 +195,7 @@ func (b *BuiltIn) RejectIdentity(ctx context.Context, token, pending string) (wa
 	if !ok {
 		return false, ErrLinkInvalid
 	}
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		link, err := queries.GetIdentityLink(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {

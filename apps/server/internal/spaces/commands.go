@@ -514,6 +514,7 @@ func (s *Service) OfferedCommands(ctx context.Context, actor Actor, spaceID uuid
 		return offered, nil
 	}
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		offered = nil
 		if !scope.Member.SeesWholeSpace() {
 			return nil
 		}
@@ -689,6 +690,7 @@ func (s *Service) VerifyCommandResponse(ctx context.Context, responseID, present
 	found := false
 	if parseErr == nil {
 		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			stored, found = noSecret, false
 			var err error
 			row, err = queries.CommandResponseOf(ctx, id)
 			if errors.Is(err, pgx.ErrNoRows) {
