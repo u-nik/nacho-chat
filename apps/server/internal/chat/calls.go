@@ -50,8 +50,9 @@ const (
 	callEmptyGrace = 2 * time.Minute
 	callAttempts   = 10
 	// callJobTimeout bounds one run of a job of calls: a request to the media server takes up to five seconds, and the
-	// comparison makes one for everybody it takes out.
-	callJobTimeout = 5 * time.Minute
+	// comparison makes one for everybody it takes out; whoever is left has their turn at the next. Short enough that
+	// the queue takes a job up again soon after its pod died (docs/specification.md 5.9).
+	callJobTimeout = 2 * time.Minute
 )
 
 // errMedia marks a failure of the media server. The metric of its requests and its alert report it, so a job that

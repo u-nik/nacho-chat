@@ -12,6 +12,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -26,6 +27,10 @@ type PurgeArgs struct {
 }
 
 func (PurgeArgs) Kind() string { return "conversation_purge" }
+
+func (PurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type PurgeWorker struct {
 	river.WorkerDefaults[PurgeArgs]

@@ -17,10 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
-	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
-	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
-	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -46,25 +43,24 @@ func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	subscriber := testenv.NATS(t)
-	tenants := tenant.New(database.Pool, nil)
-	audience := chat.NewAudience(tenants)
-	bus := events.NewListener(subscriber)
-	t.Cleanup(bus.Close)
-	store := events.NewPresenceStore(subscriber, 1)
-	server := NewServer(auth.NewStore(database.Pool), auth.NewBotTokens(tenants), audience, bus, store, urls.New(base), prometheus.NewRegistry())
-	stop, err := server.Start()
+	role, err := New(Dependencies{
+		Pool: database.Pool, Bus: subscriber, PresenceReplicas: 1, Public: urls.New(base), Metrics: prometheus.NewRegistry(),
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(stop)
-	listener := httptest.NewServer(server)
+	t.Cleanup(role.Close)
+	if err := role.Start(); err != nil {
+		t.Fatal(err)
+	}
+	listener := httptest.NewServer(role.Handler)
 	t.Cleanup(listener.Close)
 	t.Cleanup(func() {
 		stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		server.Shutdown(stopCtx)
+		role.Shutdown(stopCtx)
 	})
-	h := &harness{server: server, url: "ws" + strings.TrimPrefix(listener.URL, "http")}
+	h := &harness{server: role.Connections, url: "ws" + strings.TrimPrefix(listener.URL, "http") + Path}
 
 	connect := func(token string) *websocket.Conn {
 		t.Helper()

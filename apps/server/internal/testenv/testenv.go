@@ -253,22 +253,38 @@ const objectStoreBucket = "nacho-test"
 // tests under the same address as the server does.
 func ObjectStore(t *testing.T, origins ...string) *storage.Store {
 	t.Helper()
-	endpoint, err := url.Parse(env(t, "NACHO_TEST_S3_ENDPOINT"))
-	if err != nil {
-		t.Fatalf("NACHO_TEST_S3_ENDPOINT: %v", err)
-	}
-	store := storage.New(storage.Config{
-		Endpoint:  endpoint,
-		PublicURL: endpoint,
-		Region:    "us-east-1",
-		Bucket:    objectStoreBucket,
-		AccessKey: env(t, "NACHO_TEST_S3_ACCESS_KEY"),
-		SecretKey: env(t, "NACHO_TEST_S3_SECRET_KEY"),
-	})
+	store := storage.New(objectStore(t, objectStoreBucket))
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if err := store.Prepare(ctx, origins); err != nil {
 		t.Fatalf("prepare bucket: %v", err)
 	}
 	return store
+}
+
+// NewBucket names a bucket in the object store of the test run that does not exist yet, for a test about who sets
+// it up.
+func NewBucket(t *testing.T) storage.Config {
+	t.Helper()
+	suffix := make([]byte, 8)
+	if _, err := rand.Read(suffix); err != nil {
+		t.Fatal(err)
+	}
+	return objectStore(t, objectStoreBucket+"-"+hex.EncodeToString(suffix))
+}
+
+func objectStore(t *testing.T, bucket string) storage.Config {
+	t.Helper()
+	endpoint, err := url.Parse(env(t, "NACHO_TEST_S3_ENDPOINT"))
+	if err != nil {
+		t.Fatalf("NACHO_TEST_S3_ENDPOINT: %v", err)
+	}
+	return storage.Config{
+		Endpoint:  endpoint,
+		PublicURL: endpoint,
+		Region:    "us-east-1",
+		Bucket:    bucket,
+		AccessKey: env(t, "NACHO_TEST_S3_ACCESS_KEY"),
+		SecretKey: env(t, "NACHO_TEST_S3_SECRET_KEY"),
+	}
 }

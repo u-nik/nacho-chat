@@ -39,8 +39,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
   changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
-  actions by commit (`task workflows:check`).
+- `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
+  vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
+  `Dockerfile` and `.infra/files/image-values.yaml` their images by digest (`task images:check`).
 
 ## Configuration and secrets
 
@@ -53,6 +54,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
   Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
   helpers in `_helpers.tpl` (specification 7.1, 7.6).
+- Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
+  it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
+  `nacho.argoKeepAnnotation`.
 
 ## Development and verification
 
@@ -61,12 +65,18 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes how NATS lets the roles in or what it allows them runs `task test:nats`, as CI does, and
+  `task test:rollout`.
   Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
-  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
-  bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
-  cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
-  runs `task test:rollout`; CI does not run it.
+  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
+  installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is cut. Whoever
+  changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs `task
+  test:install:reinstall`; CI does not run it either. Whoever changes how `api` serves the web client, when it reports
+  ready, or the names of the client's built files runs `task test:rollout`; CI does not run it.
+  Whoever changes the `Dockerfile` or a library of the server runs `task vulnerabilities:image`; CI does so on every
+  change. Where a check names a known vulnerability, the answer is an update; an exception in
+  `.github/vulnerability-exceptions.txt` needs a reason and an end (specification 7.5).
   Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
   and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
@@ -144,6 +154,10 @@ findings:
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
   one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
+- Every job stands being cancelled and repeated (specification 5.9). One that notes a failure for good at its last attempt
+  asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
+  `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
+  in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is, to a job that changes members (`guest_expiry`), and to
@@ -192,6 +206,8 @@ findings:
   for the key (specification 3.9, 5.6).
 - Whatever ends a session deletes it first and then calls `chat.LeaveCallsOfSessions` in the same transaction, so that
   the person leaves the calls joined with it (specification 3.29); a new way to end a session does the same.
+- Whatever sets a new password or ends every session of an account also removes the browsers it is known in
+  (`account_browsers`, specification 5.3), after the account and its password.
 - Whatever may end the sharing of a channel with another Space locks the channel with `lockEnding` first
   (`internal/chat/shared.go`), before any member: the direct messages shared along may end with it. Whatever may delete a
   channel uses `lockDiscarding`, which locks its running call as well.
@@ -199,6 +215,11 @@ findings:
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
+- `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
+  it from the configuration, the integration tests with stand-ins for what lies outside the process. What a role cannot
+  do without is missing with an error (`check`); what an installation may leave out says at its field what the zero
+  value means. A new option has a test that fails without the line that switches it on, and `everythingOn` in the tests
+  of `internal/api` and `cmd/nacho` switches it on.
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
@@ -242,10 +263,12 @@ findings:
   state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
-  subjects. What attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last
-  event of a change when someone joins and the first when someone leaves: whoever joins is already listening when
-  their browser reloads; whoever leaves no longer hears anything of what their departure triggers. Who hears an event
-  is stated in the API description at the event's schema and in the specification (5.8).
+  subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
+  allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
+  attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change
+  when someone joins and the first when someone leaves: whoever joins is already listening when their browser reloads;
+  whoever leaves no longer hears anything of what their departure triggers. Who hears an event is stated in the API
+  description at the event's schema and in the specification (5.8).
 - Nacho signs people in itself (decision 3, specification 5.3, built in the phases of #155): it holds email address,
   password hash and second factors in PostgreSQL. Identity providers connect over OpenID Connect next to the password
   or in its place (`signIn`), Google, Microsoft and an organization's own Keycloak among them. What the application

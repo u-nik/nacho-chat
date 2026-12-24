@@ -230,7 +230,8 @@ tests:
               summary: Many actions of class messages are being rate limited
               description: >-
                 For a quarter of an hour api has rejected more than one action of class messages per second: a script, a
-                bug in the client or limits that are too tight (5.7).
+                bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is guessing
+                passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: Realtime
     interval: 1m
@@ -668,5 +669,5 @@ tests:
               summary: Unusually many sign-ins fail
               description: >-
                 For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
-                names no person, and Nacho keeps no history of sign-ins (5.3).
+                one-time code, on a locked account, or after too many failures from one IP address: someone is guessing
+                passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).

@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -98,7 +99,7 @@ func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 			"spaceId", job.Args.SpaceID, "runId", job.Args.RunID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: the history says that the run did not go through instead of showing it as running.
@@ -1291,7 +1292,7 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: discarded, the job would leave the run waiting for good, its buttons no longer able to tell
@@ -1581,6 +1582,10 @@ const (
 type RunCleanupArgs struct{}
 
 func (RunCleanupArgs) Kind() string { return "workflow_run_cleanup" }
+
+func (RunCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type RunCleanupWorker struct {
 	river.WorkerDefaults[RunCleanupArgs]

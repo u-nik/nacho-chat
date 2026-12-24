@@ -24,7 +24,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
@@ -1151,7 +1150,7 @@ func TestTheTokenOfAnApplicationOpensNothingElse(t *testing.T) {
 
 // What makes a stolen browser harmless makes a connection from it harmless as well.
 func TestConnectionsEndWithThePassword(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{SpaceCreation: installation.SpaceCreationEveryone})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
 	grace := &person{name: "grace", email: "grace@example.com", client: a.registered(t, "grace@example.com", password, 0)}
@@ -1179,8 +1178,12 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 		if query.Get("problem") != tc.problem || query.Has("write") || strings.Contains(query.Encode(), "horse") {
 			t.Errorf("with the password %q: %v", tc.wrong, query)
 		}
-		if n := a.count(t, "select failed_attempts from account_credentials where account_id = $1", grace.id); n != tc.attempts {
+		// The account is known in the browser it registered in: the attempt counts there, not on the account's counter.
+		if n := a.count(t, "select failed_attempts from account_browsers where account_id = $1", grace.id); n != tc.attempts {
 			t.Errorf("with the password %q: %d attempts, want %d", tc.wrong, n, tc.attempts)
+		}
+		if n := a.count(t, "select failed_attempts from account_credentials where account_id = $1", grace.id); n != 0 {
+			t.Errorf("with the password %q: %d attempts on the account's counter", tc.wrong, n)
 		}
 	}
 	form.Set("password", password)
@@ -1233,6 +1236,7 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 	// The same through "Forgot password".
 	signIn(grace.client, next)
 	a.connected(t, grace, false, acme)
+	eventually(t, "the notice about the new password", func() bool { return len(a.outbox.To("grace@example.com")) == 2 })
 	before := len(a.outbox.To("grace@example.com"))
 	if answer := a.postBefore(t, a.browser(t), "/auth/password-resets", map[string]string{"email": "grace@example.com", "captcha": ""}); answer.status != http.StatusAccepted {
 		t.Fatalf("reset: %d %s", answer.status, answer.body)

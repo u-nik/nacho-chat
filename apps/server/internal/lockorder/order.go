@@ -57,6 +57,7 @@ var Order = Rules{
 		{Table: "client_settings"},
 		{Table: "account_totp"},
 		{Table: "account_credentials"},
+		{Table: "account_browsers"},
 		{Table: "account_recovery_codes"},
 		{Table: "account_identities"},
 		{Table: "captcha_solutions"},
@@ -188,6 +189,14 @@ var ofOurs = []Exception{
 	{
 		Query: "SetPassword", Table: "account_credentials", After: []string{"email_links"}, Behind: account,
 		Reason: "the password of an account whose row the transaction holds or has created, as whoever takes a link and a password of it does",
+	},
+	{
+		Query: "DeleteAccountBrowsers", Table: "account_browsers", After: []string{"email_links"}, Behind: account,
+		Reason: "the browsers of an account whose row the transaction holds or has created: whoever locks one of them and then anything else holds the account first",
+	},
+	{
+		Query: "DeleteAccountBrowser", Table: "account_browsers", After: []string{"email_links"}, Behind: account,
+		Reason: "the browser that sets the password through a link, as DeleteAccountBrowsers",
 	},
 	{
 		Query: "CreateOwnSession", Table: "accounts", After: []string{"email_links"}, Behind: account,

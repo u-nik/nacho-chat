@@ -16,6 +16,12 @@ ingress:
     app: nacho-app-tls
     files: nacho-files-tls
 
+api:
+  # How many proxies stand in front of api. 1 for Traefik alone, once it sees the browsers' addresses
+  # (externalTrafficPolicy: Local or the PROXY protocol), and one more for each proxy in front of it. Until then 0: a
+  # number that is too low can lock everybody out (docs/operations.md, The brake per IP address).
+  trustedProxies: 0
+
 signInRateLimit:
   # If there is a proxy in front of Traefik that passes on the address only in X-Forwarded-For: how many (7.1).
   ipDepth: 0

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { PASSWORD_MIN_LENGTH } from "@/constants/sign-in";
 import { useMessages } from "@/messages";
 import { useNewPasswordForm } from "./use-new-password-form";
+import { usePasswordErrorText } from "./use-password-error-text";
 
 interface NewPasswordFormProps {
   secret: string;
@@ -16,20 +17,12 @@ interface NewPasswordFormProps {
 
 // The new password, with the field password managers fill with a generated one.
 export function NewPasswordForm({ secret, reset }: NewPasswordFormProps) {
-  const messages = useMessages();
-  const texts = messages.signIn;
+  const texts = useMessages().signIn;
   const form = useNewPasswordForm(secret);
+  const passwordError = usePasswordErrorText(form.passwordError);
   if (form.linkGone) {
     return <LinkGone reset={reset} error={form.error} />;
   }
-  const passwordError =
-    form.passwordError === null
-      ? null
-      : form.passwordError === "too_short"
-        ? texts.passwordErrors.too_short(PASSWORD_MIN_LENGTH)
-        : form.passwordError === "too_long" || form.passwordError === "not_allowed"
-          ? texts.passwordErrors[form.passwordError]
-          : messages.fieldErrors[form.passwordError];
   return (
     <form className="flex flex-col gap-4" onSubmit={form.submit} noValidate data-testid="new-password-form">
       {reset && <p className="text-muted">{texts.newPassword.resetNote}</p>}

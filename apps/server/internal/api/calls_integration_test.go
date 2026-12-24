@@ -23,7 +23,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -497,7 +496,7 @@ func TestTheEndOfASessionEndsTheCallJoinedWithIt(t *testing.T) {
 // with one of them is taken out; the session that changed the password stays in it. So is whoever signs in anew in the
 // same browser, which replaces the session there.
 func TestANewPasswordEndsTheCallsOfTheSessionsItEnds(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const address, first, second, third = "grace@example.com", "correct horse battery", "a new horse battery", "another horse battery"
 	grace := &person{name: "grace", email: address, client: a.registered(t, address, first, 0)}

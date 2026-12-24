@@ -48,7 +48,7 @@ func (WakeArgs) InsertOpts() river.InsertOpts {
 		MaxAttempts: 3,
 		// One job that has not finished stands for all that is new for its account within a span of time.
 		// The span bounds what a job costs that never finishes, because its pod died: the pushes of its
-		// account wait for the end of the span, not for the hour after which such a job is taken up again.
+		// account wait for the end of the span, not for the minutes after which such a job is taken up again.
 		UniqueOpts: river.UniqueOpts{
 			ByArgs:   true,
 			ByPeriod: wakeSpan,

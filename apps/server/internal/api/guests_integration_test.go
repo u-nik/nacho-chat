@@ -24,6 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 // inviteGuest invites an address as a guest into the channels; more adds to or replaces what is sent.
@@ -934,8 +935,14 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 // expireGuests runs the job that deactivates guests at their end date, the way worker does.
 func (a *app) expireGuests(t *testing.T) {
 	t.Helper()
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	err := spaces.NewGuestExpiryWorker(tenants, a.chats).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
+	channels := chat.NewService(tenants, jobs, a.public, a.store)
+	channels.UseMedia(a.media, testCallPeople)
+	err = spaces.NewGuestExpiryWorker(tenants, channels).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}

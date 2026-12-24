@@ -23,6 +23,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -413,6 +414,10 @@ type FileCleanupArgs struct{}
 
 func (FileCleanupArgs) Kind() string { return "file_cleanup" }
 
+func (FileCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type FileCleanupWorker struct {
 	river.WorkerDefaults[FileCleanupArgs]
 	service *Service
@@ -622,6 +627,10 @@ type SpaceFilesPurgeArgs struct {
 }
 
 func (SpaceFilesPurgeArgs) Kind() string { return "space_files_purge" }
+
+func (SpaceFilesPurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type SpaceFilesPurgeWorker struct {
 	river.WorkerDefaults[SpaceFilesPurgeArgs]

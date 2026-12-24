@@ -21,6 +21,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -358,7 +359,7 @@ func (w *EventDeliveryWorker) count(result string) {
 func (w *EventDeliveryWorker) Work(ctx context.Context, job *river.Job[EventDeliveryArgs]) error {
 	result, err := w.service.deliver(ctx, job.Args, job.CreatedAt)
 	var cancelled *river.JobCancelError
-	if err != nil && job.Attempt >= job.MaxAttempts && !errors.As(err, &cancelled) {
+	if err != nil && queue.LastAttempt(ctx, job.JobRow) && !errors.As(err, &cancelled) {
 		// River discards the job after this attempt. A failing address gives up by the time long before (deliver);
 		// what gets here failed otherwise, by the database or a run cut short, and never reached that give-up. The row
 		// would wait for good, counting toward the pause, so it is given up here, without counting against the address.
@@ -420,9 +421,16 @@ func (s *Service) deliver(ctx context.Context, args EventDeliveryArgs, queued ti
 		outcome.failure = &failure
 	} else {
 		outcome = s.callAddress(ctx, prepared.address, prepared.secret, prepared.call)
+		if outcome.failure != nil && queue.Stopped(ctx) {
+			// The pod stops and cut the call off, which says nothing about the address: another pod makes it again.
+			return "", ctx.Err()
+		}
 	}
 	givingUp := outcome.failure != nil && s.now().Sub(queued) >= EventDeliveryRetry
-	noted, err := s.noteCall(ctx, args, prepared, outcome, givingUp)
+	// The answer is noted also while the pod stops: without it, the next attempt would make the call again.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	noted, err := s.noteCall(noteCtx, args, prepared, outcome, givingUp)
 	if err != nil {
 		return "", err
 	}

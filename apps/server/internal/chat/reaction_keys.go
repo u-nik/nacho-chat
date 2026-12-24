@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -97,6 +98,10 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 type ReactionKeysArgs struct{}
 
 func (ReactionKeysArgs) Kind() string { return "reaction_keys" }
+
+func (ReactionKeysArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type ReactionKeysWorker struct {
 	river.WorkerDefaults[ReactionKeysArgs]

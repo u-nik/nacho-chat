@@ -9,9 +9,15 @@ cd "$(git rev-parse --show-toplevel)"
 
 postgres_image=postgres:18.4-alpine
 nats_image=nats:2.15.3-alpine
-object_store_image=rustfs/rustfs:1.0.7
+# The chart's image of that name.
+chart_image() {
+  sed -n "/^$1:\$/,/^  image:/s/^  image: //p" .infra/files/image-values.yaml | grep . ||
+    { echo "integration.sh: .infra/files/image-values.yaml names no image under $1" >&2; exit 1; }
+}
+object_store_image=$(chart_image objectStore)
 # The same version as in the chart, without the ClamAV signatures: only the EICAR test signature applies.
-clamd_image=clamav/clamav-debian:1.5.5_base
+clamd_image=$(chart_image clamav)
+clamd_image=${clamd_image%@*}_base
 postgres=nacho-test-postgres-$$
 nats=nacho-test-nats-$$
 object_store=nacho-test-object-store-$$

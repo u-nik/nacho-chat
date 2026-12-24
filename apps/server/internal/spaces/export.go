@@ -101,12 +101,20 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		if err != nil {
 			return fmt.Errorf("list identities: %w", err)
 		}
+		browsers, err := work.Queries.ListAccountBrowsers(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list known browsers: %w", err)
+		}
 		signIn = openapi.ExportedSignIn{
 			EmailConfirmedAt:  security.EmailConfirmedAt,
 			PasswordChangedAt: security.PasswordChangedAt,
 			OneTimeCodesSince: security.OneTimeCodesSince,
 			RecoveryCodesLeft: int(security.RecoveryCodesLeft),
 			Providers:         make([]openapi.ExportedSignInProvider, 0, len(identities)),
+			KnownBrowsers:     make([]openapi.ExportedKnownBrowser, 0, len(browsers)),
+		}
+		for _, browser := range browsers {
+			signIn.KnownBrowsers = append(signIn.KnownBrowsers, openapi.ExportedKnownBrowser{Since: browser.CreatedAt, ExpiresAt: browser.ExpiresAt})
 		}
 		for _, identity := range identities {
 			signIn.Providers = append(signIn.Providers, openapi.ExportedSignInProvider{Provider: identity.Provider, Since: identity.CreatedAt})
