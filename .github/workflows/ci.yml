@@ -78,7 +78,7 @@ jobs:
       - run: task test:integration
         env:
           # Tests of one package at once (dev/scripts/integration.sh), for the four processors of this runner.
-          NACHO_TEST_PARALLEL: 8
+          NACHO_TEST_PARALLEL: 4
 
   # The base image and what is compiled into the program (docs/specification.md 7.5); `task check` above looks at the
   # libraries by their lock files.
