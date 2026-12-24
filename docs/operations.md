@@ -435,10 +435,10 @@ as a name with digits (specification 5.3). Passwords that exist stay valid. Noth
 ### The brake per IP address
 
 The lockout counts per account and does not see one password tried on many. `api` therefore counts what fails before
-sign-in per IP address as well: a wrong password, one-time code, link or captcha solution. An address may fail 30 times
-at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it (`429`), the
-right password included. Successes do not count. The brake is always on and needs no particular Ingress controller, but
-it has to know whose address it counts:
+sign-in per IP address as well: a wrong password, one-time code, passkey, link or captcha solution. An address may fail
+30 times at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it
+(`429`), the right password included. Successes do not count. The brake is always on and needs no particular Ingress
+controller, but it has to know whose address it counts:
 
 ```yaml
 api:

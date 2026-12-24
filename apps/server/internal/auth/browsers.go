@@ -78,8 +78,8 @@ func (b *BuiltIn) browserAccounts(ctx context.Context) []accountBrowser {
 	return accounts
 }
 
-// attempt is one try with a password or a one-time code, counted as a failure before it is checked, on the counter of
-// the browser or on that of the account.
+// attempt is one try with a password, a one-time code or a passkey, counted as a failure before it is checked, on the
+// counter of the browser or on that of the account.
 type attempt struct {
 	account uuid.UUID
 	// browser is the row that counts the attempt, uuid.Nil where the account's counter does.
@@ -126,7 +126,8 @@ func (b *BuiltIn) claimAttempt(ctx context.Context, queries *dbgen.Queries, acco
 	return attempt{account: accountID, hash: row.PasswordHash, changed: row.ChangedAt, counted: row.FailedAttempts}, nil
 }
 
-// release takes back only this attempt, with a lockout it set: the right password of an account with one-time codes.
+// release takes back only this attempt, with a lockout it set: the right password of an account with a second
+// factor.
 func (a attempt) release(ctx context.Context, queries *dbgen.Queries) error {
 	var err error
 	if a.browser != uuid.Nil {

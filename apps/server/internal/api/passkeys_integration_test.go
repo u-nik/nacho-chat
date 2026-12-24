@@ -102,6 +102,9 @@ func TestPasskeysThroughHTTP(t *testing.T) {
 	if done := into[openapi.SignInOutcome](t, signedIn, http.StatusOK); done.Next != openapi.SignInDone || cookieNamed(signedIn, "__Host-nacho-session") == nil {
 		t.Fatalf("the passkey: %d %s", signedIn.status, signedIn.body)
 	}
+	if cookie := cookieNamed(signedIn, auth.BrowserCookie); cookie == nil || cookie.Value == "" || cookie.MaxAge <= 0 {
+		t.Errorf("the browser is not known after the passkey: %+v", cookie)
+	}
 	if cookie := cookieNamed(signedIn, "__Host-nacho-sign-in"); cookie == nil || cookie.MaxAge >= 0 {
 		t.Errorf("the cookie of the step stays: %+v", cookie)
 	}

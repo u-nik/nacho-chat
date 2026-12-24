@@ -450,7 +450,11 @@ func TestAPasskeyCountsOnTheBrowserToo(t *testing.T) {
 	who := f.owner(t, "ada@example.com")
 	known := f.signInFrom(t, "", who.address)
 	authenticator, _, _ := f.addPasskey(t, who, "Laptop")
-	f.lockFromOutsideWithPasskeys(t, who)
+	// Whoever knows the password and has no passkey locks the account.
+	f.refusePasskeys(t, browserWith(""), who, 10)
+	if !f.lockedOut(t, "", who.address, passkeyPassword) {
+		t.Fatal("ten refused passkeys did not lock the account")
+	}
 
 	ctx := browserWith(known)
 	step := f.passwordStepFrom(t, ctx, who)
@@ -468,21 +472,24 @@ func TestAPasskeyCountsOnTheBrowserToo(t *testing.T) {
 	if n := f.failures(t, who.accountID); n != 10 {
 		t.Errorf("%d failures of the account after its owner signed in, want the 10 from elsewhere", n)
 	}
+	// The account is still locked: only the cookie from the passkey step passes, the one before holds no more.
+	if !f.lockedOut(t, known, who.address, passkeyPassword) || f.lockedOut(t, signedIn.Browser, who.address, passkeyPassword) {
+		t.Error("the passkey did not replace the cookie of the known browser")
+	}
+	f.refusePasskeys(t, browserWith(signedIn.Browser), who, 10)
+	if !f.lockedOut(t, signedIn.Browser, who.address, passkeyPassword) {
+		t.Error("ten refused passkeys did not lock the browser")
+	}
 }
 
-// lockFromOutsideWithPasskeys locks an account from a browser it is not known in, by someone who has the password and no
-// passkey.
-func (f *builtInFixture) lockFromOutsideWithPasskeys(t *testing.T, who owner) {
+// refusePasskeys signs in with the password in the browser of ctx and answers so many times without a passkey.
+func (f *builtInFixture) refusePasskeys(t *testing.T, ctx context.Context, who owner, times int) {
 	t.Helper()
-	ctx := browserWith("")
 	step := f.passwordStepFrom(t, ctx, who)
-	for range 10 {
+	for range times {
 		if _, err := f.signIn.SignInWithPasskey(ctx, step, f.challenge(t, step).Token, auth.PasskeyAssertion{}); !errors.Is(err, auth.ErrInvalidCredentials) {
 			t.Fatalf("no answer of a passkey: %v", err)
 		}
-	}
-	if !f.lockedOut(t, "", who.address, passkeyPassword) {
-		t.Fatal("ten refused passkeys did not lock the account")
 	}
 }
 

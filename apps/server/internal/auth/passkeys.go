@@ -320,7 +320,7 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 	var added dbgen.AddPasskeyRow
 	var codes []string
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
-		codes = nil
+		added, codes = dbgen.AddPasskeyRow{}, nil
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
