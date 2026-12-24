@@ -228,17 +228,15 @@ func stillChecked(ctx context.Context, queries *dbgen.Queries, accountID uuid.UU
 // of the account end, the one that asks stays, and a notice goes to the address (docs/specification.md 5.3). It returns
 // the value of BrowserCookie: the account stays known in the browser that asks, and in no other.
 func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.UUID, current, next string) (string, error) {
-	email, err := b.queries.GetAccountEmail(ctx, accountID)
+	owner, err := b.queries.GetPasswordOwner(ctx, accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apierror.Unauthenticated()
 	}
 	if err != nil {
 		return "", fmt.Errorf("load account: %w", err)
 	}
-	if code := CheckPassword(next, email); code != "" {
-		fields := &validate.Fields{}
-		fields.Add("newPassword", code)
-		return "", fields.Err()
+	if err := b.checkPassword("newPassword", next, owner.Email, owner.Name); err != nil {
+		return "", err
 	}
 	checked, err := b.confirmPassword(ctx, accountID, sessionID, current)
 	if err != nil {

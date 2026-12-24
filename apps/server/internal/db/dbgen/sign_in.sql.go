@@ -582,6 +582,26 @@ func (q *Queries) GetMailAccountByEmail(ctx context.Context, email string) (GetM
 	return i, err
 }
 
+const getPasswordOwner = `-- name: GetPasswordOwner :one
+select email, name
+from accounts
+where id = $1
+  and deleted_at is null
+`
+
+type GetPasswordOwnerRow struct {
+	Email string
+	Name  string
+}
+
+// What a new password of the account must not be: its address, or its name with digits.
+func (q *Queries) GetPasswordOwner(ctx context.Context, id uuid.UUID) (GetPasswordOwnerRow, error) {
+	row := q.db.QueryRow(ctx, getPasswordOwner, id)
+	var i GetPasswordOwnerRow
+	err := row.Scan(&i.Email, &i.Name)
+	return i, err
+}
+
 const getSessionStart = `-- name: GetSessionStart :one
 select created_at
 from sessions

@@ -88,8 +88,10 @@ export interface paths {
          *     session the browser held, and the cookie `__Host-nacho-browser`, by which the account is known in this browser
          *     for 90 days: attempts that bring it count toward a lockout of their own instead of the account's. With
          *     `next: code` the account has one-time codes, and the answer sets the cookie `__Host-nacho-sign-in`, which
-         *     carries the sign-in to `createSignInCode` for five minutes. Only where people sign in with passwords of Nacho's
-         *     own (`signIn.password.enabled`); otherwise `not_found`.
+         *     carries the sign-in to `createSignInCode` for five minutes. After too many failures from one IP address,
+         *     `rate_limited`, as for every operation of this tag that takes a password, a code, a link or an address
+         *     (specification 5.7). Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`);
+         *     otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -163,9 +165,10 @@ export interface paths {
          *     session of the account, sends a notice to the address and signs nobody in. Either way the account is known in
          *     this browser from then on, and in no other (`__Host-nacho-browser`, as in `createSignIn`). The password is
          *     checked before the link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`,
-         *     `not_allowed` for the address itself) leaves the link as it was. `link_invalid` for a link that is unknown,
-         *     used, expired or meant for something else. Only where people sign in with passwords of Nacho's own
-         *     (`signIn.password.enabled`); otherwise `not_found`.
+         *     `not_allowed` for the address itself, `too_common` for one on the list of common passwords, `too_simple` for
+         *     one character repeated, a sequence, or the name of the application or the person with digits) leaves the link
+         *     as it was. `link_invalid` for a link that is unknown, used, expired or meant for something else. Only where
+         *     people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createPassword"];
         delete?: never;
@@ -6639,7 +6642,8 @@ export interface components {
             field: string;
             /**
              * @description What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-             *     values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+             *     `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
              *     treat an unknown value like `invalid`.
              */
             code: string;

@@ -321,6 +321,13 @@ from accounts
 where id = @id
   and deleted_at is null;
 
+-- name: GetPasswordOwner :one
+-- What a new password of the account must not be: its address, or its name with digits.
+select email, name
+from accounts
+where id = @id
+  and deleted_at is null;
+
 -- name: ChangeAccountEmail :one
 -- The address a link confirmed becomes the account's, unless another account carries it meanwhile; the old one comes
 -- back for the notice.

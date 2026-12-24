@@ -479,6 +479,12 @@
         "database": {
           "$ref": "#/definitions/database"
         },
+        "trustedProxies": {
+          "type": "integer",
+          "description": "How many proxies stand between the browser and api, the ingress controller included; 0: not named.",
+          "minimum": 0,
+          "maximum": 10
+        },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
         },

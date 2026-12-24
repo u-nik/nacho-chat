@@ -24,6 +24,7 @@ ingress:
 signInRateLimit:
   enabled: false
 api:
+  trustedProxies: 2
   nodeSelector: { node.example.com/pool: api-pool, node.example.com/disk: ssd }
   tolerations:
     - { key: node.example.com/api, operator: Exists, effect: NoSchedule }

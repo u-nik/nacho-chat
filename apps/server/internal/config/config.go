@@ -136,6 +136,10 @@ type API struct {
 	// RateLimitFactor multiplies the rate limits of frequent actions (ratelimit.Rules.Scaled); 1 in
 	// production. Locally the browser tests fill long histories in seconds.
 	RateLimitFactor int
+	// TrustedProxies is how many proxies stand between browsers and api, the Ingress controller included, each of which
+	// adds the address it was called from to X-Forwarded-For; 0 where the installation does not say
+	// (docs/specification.md 5.7, httpx.ClientAddress).
+	TrustedProxies int
 	// Installation is who may register and who may create Spaces.
 	Installation installation.Settings
 	// AppName is the name under which browsers install the app of this installation; empty for the product
@@ -655,6 +659,7 @@ func LoadAPI() (API, error) {
 		Push:        r.push(),
 	}
 	cfg.RateLimitFactor = r.factor("NACHO_RATE_LIMIT_FACTOR")
+	cfg.TrustedProxies = r.proxies("NACHO_TRUSTED_PROXIES")
 	cfg.Installation = r.installation()
 	cfg.Captcha = r.captcha()
 	cfg.SignIn = r.signIn()
@@ -888,6 +893,16 @@ func (r *reader) factor(name string) int {
 	if err != nil || n < 1 || n > 1000 {
 		r.fail(name, "expected a whole number from 1 to 1000")
 		return 1
+	}
+	return n
+}
+
+// proxies reads a number of proxies from 0 to 10; without the variable it is 0.
+func (r *reader) proxies(name string) int {
+	n, err := strconv.Atoi(r.optional(name, "0"))
+	if err != nil || n < 0 || n > 10 {
+		r.fail(name, "expected a whole number from 0 to 10")
+		return 0
 	}
 	return n
 }

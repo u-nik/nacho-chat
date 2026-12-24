@@ -4142,7 +4142,8 @@ type ExportedWorkflowRun struct {
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Code What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-	// values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+	// values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+	// `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
 	// treat an unknown value like `invalid`.
 	Code string `json:"code"`
 
