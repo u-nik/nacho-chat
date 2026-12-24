@@ -175,10 +175,15 @@ func (q *Queries) DeleteScheduledMessage(ctx context.Context, arg DeleteSchedule
 }
 
 const deleteScheduledMessagesOfConversation = `-- name: DeleteScheduledMessagesOfConversation :many
-delete from scheduled_messages
-where space_id = $1
-  and conversation_id = $2
-returning author_id
+delete from scheduled_messages d
+where d.space_id = $1
+  and d.id in (select l.id
+               from scheduled_messages l
+               where l.space_id = $1
+                 and l.conversation_id = $2
+               order by l.id
+               for update)
+returning d.author_id
 `
 
 type DeleteScheduledMessagesOfConversationParams struct {
@@ -557,14 +562,17 @@ func (q *Queries) LockScheduledQuota(ctx context.Context, member string) error {
 }
 
 const markFilesOfMembersScheduledMessagesDeleted = `-- name: MarkFilesOfMembersScheduledMessagesDeleted :exec
-update files f
+update files d
 set deleted_at = now()
-from scheduled_messages s
-where s.space_id = $1
-  and s.author_id = $2
-  and f.space_id = s.space_id
-  and f.scheduled_message_id = s.id
-  and f.deleted_at is null
+where d.space_id = $1
+  and d.id in (select f.id
+               from files f
+               join scheduled_messages s on s.space_id = f.space_id and s.id = f.scheduled_message_id
+               where f.space_id = $1
+                 and s.author_id = $2
+                 and f.deleted_at is null
+               order by f.id
+               for no key update of f)
 `
 
 type MarkFilesOfMembersScheduledMessagesDeletedParams struct {
@@ -578,11 +586,16 @@ func (q *Queries) MarkFilesOfMembersScheduledMessagesDeleted(ctx context.Context
 }
 
 const markFilesOfScheduledMessageDeleted = `-- name: MarkFilesOfScheduledMessageDeleted :exec
-update files
+update files d
 set deleted_at = now()
-where space_id = $1
-  and scheduled_message_id = $2
-  and deleted_at is null
+where d.space_id = $1
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $1
+                 and f.scheduled_message_id = $2
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 `
 
 type MarkFilesOfScheduledMessageDeletedParams struct {

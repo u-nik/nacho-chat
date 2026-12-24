@@ -33,7 +33,7 @@ type spaceCursor struct {
 // List returns a page of the spaces the account is an active member of. Through an application, those its connection
 // reaches; a page can then hold fewer than asked for and still have a next one.
 func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.SpaceList, error) {
-	list := openapi.SpaceList{Items: []openapi.Space{}}
+	var list openapi.SpaceList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -47,6 +47,7 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		list = openapi.SpaceList{Items: []openapi.Space{}}
 		reaches, err := work.Reaches(ctx, actor.Principal())
 		if err != nil {
 			return err
@@ -351,6 +352,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 	var deletion openapi.SpaceDeletion
 	var created bool
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+		created = false
 		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
 		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
 		// deletion of the first.

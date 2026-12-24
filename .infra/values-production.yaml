@@ -14,7 +14,9 @@
 # `task up` layers dev/values.local.yaml over it, which brings everything down to one node.
 
 # Two pods per role: draining or losing a node interrupts nobody. More people at a time than in a minimal setup need
-# more connections per pod; worker's pool goes by its queues, which are the same everywhere.
+# more connections per pod; worker's pool goes by its queues, which are the same everywhere. How many proxies stand in
+# front of api belongs to the environment (api.trustedProxies): only with it does api refuse an address after too many
+# failed sign-ins.
 api:
   replicas: 2
   database:
@@ -51,7 +53,7 @@ clamav:
   replicas: 2
   signatures: official
 
-# Continuous backup of the database and daily backup of the files into a storage of their own, on a node apart from
+# Continuous backup of the database and hourly backup of the files into a storage of their own, on a node apart from
 # both. The target of the copy outside the cluster belongs to the environment (backup.offsite).
 backup:
   enabled: true

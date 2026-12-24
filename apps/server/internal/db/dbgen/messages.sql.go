@@ -276,13 +276,18 @@ func (q *Queries) DeleteReactionsOfMessage(ctx context.Context, arg DeleteReacti
 }
 
 const deleteThreadSubscriptionsLeftIn = `-- name: DeleteThreadSubscriptionsLeftIn :exec
-delete from thread_subscriptions ts
-where ts.space_id = $1
-  and ts.conversation_id = $2
-  and not exists (select 1 from conversation_members cm
-                  where cm.space_id = ts.space_id
-                    and cm.conversation_id = ts.conversation_id
-                    and cm.member_id = ts.member_id)
+delete from thread_subscriptions d
+where d.space_id = $1
+  and (d.root_id, d.member_id) in (select ts.root_id, ts.member_id
+                                   from thread_subscriptions ts
+                                   where ts.space_id = $1
+                                     and ts.conversation_id = $2
+                                     and not exists (select 1 from conversation_members cm
+                                                     where cm.space_id = ts.space_id
+                                                       and cm.conversation_id = ts.conversation_id
+                                                       and cm.member_id = ts.member_id)
+                                   order by ts.root_id, ts.member_id
+                                   for update of ts)
 `
 
 type DeleteThreadSubscriptionsLeftInParams struct {
@@ -299,9 +304,15 @@ func (q *Queries) DeleteThreadSubscriptionsLeftIn(ctx context.Context, arg Delet
 }
 
 const deleteThreadSubscriptionsOfMember = `-- name: DeleteThreadSubscriptionsOfMember :exec
-delete from thread_subscriptions
-where space_id = $1
-  and member_id = $2
+delete from thread_subscriptions d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = $1
+                      and l.member_id = $2
+                    order by l.root_id
+                    for update)
 `
 
 type DeleteThreadSubscriptionsOfMemberParams struct {
@@ -316,21 +327,27 @@ func (q *Queries) DeleteThreadSubscriptionsOfMember(ctx context.Context, arg Del
 }
 
 const deleteThreadSubscriptionsOfMemberIn = `-- name: DeleteThreadSubscriptionsOfMemberIn :exec
-delete from thread_subscriptions
-where space_id = $1
-  and conversation_id = $2
-  and member_id = $3
+delete from thread_subscriptions d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = $1
+                      and l.conversation_id = $3
+                      and l.member_id = $2
+                    order by l.root_id
+                    for update)
 `
 
 type DeleteThreadSubscriptionsOfMemberInParams struct {
 	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
 	MemberID       uuid.UUID
+	ConversationID uuid.UUID
 }
 
 // Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
 func (q *Queries) DeleteThreadSubscriptionsOfMemberIn(ctx context.Context, arg DeleteThreadSubscriptionsOfMemberInParams) error {
-	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMemberIn, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	_, err := q.db.Exec(ctx, deleteThreadSubscriptionsOfMemberIn, arg.SpaceID, arg.MemberID, arg.ConversationID)
 	return err
 }
 

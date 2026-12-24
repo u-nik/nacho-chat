@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
@@ -314,7 +315,7 @@ func (m *Manager) refresh(ctx context.Context, tokenHash []byte) error {
 // followProviderAddress makes email the account's address as ConfirmEmailChange does: under the lock of the account's
 // links, which go, with a notice to the old address. Nothing if another account carries it.
 func (m *Manager) followProviderAddress(ctx context.Context, accountID uuid.UUID, email string) error {
-	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
 		queries := m.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
@@ -457,7 +458,7 @@ func (m *Manager) announceEnd(ctx context.Context, sessionID uuid.UUID) {
 // remove deletes a session that its provider has ended already, or that can no longer be renewed. A session that is
 // gone already is not an error.
 func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
-	err := pgx.BeginFunc(ctx, m.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
 		if _, err := m.queries.WithTx(tx).DeleteSession(ctx, sessionID); err != nil {
 			return err
 		}
@@ -477,39 +478,35 @@ func (m *Manager) remove(ctx context.Context, sessionID uuid.UUID) error {
 // copy among them (StartFromAppCode); the sign-out at a provider that follows the session is a job in the same
 // transaction, so it is neither lost nor does it depend on the provider answering right now.
 func (m *Manager) End(ctx context.Context, sessionID uuid.UUID) error {
-	tx, err := m.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("end session: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := m.queries.WithTx(tx)
-	// First the lock, then the deletion in a statement of its own, as in EndByIdentityProvider: a copy for the app that
-	// is under way holds the session it copies, and only a statement after the wait sees the copy.
-	if _, err := queries.LockSessionWithCopies(ctx, sessionID); err != nil {
-		return fmt.Errorf("lock session: %w", err)
-	}
-	ended, err := queries.DeleteSessionWithCopies(ctx, sessionID)
-	if err != nil {
-		return fmt.Errorf("delete session: %w", err)
-	}
-	own := slices.IndexFunc(ended, func(row dbgen.DeleteSessionWithCopiesRow) bool { return row.Own })
-	if own < 0 {
-		return nil
-	}
-	// A session of Nacho's own has no sign-in at a provider to end.
-	if !ownSession(ended[own].RefreshToken) {
-		if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken, Provider: ended[own].IdentityProvider}, nil); err != nil {
-			return fmt.Errorf("queue sign-out at identity provider: %w", err)
+	var ids []uuid.UUID
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
+		ids = nil
+		queries := m.queries.WithTx(tx)
+		// First the lock, then the deletion in a statement of its own, as in EndByIdentityProvider: a copy for the app that
+		// is under way holds the session it copies, and only a statement after the wait sees the copy.
+		if _, err := queries.LockSessionWithCopies(ctx, sessionID); err != nil {
+			return fmt.Errorf("lock session: %w", err)
 		}
-	}
-	ids := make([]uuid.UUID, 0, len(ended))
-	for _, row := range ended {
-		ids = append(ids, row.ID)
-	}
-	if err := chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ids); err != nil {
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
+		ended, err := queries.DeleteSessionWithCopies(ctx, sessionID)
+		if err != nil {
+			return fmt.Errorf("delete session: %w", err)
+		}
+		own := slices.IndexFunc(ended, func(row dbgen.DeleteSessionWithCopiesRow) bool { return row.Own })
+		if own < 0 {
+			return nil
+		}
+		// A session of Nacho's own has no sign-in at a provider to end.
+		if !ownSession(ended[own].RefreshToken) {
+			if _, err := m.jobs.InsertTx(ctx, tx, ProviderLogoutArgs{RefreshToken: ended[own].RefreshToken, Provider: ended[own].IdentityProvider}, nil); err != nil {
+				return fmt.Errorf("queue sign-out at identity provider: %w", err)
+			}
+		}
+		for _, row := range ended {
+			ids = append(ids, row.ID)
+		}
+		return chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ids)
+	})
+	if err != nil {
 		return fmt.Errorf("end session: %w", err)
 	}
 	m.announceEnded(ctx, ids)

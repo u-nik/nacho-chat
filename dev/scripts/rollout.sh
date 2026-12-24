@@ -5,6 +5,10 @@
 # only pods of B are left, a tab of A must still load all its files. At the end, A runs again as before, also
 # when the test fails.
 #
+# The rollout to B is also the second of the two steps in which an installation makes NATS ask for credentials
+# (docs/operations.md, Upgrades): A runs with a NATS that lets everybody in, and the one that comes with B refuses
+# whoever has none. It must have to refuse nobody.
+#
 # A is what runs (task deploy before this). B is the same source with one line more in the client's entry
 # module: its hash changes, and with it the names of the chunks that import from it. api runs with two pods
 # during the test, so that both builds answer side by side for a while.
@@ -55,7 +59,7 @@ cleanup() {
   fi
   if [ -n "$changed" ]; then
     echo "== Back to A"
-    upgrade --set "image.server.tag=$build_a" --set "api.replicas=$replicas" ||
+    upgrade --set "image.server.tag=$build_a" --set "api.replicas=$replicas" --set nats.credentials.required=true ||
       { echo "rollout.sh: A is not running again; task deploy brings it back" >&2; status=1; }
   fi
   if [ -n "$built" ]; then docker image rm "nacho/server:$build_b" >/dev/null 2>&1 || true; fi
@@ -101,9 +105,9 @@ if [ "$only_a" -eq 0 ] || [ "$only_b" -eq 0 ] || [ -z "$entry_a" ] || [ -z "$ent
 fi
 echo "A has $(wc -l <"$work/files-a" | tr -d ' ') files, B $(wc -l <"$work/files-b" | tr -d ' '); $only_a only in A, $only_b only in B"
 
-echo "== Two pods of api with A"
+echo "== Two pods of api with A, and NATS lets everybody in"
 changed=1
-upgrade --set api.replicas=2
+upgrade --set api.replicas=2 --set nats.credentials.required=false
 
 echo "== Probe: a page of A is open"
 node dev/scripts/rollout-probe.mjs "$origin" "$ca" "$entry_a" "$entry_b" "$work/a/assets" "$work/b/assets" \
@@ -123,8 +127,8 @@ await_rounds() {
 }
 await_rounds 2
 
-echo "== Rollout to B"
-upgrade --set "image.server.tag=$build_b"
+echo "== Rollout to B, and NATS asks for credentials"
+upgrade --set "image.server.tag=$build_b" --set nats.credentials.required=true
 "${kubectl[@]}" rollout status "deployment/$api" --timeout 5m >/dev/null
 # Helm and kubectl call the rollout done while the last pod of A is still ending, and it answers until the Ingress
 # has let go of it. The rounds that count begin once it is gone.
@@ -155,3 +159,29 @@ if [ "$status" -ne 0 ]; then
   exit 1
 fi
 echo "No request failed during the rollout, and a tab of A still loads its files."
+
+# The pod of NATS is as old as its demand for credentials: its log names everybody it has refused since. cid is a client;
+# of several nodes, those still without credentials are refused as well (rid) until they have restarted.
+nats=statefulset/nacho-nats
+variables=$("${kubectl[@]}" get "$nats" -o jsonpath='{.spec.template.spec.containers[*].env[*].name}')
+if ! grep -q NACHO_FROM_SECRET_PASSWORD <<<"$variables"; then
+  echo "rollout.sh: NATS does not ask for credentials after the rollout" >&2
+  exit 1
+fi
+"${kubectl[@]}" logs "$nats" --container nats >"$work/nats.log"
+if grep -E 'cid:[0-9]+ .*authentication error' "$work/nats.log" >&2; then
+  echo "rollout.sh: NATS refused a pod during the rollout" >&2
+  exit 1
+fi
+for role in api realtime worker; do
+  # The last word of a role on the matter, as JSON: connected, for the first time or again.
+  last=$("${kubectl[@]}" logs "deployment/nacho-$role" | { grep -o -E '"msg":"nats [a-z ]+"' || true; } | tail -n 1)
+  case "$last" in
+    '"msg":"nats connected"' | '"msg":"nats reconnected"') ;;
+    *)
+      echo "rollout.sh: $role is not connected to NATS after the rollout: ${last:-it does not mention NATS}" >&2
+      exit 1
+      ;;
+  esac
+done
+echo "NATS asks for credentials now and had to refuse no pod."

@@ -15,6 +15,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 )
 
 const (
@@ -26,24 +28,26 @@ const (
 	// reconnectBuffer holds what is published during a break: the events of a blip arrive late instead of
 	// never. What does not fit is dropped and counted (Publisher), so an outage ends without a flood.
 	reconnectBuffer = 1 << 20
-	// failureLogInterval is how often a pod that cannot publish says so.
+	// failureLogInterval is how often a pod that cannot publish or connect says so.
 	failureLogInterval = 10 * time.Second
 )
 
 // Connect returns a connection that keeps reconnecting for as long as the process runs. A role starts and
-// stays ready without NATS; only live delivery pauses.
-func Connect(url, name string, reg prometheus.Registerer) (*nats.Conn, error) {
+// stays ready without NATS; only live delivery pauses. That includes a NATS that refuses the credentials: it may be
+// the one that has yet to learn them, when they change.
+func Connect(cfg config.NATS, name string, reg prometheus.Registerer) (*nats.Conn, error) {
 	connected := prometheus.NewGauge(prometheus.GaugeOpts{
 		Name: "nacho_nats_connected",
 		Help: "1 while the connection to NATS is up.",
 	})
 	reg.MustRegister(connected)
 
-	conn, err := nats.Connect(url,
+	var unreachable, failed failureLog
+	options := []nats.Option{
 		nats.Name(name),
 		nats.RetryOnFailedConnect(true),
 		nats.MaxReconnects(-1),
-		nats.ReconnectWait(2*time.Second),
+		nats.ReconnectWait(2 * time.Second),
 		nats.ReconnectBufSize(reconnectBuffer),
 		nats.PingInterval(pingInterval),
 		nats.MaxPingsOutstanding(2),
@@ -60,11 +64,53 @@ func Connect(url, name string, reg prometheus.Registerer) (*nats.Conn, error) {
 			connected.Set(0)
 			slog.Warn("nats disconnected", "error", err)
 		}),
-	)
+		// Otherwise nats.go gives a server up for good that has refused the credentials twice.
+		nats.IgnoreAuthErrorAbort(),
+		nats.ReconnectErrHandler(func(_ *nats.Conn, err error) {
+			if count, due := unreachable.add(); due {
+				slog.Warn("nats not connected", "attempts", count, "error", err)
+			}
+		}),
+		// Above all what the user may not do: such an error names the subject, which holds IDs alone.
+		nats.ErrorHandler(func(_ *nats.Conn, _ *nats.Subscription, err error) {
+			if count, due := failed.add(); due {
+				slog.Warn("nats reports an error", "count", count, "error", err)
+			}
+		}),
+	}
+	// As options and never in the address, which nats.go repeats in its errors.
+	switch {
+	case cfg.Credentials != "":
+		options = append(options, nats.UserCredentialBytes([]byte(cfg.Credentials)))
+	case cfg.User != "":
+		options = append(options, nats.UserInfo(cfg.User, cfg.Password))
+	}
+	conn, err := nats.Connect(cfg.URL, options...)
 	if err != nil {
 		return nil, err
 	}
 	return conn, nil
+}
+
+// failureLog keeps a failure that repeats from filling the log: one line per failureLogInterval, with how many there
+// were since the last.
+type failureLog struct {
+	mu sync.Mutex
+	// unreported counts the failures since the log last spoke of them, lastReport is when it did.
+	unreported int
+	lastReport time.Time
+}
+
+// add counts a failure. due says that it is time for a line, and count what the line speaks for.
+func (l *failureLog) add() (count int, due bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.unreported++
+	if time.Since(l.lastReport) < failureLogInterval {
+		return 0, false
+	}
+	count, l.unreported, l.lastReport = l.unreported, 0, time.Now()
+	return count, true
 }
 
 const (
@@ -204,13 +250,9 @@ func SpaceOfPresence(subject string) (uuid.UUID, bool) {
 // Publisher hands events to NATS. Only internal/tenant holds one: it publishes what a transaction has
 // collected once that transaction is committed, so nobody hears of a change that did not happen.
 type Publisher struct {
-	conn   *nats.Conn
-	failed prometheus.Counter
-
-	mu sync.Mutex
-	// unreported counts the failures since the log last spoke of them, lastReport is when it did.
-	unreported int
-	lastReport time.Time
+	conn     *nats.Conn
+	failed   prometheus.Counter
+	failures failureLog
 }
 
 func NewPublisher(conn *nats.Conn, reg prometheus.Registerer) *Publisher {
@@ -241,16 +283,7 @@ func (p *Publisher) Publish(ctx context.Context, batch []Event) {
 
 // report logs that events are being lost, without a line for each: an outage loses every event of the pod.
 func (p *Publisher) report(ctx context.Context, subject string, err error) {
-	p.mu.Lock()
-	p.unreported++
-	count := p.unreported
-	due := time.Since(p.lastReport) >= failureLogInterval
-	if due {
-		p.unreported = 0
-		p.lastReport = time.Now()
-	}
-	p.mu.Unlock()
-	if due {
+	if count, due := p.failures.add(); due {
 		// The subject names a space and a conversation or member by id; the payload stays out of the log.
 		slog.WarnContext(ctx, "events not published", "count", count, "lastSubject", subject, "error", err)
 	}

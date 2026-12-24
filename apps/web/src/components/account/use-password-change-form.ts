@@ -3,9 +3,9 @@ import { type FormEvent, useState } from "react";
 import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { $api } from "@/lib/api/client";
-import { type FieldErrorCode, fieldErrorCode, hasErrorCode } from "@/lib/api/errors";
+import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
-import { passwordProblem } from "@/lib/sign-in";
+import { type PasswordErrorCode, passwordErrorCode, passwordProblem } from "@/lib/sign-in";
 import { useMessages } from "@/messages";
 import { useStalePasswordState } from "./use-stale-password-state";
 
@@ -17,7 +17,7 @@ export interface PasswordChangeForm {
   submit: (event: FormEvent) => void;
   busy: boolean;
   currentError: "required" | "wrong" | null;
-  nextError: FieldErrorCode | null;
+  nextError: PasswordErrorCode | null;
   error: unknown;
 }
 
@@ -49,7 +49,7 @@ export function usePasswordChangeForm(email: string, hasPassword: boolean): Pass
   useFormDialogGuard({ dirty: current !== "" || next !== "", busy });
   const localCurrent = hasPassword && current === "" ? ("required" as const) : null;
   const localNext = passwordProblem(next, email);
-  const serverNext = fieldErrorCode(mutation.error, "newPassword");
+  const serverNext = passwordErrorCode(mutation.error, "newPassword");
   // Only a password that was sent is wrong; one asked for by a stale state reloads it (useStalePasswordState).
   const wrong =
     hasErrorCode(mutation.error, "invalid_credentials") && mutation.variables?.body.currentPassword !== undefined;

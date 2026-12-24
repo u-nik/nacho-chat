@@ -3,7 +3,9 @@
 # "offsite" and a restore of the database from the backup, each as a job from the chart's
 # CronJob. With "offsite" at the end, instead the way back from the copy outside the cluster, as in docs/operations.md
 # ("The cluster is lost"): the copy goes to a second object storage, and from that alone come a database in a namespace
-# of its own and the files. Usage: restore.sh <kubeconfig> <context> <namespace> [offsite]
+# of its own and the files. With "backup" at the end, only the full backup and the sync of the files, and with "check"
+# only the restore of the database from the backup that is there: reinstall.sh uninstalls the chart between the two.
+# Usage: restore.sh <kubeconfig> <context> <namespace> [offsite|backup|check]
 set -euo pipefail
 
 cd "$(git rev-parse --show-toplevel)"
@@ -54,10 +56,11 @@ finish() {
   "${kubectl[@]}" delete job "$name" --wait=false >/dev/null
 }
 
-# A full backup now, as the chart makes one every night: without it, nothing can be restored.
-backup="nacho-postgres-test-$run"
-echo "== $backup"
-"${kubectl[@]}" apply -f - >/dev/null <<EOF
+if [ "$rehearsal" != check ]; then
+  # A full backup now, as the chart makes one every night: without it, nothing can be restored.
+  backup="nacho-postgres-test-$run"
+  echo "== $backup"
+  "${kubectl[@]}" apply -f - >/dev/null <<EOF
 apiVersion: postgresql.cnpg.io/v1
 kind: Backup
 metadata:
@@ -67,12 +70,14 @@ spec:
   method: plugin
   pluginConfiguration: { name: barman-cloud.cloudnative-pg.io }
 EOF
-if [ "$(until_one_of 600 completed failed "backup/$backup" -o 'jsonpath={.status.phase}')" != completed ]; then
-  "${kubectl[@]}" get "backup/$backup" -o jsonpath='{.status.phase}: {.status.error}{"\n"}' >&2
-  exit 1
-fi
+  if [ "$(until_one_of 600 completed failed "backup/$backup" -o 'jsonpath={.status.phase}')" != completed ]; then
+    "${kubectl[@]}" get "backup/$backup" -o jsonpath='{.status.phase}: {.status.error}{"\n"}' >&2
+    exit 1
+  fi
 
-job nacho-backup-files 600
+  job nacho-backup-files 600
+fi
+if [ "$rehearsal" = backup ]; then exit 0; fi
 
 if [ "$rehearsal" = offsite ]; then
   outside=offsite-rehearsal
@@ -172,7 +177,7 @@ EOF
   exit 0
 fi
 
-if "${kubectl[@]}" get cronjob nacho-backup-offsite >/dev/null 2>&1; then
+if [ "$rehearsal" != check ] && "${kubectl[@]}" get cronjob nacho-backup-offsite >/dev/null 2>&1; then
   job nacho-backup-offsite 600
 fi
 job nacho-restore-check 1800

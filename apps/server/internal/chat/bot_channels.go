@@ -55,42 +55,40 @@ func LockBotChannel(ctx context.Context, scope *tenant.Scope, conversationID uui
 // (AdmitBot), or no channel a condition could compare with (CheckChannel).
 var ErrNoSuchChannel = errors.New("chat: no such channel")
 
-// AdmitBot makes sure the bot of a workflow belongs to a channel one of its steps names, and locks the channel. A
+// AdmitBot locks a channel that a step of a workflow names, and makes sure that the workflow's bot may belong to it. A
 // channel the bot is in already needs nothing: whoever manages bots reaches what a bot belongs to
 // (docs/specification.md 3.22). Into any other the acting member lets it, under the rule of LockBotChannel:
 // forbidden without the right to add others, conversation_archived for an archived channel. ErrNoSuchChannel is a
 // channel that does not exist, a direct message, and one the bot is not in and the acting member does not see. The
-// caller holds the lock of the space and admits into several channels in the order of their ID.
-func (s *Service) AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID) error {
+// caller holds the lock of the space and admits into several channels in the order of their ID. The bot joins with
+// LetBotIn, once the workflow is locked as well.
+func AdmitBot(ctx context.Context, scope *tenant.Scope, conversationID, botID uuid.UUID) (BotChannel, error) {
 	conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: conversationID})
 	if isNoRows(err) {
-		return ErrNoSuchChannel
+		return BotChannel{}, ErrNoSuchChannel
 	}
 	if err != nil {
-		return fmt.Errorf("lock conversation: %w", err)
+		return BotChannel{}, fmt.Errorf("lock conversation: %w", err)
 	}
 	if !isChannel(conversation) {
-		return ErrNoSuchChannel
+		return BotChannel{}, ErrNoSuchChannel
 	}
+	channel := BotChannel{conversation: conversation}
 	inside, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversationID, botID)
 	if err != nil || inside != nil {
-		return err
+		return channel, err
 	}
 	own, err := membershipOf(ctx, scope.Queries, scope.Space.ID, conversationID, scope.Member.ID)
 	if err != nil {
-		return err
+		return BotChannel{}, err
 	}
 	if !SeesConversation(scope.Member, conversation.Kind, own != nil) {
-		return ErrNoSuchChannel
+		return BotChannel{}, ErrNoSuchChannel
 	}
 	if !scope.Member.CanAddToChannel(own != nil, conversation.Kind == kindPublic, false) {
-		return apierror.Forbidden()
+		return BotChannel{}, apierror.Forbidden()
 	}
-	channel := BotChannel{conversation: conversation}
-	if err := channel.Open(); err != nil {
-		return err
-	}
-	return s.LetBotIn(ctx, scope, channel, botID)
+	return channel, channel.Open()
 }
 
 // CheckChannel makes sure a channel a condition of a workflow compares with is a channel the acting member sees.
@@ -197,8 +195,9 @@ func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[
 // deleted message loses its text everywhere (3.7). A conversation the member does not belong to is refused like
 // sending into it (Refusal: no_access), and a member who is no longer one of the space is not_found.
 func (s *Service) Quote(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (string, error) {
-	text := ""
+	var text string
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		text = ""
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
 		}
@@ -227,8 +226,10 @@ func (s *Service) Permalink(slug string, conversationID, messageID uuid.UUID) st
 // after the one that sent its message can no longer write the text, as the message it quotes is gone since
 // (docs/specification.md 3.25).
 func (s *Service) SentBefore(ctx context.Context, who tenant.Principal, spaceID, conversationID, recipient, clientID uuid.UUID) (uuid.UUID, bool, error) {
-	found, sent := uuid.Nil, false
+	var found uuid.UUID
+	var sent bool
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		found, sent = uuid.Nil, false
 		target := conversationID
 		if target == uuid.Nil {
 			key := directKey([]uuid.UUID{scope.Member.ID, recipient})

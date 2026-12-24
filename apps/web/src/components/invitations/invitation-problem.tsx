@@ -7,7 +7,7 @@ import { LIMITS } from "@/constants/limits";
 import { describeError } from "@/lib/api/errors";
 import { useMessages } from "@/messages";
 
-export type InvitationProblemKind = "gone" | "notForYou" | "deactivated" | "notFound" | "limit";
+export type InvitationProblemKind = "gone" | "notForYou" | "deactivated" | "ended" | "notFound" | "limit";
 
 interface InvitationProblemProps {
   kind: InvitationProblemKind;
@@ -25,6 +25,7 @@ export function InvitationProblem({ kind, error }: InvitationProblemProps) {
     gone: problems.gone.text,
     notForYou: problems.notForYou.text(account.email),
     deactivated: problems.deactivated.text,
+    ended: problems.ended.text,
     notFound: problems.notFound.text,
     limit: problems.limit.text(LIMITS.spacesPerAccount),
   }[kind];

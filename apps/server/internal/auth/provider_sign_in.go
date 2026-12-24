@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -22,7 +23,8 @@ import (
 // (provider and subject) links to one account. A new address gets an account at once where the provider is trusted
 // and has confirmed it, otherwise after the link sent to it; an address that has an account links the identity only
 // after the link sent to it, or after signing in with the account's password in the same browser. An account with
-// one-time codes gets no such link: its email alone must not pass over the second factor.
+// one-time codes gets no such link: its email alone must not pass over the second factor. Who may confirm the link is
+// in identity_links.go.
 
 const (
 	// LinkIdentity is the purpose of the link that links an identity of a provider to an account, or creates the
@@ -95,9 +97,10 @@ type linkIntent struct {
 	Expires  int64     `json:"e"`
 }
 
-// SignInThrough finishes a sign-in through provider with the tokens it answered with. language is the page's, for an
-// email to an address without an account.
-func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens Tokens, language string) (ProviderSignIn, error) {
+// SignInThrough finishes a sign-in through provider with the tokens it answered with. browser is the value of
+// LinkBrowserCookie that names the browser, for a link it leads to; language is the page's, for an email to an address
+// without an account.
+func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens Tokens, browser, language string) (ProviderSignIn, error) {
 	linked, err := b.queries.GetIdentityAccount(ctx, dbgen.GetIdentityAccountParams{Provider: provider.ID, Subject: tokens.Subject})
 	switch {
 	case err == nil && linked.Deleting:
@@ -117,7 +120,7 @@ func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens 
 	existing, err := b.queries.GetSignInAccount(ctx, email)
 	switch {
 	case err == nil:
-		return b.pendOnAccount(ctx, provider, tokens.Subject, existing, email)
+		return b.pendOnAccount(ctx, provider, tokens, existing, email, browser)
 	case !errors.Is(err, pgx.ErrNoRows):
 		return ProviderSignIn{}, fmt.Errorf("look up address: %w", err)
 	}
@@ -125,10 +128,10 @@ func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens 
 		return ProviderSignIn{}, ErrRegistrationClosed
 	}
 	if !trusted {
-		return b.sendNewIdentityLink(ctx, provider, tokens, email, language)
+		return b.sendNewIdentityLink(ctx, provider, tokens, email, browser, language)
 	}
 	var token string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -153,8 +156,8 @@ func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens 
 
 // pendOnAccount answers an identity whose address has an account: it waits for the account's password sign-in in this
 // browser, and a link goes to the address unless the account has one-time codes.
-func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, subject string, account dbgen.GetSignInAccountRow, email string) (ProviderSignIn, error) {
-	payload, err := json.Marshal(pendingIdentity{Provider: provider.ID, Subject: subject, Account: account.ID, Expires: b.now().Add(PendingIdentityLifetime).Unix()})
+func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, tokens Tokens, account dbgen.GetSignInAccountRow, email, browser string) (ProviderSignIn, error) {
+	payload, err := json.Marshal(pendingIdentity{Provider: provider.ID, Subject: tokens.Subject, Account: account.ID, Expires: b.now().Add(PendingIdentityLifetime).Unix()})
 	if err != nil {
 		return ProviderSignIn{}, err
 	}
@@ -163,7 +166,8 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, subject
 	if account.HasTotp && b.PasswordSignIn() {
 		return result, nil
 	}
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result.LinkSent = false
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, account.ID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
@@ -180,10 +184,12 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, subject
 		if err != nil {
 			return err
 		}
+		browserHash, _ := secret.HashToken(browser)
+		identity := claimedIdentity(tokens)
 		// To the address as the account carries it, however the provider spelled it.
 		err = queries.RequestIdentityLink(ctx, dbgen.RequestIdentityLinkParams{
 			ID: id, AccountID: &account.ID, Email: mail.Email, Locale: mailLanguage(mail.Locale), ExpiresAt: b.now().Add(LinkLifetime),
-			Provider: &provider.ID, Subject: &subject,
+			Provider: &provider.ID, Subject: &tokens.Subject, BrowserHash: browserHash, Identity: &identity,
 		})
 		if err != nil {
 			return fmt.Errorf("request link: %w", err)
@@ -195,9 +201,10 @@ func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, subject
 }
 
 // sendNewIdentityLink sends the link that confirms a new address a provider reported without vouching for it.
-func (b *BuiltIn) sendNewIdentityLink(ctx context.Context, provider *Provider, tokens Tokens, email, language string) (ProviderSignIn, error) {
+func (b *BuiltIn) sendNewIdentityLink(ctx context.Context, provider *Provider, tokens Tokens, email, browser, language string) (ProviderSignIn, error) {
 	result := ProviderSignIn{Email: email}
-	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result.LinkSent = false
 		queries := b.queries.WithTx(tx)
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))
 		if err != nil || !allowed {
@@ -207,10 +214,11 @@ func (b *BuiltIn) sendNewIdentityLink(ctx context.Context, provider *Provider, t
 		if err != nil {
 			return err
 		}
-		name := claimedName(tokens.Name)
+		browserHash, _ := secret.HashToken(browser)
+		name, identity := claimedName(tokens.Name), claimedIdentity(tokens)
 		err = queries.RequestNewIdentityLink(ctx, dbgen.RequestNewIdentityLinkParams{
 			ID: id, Email: email, Locale: mailLanguage(language), ExpiresAt: b.now().Add(LinkLifetime),
-			Provider: &provider.ID, Subject: &tokens.Subject, Name: &name,
+			Provider: &provider.ID, Subject: &tokens.Subject, Name: &name, BrowserHash: browserHash, Identity: &identity,
 		})
 		if err != nil {
 			return fmt.Errorf("request link: %w", err)
@@ -255,9 +263,8 @@ func (b *BuiltIn) LinkPending(ctx context.Context, sealed, sessionToken string) 
 		return false, fmt.Errorf("load session: %w", err)
 	}
 	accountID := session.AccountID
-	opened, ok := openSealed(b.box, purposePendingIdentity, sealed)
-	var pending pendingIdentity
-	if !ok || !decodes(opened, &pending) || pending.Account != accountID || b.now().Unix() >= pending.Expires {
+	pending, ok := b.openPending(sealed)
+	if !ok || pending.Account != accountID {
 		return false, nil
 	}
 	if _, ok := b.providers.Get(pending.Provider); !ok {
@@ -270,16 +277,31 @@ func (b *BuiltIn) LinkPending(ctx context.Context, sealed, sessionToken string) 
 	return err == nil, err
 }
 
-// linkAndTell links an identity to an account under the lock of its links, and tells the address.
+// openPending returns the identity that waits in a sealed value, unless its time has run out.
+func (b *BuiltIn) openPending(sealed string) (pendingIdentity, bool) {
+	var pending pendingIdentity
+	opened, ok := openSealed(b.box, purposePendingIdentity, sealed)
+	ok = ok && decodes(opened, &pending) && b.now().Unix() < pending.Expires
+	return pending, ok
+}
+
+// linkAndTell links an identity to an account under the lock of its links, and tells the address. A link in an email
+// that would link the same identity goes: its page would offer to turn down what is linked by now.
 func (b *BuiltIn) linkAndTell(ctx context.Context, accountID uuid.UUID, provider, subject string) error {
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
 		}
 		linked, err := b.link(ctx, queries, accountID, provider, subject)
-		if err != nil || !linked {
+		if err != nil {
 			return err
+		}
+		if err := queries.DeleteIdentityLink(ctx, dbgen.DeleteIdentityLinkParams{AccountID: accountID, Provider: provider, Subject: subject}); err != nil {
+			return fmt.Errorf("delete link: %w", err)
+		}
+		if !linked {
+			return nil
 		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticeProviderLinked})
 	})
@@ -295,46 +317,43 @@ type IdentityConfirmation struct {
 }
 
 // ConfirmIdentity takes a link_identity link: it links the identity to the account the link went to, or creates the
-// account for the address it confirmed, linked to the identity.
-func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string) (IdentityConfirmation, error) {
+// account for the address it confirmed, linked to the identity. ErrLinkOtherBrowser, with the link as it was, where the
+// visitor may not confirm it (LinkVisitor.step).
+func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string, visitor LinkVisitor) (IdentityConfirmation, error) {
 	hash, ok := secret.HashToken(token)
 	if !ok {
 		return IdentityConfirmation{}, ErrLinkInvalid
 	}
 	var result IdentityConfirmation
-	err := pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result = IdentityConfirmation{}
 		queries := b.queries.WithTx(tx)
-		link, err := queries.PeekEmailLink(ctx, hash)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (link.Purpose != LinkIdentity || link.Provider == nil || link.Subject == nil)) {
-			return ErrLinkInvalid
-		}
+		link, provider, err := b.identityLink(ctx, queries, hash)
 		if err != nil {
-			return fmt.Errorf("look up link: %w", err)
+			return err
 		}
-		provider, ok := b.providers.Get(*link.Provider)
-		if !ok {
-			return ErrLinkInvalid
+		if visitor.step(link) != LinkConfirm {
+			return ErrLinkOtherBrowser
 		}
-		if link.AccountID != nil {
-			if err := queries.LockAccountLinks(ctx, *link.AccountID); err != nil {
-				return fmt.Errorf("lock links: %w", err)
+		if err := takeIdentityLink(ctx, queries, link.AccountID, hash); err != nil {
+			return err
+		}
+		if !visitor.began(link) {
+			// The session is what confirms it here: it may have ended while this waited for the account.
+			if _, err := queries.GetSessionStart(ctx, visitor.Session); errors.Is(err, pgx.ErrNoRows) {
+				return ErrLinkOtherBrowser
+			} else if err != nil {
+				return fmt.Errorf("look up session: %w", err)
 			}
-		}
-		if _, err := queries.TakeEmailLink(ctx, hash); errors.Is(err, pgx.ErrNoRows) {
-			return ErrLinkInvalid
-		} else if err != nil {
-			return fmt.Errorf("take link: %w", err)
 		}
 		result.Provider = provider.ID
 		var accountID uuid.UUID
 		if link.AccountID != nil {
 			accountID = *link.AccountID
 			// One-time codes turned on since the link went: its email alone must not pass over them.
-			guarded, err := queries.AccountHasOneTimeCodes(ctx, accountID)
-			if err != nil {
-				return fmt.Errorf("look up one-time codes: %w", err)
-			}
-			if guarded && b.PasswordSignIn() {
+			if passes, err := b.passesOver(ctx, queries, accountID); err != nil {
+				return err
+			} else if passes {
 				return ErrLinkInvalid
 			}
 		} else {
@@ -345,11 +364,7 @@ func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string) (IdentityCo
 			if err != nil {
 				return err
 			}
-			name := ""
-			if link.Name != nil {
-				name = *link.Name
-			}
-			accountID, err = queries.CreateProviderAccount(ctx, dbgen.CreateProviderAccountParams{ID: id, Email: link.Email, Name: name})
+			accountID, err = queries.CreateProviderAccount(ctx, dbgen.CreateProviderAccountParams{ID: id, Email: link.Email, Name: link.Name})
 			if errors.Is(err, pgx.ErrNoRows) {
 				// Another way gave the address an account meanwhile.
 				return ErrLinkInvalid
@@ -358,7 +373,7 @@ func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string) (IdentityCo
 				return fmt.Errorf("create account: %w", err)
 			}
 		}
-		linked, err := b.link(ctx, queries, accountID, provider.ID, *link.Subject)
+		linked, err := b.link(ctx, queries, accountID, provider.ID, link.Subject)
 		if errors.Is(err, ErrIdentityTaken) {
 			return ErrLinkInvalid
 		}
@@ -418,7 +433,7 @@ func (b *BuiltIn) UnlinkIdentity(ctx context.Context, accountID, sessionID uuid.
 		return err
 	}
 	var ended []uuid.UUID
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)

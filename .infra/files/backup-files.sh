@@ -10,12 +10,17 @@ cutoff=$(date -u -d "@$(($(date +%s) - RETENTION_DAYS * 86400))" +%F)
 current="backup:$BACKUP_BUCKET/current"
 deleted="backup:$BACKUP_BUCKET/deleted"
 
-# Only what was there before the sync is checked: what is uploaded in the meantime is picked up by the next run.
-# A margin of five minutes evens out clocks that are not quite in step.
-before=$(date -u -d "@$(($(date +%s) - 300))" +%Y-%m-%dT%H:%M:%S)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+# Only what was there before the sync is checked: what is uploaded in the meantime is picked up by the next run. The
+# names say which that is, not --min-age: S3 does not list the time rclone means, and it would ask both storages for
+# that of every object, one request each and one after the other within a Space. Without ListR, rclone lists several
+# Spaces at a time, as in the sync; one listing of the whole bucket takes several times as long.
+rclone lsf --recursive --files-only --disable ListR "files:$FILES_BUCKET" >"$work/files"
 # The size is enough for the comparison: an object that exists does not change anymore.
 rclone sync "files:$FILES_BUCKET" "$current" --size-only --backup-dir "$deleted/$today" --stats-one-line --stats 1m
-rclone check "files:$FILES_BUCKET" "$current" --size-only --one-way --min-age "$before"
+rclone check "files:$FILES_BUCKET" "$current" --size-only --one-way --files-from-raw "$work/files"
 
 for dir in $(rclone lsf --dirs-only "$deleted"); do
   day=${dir%/}

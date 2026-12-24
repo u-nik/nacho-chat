@@ -71,6 +71,11 @@ If browsers get no answer, the selector does not match where the controller runs
 No NetworkPolicies (networkPolicies.enabled): every pod in the cluster reaches the database, NATS and the storage of
 this installation.
 {{- end }}
+{{- if and .Values.nats.enabled (not .Values.nats.credentials.required) }}
+
+NATS lets everybody in who reaches it (nats.credentials.required is false). Once the pods of api, realtime and worker
+run with this release, set it back to true (docs/operations.md, Upgrades).
+{{- end }}
 {{- if $noBackup }}
 {{- $what := ternary (ternary "database and files are" "the database is" .Values.objectStore.enabled) "the files are" .Values.postgres.enabled }}
 
@@ -85,8 +90,15 @@ clamav.signatures is test: the scan finds only the EICAR test file. Never for re
 {{- end }}
 {{- if $noLimit }}
 
-No limit per IP address before sign-in (signInRateLimit): Nacho still locks an account after repeated failed
-passwords. Set up a limit at the ingress controller, with Ingresses for example through ingress.signInAnnotations.
+No limit per IP address before sign-in at the ingress controller (signInRateLimit): Nacho itself counts only failures,
+per account and per address, not requests. Set up a limit there, with Ingresses for example through
+ingress.signInAnnotations.
+{{- end }}
+{{- if eq (int .Values.api.trustedProxies) 0 }}
+
+api.trustedProxies is 0: Nacho does not know the browsers' addresses. After too many failed sign-ins everybody's attempts
+wait two seconds, instead of those of one address being refused; a script that sends many at once is not stopped. Name
+the number of proxies in front of api, the ingress controller included (docs/operations.md, The brake per IP address).
 {{- end }}
 {{- if $missing }}
 

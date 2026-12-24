@@ -12,6 +12,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -26,6 +27,10 @@ type PurgeArgs struct {
 }
 
 func (PurgeArgs) Kind() string { return "conversation_purge" }
+
+func (PurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type PurgeWorker struct {
 	river.WorkerDefaults[PurgeArgs]
@@ -57,16 +62,16 @@ func (w *PurgeWorker) Work(ctx context.Context, job *river.Job[PurgeArgs]) error
 		if err != nil {
 			return fmt.Errorf("lock messages of channel: %w", err)
 		}
+		// The previews go with their messages; their pictures stay for a while like the files.
+		err = scope.Queries.NotePreviewImagesOfConversationRemoved(ctx, dbgen.NotePreviewImagesOfConversationRemovedParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
+		if err != nil {
+			return fmt.Errorf("note pictures of previews of channel: %w", err)
+		}
 		// The files of the channel outlive it as deleted ones: their objects stay for a while, and the rows
 		// say where they lie (DeletedFileRetention).
 		err = scope.Queries.MarkFilesOfConversationDeleted(ctx, dbgen.MarkFilesOfConversationDeletedParams{SpaceID: args.SpaceID, ConversationID: &args.ConversationID})
 		if err != nil {
 			return fmt.Errorf("delete files of channel: %w", err)
-		}
-		// The previews go with their messages; the pictures stay for a while like the files.
-		err = scope.Queries.NotePreviewImagesOfConversationRemoved(ctx, dbgen.NotePreviewImagesOfConversationRemovedParams{SpaceID: args.SpaceID, ConversationID: args.ConversationID})
-		if err != nil {
-			return fmt.Errorf("note pictures of previews of channel: %w", err)
 		}
 		// The statement only removes what is marked as deleted; running it twice removes nothing more.
 		removed, err := scope.Queries.PurgeConversation(ctx, dbgen.PurgeConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})

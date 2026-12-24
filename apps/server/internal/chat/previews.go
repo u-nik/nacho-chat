@@ -409,6 +409,7 @@ func (w *LinkPreviewWorker) resolve(ctx context.Context, spaceID uuid.UUID, link
 	var earlier *dbgen.LinkPreview
 	var budget dbgen.SpendPreviewBudgetRow
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		earlier, budget = nil, dbgen.SpendPreviewBudgetRow{}
 		since := now.Add(-previewReuse)
 		found, err := scope.Queries.FindPreviewResult(ctx, dbgen.FindPreviewResultParams{SpaceID: spaceID, Url: link, Since: &since})
 		if err == nil {

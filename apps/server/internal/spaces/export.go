@@ -101,12 +101,20 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		if err != nil {
 			return fmt.Errorf("list identities: %w", err)
 		}
+		browsers, err := work.Queries.ListAccountBrowsers(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list known browsers: %w", err)
+		}
 		signIn = openapi.ExportedSignIn{
 			EmailConfirmedAt:  security.EmailConfirmedAt,
 			PasswordChangedAt: security.PasswordChangedAt,
 			OneTimeCodesSince: security.OneTimeCodesSince,
 			RecoveryCodesLeft: int(security.RecoveryCodesLeft),
 			Providers:         make([]openapi.ExportedSignInProvider, 0, len(identities)),
+			KnownBrowsers:     make([]openapi.ExportedKnownBrowser, 0, len(browsers)),
+		}
+		for _, browser := range browsers {
+			signIn.KnownBrowsers = append(signIn.KnownBrowsers, openapi.ExportedKnownBrowser{Since: browser.CreatedAt, ExpiresAt: browser.ExpiresAt})
 		}
 		for _, identity := range identities {
 			signIn.Providers = append(signIn.Providers, openapi.ExportedSignInProvider{Provider: identity.Provider, Since: identity.CreatedAt})
@@ -254,7 +262,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return fmt.Errorf("list conversations: %w", err)
 		}
-		conversations = []openapi.ExportedConversationMembership{}
+		conversations, all = []openapi.ExportedConversationMembership{}, nil
 		for _, row := range rows {
 			// What the account wrote counts in every conversation that still exists, also in one it has left.
 			all = append(all, row.ID)
@@ -774,6 +782,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 		}
 		// The owner exports what they see: every public channel, a private channel or a direct conversation
 		// only as a member of it.
+		conversations = nil
 		for _, row := range rows {
 			if chat.SeesConversation(scope.Member, row.Kind, row.JoinedAt != nil) {
 				conversations = append(conversations, row)
@@ -890,9 +899,10 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 	w.Array("conversations")
 	for start := 0; start < len(conversations); start += exportPage {
 		batch := conversations[start:min(start+exportPage, len(conversations))]
-		members := make([][]uuid.UUID, len(batch))
-		pins := make([][]openapi.ExportedPin, len(batch))
+		var members [][]uuid.UUID
+		var pins [][]openapi.ExportedPin
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
 			for i, conversation := range batch {
 				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {

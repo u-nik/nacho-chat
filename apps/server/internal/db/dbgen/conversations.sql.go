@@ -576,6 +576,41 @@ func (q *Queries) ListChannelsForInvitation(ctx context.Context, arg ListChannel
 	return items, nil
 }
 
+const listChannelsOfMember = `-- name: ListChannelsOfMember :many
+select c.id
+from conversations c
+join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
+where c.space_id = $1
+  and cm.member_id = $2
+  and c.kind in ('public', 'private')
+`
+
+type ListChannelsOfMemberParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+// The channels of a member, deleted ones that wait for their purge included: what leaving the Space takes them out of.
+func (q *Queries) ListChannelsOfMember(ctx context.Context, arg ListChannelsOfMemberParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listChannelsOfMember, arg.SpaceID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listConversationIDsOfMember = `-- name: ListConversationIDsOfMember :many
 select cm.conversation_id
 from conversation_members cm
@@ -1179,37 +1214,51 @@ func (q *Queries) ListUnreadBySpace(ctx context.Context) ([]ListUnreadBySpaceRow
 	return items, nil
 }
 
-const lockChannelsOfMember = `-- name: LockChannelsOfMember :many
-select c.id
+const lockChannelsOfNewcomer = `-- name: LockChannelsOfNewcomer :many
+select c.id, c.kind, c.last_seq,
+       (i.conversation_id is not null and c.deleted_at is null and c.archived_at is null and not c.is_main)::boolean as invited
 from conversations c
-join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
-where c.space_id = $1
-  and cm.member_id = $2
-  and c.kind in ('public', 'private')
+left join invitation_channels i
+  on i.space_id = c.space_id and i.conversation_id = c.id and i.invitation_id = $1
+where c.space_id = $2
+  and (c.is_default or i.conversation_id is not null)
 order by c.id
 for update of c
 `
 
-type LockChannelsOfMemberParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
+type LockChannelsOfNewcomerParams struct {
+	InvitationID uuid.UUID
+	SpaceID      uuid.UUID
 }
 
-// The channels of a member, locked in a fixed order before the member leaves them all: whoever is writing
-// there right now finishes first.
-func (q *Queries) LockChannelsOfMember(ctx context.Context, arg LockChannelsOfMemberParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, lockChannelsOfMember, arg.SpaceID, arg.MemberID)
+type LockChannelsOfNewcomerRow struct {
+	ID      uuid.UUID
+	Kind    string
+	LastSeq int64
+	Invited bool
+}
+
+// The channels that whoever comes through an invitation may be put into: the default channels of the Space and those
+// the invitation names, locked in one go in the order of their IDs, before the invitation and the member are
+// (AGENTS.md). invited says which of them a guest joins: no deleted, no archived one and not the main channel.
+func (q *Queries) LockChannelsOfNewcomer(ctx context.Context, arg LockChannelsOfNewcomerParams) ([]LockChannelsOfNewcomerRow, error) {
+	rows, err := q.db.Query(ctx, lockChannelsOfNewcomer, arg.InvitationID, arg.SpaceID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []uuid.UUID
+	var items []LockChannelsOfNewcomerRow
 	for rows.Next() {
-		var id uuid.UUID
-		if err := rows.Scan(&id); err != nil {
+		var i LockChannelsOfNewcomerRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Kind,
+			&i.LastSeq,
+			&i.Invited,
+		); err != nil {
 			return nil, err
 		}
-		items = append(items, id)
+		items = append(items, i)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -1256,50 +1305,24 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 	return i, err
 }
 
-const lockInvitationChannels = `-- name: LockInvitationChannels :many
-select c.id, c.kind, c.last_seq
-from invitation_channels ic
-join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id
-where ic.space_id = $1
-  and ic.invitation_id = $2
-  and c.deleted_at is null
-  and c.archived_at is null
-  and not c.is_main
-order by c.id
-for update of c
+const lockConversations = `-- name: LockConversations :exec
+select id
+from conversations
+where space_id = $1
+  and id = any ($2::uuid[])
+order by id
+for update
 `
 
-type LockInvitationChannelsParams struct {
-	SpaceID      uuid.UUID
-	InvitationID uuid.UUID
+type LockConversationsParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
 }
 
-type LockInvitationChannelsRow struct {
-	ID      uuid.UUID
-	Kind    string
-	LastSeq int64
-}
-
-// The channels an invitation puts its guest into, locked in the order of their ID before the invitation and
-// the member are (AGENTS.md). Deleted and archived ones are left out: nobody joins them.
-func (q *Queries) LockInvitationChannels(ctx context.Context, arg LockInvitationChannelsParams) ([]LockInvitationChannelsRow, error) {
-	rows, err := q.db.Query(ctx, lockInvitationChannels, arg.SpaceID, arg.InvitationID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var items []LockInvitationChannelsRow
-	for rows.Next() {
-		var i LockInvitationChannelsRow
-		if err := rows.Scan(&i.ID, &i.Kind, &i.LastSeq); err != nil {
-			return nil, err
-		}
-		items = append(items, i)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return items, nil
+// Several conversations, locked in the order of their ID: whoever is writing there right now finishes first.
+func (q *Queries) LockConversations(ctx context.Context, arg LockConversationsParams) error {
+	_, err := q.db.Exec(ctx, lockConversations, arg.SpaceID, arg.Ids)
+	return err
 }
 
 const lockMainAndChannel = `-- name: LockMainAndChannel :many
@@ -1469,14 +1492,18 @@ func (q *Queries) RemoveConversationMember(ctx context.Context, arg RemoveConver
 }
 
 const removeMemberFromChannels = `-- name: RemoveMemberFromChannels :many
-delete from conversation_members cm
-using conversations c
-where cm.space_id = $1
-  and cm.member_id = $2
-  and c.space_id = cm.space_id
-  and c.id = cm.conversation_id
-  and c.kind in ('public', 'private')
-returning cm.conversation_id
+delete from conversation_members d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.conversation_id in (select cm.conversation_id
+                            from conversation_members cm
+                            join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+                            where cm.space_id = $1
+                              and cm.member_id = $2
+                              and c.kind in ('public', 'private')
+                            order by cm.conversation_id
+                            for update of cm)
+returning d.conversation_id
 `
 
 type RemoveMemberFromChannelsParams struct {

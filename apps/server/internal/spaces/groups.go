@@ -121,7 +121,7 @@ type groupCursor struct {
 // ListGroups returns a page of the groups of a space, by handle. Every member sees every group; a guest sees
 // none (seesGroups).
 func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.GroupList, error) {
-	list := openapi.GroupList{Items: []openapi.Group{}}
+	var list openapi.GroupList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -135,6 +135,7 @@ func (s *Service) ListGroups(ctx context.Context, actor Actor, spaceID uuid.UUID
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.GroupList{Items: []openapi.Group{}}
 		if err := seesGroups(scope); err != nil {
 			return err
 		}
@@ -327,7 +328,7 @@ func groupMemberView(spaceID uuid.UUID, id uuid.UUID, kind, name, status, role s
 
 // ListGroupMembers returns a page of the members of a group, by name. Every member of the space sees them.
 func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, groupID uuid.UUID, cursor *string, limit *int) (openapi.GroupMemberList, error) {
-	list := openapi.GroupMemberList{Items: []openapi.GroupMember{}}
+	var list openapi.GroupMemberList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -340,6 +341,7 @@ func (s *Service) ListGroupMembers(ctx context.Context, actor Actor, spaceID, gr
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.GroupMemberList{Items: []openapi.GroupMember{}}
 		if _, err := loadGroup(ctx, scope, groupID); err != nil {
 			return err
 		}
@@ -368,6 +370,7 @@ func (s *Service) AddGroupMember(ctx context.Context, actor Actor, spaceID, grou
 	var view openapi.GroupMember
 	var added bool
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		added = false
 		if _, err := lockGroup(ctx, scope, groupID); err != nil {
 			return err
 		}

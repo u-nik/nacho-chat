@@ -9,7 +9,9 @@
 # anything is installed.
 
 # The prefix of all names: the release name, or <release>-nacho if it does not contain "nacho". At most 30
-# characters.
+# characters. It stays as it is once the installation holds data: under another prefix, database and files start empty
+# next to the old ones. Helm refuses that for the database of the same release; under another release name, and with
+# ArgoCD, which renders the chart without the cluster, nobody notices (docs/operations.md, Uninstalling).
 fullnameOverride: ""
 
 # Before installing, the chart checks that the cluster offers the APIs it needs for what is switched on
@@ -33,11 +35,13 @@ publicPort: ""
 
 # Registry for all images of the chart, for a mirror or a cluster without internet access: it replaces the
 # registry of every image below (ghcr.io, docker.io), for example registry.example.com/mirror. NATS takes
-# its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
+# its own (nats.global.image.registry).
 imageRegistry: ""
 
 # Every image but postgres takes a digest as well (sha256:…): the runtime then pulls exactly that image, and the tag
-# only names it. postgres is one reference, which may end in @sha256:… itself.
+# only names it. postgres is one reference, which may end in @sha256:… itself. What stays empty comes from
+# files/image-values.yaml, which names the chart's images with their digests; the digest there counts only for its own
+# repository and tag, so whoever sets one of the two sets the digest too, or goes without.
 image:
   server:
     repository: ghcr.io/u-nik/nacho-chat/server
@@ -45,32 +49,30 @@ image:
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
-  postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
+  postgres: ""
   objectStore:
-    repository: docker.io/rustfs/rustfs
-    tag: 1.0.7
+    repository: ""
+    tag: ""
     digest: ""
-  # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
-  # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
-  # clamav.signatures=test.
+  # The tag with `_base` has no signatures and suffices for clamav.signatures=test.
   clamav:
-    repository: docker.io/clamav/clamav-debian
-    tag: 1.5.5
+    repository: ""
+    tag: ""
     digest: ""
   # Syncs files and backups between S3 storages (backup).
   rclone:
-    repository: docker.io/rclone/rclone
-    tag: 1.71.2
+    repository: ""
+    tag: ""
     digest: ""
   # Only the kubectl program from it, for the rehearsed restore (backup.restoreCheck).
   kubectl:
-    repository: docker.io/alpine/kubectl
-    tag: 1.36.4
+    repository: ""
+    tag: ""
     digest: ""
   # The media server of calls (calls.enabled).
   livekit:
-    repository: docker.io/livekit/livekit-server
-    tag: v1.13.11
+    repository: ""
+    tag: ""
     digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
@@ -130,8 +132,18 @@ api:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
-  # Multiplies the rate limits of the frequent actions per account (burst and refill); 1 in production.
+  # Multiplies the rate limits of the frequent actions per account and of the failures before sign-in per address
+  # (burst and refill); 1 in production.
   rateLimitFactor: 1
+  # How many proxies a request passes on its way from the browser to api, the ingress controller included, each of
+  # which adds the address it was called from to X-Forwarded-For. api refuses an address that fails too often before
+  # sign-in, 30 times at once and then once every ten seconds (docs/specification.md 5.3). 1 is right for an ingress
+  # controller that sees the browsers' addresses; one more for each proxy in front of it that it trusts (with
+  # signInRateLimit.ipDepth: one more than that). With 0 api knows no browser's address and takes the connection's,
+  # which is the controller's and so everybody's: it then refuses nobody and only lets each attempt wait two seconds,
+  # which stops no script that sends many at once. Too high a number leads there too; too low a one takes a proxy for
+  # the browser and can refuse everybody at once (docs/operations.md, The brake per IP address).
+  trustedProxies: 0
   # The connections of a pod to PostgreSQL and how long each may take (docs/specification.md 5.5, 7.1). A request that
   # finds every connection in use waits for one. Every pod needs one connection more than its pool, for the readiness
   # check. The chart checks that postgres.maxConnections is enough for all pods together; for an external PostgreSQL,
@@ -317,7 +329,8 @@ signInRateLimit:
   enabled: false
   average: 20
   burst: 100
-  # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
+  # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's. Where there
+  # are some, api.trustedProxies is one more: it counts Traefik too.
   ipDepth: 0
 
 # PostgreSQL through CloudNativePG with the database nacho. When disabled, the chart expects an external server under
@@ -327,6 +340,10 @@ signInRateLimit:
 # (apps/server/internal/db).
 postgres:
   enabled: true
+  # The database stays when the release is uninstalled, its name changes or ArgoCD prunes or deletes it: the Cluster of
+  # CloudNativePG, with its volumes, and what it writes its backup with. Whoever wants to delete it does so in a step of
+  # its own (docs/operations.md, Uninstalling). false: it goes with the release, and with it the data.
+  keepOnUninstall: true
   # 2 or more: a standby on another node takes over within seconds if the primary fails (production: 2). With one,
   # the chart leaves out CloudNativePG's PodDisruptionBudget, which would otherwise block draining its node.
   instances: 1
@@ -632,11 +649,27 @@ objectStore:
 # NATS (subchart). One node without volumes, or three as a cluster (production); everything on them is ephemeral.
 nats:
   enabled: true
+  # Whom NATS lets in: api, realtime and worker, as one user that may use only the subjects of the events and the store
+  # of presence, and its own nodes among each other (docs/specification.md 5.8).
+  credentials:
+    # Refuses every connection without credentials. false only for the first of two steps, after an upgrade from a
+    # release whose pods connect without any, or to change the password without a break (docs/operations.md, Upgrades
+    # and Rotating keys): the roles then sign in, and NATS lets everybody in.
+    required: true
+    # The Secret (`secrets`, nats). Empty: the name of the NATS resources, for example nacho-nats.
+    secret: ""
   config:
+    # The entries `nacho` hand NATS the credentials and what the user may do, and keep the monitoring port (8222) inside
+    # the pod: it names sessions, Spaces and conversations by their IDs and asks nobody who they are. For Prometheus,
+    # the subchart's exporter reads it there (nats.promExporter). Templates: templates/_nats.tpl.
+    merge:
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsServerConfig" . }}' }
     cluster:
       enabled: false
       # 1, 3 or 5: who is online is also stored on this many nodes.
       replicas: 3
+      merge:
+        nacho: { $tplYamlSpread: '{{ include "nacho.natsClusterConfig" . }}' }
     # JetStream only in memory and only for the members' status (presence, specification 5.8): a key-value
     # store whose entries expire after one minute. If a node restarts, it fetches the state from the others;
     # if all restart, the store is empty and fills up again within seconds. Messages and events are never
@@ -672,6 +705,7 @@ nats:
         whenUnsatisfiable: ScheduleAnyway
   container:
     merge:
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsProbes" . }}' }
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -680,6 +714,9 @@ nats:
       - op: add
         path: /volumeMounts/-
         value: { name: tmp, mountPath: /tmp }
+      # Takes the subchart's httpGet out of the probes that merge.nacho gives a command. A list of your own here replaces
+      # this one: repeat both entries in it.
+      - { $tplYamlSpread: '{{ include "nacho.natsProbesPatch" . }}' }
     # The memory for presence (256 MiB) and the connection buffers. GOMEMLIMIT keeps garbage collection below
     # the limit before the kubelet terminates the pod.
     resources:
@@ -687,6 +724,7 @@ nats:
       limits: { memory: 768Mi }
     env:
       GOMEMLIMIT: 640MiB
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsServerEnv" . }}' }
   reloader:
     merge:
       securityContext:
@@ -696,12 +734,29 @@ nats:
       resources:
         requests: { cpu: 10m, memory: 16Mi }
         limits: { memory: 64Mi }
+  # The metrics of NATS for Prometheus, off by default: a container next to NATS that reads its monitoring port.
+  promExporter:
+    enabled: false
+    merge:
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
   natsBox:
     enabled: false
-# Only with nats.enabled=false: address of a NATS outside the chart, for example nats://nats.example:4222, and
-# the number of its nodes (1, 3 or 5). It needs JetStream with in-memory storage.
+# Only with nats.enabled=false: a NATS outside the chart. It needs JetStream with in-memory storage, and what its user must
+# be allowed to do is in docs/operations.md (External data stores).
 externalNats:
+  # For example tls://nats.example:4222, without credentials. With tls://, the roles connect only over TLS and check the
+  # certificate, against extraCA as well; nats:// only for a NATS in this cluster.
   url: ""
+  # What the roles sign in with, from the Secret secrets.nats: password (username, password), credentials (a credentials
+  # file of NATS, .creds) or none.
+  auth: none
+  # The number of its nodes (1, 3 or 5).
   replicas: 1
 
 # Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
@@ -746,7 +801,7 @@ clamav:
 
 # Backup (docs/specification.md 7.4): an object storage of its own in the cluster, separate from database and
 # files. The write-ahead log goes there continuously, along with a daily full backup of the database
-# (CloudNativePG's Barman Cloud plugin) and a daily sync of the files; the restore is rehearsed weekly.
+# (CloudNativePG's Barman Cloud plugin) and an hourly sync of the files; the restore is rehearsed weekly.
 # The cluster needs cert-manager and the plugin for this (task platform). Off by default: without it, nothing
 # outside the volumes of the database and the files keeps the data (production: on).
 backup:
@@ -761,8 +816,12 @@ backup:
   # chart checks: the alert for it expects one per day. The alerts for the CronJobs (files, offsite copy,
   # restore check) set their deadlines by the schedule these values set.
   databaseSchedule: "0 0 2 * * *"
-  # Sync of the files.
-  filesSchedule: "30 2 * * *"
+  # Sync of the files. The interval is how much of the files can be lost at most (docs/specification.md 4.1). Half an
+  # hour before the copy outside the cluster (offsite.schedule), so that it takes along what the sync has just brought.
+  # A run lists every object, also without a change. How long that takes depends on their number, above all in the
+  # largest Space: two to three minutes for 200,000 files in one. With more than that in the eight largest Spaces
+  # together, or close to a million in total, raise the memory in jobResources (docs/operations.md, Sizing).
+  filesSchedule: "45 * * * *"
   # The cluster's folder in the database bucket. Empty: <prefix>-postgres. A rebuilt cluster writes into a new one
   # (postgres.recovery), for example nacho-postgres-2.
   serverName: ""
@@ -847,6 +906,10 @@ backup:
 #   calls:         apiKey, apiSecret: the key pair api shares with the media server, letters and digits, apiSecret
 #                  at least 32 of them (only with calls; generated with calls.enabled). With calls.external, those of
 #                  the existing LiveKit.
+#   nats:          username, password and routePassword, letters and digits: what the roles sign in with, and the nodes
+#                  of the bundled NATS to each other (generated with it; its name then stands under
+#                  nats.credentials.secret, because the subchart reads it too). With externalNats.auth, username and
+#                  password, or credentials: the credentials file.
 secrets:
   # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
   # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
@@ -870,6 +933,7 @@ secrets:
   captcha: ""
   identityProviders: ""
   calls: ""
+  nats: ""
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with
