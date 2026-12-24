@@ -1330,7 +1330,7 @@ job an old `worker` pod takes while the rollout runs, and for a job that waits d
 it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
 on thumbnails of such images.
 
-From the release on that names the chart's images by digest (specification 7.6, v0.89), a mirror under `imageRegistry` has
+From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
 before the upgrade. The pods of the data stores restart once, although their images stay the same, PostgreSQL's included.
 
