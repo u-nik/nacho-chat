@@ -763,8 +763,9 @@ backup:
   databaseSchedule: "0 0 2 * * *"
   # Sync of the files. The interval is how much of the files can be lost at most (docs/specification.md 4.1). Half an
   # hour before the copy outside the cluster (offsite.schedule), so that it takes along what the sync has just brought.
-  # A run lists every object twice, also without a change: about two minutes for 150,000 of them, and 1 KB of memory per
-  # object of a Space (docs/operations.md, Sizing).
+  # A run lists every object, also without a change. How long that takes depends on their number, above all in the
+  # largest Space: two minutes for 200,000 files in one. For more in one Space, or for more than two million in total,
+  # raise the memory in jobResources (docs/operations.md, Sizing).
   filesSchedule: "45 * * * *"
   # The cluster's folder in the database bucket. Empty: <prefix>-postgres. A rebuilt cluster writes into a new one
   # (postgres.recovery), for example nacho-postgres-2.

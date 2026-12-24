@@ -463,6 +463,7 @@ tasks:
         fi
       - task: chart:validate
       - task: chart:rules
+      - task: chart:files
       - task: chart:offsite
 
   chart:validate:
@@ -484,8 +485,18 @@ tasks:
       # The dashboard's expressions, as recording rules.
       - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
 
+  chart:files:
+    desc: Run the script of the files' sync against directories and an S3 server, in the chart's rclone image (needs Docker)
+    cmds:
+      - { task: chart:script, vars: { TEST: backup-files-test.sh, SCRIPT: backup-files.sh } }
+
   chart:offsite:
     desc: Run the script of the copy outside the cluster against directories, in the chart's rclone image (needs Docker)
+    cmds:
+      - { task: chart:script, vars: { TEST: backup-offsite-test.sh, SCRIPT: backup-offsite.sh } }
+
+  chart:script:
+    internal: true
     vars:
       RCLONE_IMAGE:
         sh: >-
@@ -495,7 +506,7 @@ tasks:
       - >-
         docker run --rm --network none -v "{{.ROOT_DIR}}/.infra/files:/files:ro"
         -v "{{.ROOT_DIR}}/dev/scripts:/tests:ro" --entrypoint sh {{.RCLONE_IMAGE}}
-        /tests/backup-offsite-test.sh /files/backup-offsite.sh
+        /tests/{{.TEST}} /files/{{.SCRIPT}}
 
   # Loads the subcharts (NATS) as soon as they are missing or Chart.yaml changes.
   chart:deps:

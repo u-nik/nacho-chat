@@ -967,12 +967,26 @@ to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with promethe
 A connection in use costs PostgreSQL a few MiB of memory. The limit of 2 GiB is meant for the pools of the two profiles;
 whoever raises pools, pods and `postgres.maxConnections` far beyond them raises `postgres.resources` as well.
 
-The hourly sync of the files (`nacho-backup-files`) costs the same whether anything changed or not, because it lists
-every object of both storages twice. Measured on a laptop: about ten seconds for 50,000 objects and two minutes for
-150,000. It needs about 1 KB of memory per object of a Space, for up to eight Spaces at a time; the limit of 512 MiB
-(`backup.jobResources`) is enough for about 400,000 objects in one Space, and a preview counts as an object. If a run is
-killed for its memory (`OOMKilled`), raise the limit. An S3 service outside the chart that charges per request counts
-about four per 1000 objects and run, and a few for every Space.
+The hourly sync of the files (`nacho-backup-files`) costs about the same whether anything changed or not, because it
+lists the file storage three times and the backup storage twice: five requests per 1000 files, and a few for every
+Space. An S3 service outside the chart may charge for them. A file costs requests of its own only when it is new or
+gone, so the latency to a storage hardly matters. What does is the number of files, above all in the largest Space: the
+more a folder has, the longer the bundled storage takes for every thousand of them, so twice the files take three to
+four times as long. An unchanged run, measured on a laptop with the limits of the chart (a preview counts as a file):
+
+| Files | Duration | Memory of the job |
+|---|---|---|
+| 150,000 in 300 Spaces | 44 s | 110 MiB |
+| 50,000 in one Space | 12 s | 120 MiB |
+| 200,000 in one Space | 2 min | 340 MiB |
+| 300,000 in one Space | not measured | 490 MiB |
+| 400,000 in one Space | killed for its memory | more than 512 MiB |
+
+So memory runs out before the hour does. It goes to the files of the Spaces listed at the moment, up to eight at a time,
+and to the names of all files, about 130 bytes each. Raise the limit of 512 MiB (`backup.jobResources`) from about
+200,000 files in one Space or two million in total, at the latest when a run ends with `OOMKilled`. With enough memory,
+a run takes longer than the hour from about one million files in one Space on (extrapolated, not measured). Files are
+then lost for as long as a run takes, and `NachoBackupOverdue` fires once none has succeeded for three hours.
 
 ## Secrets
 
@@ -1341,13 +1355,11 @@ enough to update the version as the owner of the database: `ALTER COLLATION name
 the lists sort by the rules of the new version.
 
 `objectStore.replicas` applies from the first installation on (specification 7.1). Switching from one pod to a
-distributed setup means moving the files, preferably in a maintenance window without uploads: run the sync into the
-backup (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`), suspend the automatic sync of
-ArgoCD (as under "The database is wrong or lost"), delete the StatefulSet and volume of `nacho-object-store`, roll out
-with `replicas: 4` and re-enable the sync, restart `api` so that it creates the bucket, and copy the files back as under
-"The file storage is lost". On start, every pod of a distributed setup warns with
-`Detected multi-drive local set host failure risk`; RustFS reports this for every distributed setup, it says nothing
-about its layout.
+distributed setup means moving the files, while the app stands still: suspend the automatic sync of ArgoCD (as under
+"The database is wrong or lost"), follow the steps for a file storage whose StorageClass cannot expand (Runbook, A
+volume is full), but roll out with `replicas: 4` instead of a new size, and let ArgoCD sync by itself again. On start,
+every pod of a distributed setup warns with `Detected multi-drive local set host failure risk`; RustFS reports this for
+every distributed setup, it says nothing about its layout.
 
 During a rollout, browsers of both builds keep loading the web client: before a new `api` pod reports ready, it puts the
 files of its build into the object storage under `web/`, and every pod answers a request for a file of the other build
@@ -1688,24 +1700,54 @@ If the StorageClass cannot expand, a new, larger volume takes over:
   time). It lacks what the backup does not have, everything since `last_archived_time`: if archiving had stopped because
   the backup storage was full, that can be days, and it exists only in the volume that goes with the old cluster. Bring
   archiving back first, or copy the volume, before you delete anything.
-- *File storage:* what the last sync has not copied goes with the volume, so run it once more first; a full storage can
-  still be read. Then remove the StatefulSet with its pods and volumes, roll out with the new size and restart `api`,
-  which creates the bucket. Fill it as under "The file storage is lost", and only then let the sync run again.
+- *File storage:* what the last sync has not copied goes with the volume. So nobody may send files anymore when it runs,
+  and it has to have succeeded before anything is deleted. The app stands still from the moment `api` stops to the
+  rollout. An upload already under way can still arrive, but without `api` no message with it is ever sent. The sync
+  stays suspended to the end: a run against the new, empty storage would take every file for deleted.
 
   ```sh
-  kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual
-  kubectl wait job/nacho-backup-files-manual --for=condition=complete --timeout=1h
   kubectl patch cronjob nacho-backup-files -p '{"spec":{"suspend":true}}'
+  kubectl get jobs   # go on once every nacho-backup-files-… is Complete or Failed
+  kubectl scale deployment nacho-api nacho-worker --replicas=0
+  kubectl wait pod -l 'app.kubernetes.io/component in (api,worker)' --for=delete --timeout=5m
+  kubectl delete job nacho-backup-files-last --ignore-not-found   # from an earlier attempt
+  kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-last
+  kubectl get job nacho-backup-files-last --watch   # until it is Complete or Failed; a full storage can still be read
+  ```
+
+  Go on only if this job is `Complete`. If it is `Failed`, the backup lacks files, and `kubectl logs
+  job/nacho-backup-files-last` says why: repair that and repeat the last three commands. If a storage does not answer,
+  the job stays `Running` for minutes without a line in its log. Up to here nothing is lost; to break off, scale both
+  roles up again and let the CronJob run again.
+
+  ```sh
   kubectl delete statefulset nacho-object-store
   kubectl delete pvc data-nacho-object-store-0   # of every pod
-  # Roll out with the new objectStore.storage.size, then:
-  kubectl rollout restart deployment/nacho-api
+  # Roll out with the new objectStore.storage.size. That starts both roles again (one with autoscaling: scale it to one
+  # pod), and api creates the bucket as soon as the new storage is ready:
+  kubectl logs deployment/nacho-api | grep 'bucket for files is set up'
   ```
+
+  Then fill it as under "The file storage is lost", whose last step lets the sync run again. Until a file is back, its
+  message shows it as unavailable.
 - *Backup storage:* one outside the chart (`backup.store.enabled: false`, External data stores), whose buckets have to
-  exist already. The old volume stays, and its content can be copied over. Or a larger one in the cluster, in the same
-  way as for the files, with `nacho-backup-store` and filled from the copy outside the cluster (The backup storage was
-  emptied, step 2); without such a copy, the earlier backups are gone with the volume. Make a full backup right away:
-  until then, no restore from the new storage is possible.
+  exist already. The old volume stays, and its content can be copied over. Or a larger one in the cluster, filled from
+  the copy outside it; without such a copy, the earlier backups are gone with the volume. The app keeps running. What
+  has to have succeeded here before anything is deleted is the copy:
+
+  ```sh
+  kubectl patch cronjob nacho-backup-offsite -p '{"spec":{"suspend":true}}'
+  kubectl get jobs   # go on once every nacho-backup-offsite-… is Complete or Failed
+  kubectl delete job nacho-backup-offsite-last --ignore-not-found   # from an earlier attempt
+  kubectl create job --from=cronjob/nacho-backup-offsite nacho-backup-offsite-last
+  kubectl get job nacho-backup-offsite-last --watch   # go on only if it is Complete
+  kubectl delete statefulset nacho-backup-store
+  kubectl delete pvc data-nacho-backup-store-0   # of every pod
+  # Roll out with the new backup.store.storage.size, which creates the buckets as well.
+  ```
+
+  Then fill it from the target (The backup storage was emptied, step 2), whose last steps let the copy run again and
+  make a full backup. Until that one, no restore to a point in time after the last copy is possible.
 
 **What may be deleted, and what never.**
 
@@ -1725,8 +1767,11 @@ with the PVC patched it ran 36 seconds later, without losing anything. The runni
 the values alone, in just over a minute. The file storage refused uploads and the backup storage the WAL, the alert
 fired for both, and after the expansion archiving went on by itself. A StatefulSet was replaced with a larger size
 while its pod went on running, and an upgrade and a rollback that Kubernetes refused for it left the other half done.
-The file storage was also removed with its volume and filled again from the backup, after which every file was there.
-The database was not tried with a standby, and neither storage as a distributed setup.
+The steps for a StorageClass that cannot expand were carried out for the file storage and for the backup storage, the
+latter with a second object storage as the target. For the file storage, the last sync failed at first, for a wrong key,
+and nothing was deleted before it was repeated; a file sent after the last hourly run was there again afterwards. With
+few files, the app stood still for less than a minute, plus the time for the repair. The database was not tried with a
+standby, and neither storage as a distributed setup.
 
 ### A new major version of PostgreSQL
 
