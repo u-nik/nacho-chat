@@ -1325,7 +1325,7 @@ Meanwhile a `worker` of the release before sends what an application scheduled, 
 channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
 write in a release before this one does so as soon as a new `api` pod answers it.
 
-The release that brings passkeys (its release notes say "passkeys"; specification 5.3, v0.95) needs no change of the
+The release that brings passkeys (its release notes say "passkeys"; specification 5.3, v0.101) needs no change of the
 values. Unless it is the same one that brings the built-in sign-in, let the rollout of `api` finish before you tell
 people about passkeys: a pod of the release before knows none, asks an account whose only second factor is a passkey for
 its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
