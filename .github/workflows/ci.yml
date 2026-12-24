@@ -77,6 +77,20 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: task test:integration
 
+  # The base image and what is compiled into the program (docs/specification.md 7.5); `task check` above looks at the
+  # libraries by their lock files.
+  image:
+    name: Known vulnerabilities in the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task vulnerabilities:image
+
   e2e:
     name: Browser tests in the cluster
     # A run occupies the runner for about 40 minutes: only for the state of main and manually, not for every PR.

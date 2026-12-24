@@ -71,7 +71,7 @@ spec:
       terminationGracePeriodSeconds: 20
       containers:
         - name: livekit
-          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.livekit) | quote }}
+          image: {{ include "nacho.imageOf" (dict "root" . "name" "livekit") | quote }}
           ports:
             - name: http
               containerPort: 7880

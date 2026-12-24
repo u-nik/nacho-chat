@@ -32,6 +32,8 @@ type Tokens struct {
 	EmailVerified bool
 	// Name is what the provider knows as the name of the person; it may be empty.
 	Name string
+	// Username is what the provider calls the identity (claim preferred_username); it may be empty.
+	Username string
 	// SessionID names the session at the provider (claim sid), which it refers to when it ends the session.
 	SessionID     string
 	RefreshToken  string
@@ -283,6 +285,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
 		Name          string `json:"name"`
+		Username      string `json:"preferred_username"`
 		Tenant        string `json:"tid"`
 		SessionID     string `json:"sid"`
 	}
@@ -301,6 +304,7 @@ func (o *OIDC) tokens(ctx context.Context, provider *oidcProvider, token *oauth2
 	tokens.Email = claims.Email
 	tokens.EmailVerified = claims.EmailVerified
 	tokens.Name = claims.Name
+	tokens.Username = claims.Username
 	tokens.SessionID = claims.SessionID
 	// Nothing a provider claims makes a platform admin: the installation's list does.
 	return tokens, nil

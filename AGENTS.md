@@ -39,8 +39,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
   changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
-  actions by commit (`task workflows:check`).
+- `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
+  vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
+  `Dockerfile` and `.infra/files/image-values.yaml` their images by digest (`task images:check`).
 
 ## Configuration and secrets
 
@@ -53,6 +54,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
   Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
   helpers in `_helpers.tpl` (specification 7.1, 7.6).
+- Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
+  it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
+  `nacho.argoKeepAnnotation`.
 
 ## Development and verification
 
@@ -65,10 +69,14 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   `task test:rollout`.
   Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
-  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
-  bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
-  cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
-  runs `task test:rollout`; CI does not run it.
+  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
+  installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is cut. Whoever
+  changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs `task
+  test:install:reinstall`; CI does not run it either. Whoever changes how `api` serves the web client, when it reports
+  ready, or the names of the client's built files runs `task test:rollout`; CI does not run it.
+  Whoever changes the `Dockerfile` or a library of the server runs `task vulnerabilities:image`; CI does so on every
+  change. Where a check names a known vulnerability, the answer is an update; an exception in
+  `.github/vulnerability-exceptions.txt` needs a reason and an end (specification 7.5).
   Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
   and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
@@ -207,7 +215,9 @@ findings:
   (specification 3.29); a new way to end a session does the same.
   Connecting an application (specification 5.3) locks the account (`for no key update`), then its
   password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
-  connections comes after the account and its sessions, and locks the connection before its tokens.
+  connections comes after the account and its sessions, and locks the connection before its tokens. Whatever sets a new
+  password or ends every session of an account also removes the browsers it is known in (`account_browsers`,
+  specification 5.3), after the account and its password.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services

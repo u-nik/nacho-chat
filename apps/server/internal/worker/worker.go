@@ -41,9 +41,9 @@ const (
 )
 
 // SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out, the links in
-// emails that have, and the connected applications nobody used or that reached their latest end. Nothing accepts them
-// any more; the job keeps the tables small. Whoever joined a call with such a session is out of it with this at the
-// latest (docs/specification.md 3.29).
+// emails that have, the browsers known to an account for longer than 90 days, and the connected applications nobody used
+// or that reached their latest end. Nothing accepts them any more; the job keeps the tables small. Whoever joined a call
+// with such a session is out of it with this at the latest (docs/specification.md 3.29).
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
@@ -93,6 +93,9 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	}
 	if err := w.queries.DeleteExpiredSignInBrakes(ctx); err != nil {
 		return fmt.Errorf("delete expired brakes of the sign-in: %w", err)
+	}
+	if err := w.queries.DeleteExpiredAccountBrowsers(ctx); err != nil {
+		return fmt.Errorf("delete expired browsers of accounts: %w", err)
 	}
 	if err := w.queries.DeleteStaleEmailNotices(ctx); err != nil {
 		return fmt.Errorf("delete stale notices to old addresses: %w", err)

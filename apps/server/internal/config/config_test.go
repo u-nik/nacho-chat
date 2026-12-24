@@ -39,7 +39,7 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_MIGRATE_DB_LOCK_TIMEOUT": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
-		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
+		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRUSTED_PROXIES": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
 		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "", "NACHO_REGISTRATION": "",
 		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "", "NACHO_PLATFORM_ADMINS": "",
 		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
@@ -314,6 +314,22 @@ func TestRateLimitFactor(t *testing.T) {
 	for _, value := range []string{"0", "-1", "1001", "2.5", "many"} {
 		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// An installation names no proxies unless it says how many there are, up to ten.
+func TestTrustedProxies(t *testing.T) {
+	for value, want := range map[string]int{"": 0, "0": 0, "1": 1, "10": 10} {
+		setAPIEnv(t, map[string]string{"NACHO_TRUSTED_PROXIES": value})
+		if cfg, err := LoadAPI(); err != nil || cfg.TrustedProxies != want {
+			t.Errorf("%q: %d, %v", value, cfg.TrustedProxies, err)
+		}
+	}
+	for _, value := range []string{"-1", "11", "1.5", "10.0.0.0/8"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRUSTED_PROXIES": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRUSTED_PROXIES") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}
