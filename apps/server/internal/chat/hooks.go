@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -92,19 +93,19 @@ func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid
 	return nil
 }
 
-// GuestChannels are the channels an invitation puts a guest into, as GuestJoining has locked them.
-type GuestChannels []dbgen.LockInvitationChannelsRow
+// GuestChannels are the channels an invitation puts a guest into, as InvitedJoining has locked them.
+type GuestChannels []dbgen.LockChannelsOfNewcomerRow
 
-// GuestJoining locks the channels of the invitation through which a guest enters the space, in place of
-// the default channels (MemberJoining): conversations come before the invitation and the member (AGENTS.md).
-// Deleted and archived channels and the main channel are left out; nobody joins them as a guest. The caller
-// holds the lock of the space, under which the channels of an invitation do not change.
-func (s *Service) GuestJoining(ctx context.Context, change Change, invitationID uuid.UUID) (GuestChannels, error) {
-	channels, err := change.Queries.LockInvitationChannels(ctx, dbgen.LockInvitationChannelsParams{SpaceID: change.SpaceID, InvitationID: invitationID})
+// InvitedJoining locks the channels of whoever enters the space through an invitation, as MemberJoining does: the
+// default channels, which a member is put into (MemberJoined), and those of the invitation, which a guest is
+// (GuestJoined). It returns the latter; deleted and archived channels and the main channel are left out, nobody joins
+// them as a guest. The caller holds the lock of the space, under which neither of them changes.
+func (s *Service) InvitedJoining(ctx context.Context, change Change, invitationID uuid.UUID) (GuestChannels, error) {
+	channels, err := change.Queries.LockChannelsOfNewcomer(ctx, dbgen.LockChannelsOfNewcomerParams{SpaceID: change.SpaceID, InvitationID: invitationID})
 	if err != nil {
-		return nil, fmt.Errorf("lock channels of invitation: %w", err)
+		return nil, fmt.Errorf("lock channels of newcomer: %w", err)
 	}
-	return channels, nil
+	return slices.DeleteFunc(channels, func(channel dbgen.LockChannelsOfNewcomerRow) bool { return !channel.Invited }), nil
 }
 
 // GuestJoined puts a guest who enters the space into the channels of their invitation, and into nothing
@@ -149,6 +150,11 @@ func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.
 	if err != nil {
 		return fmt.Errorf("load main channel: %w", err)
 	}
+	// As for whoever leaves a channel: the threads they followed there and their notifications from it go, so
+	// that a guest who becomes a member again starts afresh in it (forgetChannel).
+	if err := forgetChannel(ctx, change.Queries, change.SpaceID, main.ID, memberID); err != nil {
+		return err
+	}
 	removed, err := change.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
 		SpaceID: change.SpaceID, ConversationID: main.ID, MemberID: memberID,
 	})
@@ -158,11 +164,6 @@ func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.
 	conversationsChanged(change.Outbox, change.SpaceID, memberID)
 	if removed == 0 {
 		return nil
-	}
-	// As for whoever leaves a channel: the threads they followed there and their notifications from it go, so
-	// that a guest who becomes a member again starts afresh in it (forgetChannel).
-	if err := forgetChannel(ctx, change.Queries, change.SpaceID, main.ID, memberID); err != nil {
-		return err
 	}
 	if err := countMembers(ctx, change.Queries, &main, -1); err != nil {
 		return err
@@ -184,13 +185,15 @@ func (s *Service) BecameMember(ctx context.Context, change Change, memberID uuid
 
 // MemberLeaving locks the channels of somebody who is about to leave the space or to be removed from it,
 // before the member is locked: conversations come before members (AGENTS.md). Whoever writes in one of
-// them right now is done first, instead of the two waiting for each other.
+// them right now is done first, instead of the two waiting for each other. A private channel that goes with
+// its last member may end what is shared with another space, so the direct messages that end with it are
+// locked as well, and the call that runs in it (lockDiscarding).
 func (s *Service) MemberLeaving(ctx context.Context, change Change, memberID uuid.UUID) error {
-	_, err := change.Queries.LockChannelsOfMember(ctx, dbgen.LockChannelsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
+	channelIDs, err := change.Queries.ListChannelsOfMember(ctx, dbgen.ListChannelsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {
-		return fmt.Errorf("lock channels of member: %w", err)
+		return fmt.Errorf("list channels of member: %w", err)
 	}
-	return nil
+	return lockDiscarding(ctx, change.Queries, change.SpaceID, channelIDs, true)
 }
 
 // MemberLeft takes somebody who leaves the space or is removed from it out of its channels; MemberLeaving

@@ -7,6 +7,7 @@ import { SpaceAuditLog } from "@/components/settings/space-audit-log";
 import { SpaceEmoji } from "@/components/settings/space-emoji";
 import { SpaceExport } from "@/components/settings/space-export";
 import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
+import { SpaceStorage } from "@/components/settings/space-storage";
 import { SpaceUsage } from "@/components/settings/space-usage";
 import { useSpace } from "@/components/space/use-active-space";
 import { canDeleteSpace, canEditSpaceSettings, canExportSpace, canReadAuditLog } from "@/lib/permissions";
@@ -46,6 +47,7 @@ function Settings() {
           >
             <div className="flex flex-col gap-12">
               <SpaceUsage spaceId={space.id} />
+              <SpaceStorage spaceId={space.id} />
               <SpaceSettingsForm spaceId={space.id} slug={space.slug} />
             </div>
           </Area>

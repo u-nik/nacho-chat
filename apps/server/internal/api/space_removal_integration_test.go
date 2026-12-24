@@ -88,7 +88,7 @@ func TestEverySpaceThatIsDueGetsOneRemovalOfItsOwn(t *testing.T) {
 		}
 	}
 	for _, space := range due {
-		if n := a.count(t, "select count(*) from river.river_job where kind = 'space_removal' and queue = 'purges' and args->>'spaceId' = $1", space.Id.String()); n != 1 {
+		if n := a.count(t, "select count(*) from river.river_job where kind = 'space_removal' and queue = 'maintenance' and args->>'spaceId' = $1", space.Id.String()); n != 1 {
 			t.Errorf("%s has %d removals, want 1", space.Slug, n)
 		}
 	}

@@ -26,6 +26,7 @@ vars:
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+  GOVULNCHECK: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
   # The Prometheus image, for promtool to check the alert rules (chart:rules).
   PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
   # Validates the rendered chart against the Kubernetes API (chart:validate).
@@ -84,6 +85,10 @@ tasks:
     vars:
       SERVER_BUILD:
         sh: dev/scripts/build-id.sh apps/server apps/web .dockerignore
+      # The chart's version of ClamAV without the signatures, which are not needed here (clamav.signatures).
+      CLAMAV_TAG:
+        sh: >-
+          sed -n '/^clamav:$/,/^  image:/s/^  image: .*:\(.*\)@.*$/\1_base/p' .infra/files/image-values.yaml
     cmds:
       - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD={{.SERVER_BUILD}} -t nacho/server:{{.SERVER_BUILD}} .
       - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}}
@@ -94,7 +99,7 @@ tasks:
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
         {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml
         {{with .PROVIDER_VALUES}}--values {{.}}{{end}} {{.VALUES}}
-        --set image.server.tag={{.SERVER_BUILD}}
+        --set image.server.tag={{.SERVER_BUILD}} --set image.clamav.tag={{.CLAMAV_TAG}}
         --wait --timeout 15m
       # The identity provider of the browser tests that PROVIDER_VALUES names, in a namespace of its own. api discovers
       # it at the first sign-in through it, so it may come after the chart.
@@ -182,7 +187,7 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions and images, known vulnerabilities"
     cmds:
       - task: server:check
       - task: web:check
@@ -192,6 +197,9 @@ tasks:
       - task: agents:check
       - task: workflows:check
       - task: workflows:test
+      - task: images:check
+      # Last: a vulnerability that became known overnight hides nothing the change itself broke.
+      - task: vulnerabilities:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -329,6 +337,57 @@ tasks:
     cmds:
       - node --test .github/scripts/ci-run.test.mjs
 
+  images:check:
+    desc: Check that the base images of the server and the chart's own images are named by digest (part of check)
+    cmds:
+      # That the chart's file names every image is up to chart-images.sh (chart:check).
+      - |
+        images=$(grep -H -n -i -E '^(FROM|  image:) ' apps/server/Dockerfile .infra/files/image-values.yaml)
+        unpinned=$(echo "$images" | grep -v -i -E '@sha256:[0-9a-f]{64}( AS [a-z]+)?$' || true)
+        test -z "$unpinned" || { echo "$unpinned"; echo "Without a digest: name every image as <repository>:<tag>@sha256:<digest>" >&2; exit 1; }
+
+  # --- Known vulnerabilities (docs/specification.md 7.5) ----------------------------------------------
+  # CI runs both on every change and once a week on main (.github/workflows/vulnerabilities.yml). The scanners write
+  # reports; vulnerabilities.mjs judges them and knows the exceptions in .github/vulnerability-exceptions.txt.
+
+  vulnerabilities:check:
+    desc: Check the libraries of server, web client and desktop client for known vulnerabilities (part of check, needs the network)
+    cmds:
+      - node --test dev/scripts/vulnerabilities.test.mjs
+      - task: vulnerabilities:libraries
+
+  # At the same time, because they wait for the network most of the time.
+  vulnerabilities:libraries:
+    internal: true
+    deps: [vulnerabilities:server, vulnerabilities:web, vulnerabilities:desktop]
+
+  vulnerabilities:server:
+    internal: true
+    dir: apps/server
+    cmds:
+      - "{{.GOVULNCHECK}} -format json ./... | node {{.ROOT_DIR}}/dev/scripts/vulnerabilities.mjs server"
+
+  vulnerabilities:web:
+    internal: true
+    dir: apps/web
+    cmds:
+      # From the lock file, without installing. The level only keeps npm's exit code from failing where an exception
+      # applies; the report names everything.
+      - npm audit --package-lock-only --omit=dev --audit-level=none --json | node {{.ROOT_DIR}}/dev/scripts/vulnerabilities.mjs web
+
+  vulnerabilities:desktop:
+    internal: true
+    cmds:
+      - dev/scripts/cargo-audit.sh {{.LOCAL}}/cargo-audit | node dev/scripts/vulnerabilities.mjs desktop
+
+  vulnerabilities:image:
+    desc: Build the server's image and check it for known vulnerabilities with Trivy (needs Docker and the network)
+    vars:
+      IMAGE: nacho/server:vulnerabilities
+    cmds:
+      - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD=vulnerabilities -t {{.IMAGE}} .
+      - dev/scripts/image-vulnerabilities.sh {{.IMAGE}}
+
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
@@ -406,6 +465,20 @@ tasks:
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set mcp.enabled=false | grep -c -F -e 'NACHO_MCP')" = 0
+      # api.trustedProxies counts Traefik too, signInRateLimit.ipDepth only what stands in front of it (7.1).
+      - >-
+        {{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set signInRateLimit.enabled=true --set signInRateLimit.ipDepth=1 --set api.trustedProxies=2 > /dev/null
+      - |
+        if refusal=$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example \
+          --set signInRateLimit.enabled=true --set signInRateLimit.ipDepth=1 --set api.trustedProxies=1 2>&1 >/dev/null); then
+          echo "The chart takes api.trustedProxies=1 with signInRateLimit.ipDepth=1, which names a proxy more" >&2
+          exit 1
+        fi
+        case "$refusal" in
+          *"api.trustedProxies is 2, or 0"*) ;;
+          *) echo "api.trustedProxies=1 with signInRateLimit.ipDepth=1: refused for another reason: $refusal" >&2; exit 1 ;;
+        esac
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example
@@ -427,8 +500,14 @@ tasks:
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # The database connections of the roles, and that values that need more than PostgreSQL has are refused (7.1).
       - dev/scripts/chart-connections.sh "{{.HELM}}"
+      # What stays when the release goes, its name changes or ArgoCD prunes (7.1).
+      - dev/scripts/chart-keep.sh "{{.HELM}}"
+      # The images with their digests, and what an installation's own repository or tag does to them (specification 7.6).
+      - dev/scripts/chart-images.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
+      # How the roles sign in to NATS, bundled and external, and that no address with credentials gets through (5.8).
+      - dev/scripts/chart-nats.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
       # raises it in its release pull request (.github/release-please-config.json, specification 7.5).
       - |
@@ -463,6 +542,7 @@ tasks:
         fi
       - task: chart:validate
       - task: chart:rules
+      - task: chart:files
       - task: chart:offsite
 
   chart:validate:
@@ -484,18 +564,27 @@ tasks:
       # The dashboard's expressions, as recording rules.
       - node {{.ROOT_DIR}}/dev/scripts/dashboard-rules.mjs grafana-dashboard.json | {{.PROMTOOL}} check rules
 
+  chart:files:
+    desc: Run the script of the files' sync against directories and an S3 server, in the chart's rclone image (needs Docker)
+    cmds:
+      - { task: chart:script, vars: { TEST: backup-files-test.sh, SCRIPT: backup-files.sh } }
+
   chart:offsite:
     desc: Run the script of the copy outside the cluster against directories, in the chart's rclone image (needs Docker)
+    cmds:
+      - { task: chart:script, vars: { TEST: backup-offsite-test.sh, SCRIPT: backup-offsite.sh } }
+
+  chart:script:
+    internal: true
     vars:
       RCLONE_IMAGE:
         sh: >-
-          awk '/^  rclone:$/ { found = 1; next } found && /repository:/ { repository = $2 }
-          found && /tag:/ { print repository ":" $2; exit }' .infra/values.yaml
+          sed -n '/^rclone:$/,/^  image:/s/^  image: //p' .infra/files/image-values.yaml
     cmds:
       - >-
         docker run --rm --network none -v "{{.ROOT_DIR}}/.infra/files:/files:ro"
         -v "{{.ROOT_DIR}}/dev/scripts:/tests:ro" --entrypoint sh {{.RCLONE_IMAGE}}
-        /tests/backup-offsite-test.sh /files/backup-offsite.sh
+        /tests/{{.TEST}} /files/{{.SCRIPT}}
 
   # Loads the subcharts (NATS) as soon as they are missing or Chart.yaml changes.
   chart:deps:
@@ -518,6 +607,11 @@ tasks:
     desc: Checks the NetworkPolicies in the running local cluster with short-lived pods per role
     cmds:
       - dev/scripts/network-policies.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}} {{.INSTALLATION}}
+
+  test:nats:
+    desc: Checks in the running local cluster that NATS refuses pods without credentials, also where no NetworkPolicy stops them
+    cmds:
+      - dev/scripts/nats-credentials.sh {{.KUBECONFIG_FILE}} {{.CONTEXT}} {{.NAMESPACE}}
 
   test:chart:
     desc: Runs the chart's own test (helm test) against the running local cluster
@@ -596,7 +690,7 @@ tasks:
   test:install:down:
     desc: Delete the clusters of the installations that a failed or interrupted run left behind; the local cluster stays
     cmds:
-      - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak]
+      - for: [nacho-minimal, nacho-oldest, nacho-external, nacho-keycloak, nacho-reinstall]
         cmd: kind delete cluster --name {{.ITEM}} && dev/scripts/turn-port.sh stop {{.ITEM}}
 
   test:install:minimal:
@@ -639,6 +733,28 @@ tasks:
         {{.TASK_EXE}} CLUSTER={{.CLUSTER}} INSTALLATION=keycloak-provider SIGN_IN=provider
         PROVIDER_VALUES=tests/chart/install/keycloak-provider.yaml
         deploy test:network test:chart test:e2e -- --grep @keycloak
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
+
+  test:install:reinstall:
+    desc: Uninstalls the chart and installs it again over the data it leaves behind (docs/operations.md, Uninstalling), with the backup in the cluster and the Secrets from the chart's job, in the cluster nacho-reinstall (needs Docker)
+    vars:
+      CLUSTER: nacho-reinstall
+      # What the rehearsal notes before the release goes, for afterwards.
+      KEPT: "{{.LOCAL}}/reinstall"
+      INSTALLED: >-
+        {{.TASK_EXE}} CLUSTER={{.CLUSTER}} PROFILE= MANIFESTS=dev/manifests/mailpit.yaml
+        VALUES="--set backup.enabled=true --set backup.offsite.enabled=false"
+      REINSTALL: >-
+        dev/scripts/reinstall.sh {{.KUBECONFIG_FILE}} kind-{{.CLUSTER}} {{.NAMESPACE}} {{.KEPT}}
+    env:
+      NACHO_E2E_KEPT: "{{.KEPT}}/e2e.json"
+    cmds:
+      - rm -rf {{.KEPT}} && mkdir -p {{.KEPT}}
+      - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down cluster platform"
+      - "{{.INSTALLED}} deploy test:e2e -- --project chromium --grep @before-uninstall"
+      - "{{.REINSTALL}} uninstall"
+      - "{{.INSTALLED}} deploy test:chart test:e2e -- --project chromium --grep @after-reinstall"
+      - "{{.REINSTALL}} check"
       - "{{.TASK_EXE}} CLUSTER={{.CLUSTER}} down"
 
   e2e:install:

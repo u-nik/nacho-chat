@@ -12,18 +12,17 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 const (
-	// QueuePurges is the queue of the jobs that remove a channel or a space for good: with years of messages they take
-	// long, and nobody waits for them (docs/specification.md 5.9).
-	QueuePurges = "purges"
-	// PurgeBatch is how many messages outside threads one transaction of such a job removes at most, with up to as many
-	// replies: its locks and what a failure takes back stay small, however large the channel or the space is.
+	// PurgeBatch is how many messages outside threads one transaction of a job removes at most that removes a channel or a
+	// space for good, with up to as many replies: its locks and what a failure takes back stay small, however large the
+	// channel or the space is.
 	PurgeBatch = 1000
-	// PurgeTurn is how long such a job goes on before it lines up again behind the others of its queue. It is shorter
-	// than the time a worker that stops leaves its jobs, so that a rollout interrupts no batch.
+	// PurgeTurn is how long such a job goes on before it lines up again behind the others of its queue
+	// (queue.Maintenance), which with years of messages would wait for minutes otherwise.
 	PurgeTurn = 20 * time.Second
 	// purgeTimeout is what a run may take at most: a turn, and the last step, which removes the channel itself.
 	purgeTimeout = 10 * time.Minute
@@ -39,7 +38,7 @@ type PurgeArgs struct {
 func (PurgeArgs) Kind() string { return "conversation_purge" }
 
 func (PurgeArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueuePurges}
+	return river.InsertOpts{Queue: queue.Maintenance}
 }
 
 type PurgeWorker struct {
@@ -161,8 +160,10 @@ type purgePosition struct {
 
 // step removes the next batch and reports whether there was none.
 func (p MessagePurge) step(ctx context.Context, from *purgePosition) (bool, error) {
-	done, next := false, *from
+	var done bool
+	var next purgePosition
 	err := p.Tenants.InSpaceAsSystem(ctx, p.SpaceID, func(scope *tenant.Scope) error {
+		done, next = false, *from
 		// A batch takes a fraction of a second, but one the limit of the role breaks off would never get done.
 		if err := db.AllowLonger(ctx, scope.Tx, purgeTimeout); err != nil {
 			return err
@@ -222,12 +223,12 @@ func purgeMessages(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) er
 	if err := scope.Queries.LockMessagesToPurge(ctx, dbgen.LockMessagesToPurgeParams{SpaceID: spaceID, Ids: ids}); err != nil {
 		return fmt.Errorf("lock messages: %w", err)
 	}
-	// Files and the pictures of previews outlive their messages for a while, as they do when somebody deletes one.
-	if err := scope.Queries.MarkFilesOfMessagesDeleted(ctx, dbgen.MarkFilesOfMessagesDeletedParams{SpaceID: spaceID, MessageIds: ids}); err != nil {
-		return fmt.Errorf("delete files of messages: %w", err)
-	}
+	// The pictures of previews and files outlive their messages for a while, as they do when somebody deletes one.
 	if err := scope.Queries.NotePreviewImagesOfMessagesRemoved(ctx, dbgen.NotePreviewImagesOfMessagesRemovedParams{SpaceID: spaceID, MessageIds: ids}); err != nil {
 		return fmt.Errorf("note pictures of previews: %w", err)
+	}
+	if err := scope.Queries.MarkFilesOfMessagesDeleted(ctx, dbgen.MarkFilesOfMessagesDeletedParams{SpaceID: spaceID, MessageIds: ids}); err != nil {
+		return fmt.Errorf("delete files of messages: %w", err)
 	}
 	if _, err := scope.Queries.PurgeMessages(ctx, dbgen.PurgeMessagesParams{SpaceID: spaceID, Ids: ids}); err != nil {
 		return fmt.Errorf("remove messages: %w", err)

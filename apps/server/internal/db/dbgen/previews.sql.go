@@ -13,13 +13,19 @@ import (
 )
 
 const claimPendingPreviews = `-- name: ClaimPendingPreviews :many
-update link_previews
+update link_previews d
 set claimed_by = $1,
     claimed_at = $2
-where space_id = $3
-  and message_id = $4
-  and state = 'pending'
-  and (claimed_by is null or claimed_by = $1 or claimed_at < $5)
+where d.space_id = $3
+  and d.message_id = $4
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $3
+                       and l.message_id = $4
+                       and l.state = 'pending'
+                       and (l.claimed_by is null or l.claimed_by = $1 or l.claimed_at < $5)
+                     order by l.position
+                     for no key update)
 returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 `
 
@@ -117,10 +123,15 @@ func (q *Queries) FindPreviewResult(ctx context.Context, arg FindPreviewResultPa
 }
 
 const forgetPreviewImagesRemovedBefore = `-- name: ForgetPreviewImagesRemovedBefore :exec
-delete from link_preview_images_removed
-where space_id = $1
-  and object_key = any ($2::text[])
-  and removed_at < $3
+delete from link_preview_images_removed d
+where d.space_id = $1
+  and d.object_key in (select r.object_key
+                       from link_preview_images_removed r
+                       where r.space_id = $1
+                         and r.object_key = any ($2::text[])
+                         and r.removed_at < $3
+                       order by r.object_key
+                       for update)
 `
 
 type ForgetPreviewImagesRemovedBeforeParams struct {
@@ -460,7 +471,7 @@ func (q *Queries) MarkPreviewRemoved(ctx context.Context, arg MarkPreviewRemoved
 }
 
 const notePreview = `-- name: NotePreview :execrows
-update link_previews
+update link_previews d
 set state        = $1,
     title        = $2,
     description  = $3,
@@ -469,10 +480,16 @@ set state        = $1,
     image_width  = $6,
     image_height = $7,
     fetched_at   = $8
-where space_id = $9
-  and message_id = $10
-  and url = $11
-  and state = 'pending'
+where d.space_id = $9
+  and d.message_id = $10
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $9
+                       and l.message_id = $10
+                       and l.url = $11
+                       and l.state = 'pending'
+                     order by l.position
+                     for no key update)
 `
 
 type NotePreviewParams struct {
@@ -553,11 +570,19 @@ func (q *Queries) NotePreviewImagesRemoved(ctx context.Context, arg NotePreviewI
 }
 
 const removePreviewsOfMessage = `-- name: RemovePreviewsOfMessage :exec
-with removed as (
-    delete from link_previews
-    where link_previews.space_id = $1
-      and link_previews.message_id = $2
-    returning link_previews.space_id, link_previews.image_key)
+with held as (
+    select l.position
+    from link_previews l
+    where l.space_id = $1
+      and l.message_id = $2
+    order by l.position
+    for update),
+removed as (
+    delete from link_previews d
+    where d.space_id = $1
+      and d.message_id = $2
+      and d.position in (select held.position from held)
+    returning d.space_id, d.image_key)
 insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
@@ -640,9 +665,15 @@ func (q *Queries) SpendPreviewBudget(ctx context.Context, arg SpendPreviewBudget
 }
 
 const takePreviewsOfMessage = `-- name: TakePreviewsOfMessage :many
-delete from link_previews
-where space_id = $1
-  and message_id = $2
+delete from link_previews d
+where d.space_id = $1
+  and d.message_id = $2
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $1
+                       and l.message_id = $2
+                     order by l.position
+                     for update)
 returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 `
 

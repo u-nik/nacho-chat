@@ -39,8 +39,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
   changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
-  actions by commit (`task workflows:check`).
+- `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
+  vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
+  `Dockerfile` and `.infra/files/image-values.yaml` their images by digest (`task images:check`).
 
 ## Configuration and secrets
 
@@ -53,6 +54,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   is described in `values.yaml` and in `values.schema.json`, and nothing in the chart assumes the hosted service.
   Resource names come from `nacho.fullname`, never a fixed `nacho-`, and every pod gets the cluster settings through the
   helpers in `_helpers.tpl` (specification 7.1, 7.6).
+- Uninstalling the chart, another name or ArgoCD's pruning never deletes data (specification 7.1). The database and what
+  it writes its backup with carry `nacho.keepAnnotations`; the claims of a StatefulSet, which Helm leaves anyway, carry
+  `nacho.argoKeepAnnotation`.
 
 ## Development and verification
 
@@ -61,12 +65,18 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes how NATS lets the roles in or what it allows them runs `task test:nats`, as CI does, and
+  `task test:rollout`.
   Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
-  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the
-  bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
-  cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
-  runs `task test:rollout`; CI does not run it.
+  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
+  installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is cut. Whoever
+  changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs `task
+  test:install:reinstall`; CI does not run it either. Whoever changes how `api` serves the web client, when it reports
+  ready, or the names of the client's built files runs `task test:rollout`; CI does not run it.
+  Whoever changes the `Dockerfile` or a library of the server runs `task vulnerabilities:image`; CI does so on every
+  change. Where a check names a known vulnerability, the answer is an update; an exception in
+  `.github/vulnerability-exceptions.txt` needs a reason and an end (specification 7.5).
   Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
   and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
@@ -144,73 +154,72 @@ findings:
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
   one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
+- Every job stands being cancelled and repeated (specification 5.9). One that notes a failure for good at its last attempt
+  asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
+  `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
+  in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
-  belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then
-  member, invitation, group, or message. Sending, editing, and deleting a message lock only the conversation, so that a
-  busy channel does not hold up the Space. A reaction locks only its message and reads membership and archive state
-  without a lock: it can outlive a concurrent archiving or removal by a moment, no more. Choosing a button of a message
-  does the same, and so do the jobs that expire and close buttons. Pinning and unpinning lock the conversation, under
-  which the limit of pins is counted, and then the message. Reactions are compared by their key
-  (`validate.EmojiKey`, the emoji without variation selectors), never by the stored emoji, in every query that shows,
-  counts or exports them, and a new one takes the spelling its message already carries for the key (specification 3.9,
-  5.6). Whoever needs several conversations locks them in the order of their ID, and all of them before locking a
-  member. A member is locked with `for no key update`: whoever is writing references the member's row and must not wait
-  for it. A job that cleans up across all Spaces locks no Space: it skips rows that someone holds (`for update skip
-  locked`) and checks its condition on the locked row. A job that changes members (`guest_expiry`) is no cleanup: it
-  locks the Space like anybody who does, in a transaction per member. The search index jobs and the job that gives reactions their key
-  (`reaction_keys`) lock messages without their conversation, several at once in the order of their ID and with `for no
-  key update`. This works because editing, deleting and reacting each lock only one message: a cycle in which both wait
-  for each other cannot arise this way. The link preview job likewise locks one message without its conversation, and
-  before its previews, as editing and deleting do. The purge of a deleted channel locks the channel and then a
-  batch of its messages in the order of their ID, before anything else; the removal of a deleted Space locks each batch
-  of messages the same way, without their conversations (specification 5.9). Whoever creates rows that reference a conversation and a
-  message without changing them (notifications) holds both in this order with `for key share`: this shows whether they
-  still exist and holds up only whoever locks them with `for update`. Sending locks the conversation that way and
-  therefore waits until such a short transaction ends, just as that transaction in turn waits for sending; the two never
-  wait for each other mutually. After that, the transaction holds the memberships of the notified members with `for
-  share` and so waits for a removal that is in progress. This works because no path locks more than one member and none
-  locks a conversation or message with `for update` only after a member. A transaction enqueues unique jobs
-  (`UniqueOpts`) sorted by their key and in one statement (`InsertManyTx`): enqueueing locks the job that already exists
-  for it. Creating, changing, publishing, switching on and removing a workflow (specification 3.25) take the lock of the
-  Space first: they count toward limits, and switching on changes who belongs to a conversation. Then come the
-  conversations in the order of their ID, then the workflow. A run is locked last, after its workflow and after a
-  conversation and a message. Starting a run locks no Space: the starts of a Space line up behind an advisory lock of
-  the transaction, hold the conversation (`for key share`), for a trigger with a message then the message the same way,
-  and then the workflow shared (`for share`), so that removing or unpublishing it waits for them. The job of a
-  schedule lines up behind the same advisory lock, holds the Space (`for share`, so deleting or restoring it waits),
-  every channel the workflow is switched on in (`for key share`, in the order of their ID) and only then locks the
-  workflow (`for update`), whose job it replaces. The
-  engine locks the workflow and then the run only while it notes what a step came to, never across the transaction of
-  the step, which is the bot's own; for a step that sent buttons it holds their message first (`for key share`), so that
-  a choice waits until the run waits. The answers of a form wait in the row of its buttons until the run takes them
-  (`chat.TakeAnswers`): that row alone, `for no key update`, before the workflow and the run, and only once the form
-  is decided; what writes the row then (deleting the message) holds neither a workflow nor a run. Cancelling a waiting run locks the message of its buttons before the run.
-  Removing a workflow closes the buttons of its runs by a job (`chat.ActionsCloseArgs`). An event subscription
-  (specification 3.26) comes after its bot: managing it locks the Space, the bot, then the subscription with `for no
-  key update`. The job of a call locks only the subscription
-  that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
-  of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
-  `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
-  same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way
-  (`skip locked`) and queues the calls after all. Adding and removing an emoji of a Space take the lock of the Space;
-  removing then holds the emoji with `for no key update`, which does not wait for whoever notes that a message or a
-  reaction uses it (`custom_emoji_uses`, whose foreign key holds the emoji with `for key share`). `emoji_cleanup` skips
-  an emoji that someone holds. Starting an audio or video call (specification 3.29) locks the conversation, then
-  writes the call and its entry; every later change of a call locks the call and then its entry (conversation, call,
-  message). Deleting a channel ends its call after the conversation and touches no message, so the purge, which
-  locks the messages and reaches the call through the cascade, only meets an ended call, which nothing locks before
-  its entry any more. Joining a call holds the call (`for share`) and then the session it is joined with (`for key
-  share`) before it notes the two (`call_joins`). Whatever ends a session deletes it first and then calls
-  `chat.LeaveCallsOfSessions` in the same transaction, so that the person leaves the calls joined with it
-  (specification 3.29); a new way to end a session does the same.
-  Connecting an application (specification 5.3) locks the account (`for no key update`), then its
-  password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
-  connections comes after the account and its sessions, and locks the connection before its tokens.
+  belongs to a conversation or what kind of channel it is, to a job that changes members (`guest_expiry`), and to
+  workflows, bots and emoji, which count toward limits.
+- Two transactions never wait for each other, because every transaction locks its rows in the same order. The order is a
+  table in `apps/server/internal/lockorder` (`Order`): each kind of row with its place, and the exceptions with the
+  reason why no circle can close. In short:
+
+  | Place | Rows |
+  |---|---|
+  | 1 | advisory locks, under which a limit is counted |
+  | 2 | the account, then what it signs in with |
+  | 3 | the Space, with its groups |
+  | 4 | slash commands and their answer addresses |
+  | 5 | conversations, with their links to other Spaces; then calls and invitations |
+  | 6 | sessions, then connected applications |
+  | 7 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
+  | 8 | workflows, then their runs |
+  | 9 | members, then bots and what belongs to them |
+  | 10 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |
+  | 11 | event subscriptions, then the budget of their calls; then jobs |
+
+  The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
+  when a statement locks several rows of a kind in no order, and when a query locks a table that has no place yet. An
+  exception needs a reason that holds for every other transaction, not only for the one it is for, and names the lock it
+  rests on (`Behind`); more often the fix is to lock earlier. The check sees only what a test runs: a change that locks
+  rows brings a test for each path that does. It does not see what a foreign key locks when a row is inserted, and what
+  goes with a deleted row (`on delete cascade`).
+- Several rows of one kind are locked in the order of their primary key: by single calls, or in one statement that locks
+  before it writes (`… where id in (select id … order by id for update)`). That needs the right to change the table and
+  a policy for it, also for a delete. Unique jobs (`UniqueOpts`) are rows as well: a transaction enqueues them sorted by
+  what they are given, in one statement (`InsertManyTx`). A job that cleans up across all Spaces locks no Space: it skips
+  rows that someone holds (`for update skip locked`) and checks its condition on the locked row.
+- Lock no more than it takes. Sending, editing and deleting a message lock the conversation and not the Space, so that a
+  busy channel does not hold up the rest. A reaction and the choice of a button lock only their message and read
+  membership and archive state without a lock: they can outlive a concurrent archiving or removal by a moment, no more.
+  A member is locked with `for no key update`: whoever is writing references the member's row and must not wait for it.
+  Whoever only needs a row to stay holds it with `for key share` (a job that notifies about a message), or with `for
+  share` if it has to stay as it is. The reasons case by case are in the specification (5.5).
+- A transaction that ends in a deadlock all the same runs once more (`db.Repeat`), so what is given to `InSpace`,
+  `AsAccount`, `Unbound` or `db.InTx` may run twice: it sets every variable of the function around it at its beginning,
+  and does nothing in there that a rollback does not take back. A test looks for such variables
+  (`internal/tenant/repeat_test.go`), another one for transactions that begin in any other way.
+- Reactions are compared by their key (`validate.EmojiKey`, the emoji without variation selectors), never by the stored
+  emoji, in every query that shows, counts or exports them, and a new one takes the spelling its message already carries
+  for the key (specification 3.9, 5.6).
+- Whatever ends a session deletes it first and then calls `chat.LeaveCallsOfSessions` in the same transaction, so that
+  the person leaves the calls joined with it (specification 3.29); a new way to end a session does the same.
+- Whatever sets a new password or ends every session of an account also removes the browsers it is known in
+  (`account_browsers`, specification 5.3), after the account and its password.
+- Whatever may end the sharing of a channel with another Space locks the channel with `lockEnding` first
+  (`internal/chat/shared.go`), before any member: the direct messages shared along may end with it. Whatever may delete a
+  channel uses `lockDiscarding`, which locks its running call as well.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
+- `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
+  it from the configuration, the integration tests with stand-ins for what lies outside the process. What a role cannot
+  do without is missing with an error (`check`); what an installation may leave out says at its field what the zero
+  value means. A new option has a test that fails without the line that switches it on, and `everythingOn` in the tests
+  of `internal/api` and `cmd/nacho` switches it on.
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
@@ -254,10 +263,12 @@ findings:
   state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
-  subjects. What attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last
-  event of a change when someone joins and the first when someone leaves: whoever joins is already listening when
-  their browser reloads; whoever leaves no longer hears anything of what their departure triggers. Who hears an event
-  is stated in the API description at the event's schema and in the specification (5.8).
+  subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
+  allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
+  attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change
+  when someone joins and the first when someone leaves: whoever joins is already listening when their browser reloads;
+  whoever leaves no longer hears anything of what their departure triggers. Who hears an event is stated in the API
+  description at the event's schema and in the specification (5.8).
 - Nacho signs people in itself (decision 3, specification 5.3, built in the phases of #155): it holds email address,
   password hash and second factors in PostgreSQL. Identity providers connect over OpenID Connect next to the password
   or in its place (`signIn`), Google, Microsoft and an organization's own Keycloak among them. What the application

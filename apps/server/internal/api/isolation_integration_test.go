@@ -131,6 +131,8 @@ func (w world) bodies() map[string]struct {
 		"createPasswordReset":        {body: object{"email": "nobody@example.com"}},
 		"createPassword":             {body: object{"token": "not a link", "password": "not a password"}},
 		"createEmailConfirmation":    {body: object{"token": "not a link"}},
+		"createIdentityLookup":       {body: object{"token": "not a link"}},
+		"createIdentityRejection":    {body: object{"token": "not a link"}},
 		"createIdentityConfirmation": {body: object{"token": "not a link"}},
 		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
 		"deleteAccountIdentity":      {body: object{"password": "not a password"}},
@@ -322,6 +324,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'command response ' || t::text from command_responses t
 			union all select 'event subscription ' || t::text from event_subscriptions t
 			union all select 'event delivery ' || t::text from event_deliveries t
+			union all select 'event delivery budget ' || t::text from event_delivery_budgets t
 			union all select 'workflow ' || t::text from workflows t
 			union all select 'workflow channel ' || t::text from workflow_channels t
 			union all select 'workflow run ' || t::text from workflow_runs t

@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -36,6 +37,10 @@ const (
 type PurgeArgs struct{}
 
 func (PurgeArgs) Kind() string { return "space_purge" }
+
+func (PurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type PurgeWorker struct {
 	river.WorkerDefaults[PurgeArgs]
@@ -103,7 +108,7 @@ func (RemovalArgs) Kind() string { return "space_removal" }
 // due. One the queue has given up is queued again with the next run.
 func (RemovalArgs) InsertOpts() river.InsertOpts {
 	return river.InsertOpts{
-		Queue: chat.QueuePurges,
+		Queue: queue.Maintenance,
 		UniqueOpts: river.UniqueOpts{
 			ByArgs: true,
 			ByState: []rivertype.JobState{
@@ -174,8 +179,9 @@ func (w *RemovalWorker) Work(ctx context.Context, job *river.Job[RemovalArgs]) e
 // begin notes that the removal of the space has begun, before anything of it goes: from then on nobody restores it. It
 // reports whether the removal goes on; an owner may have restored the space since the job was queued.
 func (w *RemovalWorker) begin(ctx context.Context, spaceID uuid.UUID) (bool, error) {
-	begun := false
+	var begun bool
 	err := w.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		begun = false
 		// Whoever restores the space takes the same lock and looks at the note after it.
 		if err := scope.Lock(ctx); err != nil {
 			return err

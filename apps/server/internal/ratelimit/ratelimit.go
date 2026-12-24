@@ -1,4 +1,5 @@
-// Package ratelimit brakes frequent actions of one account with counters in the memory of one pod
+// Package ratelimit brakes frequent actions of one account, or failures of one IP address before there is an account,
+// with counters in the memory of one pod
 // (docs/specification.md 5.7). It is deliberately inexact: with n pods, up to n times as much can get
 // through. As a brake against abuse that is enough, and it needs no store of its own.
 package ratelimit
@@ -65,6 +66,22 @@ func (l *Limiter) Allow(key string) (bool, time.Duration) {
 	b.tokens--
 	l.buckets[key] = b
 	return true, 0
+}
+
+// Return gives back an action that Allow took for key, one that turned out not to count: whatever counts only in the
+// end takes its action first, so that many at once cannot outrun the bucket.
+func (l *Limiter) Return(key string) {
+	now := l.now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	b, ok := l.buckets[key]
+	if !ok {
+		// Swept, and so full.
+		return
+	}
+	b = l.refill(b, now)
+	b.tokens = math.Min(float64(l.rule.Burst), b.tokens+1)
+	l.buckets[key] = b
 }
 
 // refill adds what was earned since the bucket was last looked at, up to Burst.

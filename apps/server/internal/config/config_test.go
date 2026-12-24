@@ -2,6 +2,8 @@ package config
 
 import (
 	"encoding/base64"
+	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -37,13 +39,14 @@ func setAPIEnv(t *testing.T, overrides map[string]string) {
 		"NACHO_MIGRATE_DB_LOCK_TIMEOUT": "", "NACHO_LOG_LEVEL": "", "NACHO_HTTP_ADDR": "", "NACHO_INTERNAL_ADDR": "",
 		"NACHO_SMTP_PORT": "", "NACHO_SMTP_SECURITY": "", "NACHO_SMTP_USER": "", "NACHO_SMTP_PASSWORD": "", "NACHO_MAIL_FROM_NAME": "",
 		"NACHO_S3_REGION": "", "NACHO_S3_MANAGE_BUCKET": "", "NACHO_PUSH_VAPID_PRIVATE_KEY": "", "NACHO_PUSH_HOSTS": "",
-		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
+		"NACHO_CLAMD_ADDRESS": "", "NACHO_RATE_LIMIT_FACTOR": "", "NACHO_TRUSTED_PROXIES": "", "NACHO_TRACES_ENDPOINT": "", "NACHO_TRACES_SAMPLE_RATIO": "",
 		"NACHO_MEMORY_LIMIT": "", "NACHO_REALTIME_MAX_CONNECTIONS": "", "NACHO_REGISTRATION": "",
 		"NACHO_REGISTRATION_DOMAINS": "", "NACHO_SPACE_CREATION": "", "NACHO_APP_NAME": "", "NACHO_PLATFORM_ADMINS": "",
 		"NACHO_CAPTCHA_KEY": "", "NACHO_CAPTCHA_COMPLEXITY": "", "NACHO_CAPTCHA_EXPIRE_SECONDS": "",
 		"NACHO_SIGN_IN_PASSWORD": "", "NACHO_SIGN_IN_PROVIDERS": "",
 		"NACHO_CALLS_PUBLIC_URL": "", "NACHO_CALLS_API_URL": "", "NACHO_CALLS_API_KEY": "", "NACHO_CALLS_API_SECRET": "",
 		"NACHO_CALLS_MAX_PARTICIPANTS": "", "NACHO_MCP_ENABLED": "", "NACHO_MCP_APPLICATIONS": "",
+		"NACHO_NATS_USER": "", "NACHO_NATS_PASSWORD": "", "NACHO_NATS_CREDENTIALS": "",
 	}
 	for name, value := range overrides {
 		env[name] = value
@@ -223,7 +226,7 @@ func TestLoadWorker(t *testing.T) {
 		t.Errorf("Mail = %+v, want the defaults %+v", cfg.Mail, want)
 	}
 
-	if cfg.NATSURL != "nats://nats:4222" || cfg.ObjectStore.Bucket != "nacho-files" || cfg.ObjectStore.Endpoint == nil {
+	if cfg.NATS.URL != "nats://nats:4222" || cfg.ObjectStore.Bucket != "nacho-files" || cfg.ObjectStore.Endpoint == nil {
 		t.Errorf("worker configuration lacks NATS or the object store")
 	}
 
@@ -311,6 +314,22 @@ func TestRateLimitFactor(t *testing.T) {
 	for _, value := range []string{"0", "-1", "1001", "2.5", "many"} {
 		setAPIEnv(t, map[string]string{"NACHO_RATE_LIMIT_FACTOR": value})
 		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_RATE_LIMIT_FACTOR") {
+			t.Errorf("%q: err = %v", value, err)
+		}
+	}
+}
+
+// An installation names no proxies unless it says how many there are, up to ten.
+func TestTrustedProxies(t *testing.T) {
+	for value, want := range map[string]int{"": 0, "0": 0, "1": 1, "10": 10} {
+		setAPIEnv(t, map[string]string{"NACHO_TRUSTED_PROXIES": value})
+		if cfg, err := LoadAPI(); err != nil || cfg.TrustedProxies != want {
+			t.Errorf("%q: %d, %v", value, cfg.TrustedProxies, err)
+		}
+	}
+	for _, value := range []string{"-1", "11", "1.5", "10.0.0.0/8"} {
+		setAPIEnv(t, map[string]string{"NACHO_TRUSTED_PROXIES": value})
+		if _, err := LoadAPI(); err == nil || !strings.Contains(err.Error(), "NACHO_TRUSTED_PROXIES") {
 			t.Errorf("%q: err = %v", value, err)
 		}
 	}
@@ -570,6 +589,69 @@ func TestLoadRealtimeTakesTheNumberOfNodesOfNATS(t *testing.T) {
 	}
 }
 
+// natsCredentials has the shape of a credentials file of NATS, with nothing in it that signs in anywhere.
+const natsCredentials = "-----BEGIN NATS USER JWT-----\ntoken\n------END NATS USER JWT------\n" +
+	"-----BEGIN USER NKEY SEED-----\nnats-seed\n------END USER NKEY SEED------\n"
+
+// Every role takes the same credentials for NATS: a user with a password, a credentials file, or none.
+func TestNATSCredentials(t *testing.T) {
+	for _, want := range []NATS{
+		{URL: "nats://nats:4222"},
+		{URL: "nats://nats:4222", User: "nacho", Password: "nats-password"},
+		{URL: "tls://nats.example:4222", Credentials: natsCredentials},
+		{URL: "tls://a.example:4222,b.example:4222, tls://c.example", User: "nacho", Password: "nats-password"},
+	} {
+		setAPIEnv(t, map[string]string{
+			"NACHO_NATS_URL": want.URL, "NACHO_NATS_USER": want.User, "NACHO_NATS_PASSWORD": want.Password,
+			"NACHO_NATS_CREDENTIALS": want.Credentials,
+		})
+		api, apiErr := LoadAPI()
+		realtime, realtimeErr := LoadRealtime()
+		worker, workerErr := LoadWorker()
+		if err := errors.Join(apiErr, realtimeErr, workerErr); err != nil {
+			t.Fatalf("%s: %v", want, err)
+		}
+		if api.NATS != want || realtime.NATS != want || worker.NATS != want {
+			t.Errorf("%s: a role does not take the address and the credentials as they are set", want)
+		}
+	}
+}
+
+func TestNATSCredentialsAreRefusedWithoutTheirValues(t *testing.T) {
+	for _, c := range []struct {
+		problem string
+		env     map[string]string
+		// variable is the one the message names.
+		variable string
+	}{
+		{"credentials in the address", map[string]string{"NACHO_NATS_URL": "nats://nacho:nats-password@nats:4222"}, "NACHO_NATS_URL"},
+		{"credentials in a later address", map[string]string{"NACHO_NATS_URL": "nats://a:4222,nacho:nats-password@b:4222"}, "NACHO_NATS_URL"},
+		{"another scheme", map[string]string{"NACHO_NATS_URL": "https://nats:4222"}, "NACHO_NATS_URL"},
+		{"no scheme", map[string]string{"NACHO_NATS_URL": "nats:4222"}, "NACHO_NATS_URL"},
+		{"no host", map[string]string{"NACHO_NATS_URL": "tls://:4222"}, "NACHO_NATS_URL"},
+		{"an empty entry", map[string]string{"NACHO_NATS_URL": "nats://nats:4222,"}, "NACHO_NATS_URL"},
+		{"a user without a password", map[string]string{"NACHO_NATS_USER": "nats-user"}, "NACHO_NATS_USER"},
+		{"a password without a user", map[string]string{"NACHO_NATS_PASSWORD": "nats-password"}, "NACHO_NATS_USER"},
+		{"a file that is none", map[string]string{"NACHO_NATS_CREDENTIALS": "nats-seed"}, "NACHO_NATS_CREDENTIALS"},
+		{"a file and a user", map[string]string{
+			"NACHO_NATS_CREDENTIALS": natsCredentials, "NACHO_NATS_USER": "nats-user", "NACHO_NATS_PASSWORD": "nats-password",
+		}, "NACHO_NATS_CREDENTIALS"},
+	} {
+		t.Run(c.problem, func(t *testing.T) {
+			setAPIEnv(t, c.env)
+			_, err := LoadAPI()
+			if err == nil || !strings.Contains(err.Error(), c.variable) {
+				t.Fatalf("err = %v, want %s named as invalid", err, c.variable)
+			}
+			for _, value := range []string{"nats-password", "nats-user", "nats-seed"} {
+				if strings.Contains(err.Error(), value) {
+					t.Errorf("the message contains a configured value: %v", err)
+				}
+			}
+		})
+	}
+}
+
 // realtime holds as many connections as it is told, or any number; every role learns the memory limit of
 // its container, in bytes as Kubernetes gives it.
 func TestLoadRealtimeTakesItsLimits(t *testing.T) {
@@ -624,7 +706,7 @@ func TestDatabaseLimits(t *testing.T) {
 	}{
 		"api":      {10, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
 		"realtime": {5, DatabaseTimeouts{5 * time.Second, 15 * time.Second, 5 * time.Second, 30 * time.Second}, 42, set},
-		"worker":   {37, DatabaseTimeouts{5 * time.Second, time.Minute, 30 * time.Second, time.Minute}, 42, set},
+		"worker":   {35, DatabaseTimeouts{5 * time.Second, time.Minute, 30 * time.Second, time.Minute}, 42, set},
 		"migrate":  {2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 3 * time.Second}, 2, DatabaseTimeouts{Connect: 5 * time.Second, Lock: 7 * time.Second}},
 	} {
 		setAPIEnv(t, migrateLogin)
@@ -662,6 +744,13 @@ func TestDatabaseStringOmitsPassword(t *testing.T) {
 	db := Database{Host: "db", Port: 5432, Name: "nacho", User: "nacho_app", Password: "database-password"}
 	if got := db.String(); strings.Contains(got, "database-password") || got != "nacho_app@db:5432/nacho" {
 		t.Errorf("String = %q", got)
+	}
+}
+
+func TestNATSStringOmitsCredentials(t *testing.T) {
+	cfg := NATS{URL: "nats://nats:4222", User: "nacho", Password: "nats-password", Credentials: natsCredentials}
+	if got := fmt.Sprintf("%v %+v", cfg, cfg); got != "nats://nats:4222 nats://nats:4222" {
+		t.Errorf("printed as %q", got)
 	}
 }
 

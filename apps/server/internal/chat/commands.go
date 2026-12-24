@@ -68,6 +68,7 @@ func (s *Service) MentionedMembers(ctx context.Context, who tenant.Principal, sp
 		return refs, nil
 	}
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		refs = []openapi.MemberRef{}
 		found, err := MemberRefs(ctx, scope, named)
 		if err != nil {
 			return err

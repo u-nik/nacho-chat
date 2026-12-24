@@ -330,7 +330,7 @@ func TestThePagesOfLinksLoadNothingFromElsewhere(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, target := range []string{"/create-password", "/reset-password", "/confirm-email"} {
+	for _, target := range []string{"/create-password", "/reset-password", "/confirm-email", "/confirm-identity"} {
 		header := serve(site, http.MethodGet, target).Header()
 		if header.Get("Referrer-Policy") != "no-referrer" {
 			t.Errorf("%s: Referrer-Policy %q", target, header.Get("Referrer-Policy"))

@@ -36,7 +36,7 @@ func (s *Service) AccountDeletionCheck(ctx context.Context, accountID uuid.UUID)
 	check := openapi.AccountDeletionCheck{LastOwnerOf: []openapi.OwnedSpace{}}
 	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		blocking, err := lastOwnerOf(ctx, work, false)
-		check.LastOwnerOf = append(check.LastOwnerOf, blocking...)
+		check.LastOwnerOf = append([]openapi.OwnedSpace{}, blocking...)
 		return err
 	})
 	return check, err
@@ -108,14 +108,14 @@ func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, account
 	for _, sessionID := range ended {
 		work.Outbox.Emit(events.SessionEnded(sessionID), nil)
 	}
+	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
+		return err
+	}
 	_, err = work.Queries.EndAppConnections(ctx, dbgen.EndAppConnectionsParams{
 		AccountID: accountID, Reason: audit.ConnectionAccountDeleted, ByPerson: true,
 	})
 	if err != nil {
 		return fmt.Errorf("end connected applications: %w", err)
-	}
-	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
-		return err
 	}
 	if _, err := s.jobs.InsertTx(ctx, work.Tx, AccountDeleteArgs{AccountID: accountID}, nil); err != nil {
 		return fmt.Errorf("queue deletion of account: %w", err)

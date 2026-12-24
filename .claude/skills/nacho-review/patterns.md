@@ -17,6 +17,9 @@ PR in parentheses.
 - Docs, comment, or PR text promises more than the code does
 - Merge with `main`: a new path misses a rule `main` gained meanwhile (`integrations_off`), or an override is lost in
   code `main` moved (a label passed to the old place, not to the new component); a mechanical merge compiles (#134)
+- Cost or duration in the docs estimated instead of measured: an option of a tool sends a request per object
+  (rclone's `--min-age` against S3), and latency or size changes the picture (#218)
+- Test searches a whole response for a fixed date: on that day the timestamps in it match (#218)
 
 ## Backend
 
@@ -47,3 +50,5 @@ PR in parentheses.
 - New variable not passed through to the right role in the chart and into the local values
 - Old and new worker at the same time; a wait time depends on another one that has changed
 - Missing test for another Space, 412, 409, and 201 with `Location`
+- Runbook deletes after a step whose failure its command does not show (`kubectl wait --for=condition=complete`), or
+  while new data can still arrive (#218)

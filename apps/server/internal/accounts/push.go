@@ -9,6 +9,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
 )
@@ -31,7 +32,7 @@ func (s *Service) SetPushSubscription(ctx context.Context, accountID, sessionID 
 		return openapi.PushSubscription{}, apierror.InvalidFields([]apierror.FieldError{{Field: "endpoint", Code: apierror.FieldInvalid}})
 	}
 	var stored dbgen.SetPushSubscriptionRow
-	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, s.pool, func(tx pgx.Tx) error {
 		queries := dbgen.New(tx)
 		// The address belongs to the browser: whoever signed in there before loses it.
 		if err := queries.ReleasePushEndpoint(ctx, dbgen.ReleasePushEndpointParams{Endpoint: body.Endpoint, SessionID: sessionID}); err != nil {

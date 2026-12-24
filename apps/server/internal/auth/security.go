@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -91,8 +92,8 @@ func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid
 		// Where people sign in with no password, an old one confirms nothing, and nobody could reset it.
 		return "", b.freshSession(ctx, sessionID)
 	}
-	claimed, err := b.queries.ClaimSignInAttempt(ctx, accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	claimed, err := b.claimAttempt(ctx, b.queries, accountID)
+	if errors.Is(err, errNoAttempt) {
 		has, err := b.hasPassword(ctx, accountID)
 		if err != nil {
 			return "", err
@@ -104,19 +105,19 @@ func (b *BuiltIn) confirmPassword(ctx context.Context, accountID, sessionID uuid
 		return "", b.freshSession(ctx, sessionID)
 	}
 	if err != nil {
-		return "", fmt.Errorf("count attempt: %w", err)
+		return "", err
 	}
-	matches, _, err := b.passwords.Verify(ctx, claimed.PasswordHash, password)
+	matches, _, err := b.passwords.Verify(ctx, claimed.hash, password)
 	if err != nil {
 		return "", err
 	}
 	if !matches {
 		return "", ErrInvalidCredentials
 	}
-	if err := b.queries.NoteSignedIn(ctx, accountID); err != nil {
-		return "", fmt.Errorf("end the count: %w", err)
+	if err := claimed.succeeded(ctx, b.queries); err != nil {
+		return "", err
 	}
-	return claimed.PasswordHash, nil
+	return claimed.hash, nil
 }
 
 // Confirmation is what a person has to do before something is allowed in their name.
@@ -225,30 +226,30 @@ func stillChecked(ctx context.Context, queries *dbgen.Queries, accountID uuid.UU
 }
 
 // ChangePassword sets a new password for the account of a session after checking the current one; the other sessions
-// of the account end, the one that asks stays, and a notice goes to the address (docs/specification.md 5.3).
-func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.UUID, current, next string) error {
-	email, err := b.queries.GetAccountEmail(ctx, accountID)
+// of the account end, the one that asks stays, and a notice goes to the address (docs/specification.md 5.3). It returns
+// the value of BrowserCookie: the account stays known in the browser that asks, and in no other.
+func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.UUID, current, next string) (string, error) {
+	owner, err := b.queries.GetPasswordOwner(ctx, accountID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return apierror.Unauthenticated()
+		return "", apierror.Unauthenticated()
 	}
 	if err != nil {
-		return fmt.Errorf("load account: %w", err)
+		return "", fmt.Errorf("load account: %w", err)
 	}
-	if code := CheckPassword(next, email); code != "" {
-		fields := &validate.Fields{}
-		fields.Add("newPassword", code)
-		return fields.Err()
+	if err := b.checkPassword("newPassword", next, owner.Email, owner.Name); err != nil {
+		return "", err
 	}
 	checked, err := b.confirmPassword(ctx, accountID, sessionID, current)
 	if err != nil {
-		return err
+		return "", err
 	}
 	hash, err := b.passwords.Hash(ctx, next)
 	if err != nil {
-		return err
+		return "", err
 	}
 	var ended []uuid.UUID
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	var browser string
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
@@ -258,6 +259,9 @@ func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.
 		}
 		if err := queries.SetPassword(ctx, dbgen.SetPasswordParams{AccountID: accountID, PasswordHash: hash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
+		}
+		if browser, err = b.rememberOnly(ctx, queries, accountID); err != nil {
+			return err
 		}
 		// A link asked for with the old password, such as one to a new address, does not outlive it.
 		if err := queries.DeleteAccountLinks(ctx, &accountID); err != nil {
@@ -272,10 +276,10 @@ func (b *BuiltIn) ChangePassword(ctx context.Context, accountID, sessionID uuid.
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticePasswordChanged})
 	})
 	if err != nil {
-		return err
+		return "", err
 	}
 	b.sessions.announceEnded(ctx, ended)
-	return nil
+	return browser, nil
 }
 
 // RequestEmailChange sends a link to a new address after checking the password; the address changes once the link is
@@ -313,7 +317,7 @@ func (b *BuiltIn) RequestEmailChange(ctx context.Context, accountID, sessionID u
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock links: %w", err)
@@ -356,7 +360,7 @@ func (b *BuiltIn) ConfirmEmailChange(ctx context.Context, token string) error {
 	if !ok {
 		return ErrLinkInvalid
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		link, err := queries.PeekEmailLink(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (link.Purpose != LinkChangeEmail || link.AccountID == nil)) {
@@ -470,7 +474,7 @@ func (b *BuiltIn) EnableOneTimeCodes(ctx context.Context, accountID, sessionID u
 		return nil, err
 	}
 	var codes []string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if _, err := lockSecondFactor(ctx, queries, accountID); err != nil {
 			return err
@@ -501,7 +505,7 @@ func (b *BuiltIn) DisableOneTimeCodes(ctx context.Context, accountID, sessionID 
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if _, err := lockSecondFactor(ctx, queries, accountID); err != nil {
 			return err
@@ -541,7 +545,7 @@ func (b *BuiltIn) RenewRecoveryCodes(ctx context.Context, accountID, sessionID u
 		return nil, err
 	}
 	var codes []string
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		found, err := lockSecondFactor(ctx, queries, accountID)
 		if err != nil {
@@ -626,7 +630,7 @@ func (b *BuiltIn) CreateAccount(ctx context.Context, email, language string) (uu
 	if err != nil {
 		return uuid.Nil, err
 	}
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		created, err := queries.CreateBuiltInAccount(ctx, dbgen.CreateBuiltInAccountParams{ID: id, Email: email})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -675,7 +679,7 @@ func (b *BuiltIn) RemoveSecondFactor(ctx context.Context, email string) (uuid.UU
 		return uuid.Nil, false, err
 	}
 	var had bool
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		removed, err := queries.DeleteOneTimeCodes(ctx, accountID)
 		if err != nil {
@@ -693,17 +697,20 @@ func (b *BuiltIn) RemoveSecondFactor(ctx context.Context, email string) (uuid.UU
 }
 
 // EndSessions ends every session of an account, its tabs and the desktop app included, and its connected applications,
-// and returns how many sessions.
+// and returns how many sessions. The account is known in no browser afterwards.
 func (b *BuiltIn) EndSessions(ctx context.Context, email string) (uuid.UUID, int, error) {
 	accountID, err := b.accountOf(ctx, email)
 	if err != nil {
 		return uuid.Nil, 0, err
 	}
 	var ended []uuid.UUID
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		// The account first, as a new password locks it: a connection that is just being made comes before or after.
 		if err := b.queries.WithTx(tx).LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
+		}
+		if err := b.queries.WithTx(tx).DeleteAccountBrowsers(ctx, accountID); err != nil {
+			return fmt.Errorf("forget browsers: %w", err)
 		}
 		var err error
 		if ended, err = b.sessions.endAllTx(ctx, tx, accountID); err != nil {

@@ -1,0 +1,82 @@
+# Updates as pull requests, once a week (docs/specification.md 7.5, docs/repository.md): one per group for the minor and
+# patch versions together, and one per major version, so that a breaking one holds up none of the others; only the
+# images come all together. The limit is above Dependabot's own of 5, because major versions that stay open for a while
+# would otherwise keep everything else out.
+#
+# The title of a pull request becomes the commit on main, from which release-please derives the version: `fix` for what
+# ships, so that an update reaches installations with a release, `build` and `ci` for everything else.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /apps/server
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: fix, include: scope }
+    groups:
+      server: { patterns: ["*"], update-types: [minor, patch] }
+
+  - package-ecosystem: npm
+    directory: /apps/web
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: fix, prefix-development: build, include: scope }
+    groups:
+      web: { dependency-type: production, update-types: [minor, patch] }
+      web-tools: { dependency-type: development, update-types: [minor, patch] }
+    ignore:
+      # TypeScript 7 is not compatible with openapi-typescript yet, and the types of Node follow the Node that runs
+      # (specification 6).
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+
+  # Nothing of these ships: the desktop client's bundler and the browser tests.
+  - package-ecosystem: npm
+    directories: [/apps/desktop, /tests/e2e]
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: build, include: scope }
+    groups:
+      tools: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # As for the web client.
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
+      - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
+
+  - package-ecosystem: cargo
+    directory: /apps/desktop/src-tauri
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: fix, include: scope }
+    groups:
+      desktop: { patterns: ["*"], update-types: [minor, patch] }
+
+  # Commit and version comment of every action.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: ci, include: scope }
+    groups:
+      actions: { patterns: ["*"], update-types: [minor, patch] }
+
+  # Tag and digest of the base images (Dockerfile) and of the chart's own images (image-values.yaml), all in one pull
+  # request: a group limited to minor and patch versions would leave out a new digest under the same tag. On Fridays,
+  # because Dependabot leaves an image alone for its first three days, and ClamAV builds its tags anew every Monday: on a
+  # Monday, or until Thursday, that one would always be too young.
+  - package-ecosystem: docker
+    directories: [/apps/server, /.infra/files]
+    schedule: { interval: weekly, day: friday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: fix, include: scope }
+    groups:
+      images: { patterns: ["*"] }
+    ignore:
+      # Decisions, not updates: the versions of Node and Go (specification 6; Go's also stands in go.mod, with which CI
+      # checks and tests, and changes in both at once), PostgreSQL's, which converts the data, and kubectl's, which is the
+      # newest Kubernetes the chart is validated against (KUBERNETES_VERSIONS in Taskfile.yml).
+      - { dependency-name: node, update-types: ["version-update:semver-major"] }
+      - dependency-name: golang
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - { dependency-name: cloudnative-pg/postgresql, update-types: ["version-update:semver-major"] }
+      - dependency-name: alpine/kubectl
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]

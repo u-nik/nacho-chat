@@ -16,9 +16,15 @@ where space_id = @space_id
 
 -- name: TakePreviewsOfMessage :many
 -- Takes every preview of a message out, for an edit that puts back what it keeps.
-delete from link_previews
-where space_id = @space_id
-  and message_id = @message_id
+delete from link_previews d
+where d.space_id = @space_id
+  and d.message_id = @message_id
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = @space_id
+                       and l.message_id = @message_id
+                     order by l.position
+                     for update)
 returning *;
 
 -- name: InsertPreview :exec
@@ -29,11 +35,19 @@ values (@space_id, @message_id, @position, @url, @state, @title, @description, @
 
 -- name: RemovePreviewsOfMessage :exec
 -- The previews of a deleted message go with its text; their pictures are noted for removal.
-with removed as (
-    delete from link_previews
-    where link_previews.space_id = @space_id
-      and link_previews.message_id = @message_id
-    returning link_previews.space_id, link_previews.image_key)
+with held as (
+    select l.position
+    from link_previews l
+    where l.space_id = @space_id
+      and l.message_id = @message_id
+    order by l.position
+    for update),
+removed as (
+    delete from link_previews d
+    where d.space_id = @space_id
+      and d.message_id = @message_id
+      and d.position in (select held.position from held)
+    returning d.space_id, d.image_key)
 insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
@@ -58,13 +72,19 @@ where space_id = @space_id
 -- name: ClaimPendingPreviews :many
 -- The previews of a message that wait for a fetch and that no other job holds: one that this job holds
 -- already, after a pause or an attempt that failed, or one whose job has been away since stale.
-update link_previews
+update link_previews d
 set claimed_by = @job_id,
     claimed_at = @now
-where space_id = @space_id
-  and message_id = @message_id
-  and state = 'pending'
-  and (claimed_by is null or claimed_by = @job_id or claimed_at < @stale)
+where d.space_id = @space_id
+  and d.message_id = @message_id
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = @space_id
+                       and l.message_id = @message_id
+                       and l.state = 'pending'
+                       and (l.claimed_by is null or l.claimed_by = @job_id or l.claimed_at < @stale)
+                     order by l.position
+                     for no key update)
 returning *;
 
 -- name: HeldPreviewSince :one
@@ -92,7 +112,7 @@ limit 1;
 
 -- name: NotePreview :execrows
 -- The result of a fetch, for every preview of the message that still waits for this address.
-update link_previews
+update link_previews d
 set state        = @state,
     title        = @title,
     description  = @description,
@@ -101,10 +121,16 @@ set state        = @state,
     image_width  = @image_width,
     image_height = @image_height,
     fetched_at   = @fetched_at
-where space_id = @space_id
-  and message_id = @message_id
-  and url = @url
-  and state = 'pending';
+where d.space_id = @space_id
+  and d.message_id = @message_id
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = @space_id
+                       and l.message_id = @message_id
+                       and l.url = @url
+                       and l.state = 'pending'
+                     order by l.position
+                     for no key update);
 
 -- name: LockMessageOfPreviews :one
 -- The job locks the message before its previews, as an edit and a deletion do; it takes no lock on the
@@ -147,10 +173,15 @@ where space_id = @space_id
 
 -- name: ForgetPreviewImagesRemovedBefore :exec
 -- What the cleanup has dealt with; a picture noted again in the meantime keeps its new note.
-delete from link_preview_images_removed
-where space_id = @space_id
-  and object_key = any (@object_keys::text[])
-  and removed_at < @removed_before;
+delete from link_preview_images_removed d
+where d.space_id = @space_id
+  and d.object_key in (select r.object_key
+                       from link_preview_images_removed r
+                       where r.space_id = @space_id
+                         and r.object_key = any (@object_keys::text[])
+                         and r.removed_at < @removed_before
+                       order by r.object_key
+                       for update);
 
 -- name: LockDeletedConversation :execrows
 -- The purge holds the deleted channel before its messages, in the order every transaction locks them. No row if the

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"mime"
 	"net/http"
 	"slices"
@@ -41,6 +42,11 @@ const (
 // uploadWindow is the hour of MaxUploadsPerMemberAndHour, counted back from now.
 const uploadWindow = time.Hour
 
+// occupiedPerQuota is how many times its quota a space may occupy in the object store, deleted files included, whose
+// objects stay for DeletedFileRetention. Without this bound, uploading and deleting in turn would fill the store
+// without ever reaching the quota.
+const occupiedPerQuota = 2
+
 const (
 	// sniffLength is how much of a file the server reads to tell what it is.
 	sniffLength = 512
@@ -70,6 +76,8 @@ type Store interface {
 	Head(ctx context.Context, key string, n int) ([]byte, error)
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Put(ctx context.Context, key, contentType string, data []byte) error
+	// Create is Put for a key nothing lies under yet (storage.ErrExists).
+	Create(ctx context.Context, key, contentType string, data []byte) error
 	// Copy is for the files of a shared channel, which each Space keeps under its own prefix (5.14).
 	Copy(ctx context.Context, from, to string) error
 	Delete(ctx context.Context, key string) error
@@ -193,9 +201,63 @@ func attach(ctx context.Context, scope *tenant.Scope, message dbgen.Message, ids
 	return nil
 }
 
+// StorageOf returns what the files of the space take up, and what they may (docs/specification.md 3.11). A file that is
+// in use counts against the quota; every file whose object may still lie in the object store counts against the limit,
+// deleted ones included, with its thumbnail. The copies of files of a shared channel count like all others, but
+// nothing holds them to either (3.27).
+func StorageOf(ctx context.Context, scope *tenant.Scope, now time.Time) (openapi.SpaceStorage, error) {
+	sums, err := scope.Queries.SumFileSizes(ctx, dbgen.SumFileSizesParams{
+		SpaceID: scope.Space.ID, UploadingSince: now.Add(-uploadGrace), UnsentSeconds: unsentFileRetention.Seconds(),
+	})
+	if err != nil {
+		return openapi.SpaceStorage{}, fmt.Errorf("sum up files: %w", err)
+	}
+	quota := scope.Space.FileQuota
+	taken := openapi.SpaceStorage{
+		Used: sums.Used, Quota: quota, Kept: sums.Kept, Occupied: sums.Occupied,
+		// A quota set as high as it goes means no quota: twice as much would no longer fit into the number.
+		Limit: min(quota, math.MaxInt64/occupiedPerQuota) * occupiedPerQuota,
+	}
+	if sums.Kept > 0 {
+		first, last := sums.FirstWithdrawnAt.Add(DeletedFileRetention), sums.LastWithdrawnAt.Add(DeletedFileRetention)
+		taken.FirstRemovalAt, taken.LastRemovalAt = &first, &last
+	}
+	return taken, nil
+}
+
+// reserveThumbnail notes what the thumbnail of a file is about to take up, and reports whether the space may still
+// occupy that much. Without the check, images of a few bytes with large thumbnails would get past the bound that
+// CreateFile holds their uploads to.
+func (s *Service) reserveThumbnail(ctx context.Context, file dbgen.File, size int64) (fits bool, err error) {
+	err = s.tenants.InSpaceAsSystem(ctx, file.SpaceID, func(scope *tenant.Scope) error {
+		fits = false
+		if err := scope.Queries.LockFileQuota(ctx, file.SpaceID.String()); err != nil {
+			return fmt.Errorf("line up for the quota: %w", err)
+		}
+		taken, err := StorageOf(ctx, scope, s.now())
+		if err != nil {
+			return err
+		}
+		// An earlier run of the job may have noted it already.
+		var noted int64
+		if file.ThumbnailSize != nil {
+			noted = *file.ThumbnailSize
+		}
+		if taken.Occupied-noted+size > taken.Limit {
+			return nil
+		}
+		fits = true
+		return scope.Queries.ReserveThumbnail(ctx, dbgen.ReserveThumbnailParams{SpaceID: file.SpaceID, ID: file.ID, ThumbnailSize: size})
+	})
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return false, nil
+	}
+	return fits, err
+}
+
 // CreateFile announces a file for a conversation and returns where its content goes: a signed address in
-// the object store that takes exactly this object. The file counts against the quota of the space from
-// now on.
+// the object store that takes exactly this object. The file counts against the quota of the space, and
+// against what the space may occupy, from now on.
 func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.FileCreate) (openapi.FileUpload, error) {
 	var fields []apierror.FieldError
 	// The name comes from the disk of whoever uploads: what may not be shown in a name is left out rather
@@ -237,16 +299,19 @@ func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID,
 		if err := scope.Queries.LockFileQuota(ctx, spaceID.String()); err != nil {
 			return fmt.Errorf("line up for the quota: %w", err)
 		}
-		used, err := scope.Queries.SumFileSizes(ctx, dbgen.SumFileSizesParams{SpaceID: spaceID, UploadingSince: s.now().Add(-uploadGrace)})
+		now := s.now()
+		taken, err := StorageOf(ctx, scope, now)
 		if err != nil {
-			return fmt.Errorf("sum up files: %w", err)
+			return err
 		}
-		if used+body.Size > scope.Space.FileQuota {
+		if taken.Used+body.Size > taken.Quota {
 			return apierror.LimitReached("the files of the space have reached its quota")
+		}
+		if taken.Occupied+body.Size > taken.Limit {
+			return apierror.StorageOccupied()
 		}
 		// With as many announcements within the hour as allowed, the next is possible once the oldest of them
 		// is an hour old: waiting helps, so the answer says how long.
-		now := s.now()
 		oldest, err := scope.Queries.NthNewestUploadSince(ctx, dbgen.NthNewestUploadSinceParams{
 			SpaceID: spaceID, UploaderID: scope.Member.ID, Since: now.Add(-uploadWindow), Skip: MaxUploadsPerMemberAndHour - 1,
 		})
@@ -428,7 +493,7 @@ func (s *Service) DeleteFile(ctx context.Context, who tenant.Principal, spaceID,
 // removeAttached takes a sent file off its message, under the lock of the conversation and then of the
 // message, like deleting the message. The message counts a new revision, its entry in the search index loses
 // the name of the file, and the conversation hears of it. The object goes later, like that of every deleted
-// file (DeletedFileRetention); the quota is free at once.
+// file (DeletedFileRetention); the quota is free at once, what the space occupies only then (StorageOf).
 func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file dbgen.File) error {
 	spaceID, messageID := scope.Space.ID, *file.MessageID
 	if file.ConversationID == nil {

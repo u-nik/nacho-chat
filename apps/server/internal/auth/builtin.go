@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
@@ -37,6 +38,8 @@ const (
 	// SecondStepLifetime is how long the step between password and one-time code holds.
 	SecondStepLifetime = 5 * time.Minute
 	purposeSecondStep  = "sign-in-second-step"
+	// productName is the application's name where the installation gave it none of its own.
+	productName = "Nacho"
 )
 
 // The purposes of a link in an email (email_links.purpose).
@@ -72,6 +75,8 @@ type BuiltIn struct {
 	// providers are the identity providers next to the password; passwordOff: only they sign in (WithProviders).
 	providers   *Providers
 	passwordOff bool
+	// appName is the name of the application in this installation (WithAppName), which makes no password with digits.
+	appName string
 	// failures counts the sign-ins refused for a wrong address, password or code, without address or person
 	// (docs/specification.md 4.4): the alert NachoSignInErrors watches it.
 	failures prometheus.Counter
@@ -85,15 +90,36 @@ func NewBuiltIn(pool *pgxpool.Pool, sessions *Manager, passwords *Passwords, cap
 		jobs: jobs, registration: registration, now: time.Now,
 		failures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "nacho_sign_in_failures_total",
-			Help: "Sign-ins refused for a wrong address, password or one-time code.",
+			Help: "Sign-ins refused for a wrong address, password or one-time code, or unchecked because of too many failures from their IP address.",
 		}),
 	}
+}
+
+// WithAppName sets the name of the application in this installation, which a new password must not be with digits, and
+// returns b. The product's own name counts either way.
+func (b *BuiltIn) WithAppName(name string) *BuiltIn {
+	b.appName = name
+	return b
+}
+
+// checkPassword holds a new password against the rules (CheckPassword) and returns the field error of field, or nil.
+// Everything that sets a password calls it. name is the person's, empty where none is known yet.
+func (b *BuiltIn) checkPassword(field, password, email, name string) error {
+	fields := &validate.Fields{}
+	if code := CheckPassword(password, email, productName, b.appName, name); code != "" {
+		fields.Add(field, code)
+	}
+	return fields.Err()
 }
 
 // Describe and Collect make the count of refused sign-ins a metric of api.
 func (b *BuiltIn) Describe(ch chan<- *prometheus.Desc) { b.failures.Describe(ch) }
 
 func (b *BuiltIn) Collect(ch chan<- prometheus.Metric) { b.failures.Collect(ch) }
+
+// CountBraked counts a sign-in or a second step that api refused before it came here, because its IP address failed too
+// often: whoever guesses goes on counting for the alert.
+func (b *BuiltIn) CountBraked() { b.failures.Inc() }
 
 // countRefusal counts a sign-in or a second step that ended with *err as refused, if it did.
 func (b *BuiltIn) countRefusal(err *error) {
@@ -176,7 +202,7 @@ func (b *BuiltIn) Register(ctx context.Context, email, captchaPayload, language 
 			return ErrCaptcha
 		}
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
 		if solution != nil {
 			taken, err := queries.RememberCaptchaSolution(ctx, dbgen.RememberCaptchaSolutionParams{Signature: solution, ExpiresAt: solutionExpires})
@@ -239,6 +265,8 @@ type SignInResult struct {
 	SessionToken string
 	// SecondStep is the sealed value of the cookie that carries the sign-in to the one-time code.
 	SecondStep string
+	// Browser is the value of BrowserCookie when the sign-in is done: the account is known in this browser now.
+	Browser string
 }
 
 // secondStep is what lies between password and one-time code, sealed in a cookie: whose sign-in it is, until when, and
@@ -251,10 +279,10 @@ type secondStep struct {
 
 // SignIn checks address and password (docs/specification.md 5.3). An unknown address, an account without a password, a
 // locked account and a wrong password answer alike with ErrInvalidCredentials, after a hash computed all the same.
-// The attempt counts before the hash is checked (ClaimSignInAttempt), so that attempts at once cannot outrun the
-// lockout; a sign-in that goes through ends the count. One that leads to the one-time code takes back only its own
-// attempt, with a lockout that attempt set: the password alone does not reset the count for whoever guesses codes, and
-// does not lock out its own code.
+// The attempt counts before the hash is checked (claimAttempt), so that attempts at once cannot outrun the lockout, on
+// the counter of the browser where the account is known in it; a sign-in that goes through ends the count. One that
+// leads to the one-time code takes back only its own attempt, with a lockout that attempt set: the password alone does
+// not reset the count for whoever guesses codes, and does not lock out its own code.
 func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
 	email = strings.TrimSpace(email)
@@ -264,23 +292,23 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 	account, err := b.queries.GetSignInAccount(ctx, email)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// The round trip an attempt of an account costs; it changes no row.
-		if _, err := b.queries.ClaimSignInAttempt(ctx, uuid.Nil); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return SignInResult{}, fmt.Errorf("count sign-in: %w", err)
+		if _, err := b.claimAttempt(ctx, b.queries, uuid.Nil); err != nil && !errors.Is(err, errNoAttempt) {
+			return SignInResult{}, err
 		}
 		return SignInResult{}, b.refuse(ctx, password)
 	}
 	if err != nil {
 		return SignInResult{}, fmt.Errorf("look up account: %w", err)
 	}
-	claimed, err := b.queries.ClaimSignInAttempt(ctx, account.ID)
-	if errors.Is(err, pgx.ErrNoRows) {
+	claimed, err := b.claimAttempt(ctx, b.queries, account.ID)
+	if errors.Is(err, errNoAttempt) {
 		// Locked, or no password: no password is checked, but the time is spent all the same.
 		return SignInResult{}, b.refuse(ctx, password)
 	}
 	if err != nil {
-		return SignInResult{}, fmt.Errorf("count sign-in: %w", err)
+		return SignInResult{}, err
 	}
-	matches, rehash, err := b.passwords.Verify(ctx, claimed.PasswordHash, password)
+	matches, rehash, err := b.passwords.Verify(ctx, claimed.hash, password)
 	if errors.Is(err, ErrPasswordFormat) {
 		return SignInResult{}, fmt.Errorf("check password of account %s: %w", account.ID, err)
 	}
@@ -297,7 +325,8 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 		}
 	}
 	var result SignInResult
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result = SignInResult{}
 		queries := b.queries.WithTx(tx)
 		// The account before its password, as a reset and the settings lock them.
 		if err := queries.ShareAccountForSignIn(ctx, account.ID); err != nil {
@@ -305,14 +334,14 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 		}
 		// A reset since the hash was read has changed it: this sign-in opens no session the reset would not end.
 		current, err := queries.LockCredentials(ctx, account.ID)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.PasswordHash != claimed.PasswordHash) {
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && current.PasswordHash != claimed.hash) {
 			return ErrInvalidCredentials
 		}
 		if err != nil {
 			return fmt.Errorf("lock password: %w", err)
 		}
 		if rehashed != "" {
-			err := queries.RehashPassword(ctx, dbgen.RehashPasswordParams{AccountID: account.ID, PasswordHash: rehashed, CheckedHash: claimed.PasswordHash})
+			err := queries.RehashPassword(ctx, dbgen.RehashPasswordParams{AccountID: account.ID, PasswordHash: rehashed, CheckedHash: claimed.hash})
 			if err != nil {
 				return fmt.Errorf("store password with current parameters: %w", err)
 			}
@@ -320,23 +349,32 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 		if account.HasTotp {
 			// The right password is no failure, and must not lock out the code that follows; the failures before it
 			// stay counted until the code ends them.
-			err := queries.ReleaseSignInAttempt(ctx, dbgen.ReleaseSignInAttemptParams{AccountID: account.ID, Counted: claimed.FailedAttempts})
-			if err != nil {
-				return fmt.Errorf("release sign-in attempt: %w", err)
+			if err := claimed.release(ctx, queries); err != nil {
+				return err
 			}
 			result.SecondStep, err = b.sealSecondStep(account.ID, current.ChangedAt)
 			return err
 		}
-		if err := queries.NoteSignedIn(ctx, account.ID); err != nil {
-			return fmt.Errorf("note sign-in: %w", err)
-		}
-		result.SessionToken, err = b.sessions.startOwn(ctx, queries, account.ID)
+		result.SessionToken, result.Browser, err = b.signedIn(ctx, queries, claimed)
 		return err
 	})
 	if err != nil {
 		return SignInResult{}, err
 	}
 	return result, nil
+}
+
+// signedIn ends a sign-in whose last factor fit, in the transaction that holds the account: the count starts over, the
+// browser gets a session, and the account is known in it.
+func (b *BuiltIn) signedIn(ctx context.Context, queries *dbgen.Queries, claimed attempt) (session, browser string, err error) {
+	if err := claimed.succeeded(ctx, queries); err != nil {
+		return "", "", err
+	}
+	if session, err = b.sessions.startOwn(ctx, queries, claimed.account); err != nil {
+		return "", "", err
+	}
+	browser, err = b.remember(ctx, queries, claimed.account)
+	return session, browser, err
 }
 
 // refuse spends the time a password check takes, against the stand-in, and answers ErrInvalidCredentials.
@@ -356,21 +394,23 @@ func (b *BuiltIn) sealSecondStep(accountID uuid.UUID, changed time.Time) (string
 }
 
 // SecondStep checks the one-time code, or a recovery code, of the sign-in that sealed carries
-// (docs/specification.md 5.3). Each attempt counts toward the lockout before it is checked, in the transaction that
-// holds the one-time codes of the account, so that codes tried at once take their turns and see the count.
-func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ string, err error) {
+// (docs/specification.md 5.3). Each attempt counts toward the lockout before it is checked, on the same counter as the
+// password's, in the transaction that holds the one-time codes of the account, so that codes tried at once take their
+// turns and see the count.
+func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ SignInResult, err error) {
 	defer b.countRefusal(&err)
 	opened, ok := openSealed(b.box, purposeSecondStep, sealed)
 	if !ok {
-		return "", ErrSecondStepExpired
+		return SignInResult{}, ErrSecondStepExpired
 	}
 	var step secondStep
 	if err := json.Unmarshal(opened, &step); err != nil || b.now().Unix() >= step.Expires {
-		return "", ErrSecondStepExpired
+		return SignInResult{}, ErrSecondStepExpired
 	}
-	var token string
+	var result SignInResult
 	var refused error
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result, refused = SignInResult{}, nil
 		queries := b.queries.WithTx(tx)
 		// The account, then the one-time codes, then the password's row: the order in which a reset and setting the
 		// codes up and removing them lock.
@@ -386,15 +426,15 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ string
 		if err != nil {
 			return fmt.Errorf("load one-time codes: %w", err)
 		}
-		claimed, err := queries.ClaimSignInAttempt(ctx, step.AccountID)
-		if errors.Is(err, pgx.ErrNoRows) {
+		claimed, err := b.claimAttempt(ctx, queries, step.AccountID)
+		if errors.Is(err, errNoAttempt) {
 			refused = ErrInvalidCredentials
 			return nil
 		}
 		if err != nil {
-			return fmt.Errorf("count sign-in: %w", err)
+			return err
 		}
-		if claimed.ChangedAt.UnixMicro() != step.Changed {
+		if claimed.changed.UnixMicro() != step.Changed {
 			// The password changed since the first step.
 			refused = ErrSecondStepExpired
 			return nil
@@ -429,19 +469,16 @@ func (b *BuiltIn) SecondStep(ctx context.Context, sealed, code string) (_ string
 				return fmt.Errorf("note one-time code: %w", err)
 			}
 		}
-		if err := queries.NoteSignedIn(ctx, step.AccountID); err != nil {
-			return fmt.Errorf("note sign-in: %w", err)
-		}
-		token, err = b.sessions.startOwn(ctx, queries, step.AccountID)
+		result.SessionToken, result.Browser, err = b.signedIn(ctx, queries, claimed)
 		return err
 	})
 	if err != nil {
-		return "", err
+		return SignInResult{}, err
 	}
 	if refused != nil {
-		return "", refused
+		return SignInResult{}, refused
 	}
-	return token, nil
+	return result, nil
 }
 
 // PurposeTOTPSecret seals the secret of one-time codes in the database (secret.Box).
@@ -454,18 +491,18 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 	if err != nil {
 		return err
 	}
-	return pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		account, err := lockMailAccount(ctx, queries, email)
+		if err != nil {
+			return err
+		}
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))
 		if err != nil {
 			return fmt.Errorf("count email: %w", err)
 		}
-		account, err := queries.GetMailAccountByEmail(ctx, email)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
+		if account == nil || !allowed {
 			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("look up account: %w", err)
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -482,6 +519,29 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 	})
 }
 
+// lockMailAccount returns the account that carries an address, locked before its links, or nil. The address counts as it
+// is under the lock: an account that got another one while this waited has removed its links, and none may follow to
+// the old address. Nor does one follow for an account that took the address in that moment, which this has not locked;
+// whoever asks again gets it.
+func lockMailAccount(ctx context.Context, queries *dbgen.Queries, email string) (*dbgen.GetMailAccountByEmailRow, error) {
+	// An address without an account goes the same way with no ID, which locks nothing: the round trips an account costs.
+	found, err := queries.GetMailAccountByEmail(ctx, email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("look up account: %w", err)
+	}
+	if err := queries.LockAccountLinks(ctx, found.ID); err != nil {
+		return nil, fmt.Errorf("lock links: %w", err)
+	}
+	account, err := queries.GetMailAccountByEmail(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && account.ID != found.ID) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up account again: %w", err)
+	}
+	return &account, nil
+}
+
 // PasswordResult is what setting a password through a link did.
 type PasswordResult struct {
 	// SessionToken is set when the link signed the person in: registering, or a password set for an account somebody
@@ -490,6 +550,9 @@ type PasswordResult struct {
 	SessionToken string
 	// Reset reports a password reset: every session of the account ended.
 	Reset bool
+	// Browser is the value of BrowserCookie: whoever set the password through the link is known in this browser, after a
+	// reset too, or the lockout that others cause would keep them out right after it.
+	Browser string
 }
 
 // SetPassword sets the password through a link from an email (docs/specification.md 5.3). The password is checked
@@ -506,10 +569,17 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	if err != nil {
 		return PasswordResult{}, fmt.Errorf("look up link: %w", err)
 	}
-	if code := CheckPassword(password, link.Email); code != "" {
-		fields := &validate.Fields{}
-		fields.Add("password", code)
-		return PasswordResult{}, fields.Err()
+	var name string
+	if link.AccountID != nil {
+		// No row for an account whose deletion has begun: then no session starts below.
+		owner, err := b.queries.GetPasswordOwner(ctx, *link.AccountID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return PasswordResult{}, fmt.Errorf("load account: %w", err)
+		}
+		name = owner.Name
+	}
+	if err := b.checkPassword("password", password, link.Email, name); err != nil {
+		return PasswordResult{}, err
 	}
 	passwordHash, err := b.passwords.Hash(ctx, password)
 	if err != nil {
@@ -519,7 +589,8 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 	var result PasswordResult
 	var ended []uuid.UUID
 	var guarded bool
-	err = pgx.BeginFunc(ctx, b.pool, func(tx pgx.Tx) error {
+	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
+		result, ended, guarded = PasswordResult{}, nil, false
 		queries := b.queries.WithTx(tx)
 		if link.AccountID != nil {
 			if err := queries.LockAccountLinks(ctx, *link.AccountID); err != nil {
@@ -558,6 +629,9 @@ func (b *BuiltIn) SetPassword(ctx context.Context, token, password string) (Pass
 		}
 		if err := queries.SetPassword(ctx, dbgen.SetPasswordParams{AccountID: accountID, PasswordHash: passwordHash}); err != nil {
 			return fmt.Errorf("store password: %w", err)
+		}
+		if result.Browser, err = b.rememberOnly(ctx, queries, accountID); err != nil {
+			return err
 		}
 		if taken.Purpose == LinkSetPassword {
 			// One-time codes set up since the link went: the email alone must not pass over them (as ConfirmIdentity).

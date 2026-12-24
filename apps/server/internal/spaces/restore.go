@@ -72,6 +72,7 @@ func (w *RestoreNotifyWorker) Work(ctx context.Context, job *river.Job[RestoreNo
 	for {
 		var rows []dbgen.ListActiveMemberAccountsRow
 		err := w.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+			rows = nil
 			if scope.Space.DeletedAt != nil {
 				return nil
 			}

@@ -5,6 +5,7 @@ import {
   controlEvents,
   createSpace,
   expectShell,
+  openView,
   signUp,
 } from "./support/app.ts";
 import {
@@ -481,6 +482,70 @@ test("once the limit of files per hour is reached, the draft names it, and a lat
   limited = false;
   await entry.getByTestId("pending-attachment-retry").click();
   await expect(entry).toHaveAttribute("data-status", "ready");
+});
+
+test("if deleted files still fill the storage of the Space, the draft says when room comes back", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  // The server answers as if the Space already occupied all it may, deleted files included.
+  guard.allowStatus(429, ANNOUNCE_PATH);
+  await page.route(
+    (url) => ANNOUNCE_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(429, "storage_occupied")),
+  );
+
+  const file = textFile("kein-platz.txt", "kommt nicht an");
+  await attach(page, [file]);
+  const alert = pending(page, file.name).getByRole("alert");
+  await expect(alert).toHaveAttribute("data-code", "storage_occupied");
+  await expect(alert).toContainText("Gelöschte Dateien");
+  await expect(alert).toContainText("30 Tage");
+});
+
+test("the settings show what the Space's files take up, and what stays after a deletion until when", {
+  tag: "@stores",
+}, async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const kept = textFile("bleibt.txt", "x".repeat(3000));
+  const removed = textFile("geht.txt", "x".repeat(2000));
+  await attach(page, [kept, removed]);
+  await expect(pending(page, kept.name)).toHaveAttribute("data-status", "ready");
+  await expect(pending(page, removed.name)).toHaveAttribute("data-status", "ready");
+
+  const used = page.getByTestId("space-storage-used");
+  const deleted = page.getByTestId("space-storage-kept");
+  const occupied = page.getByTestId("space-storage-occupied");
+  await openView(page, "settings");
+  await expect(used).toHaveAttribute("data-bytes", "5000");
+  await expect(used).toContainText("5 GB");
+  await expect(deleted).toHaveAttribute("data-bytes", "0");
+  await expect(occupied).toHaveAttribute("data-bytes", "5000");
+  await expect(occupied).toContainText("10 GB");
+  await expect(page.getByTestId("space-storage-removal")).toHaveCount(0);
+
+  await openConversation(page, main.name);
+  await Promise.all([
+    page.waitForResponse((response) => response.request().method() === "DELETE" && response.status() === 204),
+    pending(page, removed.name).getByTestId("pending-attachment-remove").click(),
+  ]);
+  await openView(page, "settings");
+  // The numbers were just loaded; a new page asks for them again.
+  await page.reload();
+  await expect(used).toHaveAttribute("data-bytes", "3000");
+  await expect(deleted).toHaveAttribute("data-bytes", "2000");
+  await expect(occupied).toHaveAttribute("data-bytes", "5000");
+  const due = await page.evaluate(() =>
+    new Intl.DateTimeFormat("de-DE", { dateStyle: "long" }).format(Date.now() + 30 * 24 * 60 * 60 * 1000),
+  );
+  await expect(page.getByTestId("space-storage-removal")).toContainText(due);
 });
 
 test("files can also be added by dropping them on the field and by pasting from the clipboard", async ({

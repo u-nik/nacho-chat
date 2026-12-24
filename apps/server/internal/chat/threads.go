@@ -375,7 +375,7 @@ type threadCursor struct {
 // ListThreads returns a page of the threads the acting member follows, the latest answer first: all of the
 // space, or with conversationID those of one conversation.
 func (s *Service) ListThreads(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, conversationID *uuid.UUID, cursor *string, limit *int) (openapi.ThreadList, error) {
-	list := openapi.ThreadList{Items: []openapi.Thread{}}
+	var list openapi.ThreadList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -390,6 +390,7 @@ func (s *Service) ListThreads(ctx context.Context, who tenant.Principal, spaceID
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ThreadList{Items: []openapi.Thread{}}
 		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
 		// they do not belong to it.
 		if conversationID != nil {

@@ -90,6 +90,31 @@ func (a *app) channels(t *testing.T, who *person, change object) openapi.Account
 	return into[openapi.Account](t, updated, http.StatusOK)
 }
 
+// One message reaches people in different ways, by turns in the order in which they joined: their memberships are locked
+// in that order all the same, which every transaction keeps to (testenv.Database).
+func TestAMessageTellsPeopleInDifferentWaysAtOnce(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	text := "to all of you:"
+	var people []*person
+	for i, name := range []string{"bob", "cy", "dan", "eve"} {
+		who := a.person(t, name)
+		text += " <@" + a.join(t, ada, acme, who, "member").Id.String() + ">"
+		a.channels(t, who, object{"email": i%2 == 0})
+		people = append(people, who)
+	}
+	a.startWorker(t)
+	said := a.say(t, ada, acme, a.mainChannel(t, ada, acme).Id, text)
+	a.told(t)
+	for _, who := range people {
+		a.hears(t, who, map[uuid.UUID]openapi.NotificationKind{said.Id: openapi.NotificationKindMention})
+	}
+	if n := a.count(t, "select count(*) from notifications where message_id = $1 and mail_pending", said.Id); n != 2 {
+		t.Errorf("%d of them get an e-mail, want the two who want one", n)
+	}
+}
+
 // A message concerns who asked to hear of it: everybody in a direct message, in a channel whoever it
 // names, and whoever wants to hear everything. Whoever muted a conversation hears nothing of it, and
 // nobody is told about what they wrote themselves.
