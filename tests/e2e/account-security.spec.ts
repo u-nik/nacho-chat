@@ -149,7 +149,6 @@ test("a passkey: added with the password, asked for at the sign-in, a recovery c
   await dialog.getByTestId("passkey-add-submit").click();
   expect((await prepared).status()).toBe(200);
   await dialog.getByTestId("passkey-add-cancel").click();
-  await confirmAlert(page);
   await expect(dialog).toBeHidden();
   await answerAtOnce(device, true);
   await submitPasskey(page, person, "Laptop");

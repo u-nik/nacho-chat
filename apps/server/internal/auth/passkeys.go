@@ -41,6 +41,13 @@ const (
 	// maxPasskeyTransports and maxPasskeyTransportLength bound what the browser says about reaching the authenticator.
 	maxPasskeyTransports      = 10
 	maxPasskeyTransportLength = 32
+	// maxPasskeyValueLength and maxAttestationLength bound the values of an answer as they are sent, in base64url. A new
+	// passkey is checked with keys of the sender's choice, which cost more the longer they are.
+	maxPasskeyValueLength = 8 << 10
+	maxAttestationLength  = 32 << 10
+	// maxPublicKeyLength bounds the key each sign-in is checked with, in bytes. It leaves room for keys that hold against
+	// quantum computers (2.6 KB); one of RSA with 4096 bits has 0.5 KB.
+	maxPublicKeyLength = 4 << 10
 )
 
 // errPasskeyRefused means the answer of an authenticator does not fit its challenge, this installation or the account.
@@ -50,6 +57,17 @@ var errPasskeyRefused = errors.New("auth: the answer of the passkey does not hol
 // that the passkey was refused.
 func refusedPasskey(err error) error {
 	return fmt.Errorf("%w: %v", errPasskeyRefused, err)
+}
+
+// refusedNewPasskey is the same for a passkey to add, with only the kind of the check: what the library says of an
+// attestation can quote it, down to the names in its certificates.
+func refusedNewPasskey(err error) error {
+	kind := "other"
+	var failed *protocol.Error
+	if errors.As(err, &failed) {
+		kind = failed.Type
+	}
+	return fmt.Errorf("%w: %s", errPasskeyRefused, kind)
 }
 
 // Passkeys checks the answers of authenticators for one installation: a passkey belongs to its host name.
@@ -275,6 +293,15 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 	if err := fields.Err(); err != nil {
 		return Passkey{}, nil, err
 	}
+	// Used up before the answer is checked, whatever comes of it: checking one costs time, and only the password makes
+	// another challenge, within the limit of its requests.
+	unused, err := useChallenge(ctx, b.queries, challenge)
+	if err != nil {
+		return Passkey{}, nil, err
+	}
+	if !unused {
+		return Passkey{}, nil, invalidField("setupToken")
+	}
 	made, err := b.passkeys.made(accountID, challenge.Challenge, answer)
 	if err != nil {
 		slog.InfoContext(ctx, "new passkey refused", "requestId", httpx.RequestID(ctx), "error", err)
@@ -291,10 +318,6 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 		if err := queries.LockAccountLinks(ctx, accountID); err != nil {
 			return fmt.Errorf("lock account: %w", err)
 		}
-		unused, err := useChallenge(ctx, queries, challenge)
-		if err != nil {
-			return err
-		}
 		var changed int64
 		current, err := queries.LockCredentials(ctx, accountID)
 		switch {
@@ -303,7 +326,7 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 		case !errors.Is(err, pgx.ErrNoRows):
 			return fmt.Errorf("lock password: %w", err)
 		}
-		if !unused || changed != challenge.Changed {
+		if changed != challenge.Changed {
 			return invalidField("setupToken")
 		}
 		passkeys, err := queries.ListPasskeys(ctx, accountID)
@@ -474,7 +497,7 @@ func (b *BuiltIn) SignInWithPasskey(ctx context.Context, sealed, token string, a
 // made checks the passkey an authenticator made for a challenge.
 func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAttestation) (*webauthn.Credential, error) {
 	var values [3][]byte
-	if !decodeAll(values[:], answer.ID, answer.ClientDataJSON, answer.AttestationObject) {
+	if !decodeAll(values[:2], maxPasskeyValueLength, answer.ID, answer.ClientDataJSON) || !decodeAll(values[2:], maxAttestationLength, answer.AttestationObject) {
 		return nil, errPasskeyRefused
 	}
 	response := protocol.CredentialCreationResponse{PublicKeyCredential: publicKeyCredential(answer.ID, values[0])}
@@ -482,7 +505,10 @@ func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAtt
 	response.AttestationResponse.AttestationObject = values[2]
 	parsed, err := response.Parse()
 	if err != nil {
-		return nil, refusedPasskey(err)
+		return nil, refusedNewPasskey(err)
+	}
+	if len(parsed.Response.AttestationObject.AuthData.AttData.CredentialPublicKey) > maxPublicKeyLength {
+		return nil, fmt.Errorf("%w: its public key is too long", errPasskeyRefused)
 	}
 	user := passkeyUser{id: accountID}
 	credential, err := p.web.CreateCredential(user, webauthn.SessionData{
@@ -490,7 +516,7 @@ func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAtt
 		CredParams: webauthn.CredentialParametersRecommendedL3(),
 	}, parsed)
 	if err != nil {
-		return nil, refusedPasskey(err)
+		return nil, refusedNewPasskey(err)
 	}
 	return credential, nil
 }
@@ -499,7 +525,7 @@ func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAtt
 // authenticator reported.
 func (p *Passkeys) answered(accountID uuid.UUID, challenge string, rows []dbgen.LockPasskeysRow, answer PasskeyAssertion) (dbgen.LockPasskeysRow, webauthn.Authenticator, error) {
 	var values [5][]byte
-	if !decodeAll(values[:], answer.ID, answer.ClientDataJSON, answer.AuthenticatorData, answer.Signature, answer.UserHandle) {
+	if !decodeAll(values[:], maxPasskeyValueLength, answer.ID, answer.ClientDataJSON, answer.AuthenticatorData, answer.Signature, answer.UserHandle) {
 		return dbgen.LockPasskeysRow{}, webauthn.Authenticator{}, errPasskeyRefused
 	}
 	response := protocol.CredentialAssertionResponse{PublicKeyCredential: publicKeyCredential(answer.ID, values[0])}
@@ -536,11 +562,11 @@ func publicKeyCredential(id string, raw []byte) protocol.PublicKeyCredential {
 	return protocol.PublicKeyCredential{Credential: protocol.Credential{ID: id, Type: string(protocol.PublicKeyCredentialType)}, RawID: raw}
 }
 
-// decodeAll decodes base64url values into the slots of out and reports whether each was one.
-func decodeAll(out [][]byte, values ...string) bool {
+// decodeAll decodes base64url values into the slots of out and reports whether each was one and no longer than limit.
+func decodeAll(out [][]byte, limit int, values ...string) bool {
 	for i, value := range values {
 		decoded, err := base64.RawURLEncoding.DecodeString(value)
-		if err != nil {
+		if err != nil || len(value) > limit {
 			return false
 		}
 		out[i] = decoded

@@ -11,7 +11,7 @@ create table account_passkeys (
     id              uuid        primary key,
     account_id      uuid        not null references accounts (id) on delete cascade,
     credential_id   bytea       not null unique check (octet_length(credential_id) between 1 and 1023),
-    public_key      bytea       not null,
+    public_key      bytea       not null check (octet_length(public_key) between 1 and 4096),
     sign_count      bigint      not null check (sign_count >= 0),
     backup_eligible boolean     not null,
     transports      text[]      not null default '{}',

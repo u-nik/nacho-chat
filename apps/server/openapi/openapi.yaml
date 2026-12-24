@@ -972,9 +972,11 @@ paths:
         Stores the passkey an authenticator made for the challenge of `createPasskeySetup` (specification 5.3): its
         public key, never a secret. From then on the sign-in asks for it, or for another second factor, after the
         password. The answer carries ten recovery codes, shown this once, if the account had no second factor before;
-        otherwise those it has stay. A notice goes to the address. `invalid_request` on `setupToken` for a challenge that
-        ran out, was used, is another session's or was made before the password changed, on `credential` for an answer
-        that does not fit it, comes from another address than this installation's, or is a passkey that is there already.
+        otherwise those it has stay. A notice goes to the address. Checking an answer uses the challenge up, whatever
+        comes of it; a missing or too long `name` leaves it. `invalid_request` on `setupToken` for a challenge that ran
+        out, was used, is another session's or was made before the password changed, on `credential` for an answer that
+        does not fit it, comes from another address than this installation's, has a public key of more than 4096 bytes,
+        or is a passkey that is there already.
         `limit_reached` and `not_found` as for `createPasskeySetup`.
       x-guest: allowed
       x-error-codes: [unauthenticated, origin_rejected, invalid_request, limit_reached, forbidden, not_found, internal]

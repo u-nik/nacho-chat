@@ -3,6 +3,7 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"errors"
@@ -454,6 +455,32 @@ func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
 		}},
 		{"nothing that is a passkey", "credential", "invalid", func(t *testing.T) error {
 			return add(who, prepare(t, who).Token, "Laptop", auth.PasskeyAttestation{ID: "AA", ClientDataJSON: "e30", AttestationObject: "oA"})
+		}},
+		{"an answer longer than any passkey needs", "credential", "invalid", func(t *testing.T) error {
+			setup := prepare(t, who)
+			answer := make(authtest.NewAuthenticator(passkeyOrigin), setup, who)
+			clientData, err := base64.RawURLEncoding.DecodeString(answer.ClientDataJSON)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// It holds in all but its length: a browser may say more than the server reads.
+			more := `{"more":"` + strings.Repeat("x", 8<<10) + `",` + string(clientData[1:])
+			answer.ClientDataJSON = base64.RawURLEncoding.EncodeToString([]byte(more))
+			return add(who, setup.Token, "Laptop", answer)
+		}},
+		{"a public key that every sign-in would take long to check", "credential", "invalid", func(t *testing.T) error {
+			setup := prepare(t, who)
+			authenticator := authtest.NewAuthenticator(passkeyOrigin)
+			// A key of RSA with 40,960 bits (RFC 8230).
+			authenticator.PublicKey = map[int]any{1: 3, 3: -257, -1: bytes.Repeat([]byte{0xff}, 5<<10), -2: []byte{1, 0, 1}}
+			return add(who, setup.Token, "Laptop", make(authenticator, setup, who))
+		}},
+		{"a passkey after another answer to its challenge", "setupToken", "invalid", func(t *testing.T) error {
+			setup := prepare(t, who)
+			if err := add(who, setup.Token, "Laptop", make(authtest.NewAuthenticator("https://chat.evil.example"), setup, who)); !fieldError(err, "credential", "invalid") {
+				t.Errorf("the first answer: %v", err)
+			}
+			return add(who, setup.Token, "Laptop", make(authtest.NewAuthenticator(passkeyOrigin), setup, who))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

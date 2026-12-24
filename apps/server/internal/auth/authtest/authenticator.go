@@ -32,6 +32,9 @@ type Authenticator struct {
 	Counter uint32
 	// Synced says that the passkey can be copied to other devices of the person.
 	Synced bool
+	// PublicKey is the key a new passkey reports, as COSE numbers its fields, in place of the one it signs with; nil for
+	// that one.
+	PublicKey map[int]any
 
 	id     []byte
 	key    *ecdsa.PrivateKey
@@ -62,13 +65,16 @@ func (a *Authenticator) Make(challenge, handle string) auth.PasskeyAttestation {
 	if err != nil {
 		panic(err)
 	}
-	// A key of the curve P-256 for ES256 as COSE writes it (RFC 9053); the point is 0x04, x and y.
-	public := encodeCBOR(map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]})
+	public := a.PublicKey
+	if public == nil {
+		// A key of the curve P-256 for ES256 as COSE writes it (RFC 9053); the point is 0x04, x and y.
+		public = map[int]any{1: 2, 3: -7, -1: 1, -2: point[1:33], -3: point[33:]}
+	}
 	data := a.authenticatorData(flagKeyIncluded)
 	data = append(data, make([]byte, 16)...) // no make of authenticator (AAGUID)
 	data = binary.BigEndian.AppendUint16(data, uint16(len(a.id)))
 	data = append(data, a.id...)
-	data = append(data, public...)
+	data = append(data, encodeCBOR(public)...)
 	return auth.PasskeyAttestation{
 		ID:                encode(a.id),
 		ClientDataJSON:    encode(a.clientData("webauthn.create", challenge)),

@@ -173,7 +173,7 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutOneTimeCodes":        ratelimit.Credentials,
 	"DeleteOneTimeCodes":     ratelimit.Credentials,
 	"CreateRecoveryCodes":    ratelimit.Credentials,
-	// Its preparation counts for CreatePasskey as well, which takes only what that sealed: whoever is let begin is let
+	// Its preparation counts for CreatePasskey as well, which checks one answer for each: whoever is let begin is let
 	// finish, with a passkey already on the device.
 	"CreatePasskeySetup":    ratelimit.Credentials,
 	"DeletePasskey":         ratelimit.Credentials,

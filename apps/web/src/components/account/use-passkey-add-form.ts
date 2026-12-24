@@ -98,7 +98,9 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
   // Without recovery codes the dialog closes once the passkey is there.
   const busy = mutation.isPending || (mutation.isSuccess && recoveryCodes === null);
   useFormDialogGuard({
-    dirty: recoveryCodes === null ? name !== "" || password !== "" : !saved,
+    // While the browser asks, closing calls that off without a question of its own: the device could answer meanwhile,
+    // and the recovery codes would come behind that question.
+    dirty: recoveryCodes === null ? !asking && (name !== "" || password !== "") : !saved,
     busy: busy && !asking,
   });
   const local = {

@@ -7,7 +7,6 @@ import { hasErrorCode } from "@/lib/api/errors";
 import { accountQueries } from "@/lib/queries/account";
 import { useMessages } from "@/messages";
 import type { Passkey } from "@/types";
-import { useStalePasswordState } from "./use-stale-password-state";
 
 export interface PasskeyRemoveForm {
   password: string;
@@ -26,15 +25,10 @@ export function usePasskeyRemoveForm(passkey: Passkey, hasPassword: boolean): Pa
   const [password, setPassword] = useState("");
   const [checked, setChecked] = useState(false);
   const key = accountQueries.security().queryKey;
-  const onError = useStalePasswordState(hasPassword);
   const mutation = $api.useMutation("delete", "/api/v1/account/passkeys/{passkeyId}", {
-    onError: (error) => {
-      onError(error);
-      if (hasErrorCode(error, "not_found")) {
-        // Removed meanwhile, in another tab: the list behind the dialog shows it.
-        void queryClient.invalidateQueries({ queryKey: key });
-      }
-    },
+    // The settings behind the dialog load again: the passkey may be gone although the answer was lost, or by another tab,
+    // or the account got a password meanwhile, which the form then asks for.
+    onError: () => void queryClient.invalidateQueries({ queryKey: key }),
     onSuccess: () => {
       queryClient.setQueryData(key, (security) =>
         security?.passkeys === undefined
