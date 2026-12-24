@@ -103,9 +103,12 @@ func TestWithEveryOptionOnEveryOperationIsServed(t *testing.T) {
 	w := a.world(t)
 	operations := slices.Clone(api.LoadDescription(t).Operations)
 
-	// Without a session, a route answers before it looks for anything: only one that is not there is not found.
+	// Without a session, a route answers before it looks for anything. One that is not there is not found under /api/;
+	// elsewhere the web client answers in its place, with the page or, to what writes, that it takes nothing.
 	for _, op := range operations {
-		if got := a.send(t, a.browser(t), w, op, w.space.Id, w.member, a.writing()); got.status == http.StatusNotFound || got.status >= 500 {
+		got := a.send(t, a.browser(t), w, op, w.space.Id, w.member, a.writing())
+		page := strings.HasPrefix(got.header.Get("Content-Type"), "text/html")
+		if got.status == http.StatusNotFound || got.status == http.StatusMethodNotAllowed || got.status >= 500 || page {
 			t.Errorf("%s (%s %s) without a session: status %d, body %q", op.ID, op.Method, op.Path, got.status, got.body)
 		}
 	}
@@ -168,11 +171,19 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	if !register.failed(t, http.StatusBadRequest, "captcha_failed") {
 		t.Errorf("registration without the captcha: status %d, body %q", register.status, register.body)
 	}
+	// The built-in sign-in knows the provider: it prepares linking it to an account.
+	linked := a.call(t, a.person(t, "ada"), http.MethodPost, "/api/v1/account/identity-links", object{"provider": testProvider, "password": ""})
+	if linked.status != http.StatusNoContent {
+		t.Errorf("linking the provider: status %d, body %q", linked.status, linked.body)
+	}
 	// Connected applications: how one finds the server, and the endpoint itself, which wants a token.
 	for _, path := range []string{urls.ResourceMetadataPath, urls.AuthorizationMetadataPath} {
 		if got := a.do(t, anonymous, http.MethodGet, path, nil); got.status != http.StatusOK || got.header.Get("Content-Type") != "application/json" {
 			t.Errorf("GET %s: status %d, body %q", path, got.status, got.body)
 		}
+	}
+	if got := a.do(t, anonymous, http.MethodGet, urls.ResourceMetadataPath, nil); !strings.Contains(string(got.body), `"resource_name":"Acme Chat"`) {
+		t.Errorf("the metadata of the server lack the name of the installation: %s", got.body)
 	}
 	if got := a.do(t, anonymous, http.MethodPost, urls.MCPPath, nil); got.status != http.StatusUnauthorized {
 		t.Errorf("POST %s without a token: status %d, body %q", urls.MCPPath, got.status, got.body)
@@ -252,7 +263,8 @@ func TestEveryOptionLeftOutIsOff(t *testing.T) {
 	if n := a.count(t, "select count(*) from link_previews"); n != 0 {
 		t.Errorf("%d links wait for a preview, want none", n)
 	}
-	// Three parts of the server call the systems of a space, each with a switch of its own.
+	// Custom commands and event subscriptions call the systems of a space, each with a switch of its own. So do the web
+	// requests of workflows (TestWebRequestsWhereIntegrationsAreOff).
 	bot := a.bot(t, ada, acme, "Deploy")
 	a.addTo(t, ada, acme, general.Id, bot.Id)
 	command := a.customCommand(t, ada, acme, object{"name": "deploy", "url": "https://hooks.example.com/deploy", "botId": bot.Id})

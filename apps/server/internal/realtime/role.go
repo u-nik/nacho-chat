@@ -79,7 +79,7 @@ type Role struct {
 }
 
 // New puts the role realtime together. Production and the integration tests both run what it returns. Whoever got a
-// role ends it with Shutdown and Close, also where it was never started.
+// role ends it with Close, and before that with Shutdown if it was started.
 func New(deps Dependencies) (*Role, error) {
 	if err := deps.check(); err != nil {
 		return nil, err
