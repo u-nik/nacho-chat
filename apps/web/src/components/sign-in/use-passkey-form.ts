@@ -20,10 +20,7 @@ export function usePasskeyForm(returnTo: string | undefined): PasskeyForm {
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   const mutation = useMutation({
-    mutationFn: async () => {
-      const controller = new AbortController();
-      attempt.current = controller;
-      const { signal } = controller;
+    mutationFn: async (signal: AbortSignal) => {
       const { data } = await api.POST("/auth/passkey-challenges", { signal });
       if (data === undefined) {
         throw clientError("unknown", "Empty response");
@@ -46,7 +43,10 @@ export function usePasskeyForm(returnTo: string | undefined): PasskeyForm {
     submit: (event) => {
       event.preventDefault();
       if (!busy) {
-        mutation.mutate();
+        // Here, not once it runs: without a connection the attempt waits, and leaving the page calls that off as well.
+        const controller = new AbortController();
+        attempt.current = controller;
+        mutation.mutate(controller.signal);
       }
     },
     busy,

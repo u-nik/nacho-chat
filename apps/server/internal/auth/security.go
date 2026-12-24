@@ -24,8 +24,9 @@ import (
 )
 
 // Account security in the settings (docs/specification.md 5.3, phase 3): changing the password and the address,
-// setting up and removing one-time codes and recovery codes (passkeys: passkeys.go). Whatever changes credentials asks for the password, or
-// for a fresh sign-in where the account has none; a wrong password counts toward the lockout as at the sign-in.
+// setting up and removing one-time codes and recovery codes (passkeys: passkeys.go). Whatever changes credentials asks
+// for the password, or for a fresh sign-in where the account has none; a wrong password counts toward the lockout as at
+// the sign-in.
 
 const (
 	// LinkChangeEmail is the purpose of the link that confirms a new address.

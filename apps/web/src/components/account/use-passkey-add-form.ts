@@ -33,6 +33,7 @@ export interface PasskeyAddForm {
 interface PasskeyDraft {
   name: string;
   password: string | undefined;
+  signal: AbortSignal;
 }
 
 // Adds a passkey (docs/specification.md 5.3): the password confirms the change and gets the challenge, the browser has
@@ -51,10 +52,7 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   const mutation = useMutation({
-    mutationFn: async (draft: PasskeyDraft) => {
-      const controller = new AbortController();
-      attempt.current = controller;
-      const { signal } = controller;
+    mutationFn: async ({ signal, ...draft }: PasskeyDraft) => {
       const { data: setup } = await api.POST("/api/v1/account/passkey-setups", {
         body: draft.password === undefined ? {} : { password: draft.password },
         signal,
@@ -132,7 +130,14 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       if (busy || local.name !== null || local.password !== null) {
         return;
       }
-      mutation.mutate({ name: trimSpace(name), password: hasPassword ? password : undefined });
+      // Here, not once it runs: without a connection the attempt waits, and leaving calls that off as well.
+      const controller = new AbortController();
+      attempt.current = controller;
+      mutation.mutate({
+        name: trimSpace(name),
+        password: hasPassword ? password : undefined,
+        signal: controller.signal,
+      });
     },
     busy,
     asking,

@@ -750,6 +750,17 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   await expect(outcome).toContainText("Release");
 });
 
+test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
+  guard.allowSignedOut();
+  for (const step of ["passkey", "code"]) {
+    await page.goto(`/sign-in/${step}?factors=both`);
+    const form = page.getByTestId(`sign-in-${step}-form`);
+    await expect(form).toBeVisible();
+    await expectTouchTargets(form);
+    await expectNoSidewaysScroll(page);
+  }
+});
+
 test("on a phone, the dialog of a form fits the window, takes a finger and sends by touch", async ({ page }) => {
   const anna = newPerson();
   await signUpOnPhone(page, anna);

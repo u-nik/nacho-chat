@@ -388,6 +388,51 @@ func TestOneAnswerSentAtOnceSignsInOnce(t *testing.T) {
 	}
 }
 
+// A second factor set up while a sign-in checks the password counts for that sign-in: it was there before the session.
+func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	for factor, insert := range map[string]string{
+		"passkey": `insert into account_passkeys (id, account_id, credential_id, public_key, sign_count, backup_eligible, name)
+			values (gen_random_uuid(), $1, '\x01', '\x02', 0, false, 'Laptop')`,
+		"one-time codes": "insert into account_totp (account_id, secret) values ($1, '\\x01')",
+	} {
+		t.Run(factor, func(t *testing.T) {
+			who := f.owner(t, strings.ReplaceAll(factor, " ", "-")+"@example.com")
+			// What the settings hold while they store the factor: the account first (lockSecondFactors, AddPasskey).
+			settings, err := f.db.Pool.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = settings.Rollback(ctx) }()
+			if _, err := settings.Exec(ctx, "select id from accounts where id = $1 for no key update", who.accountID); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := settings.Exec(ctx, insert, who.accountID); err != nil {
+				t.Fatal(err)
+			}
+			type answer struct {
+				result auth.SignInResult
+				err    error
+			}
+			done := make(chan answer, 1)
+			go func() {
+				result, err := f.signIn.SignIn(ctx, who.address, passkeyPassword)
+				done <- answer{result, err}
+			}()
+			f.waitForBlocked(t, settings)
+			if err := settings.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+			got := <-done
+			if got.err != nil || got.result.SessionToken != "" || got.result.SecondStep == "" ||
+				got.result.Passkeys != (factor == "passkey") || got.result.OneTimeCodes == got.result.Passkeys {
+				t.Errorf("the sign-in after it: %+v, %v; want the step for it and no session", got.result, got.err)
+			}
+		})
+	}
+}
+
 // Adding a passkey needs the password first, and an answer to the challenge made for this session, account and
 // installation.
 func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
@@ -627,16 +672,23 @@ func TestAnAccountHasAtMostTwentyPasskeys(t *testing.T) {
 		var apiErr *apierror.Error
 		return errors.As(err, &apiErr) && apiErr.Code == apierror.LimitReached("").Code
 	}
-	// Three challenges for the one place that is left.
-	answers := make(chan error, 3)
-	for range cap(answers) {
+	// Three challenges for the one place that is left, all made before the first passkey takes it.
+	type attempt struct {
+		token string
+		made  auth.PasskeyAttestation
+	}
+	attempts := make([]attempt, 3)
+	for i := range attempts {
 		setup, err := f.signIn.PreparePasskey(ctx, who.accountID, who.session, passkeyPassword)
 		if err != nil {
 			t.Fatal(err)
 		}
-		made := authtest.NewAuthenticator(passkeyOrigin).Make(setup.Options.Challenge.String(), handleOf(who))
+		attempts[i] = attempt{setup.Token, authtest.NewAuthenticator(passkeyOrigin).Make(setup.Options.Challenge.String(), handleOf(who))}
+	}
+	answers := make(chan error, len(attempts))
+	for _, one := range attempts {
 		go func() {
-			_, _, err := f.signIn.AddPasskey(ctx, who.accountID, who.session, setup.Token, "One more", made)
+			_, _, err := f.signIn.AddPasskey(ctx, who.accountID, who.session, one.token, "One more", one.made)
 			answers <- err
 		}()
 	}

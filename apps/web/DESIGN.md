@@ -283,7 +283,8 @@ Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not ex
 On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 44 px (`--spacing-touch`, the classes
 `h-touch`, `min-h-touch`, `min-w-touch`, `size-touch`). Buttons, input fields, menu and list items, the links of the
 sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
-checkbox) gets an invisible area of that size around it with `touch-target`. With a mouse, the sizes above apply
+checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
+`touch-target`. With a mouse, the sizes above apply
 unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column

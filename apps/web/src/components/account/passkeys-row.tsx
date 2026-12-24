@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FormDialog } from "@/components/form/form-dialog";
 import { Button } from "@/components/ui/button";
 import { inDesktopApp } from "@/lib/desktop";
+import { keepFocusIn } from "@/lib/focus";
 import { passkeysSupported } from "@/lib/passkeys";
 import { useMessages } from "@/messages";
 import type { Passkey } from "@/types";
@@ -24,8 +25,12 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
   // Both as when the dialog opened: it keeps its text while the list changes behind it.
   const [removing, setRemoving] = useState<Passkey | null>(null);
   const [firstFactor, setFirstFactor] = useState(true);
-  // The button "Remove" goes with its passkey: focus goes to the row's buttons after the dialog.
+  // The button "Remove" goes with its passkey, after the dialog or when the list loads again: focus stays in the row.
   const row = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    const area = row.current;
+    return area === null ? undefined : keepFocusIn(area);
+  }, []);
   // The app signs in through the browser and has no passkeys of its own.
   const place = inDesktopApp() ? "app" : passkeysSupported() ? "here" : "unsupported";
   // Nothing else is left without the passkey to remove, also once it is gone from the list behind the dialog.

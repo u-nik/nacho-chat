@@ -193,6 +193,12 @@ returning (sent <= 5)::boolean as allowed;
 select (exists (select 1 from account_totp t where t.account_id = @account_id)
      or exists (select 1 from account_passkeys p where p.account_id = @account_id))::boolean;
 
+-- name: GetSecondFactors :one
+-- Which second factors an account has, for a sign-in that holds the account (ShareAccountForSignIn): one added since its
+-- password was looked up counts as well.
+select exists (select 1 from account_totp t where t.account_id = @account_id)::boolean     as has_totp,
+       exists (select 1 from account_passkeys p where p.account_id = @account_id)::boolean as has_passkeys;
+
 -- name: ListPasskeys :many
 -- The passkeys of an account, the oldest first, as the settings show them.
 select id, name, created_at

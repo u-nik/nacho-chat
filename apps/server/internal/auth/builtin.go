@@ -27,9 +27,10 @@ import (
 )
 
 // The built-in sign-in (docs/specification.md 5.3): registration through a link to the address, sign-in with the
-// password and, where the account has a second factor, a one-time code or a passkey, and a new password through a link. Its answers do not say
-// whether an address has an account; the emails it asks for say that to the mailbox alone. No address, password, code
-// or link goes into a log line or a job: jobs carry IDs, and worker makes the links when it sends them (SignInMail).
+// password and, where the account has a second factor, a one-time code or a passkey, and a new password through a link.
+// Its answers do not say whether an address has an account; the emails it asks for say that to the mailbox alone. No
+// address, password, code or link goes into a log line or a job: jobs carry IDs, and worker makes the links when it
+// sends them (SignInMail).
 
 const (
 	// LinkLifetime is how long a link in an email holds.
@@ -321,14 +322,19 @@ func (b *BuiltIn) SignIn(ctx context.Context, email, password string) (_ SignInR
 				return fmt.Errorf("store password with current parameters: %w", err)
 			}
 		}
-		if account.HasTotp || account.HasPasskeys {
+		// One set up since the account was looked up asks for its step, too.
+		factors, err := queries.GetSecondFactors(ctx, account.ID)
+		if err != nil {
+			return fmt.Errorf("look up second factors: %w", err)
+		}
+		if factors.HasTotp || factors.HasPasskeys {
 			// The right password is no failure, and must not lock out the step that follows; the failures before it
 			// stay counted until that step ends them.
 			err := queries.ReleaseSignInAttempt(ctx, dbgen.ReleaseSignInAttemptParams{AccountID: account.ID, Counted: claimed.FailedAttempts})
 			if err != nil {
 				return fmt.Errorf("release sign-in attempt: %w", err)
 			}
-			result.OneTimeCodes, result.Passkeys = account.HasTotp, account.HasPasskeys
+			result.OneTimeCodes, result.Passkeys = factors.HasTotp, factors.HasPasskeys
 			result.SecondStep, err = b.sealSecondStep(account.ID, current.ChangedAt)
 			return err
 		}

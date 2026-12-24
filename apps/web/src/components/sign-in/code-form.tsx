@@ -59,7 +59,7 @@ export function CodeForm({ factors, returnTo }: CodeFormProps) {
         <Link
           to="/sign-in"
           search={{ returnTo }}
-          className="rounded-control underline underline-offset-2 hover:text-muted"
+          className="touch-target rounded-control underline underline-offset-2 hover:text-muted"
           data-testid="sign-in-code-back"
         >
           {texts.back}
@@ -69,7 +69,7 @@ export function CodeForm({ factors, returnTo }: CodeFormProps) {
         <Link
           to="/sign-in/passkey"
           search={{ returnTo, factors }}
-          className="self-start rounded-control underline underline-offset-2 hover:text-muted"
+          className="touch-target self-start rounded-control underline underline-offset-2 hover:text-muted"
           data-testid="sign-in-code-passkey"
         >
           {texts.usePasskey}

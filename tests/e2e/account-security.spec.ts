@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 import { cancelAlert, confirmAlert, expectShell, openProfile, signOut, signUp } from "./support/app.ts";
+import { call } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./support/mailbox.ts";
 import { CONFIRM_EMAIL_LINK } from "./support/nacho-sign-in.ts";
@@ -177,8 +178,22 @@ test("a passkey: added with the password, asked for at the sign-in, a recovery c
   await page.goto("/sign-in");
   await signIn(page, person);
   await expect(page.getByTestId("sign-in-passkey-form")).toBeVisible();
+  // Without a connection the attempt waits. Whoever goes back has called it off, also once the connection is there.
+  const challenges: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/auth/passkey-challenges")) {
+      challenges.push(request.url());
+    }
+  });
+  await page.context().setOffline(true);
+  await page.getByTestId("sign-in-passkey-submit").click();
+  await page.getByTestId("sign-in-passkey-back").click();
+  await expect(page.getByTestId("sign-in-form")).toBeVisible();
+  await page.context().setOffline(false);
+  await signIn(page, person);
   await page.getByTestId("sign-in-passkey-submit").click();
   await expectShell(page, person);
+  expect(challenges).toHaveLength(1);
 
   // On another device, a recovery code takes its place, once.
   const other = await newSession();
@@ -255,6 +270,43 @@ test("a passkey next to one-time codes: the person chooses, and without the pass
   await page.getByTestId("sign-in-code").fill(await nextOneTimeCode(authenticator));
   await page.getByTestId("sign-in-code-submit").click();
   await expectShell(page, person);
+});
+
+test("focus stays with the passkeys when one goes, also where the browser adds none", async ({ page, guard }) => {
+  const person = newPerson();
+  await addAuthenticator(page);
+  await signUp(page, person);
+  await openProfile(page);
+  const added = page.getByTestId("passkey-add-dialog");
+  await submitPasskey(page, person, "Laptop");
+  await added.getByTestId("recovery-codes-done").click();
+  await expect(added).toBeHidden();
+
+  // Another tab removes it while its button has focus, and the settings load again once the connection is back.
+  const { passkeys } = await call<{ passkeys: { id: string }[] }>(page, "GET", "/api/v1/account/security");
+  await page.getByTestId("passkey-remove").focus();
+  await call(page, "DELETE", `/api/v1/account/passkeys/${passkeys[0]?.id}`, { password: person.password });
+  guard.allowConsole(/net::ERR_INTERNET_DISCONNECTED/);
+  // What the page has counts as fresh for half a minute.
+  await page.clock.setFixedTime(Date.now() + 60_000);
+  await page.context().setOffline(true);
+  await page.context().setOffline(false);
+  await expect(page.getByTestId("passkey-list")).toBeHidden();
+  await expect(page.getByTestId("passkey-add")).toBeFocused();
+
+  // In a browser without passkeys the row has no button left: it takes the focus itself.
+  await submitPasskey(page, person, "Laptop");
+  await added.getByTestId("recovery-codes-done").click();
+  await expect(added).toBeHidden();
+  await page.addInitScript(() => Reflect.deleteProperty(window, "PublicKeyCredential"));
+  await page.reload();
+  await page.getByTestId("passkey-remove").click();
+  const removed = page.getByTestId("passkey-remove-dialog");
+  await removed.getByTestId("passkey-remove-password").fill(person.password);
+  await removed.getByTestId("passkey-remove-submit").click();
+  await expect(removed).toBeHidden();
+  await expect(page.getByTestId("passkey-add")).toBeHidden();
+  await expect(page.getByTestId("security-passkeys")).toBeFocused();
 });
 
 test("a new password: the current one confirms it, other devices are signed out, this one stays", async ({

@@ -539,6 +539,25 @@ func (q *Queries) GetMailAccountByEmail(ctx context.Context, email string) (GetM
 	return i, err
 }
 
+const getSecondFactors = `-- name: GetSecondFactors :one
+select exists (select 1 from account_totp t where t.account_id = $1)::boolean     as has_totp,
+       exists (select 1 from account_passkeys p where p.account_id = $1)::boolean as has_passkeys
+`
+
+type GetSecondFactorsRow struct {
+	HasTotp     bool
+	HasPasskeys bool
+}
+
+// Which second factors an account has, for a sign-in that holds the account (ShareAccountForSignIn): one added since its
+// password was looked up counts as well.
+func (q *Queries) GetSecondFactors(ctx context.Context, accountID uuid.UUID) (GetSecondFactorsRow, error) {
+	row := q.db.QueryRow(ctx, getSecondFactors, accountID)
+	var i GetSecondFactorsRow
+	err := row.Scan(&i.HasTotp, &i.HasPasskeys)
+	return i, err
+}
+
 const getSessionStart = `-- name: GetSessionStart :one
 select created_at
 from sessions

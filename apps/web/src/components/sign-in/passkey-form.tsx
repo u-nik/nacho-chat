@@ -42,7 +42,7 @@ export function PasskeyForm({ factors, returnTo }: PasskeyFormProps) {
         <Link
           to="/sign-in/code"
           search={{ returnTo, factors }}
-          className="rounded-control underline underline-offset-2 hover:text-muted"
+          className="touch-target rounded-control underline underline-offset-2 hover:text-muted"
           data-testid="sign-in-passkey-other"
         >
           {factors === "both" ? texts.useCode : texts.useRecoveryCode}
@@ -51,7 +51,7 @@ export function PasskeyForm({ factors, returnTo }: PasskeyFormProps) {
       <Link
         to="/sign-in"
         search={{ returnTo }}
-        className="self-start rounded-control underline underline-offset-2 hover:text-muted"
+        className="touch-target self-start rounded-control underline underline-offset-2 hover:text-muted"
         data-testid="sign-in-passkey-back"
       >
         {texts.back}
