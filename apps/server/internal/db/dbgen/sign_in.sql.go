@@ -12,12 +12,14 @@ import (
 	"github.com/google/uuid"
 )
 
-const accountHasOneTimeCodes = `-- name: AccountHasOneTimeCodes :one
-select exists (select 1 from account_totp where account_id = $1)::boolean
+const accountHasSecondFactor = `-- name: AccountHasSecondFactor :one
+select (exists (select 1 from account_totp t where t.account_id = $1)
+     or exists (select 1 from account_passkeys p where p.account_id = $1))::boolean
 `
 
-func (q *Queries) AccountHasOneTimeCodes(ctx context.Context, accountID uuid.UUID) (bool, error) {
-	row := q.db.QueryRow(ctx, accountHasOneTimeCodes, accountID)
+// Whether the password alone does not sign the account in: it has one-time codes or a passkey.
+func (q *Queries) AccountHasSecondFactor(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, accountHasSecondFactor, accountID)
 	var column_1 bool
 	err := row.Scan(&column_1)
 	return column_1, err
@@ -39,6 +41,47 @@ type AddAccountBrowserParams struct {
 func (q *Queries) AddAccountBrowser(ctx context.Context, arg AddAccountBrowserParams) error {
 	_, err := q.db.Exec(ctx, addAccountBrowser, arg.ID, arg.AccountID, arg.ExpiresAt)
 	return err
+}
+
+const addPasskey = `-- name: AddPasskey :one
+insert into account_passkeys (id, account_id, credential_id, public_key, sign_count, backup_eligible, transports, name)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+on conflict (credential_id) do nothing
+returning id, name, created_at
+`
+
+type AddPasskeyParams struct {
+	ID             uuid.UUID
+	AccountID      uuid.UUID
+	CredentialID   []byte
+	PublicKey      []byte
+	SignCount      int64
+	BackupEligible bool
+	Transports     []string
+	Name           string
+}
+
+type AddPasskeyRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// No row if the authenticator's credential is there already, of this account or another.
+func (q *Queries) AddPasskey(ctx context.Context, arg AddPasskeyParams) (AddPasskeyRow, error) {
+	row := q.db.QueryRow(ctx, addPasskey,
+		arg.ID,
+		arg.AccountID,
+		arg.CredentialID,
+		arg.PublicKey,
+		arg.SignCount,
+		arg.BackupEligible,
+		arg.Transports,
+		arg.Name,
+	)
+	var i AddPasskeyRow
+	err := row.Scan(&i.ID, &i.Name, &i.CreatedAt)
+	return i, err
 }
 
 const addRecoveryCode = `-- name: AddRecoveryCode :exec
@@ -314,7 +357,13 @@ func (q *Queries) DeleteExpiredAccountBrowsers(ctx context.Context) error {
 const deleteExpiredSignInBrakes = `-- name: DeleteExpiredSignInBrakes :exec
 with solutions as (
     delete from captcha_solutions
-    where signature in (select l.signature from captcha_solutions l where l.expires_at <= now() for update skip locked))
+    where signature in (select l.signature from captcha_solutions l where l.expires_at <= now() for update skip locked)),
+challenges as (
+    delete from used_passkey_challenges
+    where challenge_hash in (select l.challenge_hash
+                             from used_passkey_challenges l
+                             where l.expires_at <= now()
+                             for update skip locked))
 delete from email_sends
 where address_hash in (select l.address_hash
                        from email_sends l
@@ -322,7 +371,7 @@ where address_hash in (select l.address_hash
                        for update skip locked)
 `
 
-// What the captcha and the limit on emails no longer need. What somebody holds goes the next time.
+// What the captcha, the passkeys and the limit on emails no longer need. What somebody holds goes the next time.
 func (q *Queries) DeleteExpiredSignInBrakes(ctx context.Context) error {
 	_, err := q.db.Exec(ctx, deleteExpiredSignInBrakes)
 	return err
@@ -355,6 +404,38 @@ where account_id = $1
 
 func (q *Queries) DeleteOneTimeCodes(ctx context.Context, accountID uuid.UUID) (int64, error) {
 	result, err := q.db.Exec(ctx, deleteOneTimeCodes, accountID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePasskey = `-- name: DeletePasskey :execrows
+delete from account_passkeys
+where account_id = $1
+  and id = $2
+`
+
+type DeletePasskeyParams struct {
+	AccountID uuid.UUID
+	ID        uuid.UUID
+}
+
+func (q *Queries) DeletePasskey(ctx context.Context, arg DeletePasskeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskey, arg.AccountID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deletePasskeys = `-- name: DeletePasskeys :execrows
+delete from account_passkeys
+where id in (select p.id from account_passkeys p where p.account_id = $1 order by p.id for update)
+`
+
+func (q *Queries) DeletePasskeys(ctx context.Context, accountID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, deletePasskeys, accountID)
 	if err != nil {
 		return 0, err
 	}
@@ -681,6 +762,25 @@ func (q *Queries) GetPasswordOwner(ctx context.Context, id uuid.UUID) (GetPasswo
 	return i, err
 }
 
+const getSecondFactors = `-- name: GetSecondFactors :one
+select exists (select 1 from account_totp t where t.account_id = $1)::boolean     as has_totp,
+       exists (select 1 from account_passkeys p where p.account_id = $1)::boolean as has_passkeys
+`
+
+type GetSecondFactorsRow struct {
+	HasTotp     bool
+	HasPasskeys bool
+}
+
+// Which second factors an account has, for a sign-in that holds the account (ShareAccountForSignIn): one added since its
+// password was looked up counts as well.
+func (q *Queries) GetSecondFactors(ctx context.Context, accountID uuid.UUID) (GetSecondFactorsRow, error) {
+	row := q.db.QueryRow(ctx, getSecondFactors, accountID)
+	var i GetSecondFactorsRow
+	err := row.Scan(&i.HasTotp, &i.HasPasskeys)
+	return i, err
+}
+
 const getSessionStart = `-- name: GetSessionStart :one
 select created_at
 from sessions
@@ -699,25 +799,27 @@ func (q *Queries) GetSessionStart(ctx context.Context, id uuid.UUID) (time.Time,
 const getSignInAccount = `-- name: GetSignInAccount :one
 
 select a.id,
-       exists (select 1 from account_totp t where t.account_id = a.id)::boolean as has_totp
+       exists (select 1 from account_totp t where t.account_id = a.id)::boolean     as has_totp,
+       exists (select 1 from account_passkeys p where p.account_id = a.id)::boolean as has_passkeys
 from accounts a
 where lower(a.email) = lower($1::text collate "pg_c_utf8")
   and a.deleted_at is null
 `
 
 type GetSignInAccountRow struct {
-	ID      uuid.UUID
-	HasTotp bool
+	ID          uuid.UUID
+	HasTotp     bool
+	HasPasskeys bool
 }
 
 // The built-in sign-in (specification 5.3): passwords, the lockout, the second factor, the links in emails and the
 // brakes in front of them. Accounts are not tenant data; these queries run outside a Space.
-// The account an address names and whether it has one-time codes; no row without an account, or for one whose
-// deletion has begun.
+// The account an address names and which second factors it has; no row without an account, or for one whose deletion
+// has begun.
 func (q *Queries) GetSignInAccount(ctx context.Context, email string) (GetSignInAccountRow, error) {
 	row := q.db.QueryRow(ctx, getSignInAccount, email)
 	var i GetSignInAccountRow
-	err := row.Scan(&i.ID, &i.HasTotp)
+	err := row.Scan(&i.ID, &i.HasTotp, &i.HasPasskeys)
 	return i, err
 }
 
@@ -828,6 +930,73 @@ func (q *Queries) ListAccountIdentities(ctx context.Context, accountID uuid.UUID
 	return items, nil
 }
 
+const listPasskeyCredentials = `-- name: ListPasskeyCredentials :many
+select credential_id, transports
+from account_passkeys
+where account_id = $1
+order by created_at, id
+`
+
+type ListPasskeyCredentialsRow struct {
+	CredentialID []byte
+	Transports   []string
+}
+
+// What the browser needs to ask the authenticators for a passkey of the account.
+func (q *Queries) ListPasskeyCredentials(ctx context.Context, accountID uuid.UUID) ([]ListPasskeyCredentialsRow, error) {
+	rows, err := q.db.Query(ctx, listPasskeyCredentials, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPasskeyCredentialsRow
+	for rows.Next() {
+		var i ListPasskeyCredentialsRow
+		if err := rows.Scan(&i.CredentialID, &i.Transports); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPasskeys = `-- name: ListPasskeys :many
+select id, name, created_at
+from account_passkeys
+where account_id = $1
+order by created_at, id
+`
+
+type ListPasskeysRow struct {
+	ID        uuid.UUID
+	Name      string
+	CreatedAt time.Time
+}
+
+// The passkeys of an account, the oldest first, as the settings show them.
+func (q *Queries) ListPasskeys(ctx context.Context, accountID uuid.UUID) ([]ListPasskeysRow, error) {
+	rows, err := q.db.Query(ctx, listPasskeys, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPasskeysRow
+	for rows.Next() {
+		var i ListPasskeysRow
+		if err := rows.Scan(&i.ID, &i.Name, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const lockAccountLinks = `-- name: LockAccountLinks :exec
 select id
 from accounts
@@ -861,6 +1030,49 @@ func (q *Queries) LockCredentials(ctx context.Context, accountID uuid.UUID) (Loc
 	var i LockCredentialsRow
 	err := row.Scan(&i.PasswordHash, &i.ChangedAt)
 	return i, err
+}
+
+const lockPasskeys = `-- name: LockPasskeys :many
+select id, credential_id, public_key, sign_count, backup_eligible
+from account_passkeys
+where account_id = $1
+order by id
+for update
+`
+
+type LockPasskeysRow struct {
+	ID             uuid.UUID
+	CredentialID   []byte
+	PublicKey      []byte
+	SignCount      int64
+	BackupEligible bool
+}
+
+// What an answer of a passkey is checked against, locked until the counter it reports is stored.
+func (q *Queries) LockPasskeys(ctx context.Context, accountID uuid.UUID) ([]LockPasskeysRow, error) {
+	rows, err := q.db.Query(ctx, lockPasskeys, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LockPasskeysRow
+	for rows.Next() {
+		var i LockPasskeysRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CredentialID,
+			&i.PublicKey,
+			&i.SignCount,
+			&i.BackupEligible,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const lockSecondFactor = `-- name: LockSecondFactor :one
@@ -915,6 +1127,22 @@ type NoteOneTimeCodeStepParams struct {
 // secret behind that somebody signs in with (specification 5.3).
 func (q *Queries) NoteOneTimeCodeStep(ctx context.Context, arg NoteOneTimeCodeStepParams) error {
 	_, err := q.db.Exec(ctx, noteOneTimeCodeStep, arg.LastStep, arg.Secret, arg.AccountID)
+	return err
+}
+
+const notePasskeyCounter = `-- name: NotePasskeyCounter :exec
+update account_passkeys
+set sign_count = $1
+where id = $2
+`
+
+type NotePasskeyCounterParams struct {
+	SignCount int64
+	ID        uuid.UUID
+}
+
+func (q *Queries) NotePasskeyCounter(ctx context.Context, arg NotePasskeyCounterParams) error {
+	_, err := q.db.Exec(ctx, notePasskeyCounter, arg.SignCount, arg.ID)
 	return err
 }
 
@@ -1035,10 +1263,10 @@ type ReleaseSignInAttemptParams struct {
 	AccountID uuid.UUID
 }
 
-// The right password of an account with one-time codes: the attempt that ClaimSignInAttempt counted (failed_attempts
-// after it) is no failure, and a lockout it set goes with it, so that the step for the code, which counts on its own,
-// is not refused by its own password (specification 5.3). The failures before it stay: the password alone resets
-// nothing for whoever guesses codes. An attempt counted since keeps its lockout.
+// The right password of an account with a second factor: the attempt that ClaimSignInAttempt counted (failed_attempts
+// after it) is no failure, and a lockout it set goes with it, so that the second step, which counts on its own, is not
+// refused by its own password (specification 5.3). The failures before it stay: the password alone resets nothing for
+// whoever guesses codes. An attempt counted since keeps its lockout.
 func (q *Queries) ReleaseSignInAttempt(ctx context.Context, arg ReleaseSignInAttemptParams) error {
 	_, err := q.db.Exec(ctx, releaseSignInAttempt, arg.Counted, arg.AccountID)
 	return err
@@ -1270,7 +1498,7 @@ where id = $1
 for share
 `
 
-// The account of a sign-in that ends, locked before its password and its one-time codes, in the order every change of
+// The account of a sign-in that ends, locked before its password and its second factors, in the order every change of
 // the sign-in locks them (AGENTS.md): a reset or a change in the settings waits for the sign-in, or it for them.
 func (q *Queries) ShareAccountForSignIn(ctx context.Context, accountID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, shareAccountForSignIn, accountID)
@@ -1323,6 +1551,26 @@ type UnlinkIdentityParams struct {
 
 func (q *Queries) UnlinkIdentity(ctx context.Context, arg UnlinkIdentityParams) (int64, error) {
 	result, err := q.db.Exec(ctx, unlinkIdentity, arg.AccountID, arg.Provider)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const usePasskeyChallenge = `-- name: UsePasskeyChallenge :execrows
+insert into used_passkey_challenges (challenge_hash, expires_at)
+values ($1, $2)
+on conflict do nothing
+`
+
+type UsePasskeyChallengeParams struct {
+	ChallengeHash []byte
+	ExpiresAt     time.Time
+}
+
+// A challenge counts once per installation: no row if an answer to it came before.
+func (q *Queries) UsePasskeyChallenge(ctx context.Context, arg UsePasskeyChallengeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, usePasskeyChallenge, arg.ChallengeHash, arg.ExpiresAt)
 	if err != nil {
 		return 0, err
 	}

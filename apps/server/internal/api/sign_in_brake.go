@@ -21,14 +21,16 @@ import (
 // heldUp is how long an attempt waits once its address has failed too often and the address may be everybody's.
 const heldUp = 2 * time.Second
 
-// guessedOperations take a password, a code, a link or an address from somebody without a session. The others with a
-// password belong to a session: there it is the password of one account, which the lockout and the class credentials
-// guard. The exchanges of the desktop app and of connected applications take codes of 32 random bytes, which nobody
-// guesses, and those of one provider's applications come from few addresses.
+// guessedOperations take a password, a code, a passkey, a link or an address from somebody without a session. The others
+// with a password belong to a session: there it is the password of one account, which the lockout and the class
+// credentials guard. The exchanges of the desktop app and of connected applications take codes of 32 random bytes, which
+// nobody guesses, and those of one provider's applications come from few addresses.
 var guessedOperations = map[string]bool{
 	"CreateRegistration":         true,
 	"CreateSignIn":               true,
 	"CreateSignInCode":           true,
+	"CreatePasskeyChallenge":     true,
+	"CreateSignInPasskey":        true,
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
@@ -87,7 +89,7 @@ func (g *guard) braked(ctx context.Context, r *http.Request, operationID string,
 		slog.InfoContext(ctx, "too many failures before sign-in from one address", "requestId", httpx.RequestID(ctx),
 			"operation", operationID, "refused", certain)
 		if certain {
-			if operationID == "CreateSignIn" || operationID == "CreateSignInCode" {
+			if operationID == "CreateSignIn" || operationID == "CreateSignInCode" || operationID == "CreateSignInPasskey" {
 				g.brakedSignIn()
 			}
 			return nil, apierror.RateLimited(wait)

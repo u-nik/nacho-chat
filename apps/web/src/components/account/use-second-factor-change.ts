@@ -49,9 +49,16 @@ export function useSecondFactorChange(change: SecondFactorChange, hasPassword: b
     onError,
     onSuccess: ({ recoveryCodes }) => {
       queryClient.setQueryData(key, (security) =>
-        security?.oneTimeCodes == null
-          ? security
-          : { ...security, oneTimeCodes: { ...security.oneTimeCodes, recoveryCodesLeft: recoveryCodes.length } },
+        security === undefined
+          ? undefined
+          : {
+              ...security,
+              recoveryCodesLeft: recoveryCodes.length,
+              oneTimeCodes: security.oneTimeCodes && {
+                ...security.oneTimeCodes,
+                recoveryCodesLeft: recoveryCodes.length,
+              },
+            },
       );
       void queryClient.invalidateQueries({ queryKey: key });
     },

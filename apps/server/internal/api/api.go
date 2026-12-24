@@ -82,6 +82,8 @@ var publicOperations = map[string]bool{
 	"CreateRegistration":         true,
 	"CreateSignIn":               true,
 	"CreateSignInCode":           true,
+	"CreatePasskeyChallenge":     true,
+	"CreateSignInPasskey":        true,
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
@@ -97,6 +99,8 @@ var signInOperations = map[string]bool{
 	"CreateRegistration":         true,
 	"CreateSignIn":               true,
 	"CreateSignInCode":           true,
+	"CreatePasskeyChallenge":     true,
+	"CreateSignInPasskey":        true,
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
@@ -175,8 +179,12 @@ var limitedOperations = map[string]ratelimit.Class{
 	"PutOneTimeCodes":        ratelimit.Credentials,
 	"DeleteOneTimeCodes":     ratelimit.Credentials,
 	"CreateRecoveryCodes":    ratelimit.Credentials,
-	"CreateIdentityLink":     ratelimit.Credentials,
-	"DeleteAccountIdentity":  ratelimit.Credentials,
+	// Its preparation counts for CreatePasskey as well, which checks one answer for each: whoever is let begin is let
+	// finish, with a passkey already on the device.
+	"CreatePasskeySetup":    ratelimit.Credentials,
+	"DeletePasskey":         ratelimit.Credentials,
+	"CreateIdentityLink":    ratelimit.Credentials,
+	"DeleteAccountIdentity": ratelimit.Credentials,
 }
 
 // followingPages are the classes whose pages after the first go in a bucket of their own: reading the member

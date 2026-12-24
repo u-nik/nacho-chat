@@ -27,7 +27,6 @@ import { newPerson } from "./support/sign-in.ts";
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
 // The list of the person's own conversations in a Space.
-const CONVERSATIONS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const DELETION_PATH = /^\/api\/v1\/spaces\/[^/]+\/deletion$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
@@ -316,6 +315,7 @@ test('two tabs: "Load the new version" discards the unsaved input', async ({ con
 });
 
 test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -323,10 +323,6 @@ test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
-  // Ben's joining makes both pages refetch the list of conversations, spread over one second. If the fetch hits the
-  // Space that was just deleted, the Space no longer exists; the page learns this at the same moment through its
-  // connection.
-  guard.allowStatus(404, CONVERSATIONS_PATH);
 
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
@@ -409,6 +405,7 @@ test("if the membership has been lost by the time of the deletion, the message s
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);

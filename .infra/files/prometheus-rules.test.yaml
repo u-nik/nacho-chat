@@ -824,6 +824,7 @@ tests:
             exp_annotations:
               summary: Unusually many sign-ins fail
               description: >-
-                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code, on a locked account, or after too many failures from one IP address: someone is guessing
-                passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).
+                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password,
+                one-time code or passkey, on a locked account, or after too many failures from one IP address: someone is
+                guessing passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of
+                sign-ins (5.3).

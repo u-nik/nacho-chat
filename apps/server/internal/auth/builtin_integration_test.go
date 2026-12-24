@@ -35,12 +35,13 @@ import (
 // hand into an outbox.
 type builtInFixture struct {
 	*fixture
-	box     *secret.Box
-	signIn  *auth.BuiltIn
-	outbox  *mailtest.Outbox
-	links   *auth.SignInMailWorker
-	notices *auth.SignInNoticeWorker
-	moved   *auth.EmailNoticeWorker
+	box      *secret.Box
+	passkeys *auth.Passkeys
+	signIn   *auth.BuiltIn
+	outbox   *mailtest.Outbox
+	links    *auth.SignInMailWorker
+	notices  *auth.SignInNoticeWorker
+	moved    *auth.EmailNoticeWorker
 }
 
 var testParams = auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32}
@@ -59,14 +60,19 @@ func newBuiltIn(t *testing.T, registration installation.Registration, captcha *a
 	}
 	public := urls.New(&url.URL{Scheme: "https", Host: "chat.example"})
 	outbox := &mailtest.Outbox{}
+	passkeys, err := auth.NewPasskeys(public)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &builtInFixture{
-		fixture: f,
-		box:     box,
-		signIn:  auth.NewBuiltIn(f.db.Pool, f.manager, passwords, captcha, box, jobs, registration),
-		outbox:  outbox,
-		links:   auth.NewSignInMailWorker(f.db.Pool, public, outbox),
-		notices: auth.NewSignInNoticeWorker(f.db.Pool, public, outbox),
-		moved:   auth.NewEmailNoticeWorker(f.db.Pool, public, outbox),
+		fixture:  f,
+		box:      box,
+		passkeys: passkeys,
+		signIn:   auth.NewBuiltIn(f.db.Pool, f.manager, passwords, captcha, box, jobs, registration).WithPasskeys(passkeys),
+		outbox:   outbox,
+		links:    auth.NewSignInMailWorker(f.db.Pool, public, outbox),
+		notices:  auth.NewSignInNoticeWorker(f.db.Pool, public, outbox),
+		moved:    auth.NewEmailNoticeWorker(f.db.Pool, public, outbox),
 	}
 }
 

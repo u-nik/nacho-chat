@@ -144,8 +144,8 @@ func TestABrakedSignInCountsAsRefused(t *testing.T) {
 				t.Errorf("%s: %v, want rate_limited", operation, err)
 			}
 		}
-		if counted != 2 {
-			t.Errorf("%d counted, want the sign-in and its second step", counted)
+		if counted != 3 {
+			t.Errorf("%d counted, want the sign-in and its second step with a code or a passkey", counted)
 		}
 	})
 }

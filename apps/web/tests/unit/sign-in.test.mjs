@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ApiError } from "../../src/lib/api/errors.ts";
-import { linkSecret, localReturnTo, passwordErrorCode, passwordProblem, providerName } from "../../src/lib/sign-in.ts";
+import {
+  linkSecret,
+  localReturnTo,
+  passwordErrorCode,
+  passwordProblem,
+  providerName,
+  secondStep,
+} from "../../src/lib/sign-in.ts";
 
 test("a new password follows the rules of the server", () => {
   assert.equal(passwordProblem("", "ada@example.com"), "required");
@@ -76,4 +83,14 @@ test("a provider is named by the installation's list, or by its ID once it is go
   assert.equal(providerName(providers, "company"), "Company login");
   assert.equal(providerName(providers, "gone"), "gone");
   assert.equal(providerName([], "google"), "google");
+});
+
+test("the second step asks for the passkey first, and for a code where this browser has none", () => {
+  assert.deepEqual(secondStep(["one_time_code"], true), { page: "code", factors: undefined });
+  assert.deepEqual(secondStep(["passkey"], true), { page: "passkey", factors: "passkey" });
+  assert.deepEqual(secondStep(["passkey", "one_time_code"], true), { page: "passkey", factors: "both" });
+  assert.deepEqual(secondStep(["passkey"], false), { page: "code", factors: "passkey" });
+  assert.deepEqual(secondStep(["passkey", "one_time_code"], false), { page: "code", factors: "both" });
+  // A server of the release before does not say which.
+  assert.deepEqual(secondStep(undefined, true), { page: "code", factors: undefined });
 });

@@ -8,7 +8,6 @@ import {
   desktopSwitches,
   isWorkerGo,
   isWorkerTaken,
-  keyBytes,
   NOTIFICATION_LEVELS,
   parseWorkerRequest,
   parseWorkerVerdict,
@@ -93,23 +92,6 @@ test("Web Push needs the browser's permission and the switch in the profile", ()
   assert.equal(wantsPush("granted", false), false);
   for (const access of ["default", "denied", "unsupported"]) {
     assert.equal(wantsPush(access, true), false);
-  }
-});
-
-test("the server's key comes as base64url and becomes bytes", () => {
-  assert.deepEqual([...keyBytes("BAECAw")], [4, 1, 2, 3]);
-  // 0xfb 0xff 0xfe: base64url uses - and _ for these instead of + and /.
-  assert.deepEqual([...keyBytes("-__-")], [0xfb, 0xff, 0xfe]);
-  const point = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 7)]).toString("base64url");
-  const bytes = keyBytes(point);
-  assert.equal(bytes.length, 65);
-  assert.equal(bytes[0], 4);
-  assert.equal(bytes[64], 7);
-});
-
-test("what is not a key yields none", () => {
-  for (const key of ["", "BAEC Aw", "BAEC+w", "BAEC/w", "BAECAw==", "A", "ö"]) {
-    assert.equal(keyBytes(key), null, JSON.stringify(key));
   }
 });
 

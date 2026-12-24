@@ -241,6 +241,31 @@ export const en: Messages = {
       // A code that was refused: wrong, used, or the account is locked; the password was right.
       wrong:
         "The code is not right, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or after setting a new one.",
+      usePasskey: "Use a passkey instead",
+      // For an account whose only second factor is a passkey.
+      recovery: {
+        title: "Enter a recovery code",
+        help: "Without your passkey, you sign in with one of your recovery codes.",
+        label: "Recovery code",
+      },
+    },
+    passkey: {
+      title: "Confirm with your passkey",
+      help: "Your browser asks you for your fingerprint, your face, a PIN or your security key.",
+      submit: "Use the passkey",
+      submitting: "Waiting for your passkey …",
+      useCode: "Use a one-time code instead",
+      useRecoveryCode: "Use a recovery code instead",
+      back: "« Back to sign-in",
+      // A passkey that was refused; the password was right.
+      wrong:
+        "The passkey was not accepted, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or after setting a new one.",
+      // The account has no passkey any more.
+      gone: "Your account has no passkey here any more. Go back and sign in again.",
+      problems: {
+        cancelled: "The browser sent no passkey: it was cancelled, it took too long, or none was found on this device.",
+        failed: "The browser could not use the passkey.",
+      },
     },
     registration: {
       title: "Create an account",
@@ -288,9 +313,9 @@ export const en: Messages = {
       or: "Or sign in through a provider:",
       continueWith: (name: string) => `Continue with ${name}`,
       linking: {
-        // The same text with one-time codes or without: it tells nobody whether the account has them.
+        // The same text with a second factor or without: it tells nobody whether the account has one.
         account: (name: string, email: string) =>
-          `${email} has an account already. To link ${name} to it, sign in here with your password, and your one-time code if you use one. Without one-time codes, the link we sent to that address links it too, opened in this browser.`,
+          `${email} has an account already. To link ${name} to it, sign in here with your password, and with your one-time code or passkey if you use one. If you use neither, the link we sent to that address links it too, opened in this browser.`,
         accountLinkOnly: (name: string, email: string) =>
           `${email} has an account already. To link ${name} to it, open the link we sent to that address in this browser.`,
         confirm: (name: string, email: string) =>
@@ -3783,7 +3808,7 @@ export const en: Messages = {
     },
     security: {
       title: "Sign-in and security",
-      text: "Your email address, your password and the one-time codes that guard your sign-in as well.",
+      text: "Your email address, your password, and the one-time codes and passkeys that guard your sign-in as well.",
       email: "Email address",
       loading: "Loading …",
       password: "Password",
@@ -3791,8 +3816,8 @@ export const en: Messages = {
       noPassword: "No password: you sign in through a provider.",
       oneTimeCodes: "One-time codes",
       codesOff: "Off: signing in asks only for your password.",
-      codesOn: (date: string, left: number) =>
-        `On since ${date}. ${left === 1 ? "1 recovery code" : `${left} recovery codes`} left.`,
+      codesOffWithPasskeys: "Off: after your password, signing in asks for a passkey.",
+      codesOn: (date: string) => `On since ${date}.`,
       currentPassword: "Current password",
       wrongPassword: "The password is not right, or the account is locked for a few minutes.",
       changeEmail: {
@@ -3822,6 +3847,8 @@ export const en: Messages = {
         button: "Set up",
         title: "Set up one-time codes",
         text: "An authenticator app makes a new code every 30 seconds, which signing in asks for after your password.",
+        textWithPasskeys:
+          "An authenticator app makes a new code every 30 seconds, which you can use instead of a passkey when you sign in. You also get new recovery codes; the old ones hold no more.",
         scan: "Scan the QR code with your authenticator app, or type in the key.",
         qr: "QR code for the authenticator app",
         qrFailed: "The QR code could not be loaded. Type in the key instead.",
@@ -3836,19 +3863,66 @@ export const en: Messages = {
       },
       recovery: {
         title: "Your recovery codes",
-        text: "Without your authenticator app, you sign in with one of these codes, each of them once. Keep them somewhere safe: Nacho shows them only now.",
+        text: "Without your authenticator app or your passkey, you sign in with one of these codes, each of them once. Keep them somewhere safe: Nacho shows them only now.",
         list: "Recovery codes",
+        left: (count: number) => (count === 1 ? "1 code left." : `${count} codes left.`),
         copy: "Copy",
         copied: "The codes are copied.",
         copyFailed: "Copying did not work. Select the codes and copy them by hand.",
         download: "Download",
         fileName: "nacho-recovery-codes.txt",
         done: "Done",
-        renew: "New recovery codes",
+        renew: "New codes",
         renewTitle: "New recovery codes",
         renewText: "The new codes replace the old ones; the old ones hold no more.",
         renewSubmit: "Make new codes",
         renewing: "Making …",
+      },
+      passkeys: {
+        title: "Passkeys",
+        none: "None. A passkey signs you in after your password with your fingerprint, your face, a PIN or a security key.",
+        some: (count: number): string =>
+          count === 1
+            ? "You use it after your password when you sign in."
+            : "You use any of them after your password when you sign in.",
+        addInBrowser: "You add one in the browser, not in the app.",
+        unsupported: "This browser cannot use passkeys here.",
+        addedOn: (date: string) => `Added on ${date}`,
+        add: {
+          button: "Add a passkey",
+          title: "Add a passkey",
+          text: "Your browser asks you next for your fingerprint, your face, a PIN or a security key. After your password, this passkey then signs you in as well.",
+          // For the first second factor of the account.
+          textFirst:
+            "Your browser asks you next for your fingerprint, your face, a PIN or a security key. From then on, you sign in with your password and this passkey.",
+          name: "Name",
+          nameHint: "So that you recognize it later, for example the device it is on.",
+          nameTooLong: (max: number) => `The name may have at most ${max} characters.`,
+          submit: "Continue",
+          submitting: "Waiting for your passkey …",
+          done: (name: string) => `The passkey “${name}” is added.`,
+          limit: (max: number) => `An account has at most ${max} passkeys. Remove one first.`,
+          // The server offers none: people no longer sign in with passwords, or it is of a release before passkeys, during
+          // the rollout.
+          notOffered: "Passkeys are not available here at the moment.",
+          problems: {
+            cancelled: "The browser did not make a passkey: it was cancelled, or it took too long.",
+            exists: "This device or security key already has a passkey for your account.",
+            failed: "The passkey could not be added. Try again, or use another device or security key.",
+            expired: "Adding it took too long. Please try again.",
+          },
+        },
+        remove: {
+          button: "Remove",
+          label: (name: string) => `Remove the passkey “${name}”`,
+          title: (name: string) => `Remove the passkey “${name}”`,
+          text: "You then no longer sign in with it. On your device it stays until you delete it there.",
+          textLast:
+            "Signing in then asks only for your password, and your recovery codes hold no more. On your device the passkey stays until you delete it there.",
+          submit: "Remove",
+          submitting: "Removing …",
+          done: (name: string) => `The passkey “${name}” is removed.`,
+        },
       },
       providers: {
         linkedSince: (date: string) => `Linked since ${date}.`,
@@ -3878,6 +3952,8 @@ export const en: Messages = {
         button: "Turn off",
         title: "Turn off one-time codes",
         text: "Signing in then asks only for your password, and your recovery codes hold no more.",
+        textWithPasskeys:
+          "After your password, signing in then asks for a passkey. Your recovery codes stay as they are.",
         submit: "Turn off",
         submitting: "Turning off …",
         done: "One-time codes are off.",

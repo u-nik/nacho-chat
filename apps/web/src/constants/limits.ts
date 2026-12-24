@@ -47,6 +47,8 @@ export const LIMITS = {
   botDescriptionLength: 250,
   tokensPerBot: 10,
   tokenNameLength: 80,
+  passkeysPerAccount: 20,
+  passkeyNameLength: 80,
   connectionsPerToken: 5,
   webhooksPerChannel: 10,
   channelGroupsPerMember: 50,
@@ -130,6 +132,7 @@ export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
 export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;
+export const PASSKEY_NAME_INPUT_MAX_LENGTH = LIMITS.passkeyNameLength * 2;
 export const GROUP_HANDLE_INPUT_MAX_LENGTH = LIMITS.groupHandleLength * 2;
 export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
 export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;

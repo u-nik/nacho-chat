@@ -188,12 +188,30 @@ export async function storedMessages(page: Page, conversation: Conversation): Pr
   return [...list.items].sort((left, right) => left.seq - right.seq);
 }
 
+/**
+ * Writes a message or a reply through the API as the person of the page. If their rate limit is used up, for example by
+ * a long history they have just filled, it waits as long as the server says (`Retry-After`).
+ */
+async function write(page: Page, path: string, body: string): Promise<Message> {
+  // A repeated attempt carries the same ID: the server stores the message once.
+  const data = { clientId: randomUUID(), body };
+  for (;;) {
+    const response = await page.request.post(path, { headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1" }, data });
+    if (response.status() !== 429) {
+      expect(response.ok(), `POST ${path} responds with ${response.status()}`).toBe(true);
+      return (await response.json()) as Message;
+    }
+    const seconds = Number(response.headers()["retry-after"]);
+    await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(seconds) ? seconds : 1) * 1000));
+  }
+}
+
 /** Sends messages through the API as the person of the page, one after the other; returns them in this order. */
 export async function postMessages(page: Page, conversation: Conversation, bodies: string[]): Promise<Message[]> {
   const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages`;
   const messages: Message[] = [];
   for (const body of bodies) {
-    messages.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
+    messages.push(await write(page, path, body));
   }
   return messages;
 }
@@ -208,15 +226,15 @@ export async function postReplies(
   const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
   const replies: Message[] = [];
   for (const body of bodies) {
-    replies.push(await call<Message>(page, "POST", path, { clientId: randomUUID(), body }));
+    replies.push(await write(page, path, body));
   }
   return replies;
 }
 
 /**
  * Fills a conversation through the API with this many numbered messages, or the thread of `root` with replies. The
- * people of the pages write at once, each one message after the other and as fast as the rate limit lets them: beyond
- * its burst, the server names the wait (`Retry-After`). Who wrote which message is open.
+ * people of the pages write at once, each one message after the other and as fast as the rate limit lets them. Who wrote
+ * which message is open.
  */
 export async function fillWith(
   authors: Page[],
@@ -227,23 +245,13 @@ export async function fillWith(
   const messages = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages`;
   const path = root === undefined ? messages : `${messages}/${root.id}/replies`;
   let written = 0;
-  const write = async (author: Page) => {
+  const fill = async (author: Page) => {
     while (written < count) {
       written += 1;
-      // A repeated attempt carries the same ID: the server stores the message once.
-      const data = { clientId: randomUUID(), body: `Nachricht ${written}` };
-      for (;;) {
-        const response = await author.request.post(path, { headers: { Origin: APP_ORIGIN, "X-Nacho-Csrf": "1" }, data });
-        if (response.status() !== 429) {
-          expect(response.ok(), `POST ${path} responds with ${response.status()}`).toBe(true);
-          break;
-        }
-        const seconds = Number(response.headers()["retry-after"]);
-        await new Promise((resolve) => setTimeout(resolve, (Number.isFinite(seconds) ? seconds : 1) * 1000));
-      }
+      await write(author, path, `Nachricht ${written}`);
     }
   };
-  await Promise.all(authors.map(write));
+  await Promise.all(authors.map(fill));
 }
 
 /** Reads a thread up to this reply as the person of the page, as another device of theirs would. */
@@ -260,7 +268,7 @@ export async function readThread(
 /** Replies to a message through the API as the person of the page. */
 export async function postReply(page: Page, conversation: Conversation, root: Message, body: string): Promise<Message> {
   const path = `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${root.id}/replies`;
-  return call<Message>(page, "POST", path, { clientId: randomUUID(), body });
+  return write(page, path, body);
 }
 
 /**

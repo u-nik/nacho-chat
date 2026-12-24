@@ -7,6 +7,8 @@ import (
 	"errors"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // SetIdentityProviderTimeout shortens how long a renewal waits for the provider.
@@ -17,6 +19,15 @@ func (h *Handlers) SetNow(now func() time.Time) { h.now = now }
 
 // SetNow replaces the clock of the manager.
 func (m *Manager) SetNow(now func() time.Time) { m.now = now }
+
+// SetNow replaces the clock of the built-in sign-in.
+func (b *BuiltIn) SetNow(now func() time.Time) { b.now = now }
+
+// CheckNew checks a new passkey as AddPasskey does; its error is what the log says of a refused one.
+func (p *Passkeys) CheckNew(accountID uuid.UUID, challenge string, answer PasskeyAttestation) error {
+	_, err := p.made(accountID, challenge, answer)
+	return err
+}
 
 // SolveCaptcha solves a new challenge of c as the widget does and returns what the widget would put into the form.
 func SolveCaptcha(c *Captcha) (string, error) {

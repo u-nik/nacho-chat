@@ -3,6 +3,8 @@ import { type FormEvent, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type FieldErrorCode, fieldErrorCode } from "@/lib/api/errors";
 import { enterApplication } from "@/lib/auth";
+import { passkeysSupported } from "@/lib/passkeys";
+import { secondStep } from "@/lib/sign-in";
 import { trimSpace } from "@/lib/text";
 import { emailProblem } from "@/lib/validation";
 
@@ -19,7 +21,7 @@ export interface SignInForm {
 }
 
 // Signing in with address and password (docs/specification.md 5.3). Done, the browser loads the application at the
-// page that wanted the sign-in; with one-time codes, the page for the code comes next.
+// page that wanted the sign-in; with a second factor, the page for the passkey or the code comes next.
 export function useSignInForm(initialEmail: string, returnTo: string | undefined): SignInForm {
   const navigate = useNavigate();
   const [email, setEmail] = useState(initialEmail);
@@ -29,7 +31,10 @@ export function useSignInForm(initialEmail: string, returnTo: string | undefined
   const mutation = $api.useMutation("post", "/auth/sign-ins", {
     onSuccess: async (outcome) => {
       if (outcome.next === "code") {
-        await navigate({ to: "/sign-in/code", search: { returnTo } });
+        const { page, factors } = secondStep(outcome.secondFactors, passkeysSupported());
+        await (page === "passkey"
+          ? navigate({ to: "/sign-in/passkey", search: { returnTo, factors: factors ?? "passkey" } })
+          : navigate({ to: "/sign-in/code", search: { returnTo, factors } }));
         return;
       }
       enterApplication(returnTo);

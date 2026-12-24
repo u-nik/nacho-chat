@@ -411,8 +411,8 @@ specification 5.5). A request that runs into one of the limits for statements or
 
 ## Sign-in
 
-Nacho signs people in itself (specification 5.3): registration, sign-in, one-time codes and new passwords on the pages
-of its web client, with the accounts in its own database, and identity providers over OpenID Connect next to the
+Nacho signs people in itself (specification 5.3): registration, sign-in, one-time codes, passkeys and new passwords on
+the pages of its web client, with the accounts in its own database, and identity providers over OpenID Connect next to the
 password or in its place (below). The captcha of the registration:
 
 ```yaml
@@ -435,10 +435,10 @@ as a name with digits (specification 5.3). Passwords that exist stay valid. Noth
 ### The brake per IP address
 
 The lockout counts per account and does not see one password tried on many. `api` therefore counts what fails before
-sign-in per IP address as well: a wrong password, one-time code, link or captcha solution. An address may fail 30 times
-at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it (`429`), the
-right password included. Successes do not count. The brake is always on and needs no particular Ingress controller, but
-it has to know whose address it counts:
+sign-in per IP address as well: a wrong password, one-time code, passkey, link or captcha solution. An address may fail
+30 times at once, and once more for every ten seconds that pass; beyond that, `api` refuses every attempt from it
+(`429`), the right password included. Successes do not count. The brake is always on and needs no particular Ingress
+controller, but it has to know whose address it counts:
 
 ```yaml
 api:
@@ -534,8 +534,8 @@ signIn:
   (anybody who administers a tenant enters them), nor that of a provider with `emailTrusted: false`: Nacho sends a link
   to the address first.
 - An address that has an account already links the provider only after the link sent to it, or after signing in with the
-  account's password in the same browser; an account with one-time codes only by the latter. People link and unlink
-  providers in the settings of their account, as long as one way to sign in remains.
+  account's password in the same browser; an account with one-time codes or a passkey only by the latter. People link and
+  unlink providers in the settings of their account, as long as one way to sign in remains.
 - The link works in the browser in which the sign-in began. Opened in another one, on the phone for instance, it asks
   for the sign-in to the account first; a new address gets its account only where the sign-in began. Links sent before
   the upgrade to the release that brings this count as opened in another browser. Its page names the provider, the
@@ -583,9 +583,25 @@ discovery and keys there. An account that exists already is linked at its first 
 Nacho sends to its address, or after signing in with a password of Nacho's own in the same browser (Identity
 providers). `task test:install:keycloak` rehearses this installation (Tested combinations).
 
+### Passkeys and the host name
+
+Next to one-time codes, people add passkeys to their account, which the sign-in then asks for after the password
+(specification 5.3). There is nothing to set, but a passkey belongs to the host name of the installation (`hosts.app`),
+and the browser offers it nowhere else:
+
+- **A new host name ends every passkey.** Nobody can carry them over. People then sign in with a recovery code or a
+  one-time code, remove the old passkeys in the settings of their account and add new ones. Tell them before the change
+  to have their recovery codes at hand; for whoever has none left, `remove-second-factor` (below) opens the way back in.
+  Whoever goes back to the old name has the passkeys again.
+- **An IP address in place of a host name has none.** `api` logs "no passkeys under the
+  installation's address" at its start, and the settings say that the browser cannot use passkeys there.
+- Passkeys work only over HTTPS with a certificate the browser trusts.
+
+How many accounts it concerns: `select count(distinct account_id) from account_passkeys;` in the database of Nacho.
+
 ### What whoever runs the installation does
 
-People change their password, address and one-time codes in the settings of their account. Whoever runs the
+People change their password, address, one-time codes and passkeys in the settings of their account. Whoever runs the
 installation does three things from the command line, in a pod of `api` with its configuration, until platform
 administration has pages for them (the Deployment carries the name of the release, here `nacho`). Each names the
 account by its address and answers with the account's ID:
@@ -594,8 +610,9 @@ account by its address and answers with the account's ID:
 # An account for somebody, where nobody registers (registration.mode: off): a link to set the password goes to the
 # address and holds for 30 minutes. After that, the person asks for a new one with "Forgot your password?".
 kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.com
-# Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
-# address gets a notice. Make sure first that it is really them asking.
+# Somebody lost the authenticator app or the passkey, and the recovery codes: one-time codes, passkeys and recovery
+# codes go, the sign-in asks only for the password again, and the address gets a notice. Make sure first that it is
+# really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
 # A device was lost or stolen: every session of the account ends, the desktop app's too, the applications the person
 # connected (mcp) lose their access, and wrong passwords from any browser count toward the lockout of the account again
@@ -1553,6 +1570,12 @@ The release that brings the brake per IP address (its release notes say "brake f
 `api`, it refuses no address, and after too many failures the sign-in of everybody waits two seconds: count them and set
 the number (The brake per IP address).
 
+The release that brings passkeys (its release notes say "passkeys"; specification 5.3, v0.101) needs no change of the
+values. Unless it is the same one that brings the built-in sign-in, let the rollout of `api` finish before you tell
+people about passkeys: a pod of the release before knows none, asks an account whose only second factor is a passkey for
+its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
+(specification, section 9). The same holds for as long as you go back to the release before.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1769,7 +1792,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there (A volume is full, Runbook)? Otherwise the WAL fills the volume of the database |
 | NachoVolumeFilling, NachoVolumeAlmostFull | A volume is full (Runbook): expand it before it is. `resource="inodes"` means that the number of files is what runs out; a larger volume brings more of them with ext4 |
-| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password, one-time code or passkey, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. Two warnings of `api` carry the ID of the account, never the person: "counter of a passkey did not go up", which may be a copy of the passkey, and "secret of one-time codes cannot be opened", after a key was removed too early. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
 
 ## Runbook
 
