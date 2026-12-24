@@ -43,10 +43,12 @@ func (q *Queries) AcknowledgeEventGap(ctx context.Context, arg AcknowledgeEventG
 
 const clearEventSubscriptionFailing = `-- name: ClearEventSubscriptionFailing :exec
 update event_subscriptions
-set failing_since = null
+set failing_since = null,
+    timeouts      = 0,
+    held_until    = null
 where space_id = $1
   and id = $2
-  and failing_since is not null
+  and (failing_since is not null or timeouts > 0)
   and disabled_at is null
 `
 
@@ -55,8 +57,8 @@ type ClearEventSubscriptionFailingParams struct {
 	ID      uuid.UUID
 }
 
-// A call was delivered: the run of failures is over. Writes nothing when there was none, nor for a subscription that
-// is disabled: its failures say from when the resync after enabling it reaches back.
+// A call was delivered: the run of failures is over, and the timeouts in a row with it. Writes nothing when there was
+// none, nor for a subscription that is disabled: its failures say from when the resync after enabling it reaches back.
 func (q *Queries) ClearEventSubscriptionFailing(ctx context.Context, arg ClearEventSubscriptionFailingParams) error {
 	_, err := q.db.Exec(ctx, clearEventSubscriptionFailing, arg.SpaceID, arg.ID)
 	return err
@@ -101,6 +103,29 @@ type CountPendingDeliveriesParams struct {
 // How many calls of a subscription wait, counted up to max_rows.
 func (q *Queries) CountPendingDeliveries(ctx context.Context, arg CountPendingDeliveriesParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countPendingDeliveries, arg.SpaceID, arg.SubscriptionID, arg.MaxRows)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const countPendingDeliveriesOfSpace = `-- name: CountPendingDeliveriesOfSpace :one
+select count(*)
+from (select 1
+      from event_deliveries
+      where space_id = $1
+        and state = 'pending'
+      limit $2::integer) pending
+`
+
+type CountPendingDeliveriesOfSpaceParams struct {
+	SpaceID uuid.UUID
+	MaxRows int32
+}
+
+// How many calls of all subscriptions of a Space wait, counted up to max_rows: the more, the later its next ones come
+// (callPriority in internal/spaces).
+func (q *Queries) CountPendingDeliveriesOfSpace(ctx context.Context, arg CountPendingDeliveriesOfSpaceParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countPendingDeliveriesOfSpace, arg.SpaceID, arg.MaxRows)
 	var count int64
 	err := row.Scan(&count)
 	return count, err
@@ -237,6 +262,8 @@ const enableEventSubscription = `-- name: EnableEventSubscription :exec
 update event_subscriptions
 set disabled_at   = null,
     failing_since = null,
+    timeouts      = 0,
+    held_until    = null,
     paused_until  = null,
     version       = version + 1
 where space_id = $1
@@ -418,8 +445,8 @@ func (q *Queries) GetEventSubscription(ctx context.Context, arg GetEventSubscrip
 }
 
 const getEventSubscriptionForDelivery = `-- name: GetEventSubscriptionForDelivery :one
-select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts,
-       d.attempted_at
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, s.held_until, d.state, d.event_type,
+       d.attempts, d.attempted_at
 from event_subscriptions s
 join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
 where s.space_id = $1
@@ -440,6 +467,7 @@ type GetEventSubscriptionForDeliveryRow struct {
 	EventTypes  []string
 	DisabledAt  *time.Time
 	Generation  int32
+	HeldUntil   *time.Time
 	State       string
 	EventType   string
 	Attempts    int32
@@ -457,6 +485,7 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 		&i.EventTypes,
 		&i.DisabledAt,
 		&i.Generation,
+		&i.HeldUntil,
 		&i.State,
 		&i.EventType,
 		&i.Attempts,
@@ -737,7 +766,7 @@ func (q *Queries) LockEventSubscription(ctx context.Context, arg LockEventSubscr
 }
 
 const lockEventSubscriptionOfCall = `-- name: LockEventSubscriptionOfCall :one
-select url, secret
+select url, secret, timeouts, held_until
 from event_subscriptions
 where space_id = $1
   and id = $2
@@ -750,17 +779,24 @@ type LockEventSubscriptionOfCallParams struct {
 }
 
 type LockEventSubscriptionOfCallRow struct {
-	Url    string
-	Secret []byte
+	Url       string
+	Secret    []byte
+	Timeouts  int32
+	HeldUntil *time.Time
 }
 
 // The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
 // the job of a call, a change and a removal take turns, and each takes the subscription before its calls. Returns the
-// address and the sealed secret it has now.
+// address, the sealed secret and the timeouts in a row it has now.
 func (q *Queries) LockEventSubscriptionOfCall(ctx context.Context, arg LockEventSubscriptionOfCallParams) (LockEventSubscriptionOfCallRow, error) {
 	row := q.db.QueryRow(ctx, lockEventSubscriptionOfCall, arg.SpaceID, arg.ID)
 	var i LockEventSubscriptionOfCallRow
-	err := row.Scan(&i.Url, &i.Secret)
+	err := row.Scan(
+		&i.Url,
+		&i.Secret,
+		&i.Timeouts,
+		&i.HeldUntil,
+	)
 	return i, err
 }
 
@@ -948,6 +984,8 @@ const replaceEventSubscriptionSecret = `-- name: ReplaceEventSubscriptionSecret 
 update event_subscriptions
 set secret        = $1,
     failing_since = null,
+    timeouts      = 0,
+    held_until    = null,
     gap_since     = least(gap_since, failing_since),
     version       = version + 1
 where space_id = $2
@@ -967,6 +1005,66 @@ type ReplaceEventSubscriptionSecretParams struct {
 func (q *Queries) ReplaceEventSubscriptionSecret(ctx context.Context, arg ReplaceEventSubscriptionSecretParams) error {
 	_, err := q.db.Exec(ctx, replaceEventSubscriptionSecret, arg.Secret, arg.SpaceID, arg.ID)
 	return err
+}
+
+const setEventSubscriptionTimeouts = `-- name: SetEventSubscriptionTimeouts :exec
+update event_subscriptions
+set timeouts   = $1,
+    held_until = $2
+where space_id = $3
+  and id = $4
+`
+
+type SetEventSubscriptionTimeoutsParams struct {
+	Timeouts  int32
+	HeldUntil *time.Time
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// How many calls of a subscription timed out in a row, and until when none of its calls is made because of that, null
+// where they were too few. The caller holds the lock of the subscription (LockEventSubscriptionOfCall).
+func (q *Queries) SetEventSubscriptionTimeouts(ctx context.Context, arg SetEventSubscriptionTimeoutsParams) error {
+	_, err := q.db.Exec(ctx, setEventSubscriptionTimeouts,
+		arg.Timeouts,
+		arg.HeldUntil,
+		arg.SpaceID,
+		arg.ID,
+	)
+	return err
+}
+
+const spendEventDeliveryBudget = `-- name: SpendEventDeliveryBudget :one
+insert into event_delivery_budgets (space_id, window_start, used)
+values ($1, $2, 1)
+on conflict (space_id) do update
+    set window_start = case
+                           when event_delivery_budgets.window_start <= $3::timestamptz then excluded.window_start
+                           else event_delivery_budgets.window_start end,
+        used         = case
+                           when event_delivery_budgets.window_start <= $3::timestamptz then 1
+                           else event_delivery_budgets.used + 1 end
+returning window_start, used
+`
+
+type SpendEventDeliveryBudgetParams struct {
+	SpaceID   uuid.UUID
+	Now       time.Time
+	MinuteAgo time.Time
+}
+
+type SpendEventDeliveryBudgetRow struct {
+	WindowStart time.Time
+	Used        int32
+}
+
+// Counts one call against the minute of the Space and returns the minute with what it has used, this call included. A
+// new minute starts once the last one is over (window_start before minute_ago).
+func (q *Queries) SpendEventDeliveryBudget(ctx context.Context, arg SpendEventDeliveryBudgetParams) (SpendEventDeliveryBudgetRow, error) {
+	row := q.db.QueryRow(ctx, spendEventDeliveryBudget, arg.SpaceID, arg.Now, arg.MinuteAgo)
+	var i SpendEventDeliveryBudgetRow
+	err := row.Scan(&i.WindowStart, &i.Used)
+	return i, err
 }
 
 const trimEventDeliveries = `-- name: TrimEventDeliveries :exec
@@ -1002,9 +1100,41 @@ func (q *Queries) TrimEventDeliveries(ctx context.Context, arg TrimEventDeliveri
 	return err
 }
 
+const tryHeldEventSubscription = `-- name: TryHeldEventSubscription :execrows
+update event_subscriptions
+set held_until = $1::timestamptz
+where space_id = $2
+  and id = $3
+  and held_until <= $4::timestamptz
+`
+
+type TryHeldEventSubscriptionParams struct {
+	TryingUntil time.Time
+	SpaceID     uuid.UUID
+	ID          uuid.UUID
+	Now         time.Time
+}
+
+// Takes the one call that tries the address of a subscription again once its hold is over: until trying_until every
+// other call of it waits on. No row where another call tries it already, or an answer ended the hold meanwhile.
+func (q *Queries) TryHeldEventSubscription(ctx context.Context, arg TryHeldEventSubscriptionParams) (int64, error) {
+	result, err := q.db.Exec(ctx, tryHeldEventSubscription,
+		arg.TryingUntil,
+		arg.SpaceID,
+		arg.ID,
+		arg.Now,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const updateEventSubscription = `-- name: UpdateEventSubscription :one
 update event_subscriptions
 set failing_since = case when url = $1 then failing_since end,
+    timeouts      = case when url = $1 then timeouts else 0 end,
+    held_until    = case when url = $1 then held_until end,
     gap_since     = case when url = $1 then gap_since else least(gap_since, failing_since) end,
     url           = $1,
     event_types   = $2,
@@ -1027,8 +1157,9 @@ type UpdateEventSubscriptionRow struct {
 	DisabledAt *time.Time
 }
 
-// A new address starts without the failures of the old one: their results say nothing about it. What the old address
-// may have missed since they began stays in gap_since, which it returns with what a resync to the new address needs.
+// A new address starts without the failures of the old one, its timeouts included: their results say nothing about it.
+// What the old address may have missed since they began stays in gap_since, which it returns with what a resync to the
+// new address needs.
 func (q *Queries) UpdateEventSubscription(ctx context.Context, arg UpdateEventSubscriptionParams) (UpdateEventSubscriptionRow, error) {
 	row := q.db.QueryRow(ctx, updateEventSubscription,
 		arg.Url,

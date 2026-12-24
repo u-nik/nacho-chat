@@ -44,10 +44,11 @@ func NewBacklog(pool *pgxpool.Pool) *Backlog {
 	return &Backlog{
 		pool:   pool,
 		queues: slices.Sorted(maps.Keys(queues())),
-		// One index scan per queue, cut off at the limit (river_job_prioritized_fetching_index).
+		// One index scan per queue, cut off at the limit (river_job_prioritized_fetching_index). A job that comes back
+		// within seconds, such as a call that waits for its turn, is available already but not due yet.
 		query: `select q.name,
        (select count(*) from (select 1 from ` + pgx.Identifier{db.JobSchema, "river_job"}.Sanitize() + ` j
-                              where j.state = 'available' and j.queue = q.name
+                              where j.state = 'available' and j.queue = q.name and j.scheduled_at <= now()
                               limit $2) ready)
 from unnest($1::text[]) as q (name)`,
 		waiting: prometheus.NewDesc(

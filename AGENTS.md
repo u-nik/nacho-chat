@@ -188,7 +188,9 @@ findings:
   Removing a workflow closes the buttons of its runs by a job (`chat.ActionsCloseArgs`). An event subscription
   (specification 3.26) comes after its bot: managing it locks the Space, the bot, then the subscription with `for no
   key update`. The job of a call locks only the subscription
-  that way, before it writes the call's row: the two take turns. Removing a bot locks its subscriptions in the order
+  that way, before it writes the call's row: the two take turns. Before the call, it does so only to try an address
+  again that kept timing out, and then counts the call in the row of its Space's minute (`event_delivery_budgets`),
+  after which it locks nothing. Removing a bot locks its subscriptions in the order
   of their ID before it deletes them. Whatever queues calls at the commit of a change holds the subscriptions with
   `for key share` in the order of their ID, after the conversation; it waits only for a removal, which locks in the
   same order, never for the `for no key update` of a change: a pause there passes over a subscription locked that way

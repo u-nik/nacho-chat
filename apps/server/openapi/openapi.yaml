@@ -91,7 +91,9 @@ info:
     counts as delivered when the address answers within `eventDeliveryTimeoutSeconds` with a status from 200 to 299;
     the server follows no redirect and reads no more than 64 KiB of the answer. Any other answer is retried with
     growing pauses for `eventDeliveryRetryHours`; a retry that would come later is not made, and a call given up so is
-    not reported while the subscription stays enabled. A call may arrive more than once, and calls come in no
+    not reported while the subscription stays enabled. A Space makes at most `eventDeliveriesPerMinute` calls a minute
+    and only a few at once, and an address that keeps timing out gets none for up to ten minutes: the calls beyond wait
+    and may arrive after calls of what happened later. A call may arrive more than once, and calls come in no
     guaranteed order: a receiver drops a `deliveryId` it has seen and a message whose `revision` is lower than the one
     it holds. Before a subscription
     is created, enabled again or given a new address, the address gets a call of the type `challenge` and must
@@ -303,9 +305,11 @@ x-limits:
   eventSubscriptionsPerBot: 5
   eventSubscriptionUrlLength: 2000
   # How long the server waits for the answer of a call of an event subscription, how long it retries a call that
-  # fails, how many calls of a subscription may wait before it pauses, and for how long it pauses then.
+  # fails, how many calls a Space makes in a minute, how many calls of a subscription may wait before it pauses, and
+  # for how long it pauses then.
   eventDeliveryTimeoutSeconds: 5
   eventDeliveryRetryHours: 24
+  eventDeliveriesPerMinute: 600
   eventDeliveriesWaiting: 1000
   eventPauseSeconds: 60
   # How many of the last calls of a subscription its list shows, and of how many days.

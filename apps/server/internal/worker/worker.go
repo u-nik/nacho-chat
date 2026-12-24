@@ -177,8 +177,10 @@ const (
 	// transaction.
 	buttonWorkers = 4
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
-	// waits at most five seconds for an address outside, and holds little memory.
-	webhookWorkers = 20
+	// waits at most five seconds for an address outside, and holds little memory. webhookWorkersPerSpace is how many of
+	// them may be calls of one space: one whose addresses never answer leaves the others the rest.
+	webhookWorkers         = 20
+	webhookWorkersPerSpace = webhookWorkers / 4
 	// requestWorkers is how many web request steps of workflows a pod calls at once (workflows.QueueRequests):
 	// each waits at most five seconds for an address outside and holds little memory, as a call of an event
 	// subscription does. A space makes at most 60 calls in its minute; since that minute is a fixed window, up to 120
@@ -285,9 +287,9 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		requests = deps.Integrations
 	}
 	workflowService.WebRequests(requests, deps.Box, deps.Integrations != nil)
-	calls := spaces.NewEventDeliveryMetric()
+	calls, callWaits := spaces.NewEventDeliveryMetric(), spaces.NewEventDeliveryWaitMetric()
 	if deps.Metrics != nil {
-		deps.Metrics.MustRegister(workflowService, calls)
+		deps.Metrics.MustRegister(workflowService, calls, callWaits)
 	}
 	workers := river.NewWorkers()
 	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{pool: pool, queries: dbgen.New(pool), jobs: jobs}); err != nil {
@@ -331,7 +333,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		return nil, err
 	}
 	// Also where outbound integrations are switched off: a call queued before is dropped.
-	if err := river.AddWorkerSafely(workers, spaces.NewEventDeliveryWorker(spacesService, calls)); err != nil {
+	if err := river.AddWorkerSafely(workers, spaces.NewEventDeliveryWorker(spacesService, webhookWorkersPerSpace, calls, callWaits)); err != nil {
 		return nil, err
 	}
 	if err := river.AddWorkerSafely(workers, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {

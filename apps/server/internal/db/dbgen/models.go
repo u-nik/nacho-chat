@@ -343,6 +343,12 @@ type EventDelivery struct {
 	FinishedAt     *time.Time
 }
 
+type EventDeliveryBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
+}
+
 type EventSubscription struct {
 	SpaceID      uuid.UUID
 	ID           uuid.UUID
@@ -358,6 +364,8 @@ type EventSubscription struct {
 	PausedUntil  *time.Time
 	Generation   int32
 	GapSince     *time.Time
+	Timeouts     int32
+	HeldUntil    *time.Time
 }
 
 type ExternalMember struct {
