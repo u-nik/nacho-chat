@@ -99,8 +99,8 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4]
-    # A newer run waits for the one before it instead of cancelling it, and of those waiting only the newest stays: the
-    # others end as cancelled.
+    # Pushes in a row do not take every runner the account may use at once: a newer run waits for the one before it
+    # instead of cancelling it, and of those waiting only the newest stays. The others end as cancelled.
     concurrency:
       group: ci-browser-tests-${{ github.ref }}-${{ matrix.part }}
       cancel-in-progress: false

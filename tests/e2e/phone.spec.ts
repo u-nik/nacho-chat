@@ -23,6 +23,11 @@ import { newPerson, type Person, register } from "./support/sign-in.ts";
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
 // keyboard in place of a hardware one (docs/specification.md 3.16).
 
+// WebKit does not know this key of the page's viewport (apps/web/index.html) and, on Linux, reports that as an error.
+test.beforeEach(({ guard }) => {
+  guard.allowConsole(/^Viewport argument key "interactive-widget" not recognized and ignored\.$/);
+});
+
 /** The composer of the conversation, even when a thread lies over it. */
 function mainComposer(page: Page): Locator {
   return page.locator('[data-testid="composer"][data-thread="false"]');
