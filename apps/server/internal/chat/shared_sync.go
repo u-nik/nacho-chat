@@ -2079,7 +2079,8 @@ func NewSharedReturnWorker(service *Service) *SharedReturnWorker {
 }
 
 // Work moves the member into one channel after the other, each in a transaction of its own, as a channel comes before its
-// members in the order of locks (AGENTS.md). A run that starts anew finds the stand-in only where it still is.
+// members in the order of locks (AGENTS.md). The channels are listed once, without the lock of the space: whether the
+// stand-in still is in one is settled under that lock, when its turn comes (move).
 func (w *SharedReturnWorker) Work(ctx context.Context, job *river.Job[SharedReturnArgs]) error {
 	err := w.work(ctx, job.Args)
 	if errors.Is(err, tenant.ErrSpaceGone) {
@@ -2139,6 +2140,11 @@ func (w *SharedReturnWorker) move(ctx context.Context, args SharedReturnArgs, ch
 		}
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
+		}
+		// Whoever took the stand-in out of the channel since it was listed took the person out of it: there is no place left
+		// to take.
+		if there, err := membershipOf(ctx, scope.Queries, args.SpaceID, *channelID, standIn.MemberID); err != nil || there == nil {
+			return err
 		}
 		link, err := activeLink(ctx, scope.Queries, args.SpaceID, *channelID)
 		if err != nil || link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {

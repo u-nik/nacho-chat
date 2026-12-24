@@ -748,6 +748,66 @@ func TestAStandInWithoutAChannelIsGoneAlsoWhenItsPersonLeftAgain(t *testing.T) {
 	})
 }
 
+// Somebody taken out of a channel while the job that puts them in their stand-in's place waits for the space does not get
+// back in: the job lists the channels before it waits, and takes the place only where the stand-in still is.
+func TestNobodyTakesThePlaceOfAStandInThatHasLeft(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t)
+	s := a.sharing(t)
+	plans, _ := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
+	var timHere openapi.MemberRef
+	eventually(t, "tim in both channels of acme", func() bool {
+		_, inPlans := a.standIn(t, s.ada, s.acme, plans.Id, "Tim")
+		var inLaunch bool
+		timHere, inLaunch = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return inPlans && inLaunch
+	})
+	eventually(t, "the jobs of the shared channels", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind like 'shared_%' and state <> 'completed'") == 0
+	})
+	eveMember := a.join(t, s.ada, s.acme, a.person(t, "eve"), "member").Id
+
+	owner := a.database.Owner(t)
+	holder, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, "select 1 from spaces where id = $1 for no key update", s.acme.Id); err != nil {
+		t.Fatal(err)
+	}
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued, err := jobs.Insert(ctx, chat.SharedReturnArgs{SpaceID: s.acme.Id, StandInID: timHere.Id, MemberID: eveMember}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job waiting for the space", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'running'", queued.Job.ID) == 1 &&
+			a.count(t, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", owner.PgConn().PID()) > 0
+	})
+	// As the copy of globex's members does it, once tim is taken out of globex's side of one of the channels.
+	if _, err := holder.Exec(ctx, "delete from conversation_members where conversation_id = $1 and member_id = $2", s.launch.Id, timHere.Id); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the job done", func() bool {
+		return a.count(t, "select count(*) from river.river_job where id = $1 and state = 'completed'", queued.Job.ID) == 1
+	})
+	for _, channel := range []struct {
+		openapi.Conversation
+		want int
+	}{{s.launch, 0}, {plans, 1}} {
+		if n := a.count(t, "select count(*) from conversation_members where conversation_id = $1 and member_id = $2", channel.Id, eveMember); n != channel.want {
+			t.Errorf("the member is in %s %d times, want %d", channel.Name, n, channel.want)
+		}
+	}
+}
+
 // A message names two people whose accounts are being deleted, its author and who reacted: its next copy forgets both,
 // whichever of their stand-ins came first.
 func TestACopyForgetsEverybodyWhoseAccountGoes(t *testing.T) {
