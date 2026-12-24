@@ -28,7 +28,7 @@
     "@lexical/markdown": "0.54.0",
     "@lexical/rich-text": "0.54.0",
     "@lexical/utils": "0.54.0",
-    "@tanstack/react-hotkeys": "0.27.2",
+    "@tanstack/react-hotkeys": "1.1.0",
     "@tanstack/react-query": "5.108.4",
     "@tanstack/react-router": "1.170.46",
     "@tanstack/react-virtual": "3.14.32",
