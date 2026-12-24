@@ -750,10 +750,13 @@ func (q *Queries) ReleaseFile(ctx context.Context, arg ReleaseFileParams) (File,
 }
 
 const removeFiles = `-- name: RemoveFiles :execrows
-delete from files
-where space_id = $1
-  and id = any ($2::uuid[])
-  and deleted_at is not null
+delete from files d
+where d.space_id = $1
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $1 and f.id = any ($2::uuid[]) and f.deleted_at is not null
+               order by f.id
+               for update)
 `
 
 type RemoveFilesParams struct {

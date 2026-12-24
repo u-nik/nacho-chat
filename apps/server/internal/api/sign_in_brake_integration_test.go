@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
 
@@ -27,7 +26,7 @@ func (a *app) from(t *testing.T, address, path string, body any) answer {
 }
 
 func TestFailuresBeforeASessionAreBrakedPerAddress(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	a.registered(t, "ada@example.com", "correct horse battery", 0)
 	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 3, Every: time.Hour}}, nil))
@@ -83,7 +82,7 @@ func TestFailuresBeforeASessionAreBrakedPerAddress(t *testing.T) {
 // A request that did not come through the named proxies has an address that may be everybody's: its attempts wait once
 // the bucket is empty, and none is refused.
 func TestAnAddressThatMayBeEverybodysIsOnlyHeldUp(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	a.registered(t, "ada@example.com", "correct horse battery", 0)
 	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 1, Every: time.Hour}}, nil))

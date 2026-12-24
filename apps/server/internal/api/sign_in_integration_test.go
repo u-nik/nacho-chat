@@ -153,7 +153,7 @@ func TestTheBuiltInSignInThroughHTTP(t *testing.T) {
 // password in its settings (docs/specification.md 5.3, #195), and its refusals say nothing an outsider could read: a
 // locked account, a wrong password and an unknown address answer alike, whatever cookie comes along.
 func TestALockedAccountIsUsedFromABrowserItKnows(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
 	signIn := func(client *http.Client, address, password string) answer {
