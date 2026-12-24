@@ -1,12 +1,14 @@
-import { cancelAlert, expectShell, openProfile, signUp } from "./support/app.ts";
+import type { Page } from "@playwright/test";
+import { cancelAlert, confirmAlert, expectShell, openProfile, signOut, signUp } from "./support/app.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./support/mailbox.ts";
 import { CONFIRM_EMAIL_LINK } from "./support/nacho-sign-in.ts";
-import { expectSignInPage, expectSignInRefused, newPerson, signIn } from "./support/sign-in.ts";
-import { currentPeriod, nextOneTimeCode, oneTimeCode, wrongOneTimeCode } from "./support/totp.ts";
+import { addAuthenticator, resetCounter, submitPasskey } from "./support/passkeys.ts";
+import { expectSignInPage, expectSignInRefused, newPerson, type Person, signIn } from "./support/sign-in.ts";
+import { type Authenticator, currentPeriod, nextOneTimeCode, oneTimeCode, wrongOneTimeCode } from "./support/totp.ts";
 
-// The account's sign-in in its settings (docs/specification.md 5.3, phase 3): the password, the address and the
-// one-time codes.
+// The account's sign-in in its settings (docs/specification.md 5.3): the password, the address, the one-time codes and
+// the passkeys.
 
 // The notice to an address, in the language of the account.
 const ADDRESS_NOTICE =
@@ -79,7 +81,8 @@ test("one-time codes: set up with a code of the app, asked for at the sign-in, a
     }
   }
   await page.reload();
-  await expect(state).toContainText("9");
+  const left = page.getByTestId("recovery-codes-state");
+  await expect(left).toContainText("9");
 
   // New recovery codes replace the old ones; shown this once, closing asks first until they are saved or "Done".
   await page.getByTestId("recovery-codes-renew").click();
@@ -92,7 +95,7 @@ test("one-time codes: set up with a code of the app, asked for at the sign-in, a
   await expect(renew.getByTestId("recovery-code")).toHaveCount(10);
   await renew.getByTestId("recovery-codes-done").click();
   await expect(renew).toBeHidden();
-  await expect(state).toContainText("10");
+  await expect(left).toContainText("10");
 
   await page.getByTestId("one-time-codes-off").click();
   const off = page.getByTestId("one-time-codes-off-dialog");
@@ -100,7 +103,142 @@ test("one-time codes: set up with a code of the app, asked for at the sign-in, a
   await off.getByTestId("second-factor-off-submit").click();
   await expect(off).toBeHidden();
   await expect(state).toHaveAttribute("data-state", "off");
+  await expect(left).toBeHidden();
   await expect(page.getByTestId("one-time-codes-setup")).toBeFocused();
+});
+
+// Sets one-time codes up on the profile page, as the test above does step by step.
+async function setUpOneTimeCodes(page: Page, person: Person): Promise<Authenticator> {
+  await page.getByTestId("one-time-codes-setup").click();
+  const dialog = page.getByTestId("one-time-codes-dialog");
+  const authenticator = {
+    secret: (await dialog.getByTestId("one-time-codes-secret").inputValue()).replaceAll(" ", ""),
+    usedPeriod: currentPeriod(),
+  };
+  await dialog.getByTestId("one-time-codes-code").fill(oneTimeCode(authenticator.secret, authenticator.usedPeriod));
+  await dialog.getByTestId("one-time-codes-password").fill(person.password);
+  await dialog.getByTestId("one-time-codes-submit").click();
+  await expect(dialog.getByTestId("recovery-code")).toHaveCount(10);
+  await dialog.getByTestId("recovery-codes-done").click();
+  await expect(dialog).toBeHidden();
+  return authenticator;
+}
+
+test("a passkey: added with the password, asked for at the sign-in, a recovery code in its place", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const person = newPerson();
+  const device = await addAuthenticator(page);
+  await signUp(page, person);
+  await openProfile(page);
+  const state = page.getByTestId("passkeys-state");
+  await expect(state).toHaveAttribute("data-state", "off");
+  await expect(page.getByTestId("security-recovery-codes")).toBeHidden();
+
+  // The password confirms it before the device is asked; the name and the password stay for the next attempt.
+  guard.allowStatus(401, "/api/v1/account/passkey-setups");
+  await submitPasskey(page, { ...person, password: `${person.password}-falsch` }, "Laptop");
+  const dialog = page.getByTestId("passkey-add-dialog");
+  await expect(dialog.getByTestId("passkey-add-password-error")).toHaveAttribute("data-code", "wrong");
+  await dialog.getByTestId("passkey-add-password").fill(person.password);
+  await dialog.getByTestId("passkey-add-submit").click();
+  // The first second factor of the account comes with recovery codes, shown this once.
+  await expect(dialog.getByTestId("recovery-code")).toHaveCount(10);
+  const recovery = (await dialog.getByTestId("recovery-code").allInnerTexts())[0] ?? "";
+  await dialog.getByTestId("recovery-codes-done").click();
+  await expect(dialog).toBeHidden();
+  await expect(state).toHaveAttribute("data-state", "on");
+  await expect(page.getByTestId("passkey-name")).toHaveText(["Laptop"]);
+  await expect(page.getByTestId("recovery-codes-state")).toContainText("10");
+
+  // The same device makes no second one for the account.
+  await submitPasskey(page, person, "Noch einmal");
+  await expect(dialog.getByTestId("passkey-add-problem").locator("[data-problem]")).toHaveAttribute(
+    "data-problem",
+    "exists",
+  );
+  await page.keyboard.press("Escape");
+  await confirmAlert(page);
+  await expect(dialog).toBeHidden();
+
+  // Signing in on this device asks for the passkey after the password.
+  guard.allowSignedOut();
+  await signOut(page);
+  await page.goto("/sign-in");
+  await signIn(page, person);
+  await expect(page.getByTestId("sign-in-passkey-form")).toBeVisible();
+  await page.getByTestId("sign-in-passkey-submit").click();
+  await expectShell(page, person);
+
+  // On another device, a recovery code takes its place, once.
+  const other = await newSession();
+  await other.goto("/sign-in");
+  await signIn(other, person);
+  await other.getByTestId("sign-in-passkey-other").click();
+  await expect(other.getByTestId("sign-in-code-form")).toBeVisible();
+  await other.getByTestId("sign-in-code").fill(recovery);
+  await other.getByTestId("sign-in-code-submit").click();
+  await expectShell(other, person);
+
+  // A copy of the passkey, whose counter falls behind, does not sign in; the password was right.
+  await signOut(page);
+  await resetCounter(device);
+  guard.allowStatus(401, "/auth/sign-in-passkeys");
+  await page.goto("/sign-in");
+  await signIn(page, person);
+  await page.getByTestId("sign-in-passkey-submit").click();
+  await expect(page.getByTestId("sign-in-passkey-error")).toHaveAttribute("data-code", "invalid_credentials");
+  await expect(page.getByTestId("sign-in-passkey-error")).toContainText("Der Passkey wurde nicht angenommen");
+});
+
+test("a passkey next to one-time codes: the person chooses, and without the passkey the code signs in", async ({
+  page,
+  guard,
+}) => {
+  const person = newPerson();
+  await addAuthenticator(page);
+  await signUp(page, person);
+  await openProfile(page);
+  const authenticator = await setUpOneTimeCodes(page, person);
+  await submitPasskey(page, person, "Laptop");
+  // The recovery codes the account has stay as they are.
+  await expect(page.getByTestId("toast-passkey-added")).toBeVisible();
+  await expect(page.getByTestId("passkey-add-dialog")).toBeHidden();
+  await expect(page.getByTestId("passkey-name")).toHaveText(["Laptop"]);
+
+  guard.allowSignedOut();
+  await signOut(page);
+  await page.goto("/sign-in");
+  await signIn(page, person);
+  // Whoever has both chooses, there and back.
+  await page.getByTestId("sign-in-passkey-other").click();
+  await expect(page.getByTestId("sign-in-code-form")).toBeVisible();
+  await page.getByTestId("sign-in-code-passkey").click();
+  await page.getByTestId("sign-in-passkey-submit").click();
+  await expectShell(page, person);
+
+  await openProfile(page);
+  await page.getByTestId("passkey-remove").click();
+  const dialog = page.getByTestId("passkey-remove-dialog");
+  await dialog.getByTestId("passkey-remove-password").fill(person.password);
+  await dialog.getByTestId("passkey-remove-submit").click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByTestId("passkeys-state")).toHaveAttribute("data-state", "off");
+  await expect(page.getByTestId("passkey-list")).toBeHidden();
+  // The one-time codes and the recovery codes stay.
+  await expect(page.getByTestId("one-time-codes-state")).toHaveAttribute("data-state", "on");
+  await expect(page.getByTestId("recovery-codes-state")).toContainText("10");
+
+  await signOut(page);
+  await page.goto("/sign-in");
+  await signIn(page, person);
+  await expect(page.getByTestId("sign-in-code-form")).toBeVisible();
+  await expect(page.getByTestId("sign-in-code-passkey")).toBeHidden();
+  await page.getByTestId("sign-in-code").fill(await nextOneTimeCode(authenticator));
+  await page.getByTestId("sign-in-code-submit").click();
+  await expectShell(page, person);
 });
 
 test("a new password: the current one confirms it, other devices are signed out, this one stays", async ({

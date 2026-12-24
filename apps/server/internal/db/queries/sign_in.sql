@@ -2,10 +2,11 @@
 -- brakes in front of them. Accounts are not tenant data; these queries run outside a Space.
 
 -- name: GetSignInAccount :one
--- The account an address names and whether it has one-time codes; no row without an account, or for one whose
--- deletion has begun.
+-- The account an address names and which second factors it has; no row without an account, or for one whose deletion
+-- has begun.
 select a.id,
-       exists (select 1 from account_totp t where t.account_id = a.id)::boolean as has_totp
+       exists (select 1 from account_totp t where t.account_id = a.id)::boolean     as has_totp,
+       exists (select 1 from account_passkeys p where p.account_id = a.id)::boolean as has_passkeys
 from accounts a
 where lower(a.email) = lower(sqlc.arg(email)::text collate "pg_c_utf8")
   and a.deleted_at is null;
@@ -37,10 +38,10 @@ where account_id = @account_id
 returning password_hash, changed_at, failed_attempts;
 
 -- name: ReleaseSignInAttempt :exec
--- The right password of an account with one-time codes: the attempt that ClaimSignInAttempt counted (failed_attempts
--- after it) is no failure, and a lockout it set goes with it, so that the step for the code, which counts on its own,
--- is not refused by its own password (specification 5.3). The failures before it stay: the password alone resets
--- nothing for whoever guesses codes. An attempt counted since keeps its lockout.
+-- The right password of an account with a second factor: the attempt that ClaimSignInAttempt counted (failed_attempts
+-- after it) is no failure, and a lockout it set goes with it, so that the second step, which counts on its own, is not
+-- refused by its own password (specification 5.3). The failures before it stay: the password alone resets nothing for
+-- whoever guesses codes. An attempt counted since keeps its lockout.
 update account_credentials
 set failed_attempts = greatest(failed_attempts - 1, 0),
     locked_until    = case when failed_attempts = @counted then null else locked_until end
@@ -48,7 +49,7 @@ where account_id = @account_id
   and failed_attempts > 0;
 
 -- name: ShareAccountForSignIn :exec
--- The account of a sign-in that ends, locked before its password and its one-time codes, in the order every change of
+-- The account of a sign-in that ends, locked before its password and its second factors, in the order every change of
 -- the sign-in locks them (AGENTS.md): a reset or a change in the settings waits for the sign-in, or it for them.
 select id
 from accounts
@@ -187,6 +188,60 @@ on conflict (address_hash) do update
                             end
 returning (sent <= 5)::boolean as allowed;
 
+-- name: AccountHasSecondFactor :one
+-- Whether the password alone does not sign the account in: it has one-time codes or a passkey.
+select (exists (select 1 from account_totp t where t.account_id = @account_id)
+     or exists (select 1 from account_passkeys p where p.account_id = @account_id))::boolean;
+
+-- name: ListPasskeys :many
+-- The passkeys of an account, the oldest first, as the settings show them.
+select id, name, created_at
+from account_passkeys
+where account_id = @account_id
+order by created_at, id;
+
+-- name: LockPasskeys :many
+-- What an answer of a passkey is checked against, locked until the counter it reports is stored.
+select id, credential_id, public_key, sign_count, backup_eligible, transports
+from account_passkeys
+where account_id = @account_id
+order by id
+for update;
+
+-- name: ListPasskeyCredentials :many
+-- What the browser needs to ask the authenticators for a passkey of the account.
+select credential_id, transports
+from account_passkeys
+where account_id = @account_id
+order by created_at, id;
+
+-- name: AddPasskey :one
+-- No row if the authenticator's credential is there already, of this account or another.
+insert into account_passkeys (id, account_id, credential_id, public_key, sign_count, backup_eligible, transports, name)
+values (@id, @account_id, @credential_id, @public_key, @sign_count, @backup_eligible, @transports, @name)
+on conflict (credential_id) do nothing
+returning id, name, created_at;
+
+-- name: NotePasskeyCounter :exec
+update account_passkeys
+set sign_count = @sign_count
+where id = @id;
+
+-- name: DeletePasskey :execrows
+delete from account_passkeys
+where account_id = @account_id
+  and id = @id;
+
+-- name: DeletePasskeys :execrows
+delete from account_passkeys
+where account_id = @account_id;
+
+-- name: UsePasskeyChallenge :execrows
+-- A challenge counts once per installation: no row if an answer to it came before.
+insert into used_passkey_challenges (challenge_hash, expires_at)
+values (@challenge_hash, @expires_at)
+on conflict do nothing;
+
 -- name: RememberCaptchaSolution :execrows
 -- A solved challenge counts once per installation: no row if it was taken already.
 insert into captcha_solutions (signature, expires_at)
@@ -194,8 +249,9 @@ values (@signature, @expires_at)
 on conflict do nothing;
 
 -- name: DeleteExpiredSignInBrakes :exec
--- What the captcha and the limit on emails no longer need.
-with solutions as (delete from captcha_solutions where expires_at <= now())
+-- What the captcha, the passkeys and the limit on emails no longer need.
+with solutions as (delete from captcha_solutions where expires_at <= now()),
+     challenges as (delete from used_passkey_challenges where expires_at <= now())
 delete from email_sends
 where window_started_at <= now() - interval '1 hour';
 
@@ -352,9 +408,6 @@ from account_identities i
 join accounts a on a.id = i.account_id
 where i.provider = @provider
   and i.subject = @subject;
-
--- name: AccountHasOneTimeCodes :one
-select exists (select 1 from account_totp where account_id = @account_id)::boolean;
 
 -- name: DetachSessionFromProvider :exec
 -- The session that unlinked the provider it was signed in through stays, as a session of Nacho's own: it keeps no

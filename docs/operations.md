@@ -375,8 +375,8 @@ specification 5.5). A request that runs into one of the limits for statements or
 
 ## Sign-in
 
-Nacho signs people in itself (specification 5.3): registration, sign-in, one-time codes and new passwords on the pages
-of its web client, with the accounts in its own database, and identity providers over OpenID Connect next to the
+Nacho signs people in itself (specification 5.3): registration, sign-in, one-time codes, passkeys and new passwords on
+the pages of its web client, with the accounts in its own database, and identity providers over OpenID Connect next to the
 password or in its place (below). The captcha of the registration:
 
 ```yaml
@@ -428,8 +428,8 @@ signIn:
   (anybody who administers a tenant enters them), nor that of a provider with `emailTrusted: false`: Nacho sends a link
   to the address first.
 - An address that has an account already links the provider only after the link sent to it, or after signing in with the
-  account's password in the same browser; an account with one-time codes only by the latter. People link and unlink
-  providers in the settings of their account, as long as one way to sign in remains.
+  account's password in the same browser; an account with one-time codes or a passkey only by the latter. People link and
+  unlink providers in the settings of their account, as long as one way to sign in remains.
 - `followSession` keeps the provider's refresh token: the session ends when the provider's does, and signing out of
   Nacho ends the provider's session. Use it only for a provider that keeps a refresh token valid when it issues a new
   one (a Keycloak realm does by default; turn off "Revoke Refresh Token"), with an end-session endpoint. Its client gets
@@ -473,9 +473,25 @@ discovery and keys there. An account that exists already is linked at its first 
 Nacho sends to its address, or after signing in with a password of Nacho's own in the same browser (Identity
 providers). `task test:install:keycloak` rehearses this installation (Tested combinations).
 
+### Passkeys and the host name
+
+Next to one-time codes, people add passkeys to their account, which the sign-in then asks for after the password
+(specification 5.3). There is nothing to set, but a passkey belongs to the host name of the installation (`hosts.app`),
+and the browser offers it nowhere else:
+
+- **A new host name ends every passkey.** Nobody can carry them over. People then sign in with a recovery code or a
+  one-time code, remove the old passkeys in the settings of their account and add new ones. Tell them before the change
+  to have their recovery codes at hand; for whoever has none left, `remove-second-factor` (below) opens the way back in.
+  Whoever goes back to the old name has the passkeys again.
+- **An IP address in place of a host name has none.** `api` logs "no passkeys under the
+  installation's address" at its start, and the settings say that the browser cannot use passkeys there.
+- Passkeys work only over HTTPS with a certificate the browser trusts.
+
+How many accounts it concerns: `select count(distinct account_id) from account_passkeys;` in the database of Nacho.
+
 ### What whoever runs the installation does
 
-People change their password, address and one-time codes in the settings of their account. Whoever runs the
+People change their password, address, one-time codes and passkeys in the settings of their account. Whoever runs the
 installation does three things from the command line, in a pod of `api` with its configuration, until platform
 administration has pages for them (the Deployment carries the name of the release, here `nacho`). Each names the
 account by its address and answers with the account's ID:
@@ -484,8 +500,9 @@ account by its address and answers with the account's ID:
 # An account for somebody, where nobody registers (registration.mode: off): a link to set the password goes to the
 # address and holds for 30 minutes. After that, the person asks for a new one with "Forgot your password?".
 kubectl exec deploy/nacho-api -c api -- /app/nacho account create anna@example.com
-# Somebody lost the authenticator app and the recovery codes: the sign-in asks only for the password again, and the
-# address gets a notice. Make sure first that it is really them asking.
+# Somebody lost the authenticator app or the passkey, and the recovery codes: one-time codes, passkeys and recovery
+# codes go, the sign-in asks only for the password again, and the address gets a notice. Make sure first that it is
+# really them asking.
 kubectl exec deploy/nacho-api -c api -- /app/nacho account remove-second-factor anna@example.com
 # A device was lost or stolen: every session of the account ends, the desktop app's too, and the applications the
 # person connected (mcp) lose their access.
@@ -1474,7 +1491,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there? Otherwise the WAL fills the volume of the database |
-| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password or one-time code, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
+| NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password, one-time code or passkey, an unknown address and a locked account included, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. The lockout of an account and the limit per IP address before sign-in (`signInRateLimit`) hold either way |
 
 ## Restore
 

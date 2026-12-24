@@ -54,6 +54,18 @@ type AccountIdentity struct {
 	CreatedAt time.Time
 }
 
+type AccountPasskey struct {
+	ID             uuid.UUID
+	AccountID      uuid.UUID
+	CredentialID   []byte
+	PublicKey      []byte
+	SignCount      int64
+	BackupEligible bool
+	Transports     []string
+	Name           string
+	CreatedAt      time.Time
+}
+
 type AccountRecoveryCode struct {
 	AccountID uuid.UUID
 	CodeHash  []byte
@@ -709,6 +721,11 @@ type ThreadSubscription struct {
 	ConversationID uuid.UUID
 	LastReadSeq    int64
 	CreatedAt      time.Time
+}
+
+type UsedPasskeyChallenge struct {
+	ChallengeHash []byte
+	ExpiresAt     time.Time
 }
 
 type UserGroup struct {

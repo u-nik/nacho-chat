@@ -743,7 +743,7 @@
       "type": "timeseries",
       "id": 16,
       "title": "Refused sign-ins",
-      "description": "Sign-ins per minute that api refused for a wrong address, password or one-time code, or on a locked account.",
+      "description": "Sign-ins per minute that api refused for a wrong address, password, one-time code or passkey, or on a locked account.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

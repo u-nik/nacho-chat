@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/go-webauthn/webauthn/protocol"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
@@ -24,8 +26,8 @@ func (s *Server) signedIn(ctx context.Context) (auth.Identity, *auth.BuiltIn, er
 	return identity, builtIn, nil
 }
 
-// signedInWithPassword is signedIn where people sign in with a password of Nacho's own: the password and the one-time
-// codes, which only follow it, do not exist where only providers sign in.
+// signedInWithPassword is signedIn where people sign in with a password of Nacho's own: the password and the second
+// factors, which only follow it, do not exist where only providers sign in.
 func (s *Server) signedInWithPassword(ctx context.Context) (auth.Identity, *auth.BuiltIn, error) {
 	identity, builtIn, err := s.signedIn(ctx)
 	if err == nil && !builtIn.PasswordSignIn() {
@@ -62,8 +64,13 @@ func (s *Server) GetAccountSecurity(ctx context.Context, _ openapi.GetAccountSec
 		return nil, err
 	}
 	answer := openapi.GetAccountSecurity200JSONResponse{
-		EmailConfirmedAt: security.EmailConfirmedAt,
-		Providers:        make([]openapi.LinkedProvider, 0, len(security.Identities)),
+		EmailConfirmedAt:  security.EmailConfirmedAt,
+		Passkeys:          make([]openapi.Passkey, 0, len(security.Passkeys)),
+		RecoveryCodesLeft: security.RecoveryCodesLeft,
+		Providers:         make([]openapi.LinkedProvider, 0, len(security.Identities)),
+	}
+	for _, passkey := range security.Passkeys {
+		answer.Passkeys = append(answer.Passkeys, passkeyResponse(passkey))
 	}
 	if security.PasswordChangedAt != nil {
 		answer.Password = &openapi.PasswordState{ChangedAt: *security.PasswordChangedAt}
@@ -162,6 +169,108 @@ func (s *Server) CreateRecoveryCodes(ctx context.Context, request openapi.Create
 		return nil, securityError(err)
 	}
 	return openapi.CreateRecoveryCodes200JSONResponse{RecoveryCodes: codes}, nil
+}
+
+func passkeyResponse(passkey auth.Passkey) openapi.Passkey {
+	return openapi.Passkey{Id: passkey.ID, Name: passkey.Name, AddedAt: passkey.AddedAt}
+}
+
+func passkeyDescriptors(credentials []protocol.CredentialDescriptor) []openapi.PasskeyDescriptor {
+	descriptors := make([]openapi.PasskeyDescriptor, 0, len(credentials))
+	for _, credential := range credentials {
+		descriptor := openapi.PasskeyDescriptor{
+			Type: openapi.PasskeyDescriptorTypePublicKey, Id: credential.CredentialID.String(),
+			Transports: make([]string, 0, len(credential.Transport)),
+		}
+		for _, transport := range credential.Transport {
+			descriptor.Transports = append(descriptor.Transports, string(transport))
+		}
+		descriptors = append(descriptors, descriptor)
+	}
+	return descriptors
+}
+
+func (s *Server) CreatePasskeySetup(ctx context.Context, request openapi.CreatePasskeySetupRequestObject) (openapi.CreatePasskeySetupResponseObject, error) {
+	identity, builtIn, err := s.signedInWithPassword(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	setup, err := builtIn.PreparePasskey(ctx, identity.AccountID, identity.SessionID, password(request.Body.Password))
+	if err != nil {
+		return nil, securityError(err)
+	}
+	options, err := creationOptions(setup.Options)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.CreatePasskeySetup200JSONResponse{Options: options, SetupToken: setup.Token}, nil
+}
+
+// creationOptions writes the options for making a passkey the way the API describes them.
+func creationOptions(from protocol.PublicKeyCredentialCreationOptions) (openapi.PasskeyCreationOptions, error) {
+	var options openapi.PasskeyCreationOptions
+	handle, ok := from.User.ID.(protocol.URLEncodedBase64)
+	if !ok {
+		return options, errors.New("handle of a passkey is no binary value")
+	}
+	options.Challenge = from.Challenge.String()
+	options.Rp.Id, options.Rp.Name = from.RelyingParty.ID, from.RelyingParty.Name
+	options.User.Id, options.User.Name, options.User.DisplayName = handle.String(), from.User.Name, from.User.DisplayName
+	options.AuthenticatorSelection.ResidentKey = string(from.AuthenticatorSelection.ResidentKey)
+	options.AuthenticatorSelection.UserVerification = string(from.AuthenticatorSelection.UserVerification)
+	options.Attestation = string(from.Attestation)
+	options.Timeout = from.Timeout
+	options.ExcludeCredentials = passkeyDescriptors(from.CredentialExcludeList)
+	options.PubKeyCredParams = make([]openapi.PasskeyAlgorithm, 0, len(from.Parameters))
+	for _, parameter := range from.Parameters {
+		options.PubKeyCredParams = append(options.PubKeyCredParams, openapi.PasskeyAlgorithm{
+			Type: openapi.PasskeyAlgorithmType(parameter.Type), Alg: int(parameter.Algorithm),
+		})
+	}
+	return options, nil
+}
+
+func (s *Server) CreatePasskey(ctx context.Context, request openapi.CreatePasskeyRequestObject) (openapi.CreatePasskeyResponseObject, error) {
+	identity, builtIn, err := s.signedInWithPassword(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	answer := auth.PasskeyAttestation{
+		ID: request.Body.Credential.Id, ClientDataJSON: request.Body.Credential.ClientDataJSON,
+		AttestationObject: request.Body.Credential.AttestationObject,
+	}
+	if request.Body.Credential.Transports != nil {
+		answer.Transports = *request.Body.Credential.Transports
+	}
+	added, codes, err := builtIn.AddPasskey(ctx, identity.AccountID, identity.SessionID, request.Body.SetupToken, request.Body.Name, answer)
+	if err != nil {
+		return nil, securityError(err)
+	}
+	response := openapi.CreatePasskey200JSONResponse{Passkey: passkeyResponse(added)}
+	if codes != nil {
+		response.RecoveryCodes = &codes
+	}
+	return response, nil
+}
+
+func (s *Server) DeletePasskey(ctx context.Context, request openapi.DeletePasskeyRequestObject) (openapi.DeletePasskeyResponseObject, error) {
+	identity, builtIn, err := s.signedInWithPassword(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	if err := builtIn.RemovePasskey(ctx, identity.AccountID, identity.SessionID, request.PasskeyId, password(request.Body.Password)); err != nil {
+		return nil, securityError(err)
+	}
+	return openapi.DeletePasskey204Response{}, nil
 }
 
 func (s *Server) CreateIdentityLink(ctx context.Context, request openapi.CreateIdentityLinkRequestObject) (openapi.CreateIdentityLinkResponseObject, error) {

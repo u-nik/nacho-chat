@@ -220,6 +220,12 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	builtIn.WithProviders(providers, cfg.SignIn.Password)
+	if passkeys, err := auth.NewPasskeys(public); err != nil {
+		// Such as an IP address: a passkey belongs to a host name (docs/specification.md 5.3).
+		slog.Warn("no passkeys under the installation's address", "error", err)
+	} else {
+		builtIn.WithPasskeys(passkeys)
+	}
 	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
 	registry.MustRegister(builtIn)
 	store := objectStore(cfg.ObjectStore)

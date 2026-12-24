@@ -42,7 +42,7 @@ const (
 	NoticeAlreadyRegistered = "already_registered"
 	// NoticePasswordChanged: the password of the account changed.
 	NoticePasswordChanged = "password_changed"
-	// NoticeSecondFactorChanged: one-time codes were set up, removed or got new recovery codes.
+	// NoticeSecondFactorChanged: one-time codes or a passkey were set up or removed, or there are new recovery codes.
 	NoticeSecondFactorChanged = "second_factor_changed"
 	// NoticeEmailChanged: the address of the account changed; it goes to the old one (email_notices.kind).
 	NoticeEmailChanged = "email_changed"
@@ -412,7 +412,7 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 		letter = mail.Letter{
 			Subject:    "Die Zwei-Faktor-Anmeldung deines Accounts hat sich geändert",
 			Greeting:   "Hallo,",
-			Paragraphs: []string{"bei deinem Account bei Nacho wurden gerade die Einmalcodes eingerichtet oder entfernt, oder es gibt neue Wiederherstellungscodes."},
+			Paragraphs: []string{"bei deinem Account bei Nacho wurden gerade die Einmalcodes oder ein Passkey eingerichtet oder entfernt, oder es gibt neue Wiederherstellungscodes."},
 			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
 			Notes:      []string{"Wenn du das nicht warst, lege sofort ein neues Passwort fest: auf der Anmeldeseite unter „Passwort vergessen?“."},
 		}
@@ -420,7 +420,7 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 		letter = mail.Letter{
 			Subject:    "The two-factor sign-in of your account changed",
 			Greeting:   "Hello,",
-			Paragraphs: []string{"one-time codes were just set up or removed for your account on Nacho, or it got new recovery codes."},
+			Paragraphs: []string{"one-time codes or a passkey were just set up or removed for your account on Nacho, or it got new recovery codes."},
 			Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
 			Notes:      []string{"If that was not you, set a new password right away: on the sign-in page under “Forgot your password?”."},
 		}

@@ -317,6 +317,9 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
 const testProvider = "test"
 
+// passkeyHost is the host name the passkeys of a test belong to.
+const passkeyHost = "chat.example"
+
 // newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
 func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
 	t.Helper()
@@ -366,7 +369,13 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 	if err != nil {
 		t.Fatal(err)
 	}
-	signInBuiltIn := auth.NewBuiltIn(database.Pool, sessions, passwords, nil, box, jobs, settings.Registration).WithProviders(providers, true)
+	// The server listens on an IP address, which passkeys do not work with: they belong to a host name of their own here.
+	passkeys, err := auth.NewPasskeys(urls.New(&url.URL{Scheme: "https", Host: passkeyHost}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signInBuiltIn := auth.NewBuiltIn(database.Pool, sessions, passwords, nil, box, jobs, settings.Registration).
+		WithProviders(providers, true).WithPasskeys(passkeys)
 	tenants := tenant.New(database.Pool, events.NewPublisher(bus, prometheus.NewRegistry()))
 	store := testenv.ObjectStore(t, server.URL)
 	chatService := chat.NewService(tenants, jobs, public, store)

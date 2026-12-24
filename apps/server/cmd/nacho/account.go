@@ -18,7 +18,8 @@ import (
 // accountUsage is what `nacho account` takes. It runs in a pod of api, with its configuration
 // (`kubectl exec deploy/<prefix>-api -c api -- /app/nacho account …`), and names the account in its output by its ID.
 const accountUsage = `usage: nacho account create <address>                create an account that gets a link to set its password
-       nacho account remove-second-factor <address>  remove the one-time codes and recovery codes of an account
+       nacho account remove-second-factor <address>  remove the one-time codes, passkeys and recovery codes of an
+                                                     account
        nacho account end-sessions <address>          end every session of an account, and the access of the
                                                      applications connected to it`
 
@@ -62,10 +63,10 @@ func runAccount(ctx context.Context, args []string, out, errOut io.Writer) int {
 			return accountFailed(errOut, err)
 		}
 		if !had {
-			_, _ = fmt.Fprintf(out, "account %s had no one-time codes; nothing removed\n", id)
+			_, _ = fmt.Fprintf(out, "account %s had no one-time codes and no passkeys; nothing removed\n", id)
 			break
 		}
-		_, _ = fmt.Fprintf(out, "account %s: one-time codes and recovery codes removed\n", id)
+		_, _ = fmt.Fprintf(out, "account %s: one-time codes, passkeys and recovery codes removed\n", id)
 	case "end-sessions":
 		id, ended, err := builtIn.EndSessions(ctx, address)
 		if err != nil {

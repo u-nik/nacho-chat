@@ -36,7 +36,7 @@ func newProviders(t *testing.T, registration installation.Registration) *provide
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.signIn = auth.NewBuiltIn(f.db.Pool, f.manager, passwords, nil, f.box, f.jobs, registration).WithProviders(providers, true)
+	f.signIn = auth.NewBuiltIn(f.db.Pool, f.manager, passwords, nil, f.box, f.jobs, registration).WithProviders(providers, true).WithPasskeys(f.passkeys)
 	return f
 }
 

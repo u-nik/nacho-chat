@@ -85,9 +85,10 @@ export interface paths {
          * Sign in with address and password
          * @description Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
          *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
-         *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
-         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     session the browser held; with `next: code` the account has a second factor, `secondFactors` says which, and the
+         *     answer sets the cookie `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` or
+         *     `createSignInPasskey` for five minutes. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -110,10 +111,62 @@ export interface paths {
          * @description Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
          *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
          *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
-         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     `sign_in_expired`, and the sign-in starts again. An account with passkeys and without one-time codes takes a
+         *     recovery code here. The answer sets the session cookie. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignInCode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/passkey-challenges": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A challenge for the passkeys of a sign-in
+         * @description What the browser needs to ask for a passkey as the second step of the sign-in that the cookie
+         *     `__Host-nacho-sign-in` carries (specification 5.3): the options of `navigator.credentials.get`, with the passkeys
+         *     of the account, and the sealed challenge that `createSignInPasskey` takes back within five minutes. Without the
+         *     cookie, or once its five minutes are over, `sign_in_expired`; `not_found` for an account without a passkey, where
+         *     people do not sign in with passwords of Nacho's own (`signIn.password.enabled`), and on an installation reached
+         *     under an IP address, which passkeys do not work with.
+         */
+        post: operations["createPasskeyChallenge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/sign-in-passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * The second step of a sign-in with a passkey
+         * @description Checks the answer of a passkey to the challenge of `createPasskeyChallenge`, for the sign-in that the cookie
+         *     `__Host-nacho-sign-in` carries (specification 5.3). A challenge counts once, whatever came of it.
+         *     `invalid_credentials`, counted toward the lockout like a wrong password, for a challenge that ran out, was
+         *     answered before or belongs to another account, for a passkey the account does not have, an answer for another
+         *     address than this installation's, a signature that does not fit, and a counter that did not go up. Without the
+         *     cookie, or once its five minutes are over, `sign_in_expired`, and the sign-in starts again. The answer sets the
+         *     session cookie. `not_found` as for `createPasskeyChallenge`.
+         */
+        post: operations["createSignInPasskey"];
         delete?: never;
         options?: never;
         head?: never;
@@ -248,8 +301,8 @@ export interface paths {
         /**
          * The sign-in of the account
          * @description What the settings show of the sign-in of the account (specification 5.3): when the address was confirmed,
-         *     whether it has a password and since when, one-time codes and how many recovery codes are left, and the linked
-         *     identity providers. No secret.
+         *     whether it has a password and since when, one-time codes, passkeys and how many recovery codes are left, and the
+         *     linked identity providers. No secret.
          */
         get: operations["getAccountSecurity"];
         put?: never;
@@ -341,18 +394,92 @@ export interface paths {
         /**
          * Set up one-time codes
          * @description Stores the proposed secret once a code of the app proves it holds it and the password confirms the change;
-         *     one-time codes set up before give way. The answer carries ten new recovery codes, shown this once. A notice
-         *     goes to the address. `invalid_request` on `setupToken` for a proposal that ran out or is another account's, on
-         *     `code` for a code that does not fit it. Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     one-time codes set up before give way. The answer carries ten new recovery codes, shown this once; they replace
+         *     those the account had, also from a passkey. A notice goes to the address. `invalid_request` on `setupToken` for
+         *     a proposal that ran out or is another account's, on `code` for a code that does not fit it. Only where people sign
+         *     in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         put: operations["putOneTimeCodes"];
         post?: never;
         /**
          * Remove one-time codes
-         * @description Removes the one-time codes and the recovery codes after checking the password; a notice goes to the address.
-         *     Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         * @description Removes the one-time codes after checking the password, and the recovery codes with them unless the account has
+         *     a passkey; a notice goes to the address. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         delete: operations["deleteOneTimeCodes"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/passkey-setups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Prepare adding a passkey
+         * @description Checks the password, or a fresh sign-in where the account has none, and answers with the options of
+         *     `navigator.credentials.create` and the sealed challenge that `createPasskey` takes back within five minutes, in
+         *     the same session (specification 5.3). Nothing is stored. An account has at most `passkeysPerAccount` passkeys
+         *     (`limit_reached`). Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise
+         *     `not_found`, as on an installation reached under an IP address, which passkeys do not work with.
+         */
+        post: operations["createPasskeySetup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add a passkey
+         * @description Stores the passkey an authenticator made for the challenge of `createPasskeySetup` (specification 5.3): its
+         *     public key, never a secret. From then on the sign-in asks for it, or for another second factor, after the
+         *     password. The answer carries ten recovery codes, shown this once, if the account had no second factor before;
+         *     otherwise those it has stay. A notice goes to the address. `invalid_request` on `setupToken` for a challenge that
+         *     ran out, was used, is another session's or was made before the password changed, on `credential` for an answer
+         *     that does not fit it, comes from another address than this installation's, or is a passkey that is there already.
+         *     `limit_reached` and `not_found` as for `createPasskeySetup`.
+         */
+        post: operations["createPasskey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/passkeys/{passkeyId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Remove a passkey
+         * @description Removes a passkey after checking the password, or a fresh sign-in where the account has none, and the recovery
+         *     codes with it if it was the last second factor; a notice goes to the address. `not_found` for a passkey that is
+         *     not the account's, and where people do not sign in with passwords of Nacho's own (`signIn.password.enabled`).
+         */
+        delete: operations["deletePasskey"];
         options?: never;
         head?: never;
         patch?: never;
@@ -484,8 +611,9 @@ export interface paths {
         put?: never;
         /**
          * New recovery codes
-         * @description Replaces the recovery codes of an account with one-time codes after checking the password; the old ones hold
-         *     no more. `not_found` without one-time codes, and where the installation does not sign people in itself with passwords of its own.
+         * @description Replaces the recovery codes of an account with one-time codes or a passkey after checking the password; the old
+         *     ones hold no more. `not_found` without a second factor, and where the installation does not sign people in itself
+         *     with passwords of its own.
          */
         post: operations["createRecoveryCodes"];
         delete?: never;
@@ -3974,10 +4102,57 @@ export interface components {
         };
         SignInOutcome: {
             /**
-             * @description `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+             * @description `done`: signed in, the session cookie is set. `code`: a second factor is asked next.
              * @enum {string}
              */
             next: "done" | "code";
+            /**
+             * @description With `next: code`, the second factors of the account, one of which completes the sign-in. A recovery code
+             *     takes the place of any of them.
+             */
+            secondFactors?: components["schemas"]["SecondFactor"][];
+        };
+        /** @enum {string} */
+        SecondFactor: "passkey" | "one_time_code";
+        /** @description A passkey the browser may look for, as in `PublicKeyCredentialDescriptorJSON` of WebAuthn. */
+        PasskeyDescriptor: {
+            /** @enum {string} */
+            type: "public-key";
+            /** @description The ID of the credential in base64url. */
+            id: string;
+            /** @description How the authenticator said it can be reached, such as `internal` or `usb`. */
+            transports: string[];
+        };
+        PasskeyChallenge: {
+            options: components["schemas"]["PasskeyRequestOptions"];
+            /** @description The sealed challenge, for `createSignInPasskey`. */
+            challengeToken: string;
+        };
+        /**
+         * @description The options of `navigator.credentials.get`, as in `PublicKeyCredentialRequestOptionsJSON` of WebAuthn: binary
+         *     values in base64url.
+         */
+        PasskeyRequestOptions: {
+            challenge: string;
+            /** @description The host name of the installation, which its passkeys belong to. */
+            rpId: string;
+            allowCredentials: components["schemas"]["PasskeyDescriptor"][];
+            /** @description `preferred`: the authenticator asks for a fingerprint, a face or a PIN where it can. */
+            userVerification: string;
+            /** @description How long the browser waits for the person, in milliseconds. */
+            timeout: number;
+        };
+        SignInPasskeyRequest: {
+            challengeToken: string;
+            credential: components["schemas"]["PasskeyAssertion"];
+        };
+        /** @description What `navigator.credentials.get` answered, binary values in base64url. */
+        PasskeyAssertion: {
+            id: string;
+            clientDataJSON: string;
+            authenticatorData: string;
+            signature: string;
+            userHandle?: string;
         };
         PasswordResetRequest: {
             email: string;
@@ -4088,6 +4263,13 @@ export interface components {
             password: components["schemas"]["PasswordState"] | null;
             /** @description Missing without one-time codes. */
             oneTimeCodes: components["schemas"]["OneTimeCodesState"] | null;
+            /** @description The passkeys of the account, the oldest first. */
+            passkeys: components["schemas"]["Passkey"][];
+            /**
+             * @description How many recovery codes of the account's second factors are left, 0 without one-time codes and passkeys. The
+             *     same number as in `oneTimeCodes`.
+             */
+            recoveryCodesLeft: number;
             /** @description The identity providers linked to the account (phase 4 of the built-in sign-in). */
             providers: components["schemas"]["LinkedProvider"][];
         };
@@ -4099,6 +4281,71 @@ export interface components {
             /** Format: date-time */
             since: string;
             recoveryCodesLeft: number;
+        };
+        Passkey: {
+            /** Format: uuid */
+            id: string;
+            /** @description What the person called it. */
+            name: string;
+            /** Format: date-time */
+            addedAt: string;
+        };
+        PasskeySetup: {
+            options: components["schemas"]["PasskeyCreationOptions"];
+            /** @description The sealed challenge, for `createPasskey`. */
+            setupToken: string;
+        };
+        /**
+         * @description The options of `navigator.credentials.create`, as in `PublicKeyCredentialCreationOptionsJSON` of WebAuthn: binary
+         *     values in base64url. `excludeCredentials` are the passkeys the account has already.
+         */
+        PasskeyCreationOptions: {
+            challenge: string;
+            rp: {
+                /** @description The host name of the installation, which the passkey belongs to. */
+                id: string;
+                name: string;
+            };
+            user: {
+                id: string;
+                name: string;
+                displayName: string;
+            };
+            pubKeyCredParams: components["schemas"]["PasskeyAlgorithm"][];
+            excludeCredentials: components["schemas"]["PasskeyDescriptor"][];
+            authenticatorSelection: {
+                residentKey: string;
+                userVerification: string;
+            };
+            /** @description `none`: the installation does not ask which make an authenticator is. */
+            attestation: string;
+            /** @description How long the browser waits for the person, in milliseconds. */
+            timeout: number;
+        };
+        /** @description A kind of key a passkey may have, as in `PublicKeyCredentialParameters` of WebAuthn. */
+        PasskeyAlgorithm: {
+            /** @enum {string} */
+            type: "public-key";
+            /** @description The number of the algorithm in the COSE registry. */
+            alg: number;
+        };
+        PasskeyCreate: {
+            setupToken: string;
+            name: string;
+            credential: components["schemas"]["PasskeyAttestation"];
+        };
+        /** @description What `navigator.credentials.create` answered, binary values in base64url. */
+        PasskeyAttestation: {
+            id: string;
+            clientDataJSON: string;
+            attestationObject: string;
+            /** @description What `getTransports()` of the answer says. */
+            transports?: string[];
+        };
+        CreatedPasskey: {
+            passkey: components["schemas"]["Passkey"];
+            /** @description The new recovery codes, if this is the account's first second factor. */
+            recoveryCodes?: string[];
         };
         LinkedProvider: {
             provider: string;
@@ -4522,7 +4769,7 @@ export interface components {
         /**
          * @description What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
          *     was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-         *     are left, the linked identity providers.
+         *     are left, the passkeys by name and date, the linked identity providers.
          */
         ExportedSignIn: {
             /** Format: date-time */
@@ -4538,7 +4785,14 @@ export interface components {
              */
             oneTimeCodesSince: string | null;
             recoveryCodesLeft: number;
+            passkeys: components["schemas"]["ExportedPasskey"][];
             providers: components["schemas"]["ExportedSignInProvider"][];
+        };
+        /** @description A passkey of the account, by the name the person gave it, and when it was added. */
+        ExportedPasskey: {
+            name: string;
+            /** Format: date-time */
+            addedAt: string;
         };
         /** @description An identity provider linked to the account, and since when. */
         ExportedSignInProvider: {
@@ -8664,6 +8918,58 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createPasskeyChallenge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-nacho-sign-in"?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyChallenge"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSignInPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                "__Host-nacho-sign-in"?: string;
+                /** @description An identity of a provider that waits for this sign-in to link it (specification 5.3). */
+                "__Host-nacho-pending"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInPasskeyRequest"];
+            };
+        };
+        responses: {
+            /** @description Signed in */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInOutcome"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     createPasswordReset: {
         parameters: {
             query?: never;
@@ -8937,6 +9243,81 @@ export interface operations {
             query?: never;
             header?: never;
             path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description Removed */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPasskeySetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The options and the challenge */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeySetup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createPasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyCreate"];
+            };
+        };
+        responses: {
+            /** @description The passkey, and the recovery codes if they are new */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedPasskey"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                passkeyId: string;
+            };
             cookie?: never;
         };
         requestBody: {

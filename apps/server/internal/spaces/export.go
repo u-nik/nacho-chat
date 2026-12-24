@@ -97,6 +97,10 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		if err != nil {
 			return fmt.Errorf("load sign-in: %w", err)
 		}
+		passkeys, err := work.Queries.ListPasskeys(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list passkeys: %w", err)
+		}
 		identities, err := work.Queries.ListAccountIdentities(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("list identities: %w", err)
@@ -106,7 +110,11 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			PasswordChangedAt: security.PasswordChangedAt,
 			OneTimeCodesSince: security.OneTimeCodesSince,
 			RecoveryCodesLeft: int(security.RecoveryCodesLeft),
+			Passkeys:          make([]openapi.ExportedPasskey, 0, len(passkeys)),
 			Providers:         make([]openapi.ExportedSignInProvider, 0, len(identities)),
+		}
+		for _, passkey := range passkeys {
+			signIn.Passkeys = append(signIn.Passkeys, openapi.ExportedPasskey{Name: passkey.Name, AddedAt: passkey.CreatedAt})
 		}
 		for _, identity := range identities {
 			signIn.Providers = append(signIn.Providers, openapi.ExportedSignInProvider{Provider: identity.Provider, Since: identity.CreatedAt})

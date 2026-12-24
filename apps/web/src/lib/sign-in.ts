@@ -1,4 +1,5 @@
 import { LINK_SECRET_LENGTH, NOT_PAGES, PASSWORD_MAX_BYTES, PASSWORD_MIN_LENGTH } from "../constants/sign-in.ts";
+import type { SecondFactor } from "../types/index.ts";
 
 // The pure rules of the built-in sign-in's pages (docs/specification.md 5.3).
 
@@ -58,4 +59,27 @@ export type ProviderLinking = (typeof PROVIDER_LINKINGS)[number];
 // The name of a provider of the installation, or its ID where it has none any more.
 export function providerName(providers: readonly { id: string; name: string }[], id: string): string {
   return providers.find((provider) => provider.id === id)?.name ?? id;
+}
+
+// Which second factors the pages of the second step offer beside a recovery code; without the value, only one-time
+// codes.
+export const STEP_FACTORS = ["passkey", "both"] as const;
+export type StepFactors = (typeof STEP_FACTORS)[number];
+
+export interface SecondStep {
+  page: "code" | "passkey";
+  factors: StepFactors | undefined;
+}
+
+// The page of the second step: the passkey first where the account has one and this browser can use it. Otherwise the
+// page for the code, which takes a recovery code of an account without one-time codes. `factors` is missing from the
+// answer of a server that knows no passkeys.
+export function secondStep(factors: readonly SecondFactor[] | undefined, passkeysWork: boolean): SecondStep {
+  if (factors === undefined || !factors.includes("passkey")) {
+    return { page: "code", factors: undefined };
+  }
+  return {
+    page: passkeysWork ? "passkey" : "code",
+    factors: factors.includes("one_time_code") ? "both" : "passkey",
+  };
 }

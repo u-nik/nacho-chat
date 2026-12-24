@@ -25,6 +25,8 @@ var SignInPaths = []string{
 	"POST /auth/registrations",
 	"POST /auth/sign-ins",
 	"POST /auth/sign-in-codes",
+	"POST /auth/passkey-challenges",
+	"POST /auth/sign-in-passkeys",
 	"POST /auth/password-resets",
 	"POST /auth/passwords",
 	"POST /auth/email-confirmations",
@@ -181,7 +183,8 @@ func (s *Server) CreateSignIn(ctx context.Context, request openapi.CreateSignInR
 	}
 	if result.SecondStep != "" {
 		setCookie(ctx, hostCookie(secondStepCookie, result.SecondStep, int(auth.SecondStepLifetime.Seconds())))
-		return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInCode}, nil
+		factors := secondFactors(result)
+		return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInCode, SecondFactors: &factors}, nil
 	}
 	s.replaceSession(ctx, result.SessionToken)
 	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, result.SessionToken)
@@ -196,18 +199,80 @@ func (s *Server) CreateSignInCode(ctx context.Context, request openapi.CreateSig
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	sealed := ""
-	if request.Params.UnderscoreUnderscoreHostNachoSignIn != nil {
-		sealed = *request.Params.UnderscoreUnderscoreHostNachoSignIn
-	}
-	token, err := builtIn.SecondStep(ctx, sealed, request.Body.Code)
+	token, err := builtIn.SecondStep(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.Code)
 	if err != nil {
 		return nil, signInError(err)
 	}
+	s.finishSecondStep(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, token)
+	return openapi.CreateSignInCode200JSONResponse{Next: openapi.SignInDone}, nil
+}
+
+// secondFactors names what the account of a sign-in has for its second step, the passkey first.
+func secondFactors(result auth.SignInResult) []openapi.SecondFactor {
+	factors := make([]openapi.SecondFactor, 0, 2)
+	if result.Passkeys {
+		factors = append(factors, openapi.SecondFactorPasskey)
+	}
+	if result.OneTimeCodes {
+		factors = append(factors, openapi.SecondFactorOneTimeCode)
+	}
+	return factors
+}
+
+func (s *Server) CreatePasskeyChallenge(ctx context.Context, request openapi.CreatePasskeyChallengeRequestObject) (openapi.CreatePasskeyChallengeResponseObject, error) {
+	builtIn, err := s.passwordSignIn()
+	if err != nil {
+		return nil, err
+	}
+	challenge, err := builtIn.ChallengePasskeys(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn))
+	if err != nil {
+		return nil, signInError(err)
+	}
+	return openapi.CreatePasskeyChallenge200JSONResponse{
+		ChallengeToken: challenge.Token,
+		Options: openapi.PasskeyRequestOptions{
+			Challenge: challenge.Options.Challenge.String(), RpId: challenge.Options.RelyingPartyID, Timeout: challenge.Options.Timeout,
+			UserVerification: string(challenge.Options.UserVerification),
+			AllowCredentials: passkeyDescriptors(challenge.Options.AllowedCredentials),
+		},
+	}, nil
+}
+
+func (s *Server) CreateSignInPasskey(ctx context.Context, request openapi.CreateSignInPasskeyRequestObject) (openapi.CreateSignInPasskeyResponseObject, error) {
+	builtIn, err := s.passwordSignIn()
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	answer := auth.PasskeyAssertion{
+		ID: request.Body.Credential.Id, ClientDataJSON: request.Body.Credential.ClientDataJSON,
+		AuthenticatorData: request.Body.Credential.AuthenticatorData, Signature: request.Body.Credential.Signature,
+	}
+	if request.Body.Credential.UserHandle != nil {
+		answer.UserHandle = *request.Body.Credential.UserHandle
+	}
+	token, err := builtIn.SignInWithPasskey(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.ChallengeToken, answer)
+	if err != nil {
+		return nil, signInError(err)
+	}
+	s.finishSecondStep(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, token)
+	return openapi.CreateSignInPasskey200JSONResponse{Next: openapi.SignInDone}, nil
+}
+
+// finishSecondStep sets the session of a sign-in whose second factor held, and removes the cookie that carried it there.
+func (s *Server) finishSecondStep(ctx context.Context, builtIn *auth.BuiltIn, pending *string, token string) {
 	setCookie(ctx, hostCookie(secondStepCookie, "", -1))
 	s.replaceSession(ctx, token)
-	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, token)
-	return openapi.CreateSignInCode200JSONResponse{Next: openapi.SignInDone}, nil
+	s.linkPending(ctx, builtIn, pending, token)
+}
+
+func cookieValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
 }
 
 func (s *Server) CreatePasswordReset(ctx context.Context, request openapi.CreatePasswordResetRequestObject) (openapi.CreatePasswordResetResponseObject, error) {

@@ -12,6 +12,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
@@ -223,6 +224,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"botDescriptionLength":           spaces.MaxBotDescriptionLength,
 		"tokensPerBot":                   spaces.MaxTokensPerBot,
 		"tokenNameLength":                spaces.MaxTokenNameLength,
+		"passkeysPerAccount":             auth.MaxPasskeysPerAccount,
+		"passkeyNameLength":              auth.MaxPasskeyNameLength,
 		"connectionsPerToken":            realtime.MaxConnectionsPerToken,
 		"webhooksPerChannel":             spaces.MaxWebhooksPerChannel,
 		"webhookBurst":                   ratelimit.Defaults()[ratelimit.Webhooks].Burst,

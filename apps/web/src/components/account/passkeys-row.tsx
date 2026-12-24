@@ -1,0 +1,82 @@
+import { useRef, useState } from "react";
+import { FormDialog } from "@/components/form/form-dialog";
+import { Button } from "@/components/ui/button";
+import { inDesktopApp } from "@/lib/desktop";
+import { passkeysSupported } from "@/lib/passkeys";
+import { useMessages } from "@/messages";
+import type { Passkey } from "@/types";
+import { PasskeyAddForm } from "./passkey-add-form";
+import { PasskeyList } from "./passkey-list";
+import { PasskeyRemoveForm } from "./passkey-remove-form";
+import { SecurityRow } from "./security-row";
+
+interface PasskeysRowProps {
+  passkeys: readonly Passkey[];
+  // Whether the account has one-time codes as well: they stay a second factor without any passkey.
+  hasOneTimeCodes: boolean;
+  hasPassword: boolean;
+}
+
+// The passkeys of the account, any of which signs in after the password (docs/specification.md 5.3).
+export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: PasskeysRowProps) {
+  const texts = useMessages().profile.security.passkeys;
+  const [dialog, setDialog] = useState<"add" | "remove" | null>(null);
+  // Stays after its dialog, which fades out with the name in it.
+  const [removing, setRemoving] = useState<Passkey | null>(null);
+  // The button "Remove" goes with its passkey: focus goes to the row's buttons after the dialog.
+  const row = useRef<HTMLLIElement>(null);
+  // The app signs in through the browser and has no passkeys of its own.
+  const place = inDesktopApp() ? "app" : passkeysSupported() ? "here" : "unsupported";
+  const lastFactor = passkeys.length === 1 && !hasOneTimeCodes;
+  const state = passkeys.length === 0 ? texts.none : texts.some(passkeys.length);
+  return (
+    <>
+      <SecurityRow
+        ref={row}
+        title={texts.title}
+        testId="security-passkeys"
+        actions={
+          place === "here" && (
+            <Button variant="secondary" onClick={() => setDialog("add")} data-testid="passkey-add">
+              {texts.add.button}
+            </Button>
+          )
+        }
+        details={
+          passkeys.length === 0 ? undefined : (
+            <PasskeyList
+              passkeys={passkeys}
+              onRemove={(passkey) => {
+                setRemoving(passkey);
+                setDialog("remove");
+              }}
+            />
+          )
+        }
+      >
+        <p data-testid="passkeys-state" data-state={passkeys.length === 0 ? "off" : "on"}>
+          {place === "here" ? state : `${state} ${place === "app" ? texts.addInBrowser : texts.unsupported}`}
+        </p>
+      </SecurityRow>
+      <FormDialog
+        open={dialog === "add"}
+        onOpenChange={(open) => setDialog(open ? "add" : null)}
+        title={texts.add.title}
+        description={texts.add.text}
+        testId="passkey-add-dialog"
+      >
+        <PasskeyAddForm hasPassword={hasPassword} onDone={() => setDialog(null)} />
+      </FormDialog>
+      <FormDialog
+        open={dialog === "remove"}
+        onOpenChange={(open) => setDialog(open ? "remove" : null)}
+        title={texts.remove.title(removing?.name ?? "")}
+        description={lastFactor ? texts.remove.textLast : texts.remove.text}
+        testId="passkey-remove-dialog"
+        fallbackFocus={() => row.current}
+      >
+        {removing !== null && <PasskeyRemoveForm passkey={removing} hasPassword={hasPassword} />}
+      </FormDialog>
+    </>
+  );
+}
