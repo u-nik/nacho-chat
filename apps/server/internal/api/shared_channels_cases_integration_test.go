@@ -592,6 +592,7 @@ func TestEveryStandInOfADeletedAccountIsForgotten(t *testing.T) {
 		_, second := a.standIn(t, s.ada, s.acme, plans.Id, "Tim")
 		return first && second
 	})
+	a.holdDeletions(t)
 	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
 	}
