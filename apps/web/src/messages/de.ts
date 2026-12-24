@@ -58,6 +58,12 @@ const deletesPrivateChannels = (count: number) =>
   plural.select(count) === "one"
     ? `Damit wird auch ${count} privater Channel gelöscht, der kein anderes Mitglied hat.`
     : `Damit werden auch ${count} private Channels gelöscht, die kein anderes Mitglied haben.`;
+// Was mit einem Mitglied gehen kann, das entfernt wird: die offenen Einladungen, die es erzeugt hat, per E-Mail und als
+// Link.
+const revokesInvitations = (count: number) =>
+  plural.select(count) === "one"
+    ? `Auch ${count} offene Einladung dieser Person zurückziehen`
+    : `Auch ${count} offene Einladungen und Links dieser Person zurückziehen`;
 const hits = (count: number) => `${count} Treffer`;
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} Eintrag` : `${count} Einträge`);
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
@@ -388,6 +394,8 @@ export const de = {
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
+    membership_ended:
+      "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Du brauchst eine neue.",
     member_of_other_space:
       "Die Person ist auch Mitglied des anderen Space und nimmt dort am geteilten Channel teil, nicht hier.",
     message_would_be_empty: "Eine Nachricht behält Text oder mindestens eine Datei. Lösche stattdessen die Nachricht.",
@@ -1501,6 +1509,7 @@ export const de = {
       title: (name: string) => `${name} entfernen?`,
       text: "Die Person verliert sofort den Zugang zu diesem Space. Ihre Nachrichten bleiben erhalten.",
       privateChannels: deletesPrivateChannels,
+      invitations: revokesInvitations,
       confirm: "Entfernen",
     },
     confirmLeave: {
@@ -3721,6 +3730,10 @@ export const de = {
       deactivated: {
         title: "Deine Mitgliedschaft ist deaktiviert",
         text: "Ein Admin hat deine Mitgliedschaft in diesem Space deaktiviert. Wende dich an die Admins des Space.",
+      },
+      ended: {
+        title: "Du brauchst eine neue Einladung",
+        text: "Deine Mitgliedschaft in diesem Space endete, nachdem diese Einladung erstellt wurde. Bitte die Admins des Space um eine neue.",
       },
       notFound: {
         title: "Einladung nicht gefunden",

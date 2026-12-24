@@ -32,6 +32,7 @@ export const ERROR_CODES = [
   "main_channel",
   "member_deactivated",
   "member_of_other_space",
+  "membership_ended",
   "message_would_be_empty",
   "name_required",
   "not_found",

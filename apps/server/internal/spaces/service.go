@@ -161,10 +161,11 @@ const maxInvitationAudience = 10000
 
 // invitationsChanged tells whoever may see the invitations of the space that they have changed, each
 // member on their own devices: the others in the space are not to learn that somebody is being invited.
-// For an invitation by e-mail, the account with that address hears of it as well, so that the space
-// switcher offers it at once; whoever invites learns nothing about whether there is one. space is as of
-// the lock of the transaction, so the setting that lets members invite is the current one.
-func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, email *string) error {
+// emails are the addresses of those that go to one, nil for a link: the account with such an address hears
+// of it as well, so that the space switcher offers the invitation at once, or no longer; whoever invites
+// learns nothing about whether there is one. space is as of the lock of the transaction, so the setting that
+// lets members invite is the current one.
+func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *tenant.Outbox, space dbgen.Space, emails ...*string) error {
 	members, err := queries.ListInvitingMembers(ctx, dbgen.ListInvitingMembersParams{
 		SpaceID: space.ID, MembersMayInvite: space.MembersMayInvite, MaxRows: maxInvitationAudience,
 	})
@@ -178,12 +179,18 @@ func invitationsChanged(ctx context.Context, queries *dbgen.Queries, outbox *ten
 	for _, memberID := range members {
 		outbox.Emit(events.ToMember(space.ID, memberID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged, SpaceId: &spaceID})
 	}
-	if email == nil {
+	var addresses []string
+	for _, email := range emails {
+		if email != nil {
+			addresses = append(addresses, *email)
+		}
+	}
+	if len(addresses) == 0 {
 		return nil
 	}
-	accounts, err := queries.ListAccountsWithEmail(ctx, *email)
+	accounts, err := queries.ListAccountsWithEmail(ctx, addresses)
 	if err != nil {
-		return fmt.Errorf("look up account of invited address: %w", err)
+		return fmt.Errorf("look up accounts of invited addresses: %w", err)
 	}
 	for _, accountID := range accounts {
 		outbox.Emit(events.ToAccount(accountID), openapi.InvitationsChangedEvent{Type: openapi.InvitationsChanged})

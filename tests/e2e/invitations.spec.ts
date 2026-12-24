@@ -22,6 +22,7 @@ import {
   muteEvents,
   openSpaceMenu,
   openView,
+  ownMemberRow,
   railItem,
   signUp,
   spacePath,
@@ -734,6 +735,76 @@ test("a revoked invitation link is done", async ({ page, newSession, guard }) =>
   await bensPage.getByTestId("invitation-home").click();
   await expect(bensPage.getByTestId("start")).toBeVisible();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
+});
+
+test("whoever was removed comes back only through an invitation made after that", async ({ page, newSession, guard }) => {
+  const anna = newPerson();
+  const ben = newPerson();
+  await signUp(page, anna);
+  const space = await createSpace(page);
+  const bensPage = await newSession();
+  await signUp(bensPage, ben);
+  await openView(page, "invitations");
+  const link = await createInvitationLink(page);
+  await acceptInvitation(bensPage, link, space);
+  // An invitation to the address of a member goes out like any other; it is there to come back with, or so Ben thinks.
+  const mailed = await inviteByEmail(page, ben.email);
+
+  await openView(page, "members");
+  await page.reload();
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await page.getByTestId("member-remove").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+
+  // Both are still open, for anybody else. Ben learns that he needs a new one, and the Space rail offers him nothing.
+  guard.allowStatus(403, PREVIEW_PATH);
+  for (const old of [link, mailed]) {
+    await bensPage.goto(old);
+    await expect(bensPage.getByTestId("invitation-problem-kind")).toHaveAttribute("data-kind", "ended");
+    await expect(bensPage.getByTestId("invitation-problem")).toContainText("Du brauchst eine neue Einladung");
+    await expect(bensPage.getByTestId("invitation-accept")).toHaveCount(0);
+  }
+  await bensPage.getByTestId("invitation-home").click();
+  await expect(bensPage.getByTestId("start")).toBeVisible();
+  const offered = bensPage.getByTestId("account-invitations-button");
+  await expect(offered).toHaveAttribute("data-state", "loaded");
+  await expect(offered).toHaveAttribute("data-count", "0");
+
+  // Sent again, the invitation by email counts from now on: Ben is offered it without reloading, and is back.
+  await openView(page, "invitations");
+  await invitationRow(page, ben.email).getByTestId("invitation-resend").click();
+  await expect(page.getByTestId("toast-invitation-resent")).toBeVisible();
+  await expect(offered).toHaveAttribute("data-count", "1");
+  await offered.click();
+  await bensPage.getByTestId("account-invitations-dialog").getByTestId("account-invitation-accept").click();
+  await expectInSpace(bensPage, space);
+});
+
+test("whoever left comes back through a new link, not through the one they came with", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const bensPage = await newSession();
+  await signUp(bensPage, newPerson());
+  await openView(page, "invitations");
+  const link = await createInvitationLink(page);
+  await acceptInvitation(bensPage, link, space);
+
+  await openView(bensPage, "members");
+  await ownMemberRow(bensPage).getByTestId("member-menu").click();
+  await bensPage.getByTestId("member-leave").click();
+  await confirmAlert(bensPage);
+  await expect(bensPage.getByTestId("start")).toBeVisible();
+
+  guard.allowStatus(403, PREVIEW_PATH);
+  await bensPage.goto(link);
+  await expect(bensPage.getByTestId("invitation-problem-kind")).toHaveAttribute("data-kind", "ended");
+
+  await acceptInvitation(bensPage, await createInvitationLink(page), space);
 });
 
 test('a tampered invitation link shows "not found" without asking the API', async ({ page }) => {
