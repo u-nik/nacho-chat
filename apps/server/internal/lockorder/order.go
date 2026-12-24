@@ -253,14 +253,14 @@ var ofOurs = []Exception{
 		Query: "RemoveExternalMembersOfPeer", Table: "conversation_members",
 		After:  []string{"channel_invitations", "RemoveConversationMember", "RemoveExternalMembersOfPeer", "RemoveMemberFromChannels"},
 		Behind: conversation,
-		Reason: "the conversation is held for update, and whoever locks who belongs to it holds the conversation first",
+		Reason: "the conversation is held for update, which whoever locks such a row holds first, except for a member who changes only their own and then locks nothing more",
 	},
 	{
 		Query: "UpdateExternalMembership", Table: "memberships", After: []string{"UpdateExternalMembership", "ForgetExternalMember"}, Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
 	},
 	{
-		Query: "ForgetExternalMember", Table: "memberships", After: []string{"UpdateExternalMembership"}, Behind: space,
+		Query: "ForgetExternalMember", Table: "memberships", After: []string{"UpdateExternalMembership", "ForgetExternalMember"}, Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
 	},
 	{
@@ -315,8 +315,8 @@ var ofOurs = []Exception{
 			"files", "thread_subscriptions", "notifications", "conversation_members", "channel_invitations",
 			"LockScheduledMessagesOfMember", "DeleteScheduledMessagesOfMember", "DeleteScheduledMessagesOfConversation",
 		},
-		Behind: conversation,
-		Reason: "sending one holds the conversation first; its author changes one and then waits only for its own files and its job",
+		Behind: space,
+		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does; sending one holds the conversation first, and its author changes one and then waits only for its own files and its job",
 	},
 
 	// Bots.

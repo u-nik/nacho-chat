@@ -147,6 +147,10 @@ func TestTheFilesOfACopyChangeTogether(t *testing.T) {
 	first := a.upload(t, s.ada, s.acme, s.launch.Id, "first.png", pngOf(t, 40, 30))
 	second := a.upload(t, s.ada, s.acme, s.launch.Id, "second.png", pngOf(t, 30, 40))
 	notes := a.upload(t, s.ada, s.acme, s.launch.Id, "notes.txt", []byte("notes on both"))
+	// One job copies all of them then, so that the IDs of the copies come in the order of the message.
+	eventually(t, "the files released", func() bool {
+		return a.count(t, "select count(*) from files where id = any($1) and status = 'released'", []uuid.UUID{first.Id, second.Id, notes.Id}) == 3
+	})
 	said := a.sayWith(t, s.ada, s.acme, s.launch.Id, "two pictures with notes", first.Id, second.Id, notes.Id)
 	thumbnails := func() int {
 		return a.count(t, "select count(*) from files where space_id = $1 and original_id = any($2) and message_id is not null and thumbnail_key is not null",
@@ -647,6 +651,8 @@ func TestEveryPrivateChannelGoesWithItsLastMember(t *testing.T) {
 	_, plans := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
 	copies := []uuid.UUID{s.copy.Id, plans.Id}
 	for _, copy := range copies {
+		// What bob wants to send there stays when he leaves the channel, and goes only with it.
+		a.schedule(t, s.bob, s.globex, copy, object{"body": "from bob"})
 		if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, copy, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
 			t.Fatalf("bob leaves a copy: status %d, body %q", got.status, got.body)
 		}
@@ -656,6 +662,9 @@ func TestEveryPrivateChannelGoesWithItsLastMember(t *testing.T) {
 	})
 	for _, channel := range channels {
 		a.schedule(t, s.tim, s.globex, channel, object{"body": "later"})
+	}
+	if n := a.count(t, "select count(*) from scheduled_messages where conversation_id = any($1)", channels); n != 6 {
+		t.Fatalf("%d messages are to be sent there, want bob's 2 and tim's 4", n)
 	}
 
 	if got := a.call(t, s.bob, http.MethodDelete, memberPath(s.globex, s.timMember), nil); got.status != http.StatusNoContent {
@@ -737,4 +746,41 @@ func TestAStandInWithoutAChannelIsGoneAlsoWhenItsPersonLeftAgain(t *testing.T) {
 	eventually(t, "the stand-in gone from the space", func() bool {
 		return a.count(t, "select count(*) from memberships where id = $1 and status = 'removed'", timHere.Id) == 1
 	})
+}
+
+// A message names two people whose accounts are being deleted, its author and who reacted: its next copy forgets both,
+// whichever of their stand-ins came first.
+func TestACopyForgetsEverybodyWhoseAccountGoes(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	dan, zoe := a.person(t, "dan"), a.person(t, "zoe")
+	danMember, zoeMember := a.join(t, s.bob, s.globex, dan, "member").Id, a.join(t, s.bob, s.globex, zoe, "member").Id
+	// Zoe's stand-in is older than dan's, whose own membership is older than hers.
+	for _, member := range []struct {
+		id   uuid.UUID
+		name string
+	}{{zoeMember, "Zoe"}, {danMember, "Dan"}} {
+		a.addTo(t, s.bob, s.globex, s.copy.Id, member.id)
+		eventually(t, member.name+" in acme's channel", func() bool {
+			_, ok := a.standIn(t, s.ada, s.acme, s.launch.Id, member.name)
+			return ok
+		})
+	}
+	said := a.say(t, zoe, s.globex, s.copy.Id, "we are leaving")
+	if got := a.reactWith(t, dan, s.globex, s.copy.Id, said.Id, "👍"); got.status != http.StatusOK && got.status != http.StatusNoContent {
+		t.Fatalf("react: status %d, body %q", got.status, got.body)
+	}
+	a.copied(t, s.ada, s.acme, s.launch.Id, "the message with its reaction in acme", func(message openapi.Message) bool {
+		return message.Body == "we are leaving" && len(message.Reactions) == 1
+	})
+	a.copiesWorked(t, said.Id)
+
+	// As the deletion begins, before its own jobs have run.
+	a.sql(t, "update accounts set deleted_at = now() where id = any($1)", []uuid.UUID{dan.id, zoe.id})
+	a.sql(t, "update messages set revision = revision + 1 where space_id = $1 and id = $2", s.globex.Id, said.Id)
+	a.copyAgain(t, s.globex, said.Id)
+	if n := a.count(t, "select count(*) from external_members where space_id = $1 and peer_member_id = any($2) and forgotten and peer_account_id is null",
+		s.acme.Id, []uuid.UUID{danMember, zoeMember}); n != 2 {
+		t.Errorf("acme has forgotten %d of the two", n)
+	}
 }

@@ -236,8 +236,7 @@ func currentShadow(ctx context.Context, scope *tenant.Scope, peerSpaceID uuid.UU
 }
 
 // shadowsStale reports whether any of the sources has no external member here yet, or one that would change: then the
-// job takes the lock of the space before anything else, so that it never changes more than one member without it
-// (AGENTS.md).
+// job takes the lock of the space before anything else, as external members change only under it (AGENTS.md).
 func shadowsStale(ctx context.Context, queries *dbgen.Queries, spaceID, peerSpaceID uuid.UUID, peerSpaceName string, sources []memberSource, join bool) (bool, error) {
 	for _, source := range sources {
 		found, err := findShadow(ctx, queries, spaceID, peerSpaceID, source.id)
@@ -895,7 +894,8 @@ func (w *SharedMessageWorker) Work(ctx context.Context, job *river.Job[SharedMes
 	}
 	if errors.Is(err, errShadowChanged) {
 		// Somebody it names was renamed while it waited for the conversation: what it read of them may be the older name.
-		return river.JobSnooze(sharedSnooze)
+		// It runs again at once, so that what was said after it does not get ahead of it.
+		return river.JobSnooze(0)
 	}
 	if errors.Is(err, errRootMissing) {
 		// The root comes first: one job copies it while the reply waits, and every run of the reply finds that job
@@ -1113,8 +1113,8 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 		return err
 	}
 	if stale {
-		// A member who is new or changes comes before the conversation in the order of locks, and so does changing more
-		// than one member.
+		// External members change only under the lock of the space, which comes before the conversation in the order of
+		// locks.
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
