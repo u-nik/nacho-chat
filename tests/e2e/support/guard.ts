@@ -111,7 +111,7 @@ export class PageGuard {
   /**
    * Expects that somebody loses a channel or a Space while a tab of theirs is open. After a change, every tab reloads
    * what is spread out within a second. If that falls into the moment in which the person has already lost access but
-   * their tab has not heard of it yet, the server answers 403 or 404.
+   * their tab has not heard of it yet or still shows what is lost, the server answers 403 or 404.
    */
   allowLosingAccess(): void {
     this.allowStatus(403, SPREAD_RELOADS);

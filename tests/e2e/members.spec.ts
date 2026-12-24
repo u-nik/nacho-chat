@@ -398,7 +398,7 @@ test("a tab asks for nothing more in a Space its person is removed from, even fo
 }) => {
   const { space, bensPage } = await spaceWithMember(page, newSession);
   const { spaceId, name } = await mainChannel(page, space);
-  // The composer of a channel shows the most of what reloads this way: groups, commands and workflows.
+  // Next to the list of groups, a channel shows its workflows, which reload the same way.
   await openConversation(bensPage, name);
   await expect(bensPage.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
   const member = `/api/v1/spaces/${spaceId}/members/${await ownMemberId(bensPage, space)}`;
@@ -426,6 +426,7 @@ test("if an action fails on an outdated version, the list then shows the server'
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, bensPage } = await spaceWithMember(page, newSession);
   // Anna's page hears no events: she learns what Ben is about to do only when she reloads herself.
   await muteEvents(page);

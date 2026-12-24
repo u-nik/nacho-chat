@@ -532,7 +532,6 @@ test("if restoring fails because of an outdated state, the page then shows the s
   page,
   guard,
 }) => {
-  guard.allowLosingAccess();
   await signUp(page, newPerson());
   const space = await createSpace(page);
   await openView(page, "settings");

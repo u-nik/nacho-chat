@@ -318,7 +318,9 @@ test("a member who may invite sees an invitation as a guest, but only owners and
 test("a member made a guest sees at once only whom they share a channel with, and everybody again as a member", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   test.slow();
   const anna = newPerson();
   const ben = newPerson();

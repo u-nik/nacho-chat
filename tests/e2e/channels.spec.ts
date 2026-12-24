@@ -1312,6 +1312,7 @@ test("whoever is no longer active in the meantime drops out of the selection; th
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, space } = await spaceWithTwo(page, newSession);
   const carla = newPerson();
   const carlasPage = await newSession();
