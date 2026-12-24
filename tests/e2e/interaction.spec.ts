@@ -708,7 +708,9 @@ test("followed threads asked for before an interruption are asked for again afte
 test("leaving a channel and coming back on another device clears the marks of a history that stays in view", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const annasId = await ownMemberId(page, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -770,7 +772,12 @@ test("after an interruption a conversation does not open with the marks from bef
   await expect(summary).toHaveAttribute("data-unread", "0");
 });
 
-test("for whoever is removed from a channel, its thread stops counting at once", async ({ page, newSession }) => {
+test("for whoever is removed from a channel, its thread stops counting at once", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const side = await createChannel(page, space, `runde-${unique()}`);

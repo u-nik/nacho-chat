@@ -64,6 +64,7 @@ const (
 	CodeReauthenticationRequired Code = "reauthentication_required"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
+	CodeSpacePurgeStarted        Code = "space_purge_started"
 	CodeStorageOccupied          Code = "storage_occupied"
 	CodeTemporarilyUnavailable   Code = "temporarily_unavailable"
 	CodeUnauthenticated          Code = "unauthenticated"
@@ -83,7 +84,7 @@ var Codes = []Code{
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
@@ -194,6 +195,12 @@ func PreconditionFailed() *Error {
 
 func SlugTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeSlugTaken, Message: "slug is taken"}
+}
+
+// SpacePurgeStarted answers what a deleted space no longer allows once worker has begun to remove it for good: bringing
+// it back, and an export, which would be missing parts.
+func SpacePurgeStarted() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeSpacePurgeStarted, Message: "the space is being removed for good"}
 }
 
 func ChannelNameTaken() *Error {

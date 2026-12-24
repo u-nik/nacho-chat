@@ -232,6 +232,16 @@ func AccountInvitationIcon(invitationID, picture string) string {
 	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
+// PolicyReportsPath is where browsers report what the content security policy of a document blocked
+// (docs/specification.md 4.4), as the header of the document names it.
+const PolicyReportsPath = "/api/v1/csp-reports"
+
+// PolicyReports is the address for the documents of build: the request of a browser does not say itself which one it
+// is about.
+func (p *Public) PolicyReports(build string) string {
+	return p.Absolute(PolicyReportsPath) + "?build=" + url.QueryEscape(build)
+}
+
 // HooksPrefix is where the incoming webhooks are, outside /api/v1 and its session (docs/specification.md 3.23);
 // HookPattern is the route of one of them, as the server mounts it, with the path values HookID and HookSecret.
 const (

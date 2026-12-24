@@ -1073,7 +1073,8 @@ export interface paths {
          * Undo the deletion
          * @description Owners only, within the time limit. Afterwards the Space is there for all members again. A deleted
          *     Space does not count toward the Spaces of an account; whoever brings it back needs a free slot for it,
-         *     as when creating (`limit_reached`).
+         *     as when creating (`limit_reached`). Once its final removal has begun, nothing brings it back
+         *     (`space_purge_started`).
          */
         delete: operations["deleteSpaceDeletion"];
         options?: never;
@@ -1092,8 +1093,8 @@ export interface paths {
         };
         /**
          * Export of the Space
-         * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
-         *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
+         * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
+         *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
          *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
@@ -1101,7 +1102,7 @@ export interface paths {
          *     export is recorded in the audit log (`space.exported`).
          *
          *     The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
-         *     meantime, the export aborts.
+         *     meantime, or the final removal of the Space begins, the export aborts.
          */
         get: operations["getSpaceExport"];
         put?: never;
@@ -2295,6 +2296,33 @@ export interface paths {
         get: operations["getBootstrap"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report an error of the web client
+         * @description The web client reports an error nobody caught, reduced to what says where it is (specification 4.4): never its
+         *     message, an address, an ID or anything a person wrote. A body with an unknown field, or with a value of another
+         *     form than the one described, is refused as a whole with `invalid_request`, and nothing of it is noted. A report
+         *     becomes one line in the log and counts in a metric. Of the header `User-Agent` only the family of the browser
+         *     and its major version are kept. A session is not needed: errors before the sign-in count as well. `rate_limited`
+         *     beyond what a session may report, or, without one, the address the request comes from. `not_found` where the
+         *     installation takes no reports (`clientErrorReports.enabled`). The browser reports violations of the content
+         *     security policy by itself, in the forms of those standards, to `POST /api/v1/csp-reports`.
+         */
+        post: operations["createClientError"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4793,6 +4821,13 @@ export interface components {
              * @description From then on the Space is finally removed.
              */
             purgeAt: string;
+            /**
+             * Format: date-time
+             * @description When the final removal began; `null` before. From then on the Space can neither be restored nor
+             *     exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as `null`.
+             */
+            purgeStartedAt?: string | null;
         };
         AccountDeletionCheck: {
             /** @description The Spaces in which the person is the last active owner, by name. */
@@ -7110,6 +7145,29 @@ export interface components {
          *     hyphens, for example `hotkeys-mac`.
          */
         ClientSettingKey: string;
+        /** @description An error of the web client without its message (specification 4.4). */
+        ClientErrorReport: {
+            /** @description Build of the page. */
+            build: string;
+            /**
+             * @description `uncaught` for an error nobody caught, `rejection` for a promise rejected the same way, `render` for an
+             *     error that an error boundary of the interface caught.
+             * @enum {string}
+             */
+            kind: "uncaught" | "rejection" | "render";
+            /** @description Name of the error, such as `TypeError`; `NonError` for a thrown value that is no error. */
+            name: string;
+            /**
+             * @description Places in the files of the build, the innermost first, as `file:line:column`; `document` stands for the
+             *     script of the page itself. Frames elsewhere, such as in the browser, and the names of functions are left out.
+             */
+            stack: string[];
+            /**
+             * @description Pattern of the route the page shows, such as `/s/$slug/c/$conversationId`, never the address; missing
+             *     before the client knows it.
+             */
+            route?: string;
+        };
         /**
          * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
          *     stores the value as it came, without spaces, and never reads it.
@@ -12109,6 +12167,32 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Bootstrap"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createClientError: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Set by the browser. */
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorReport"];
+            };
+        };
+        responses: {
+            /** @description The report is noted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

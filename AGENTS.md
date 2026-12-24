@@ -149,7 +149,9 @@ findings:
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
-  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not; and the
+  candidates of a search (specification 5.11), IDs of messages from every conversation, of which the caller hands on only
+  what a query under Row-Level Security leaves. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds

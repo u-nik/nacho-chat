@@ -476,7 +476,12 @@ func TestADecisionComesFromThePersonWhoWasAsked(t *testing.T) {
 	if query := leadsTo(t, a.decide(t, &person{client: a.browser(t)}, form), askingPage); query.Get("problem") != "sign_in" {
 		t.Errorf("signed out: %v", query)
 	}
-	altered := allowing(ada, sealed[:len(sealed)-2]+"AA", false, acme)
+	// The first character, and to another one: a fixed end could be what the request ends in anyway.
+	other := "A"
+	if strings.HasPrefix(sealed, other) {
+		other = "B"
+	}
+	altered := allowing(ada, other+sealed[1:], false, acme)
 	if query := leadsTo(t, a.decide(t, ada, altered), askingPage); query.Get("problem") != "expired" {
 		t.Errorf("an altered request: %v", query)
 	}

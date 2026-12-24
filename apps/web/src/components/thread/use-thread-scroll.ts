@@ -1,6 +1,6 @@
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
-import { HISTORY_END_THRESHOLD_PX } from "@/constants/chat";
 import { focusPermalink } from "@/lib/focus";
+import { isAtBottom } from "@/lib/scroll";
 
 interface ThreadScrollOptions {
   // The keys of the first and the last row and how many rows there are: if they change, rows were added or removed.
@@ -38,10 +38,6 @@ interface ThreadScroll {
   holdPosition: () => void;
   // To the latest reply: if what is loaded ends earlier, the slice from the end comes first.
   jumpToEnd: () => void;
-}
-
-function isAtBottom(scroller: HTMLElement): boolean {
-  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight <= HISTORY_END_THRESHOLD_PX;
 }
 
 // The reply a position hangs on, and where it stood in the view.

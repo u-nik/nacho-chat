@@ -1,8 +1,7 @@
 # The repository on GitHub
 
 `u-nik/nacho-chat` is public: anybody can open a pull request, and with it propose a workflow of their own. This page
-says how the repository is set up so that what reaches `main`, a version tag or a machine of the maintainer has been let
-through on purpose.
+says how the repository is set up so that what reaches `main` or a version tag has been let through on purpose.
 
 ## Settings
 
@@ -17,7 +16,7 @@ repo=repos/u-nik/nacho-chat
 |---|---|---|
 | Actions → General: a pull request from a fork runs a workflow only once the maintainer approves it ("all external contributors") | `gh api $repo/actions/permissions/fork-pr-contributor-approval --jq .approval_policy` | `all_external_contributors` |
 | Actions → General: `GITHUB_TOKEN` only reads, unless a workflow asks for more | `gh api $repo/actions/permissions/workflow --jq .default_workflow_permissions` | `read` |
-| Actions → Runners: none, except while a run needs one (below) | `gh api $repo/actions/runners --jq .total_count` | `0` |
+| Actions → Runners: none (below) | `gh api $repo/actions/runners --jq .total_count` | `0` |
 | Advanced Security: private vulnerability reporting, where `.github/SECURITY.md` leads | `gh api $repo/private-vulnerability-reporting --jq .enabled` | `true` |
 | Advanced Security: secret scanning | `gh api $repo --jq .security_and_analysis.secret_scanning.status` | `enabled` |
 | Advanced Security: push protection, which refuses a push with a credential | `gh api $repo --jq .security_and_analysis.secret_scanning_push_protection.status` | `enabled` |
@@ -79,9 +78,8 @@ A pull request runs the workflows as it contains them, changes to them included.
 the secrets of the repository.
 
 Before approving a run, read what the pull request changes in `.github/`, in `Taskfile.yml` and in the scripts they
-call. Approve it only if every job it adds or changes runs on a hosted runner, by a label such as `ubuntu-24.04`. Any
-other label can mean the self-hosted runner, which also takes a job that asks for `[macOS, ARM64]` and never mentions
-`self-hosted`. Such a job would wait for it, for up to 24 hours.
+call. Approve it only if every job it adds or changes runs on a hosted runner, by a label such as `ubuntu-24.04`. A job
+with any other label waits for a runner that does not exist, for up to 24 hours.
 
 ## Actions
 
@@ -121,88 +119,12 @@ needs a setting or a secret: Dependabot reads its file from `main`. Its first ru
   which CI builds and checks with. Dependabot raises only the last number of the Go version in the `Dockerfile`; a new
   minor version goes into both files at once.
 
-## The self-hosted runner
+## No self-hosted runner
 
-One job needs it, "Browser tests in the cluster" in `ci.yml`: on `main`, and when the maintainer starts it by hand.
-GitHub advises against self-hosted runners in public repositories, because a pull request can ask for one with a
-workflow of its own. The condition in `ci.yml` does not prevent that, since the pull request brings its own `ci.yml`,
-and in a personal repository a runner cannot be limited to a branch or a workflow. What protects the machine is that no
-runner is there to take such a job:
+Every job runs on a runner of GitHub. GitHub advises against self-hosted runners in public repositories, because a pull
+request can ask for one with a workflow of its own, whatever the workflows on `main` say, and in a personal repository a
+runner cannot be limited to a branch or a workflow. Until 2026-12-24, the browser tests needed one: a Mac
+of the maintainer, registered by hand for one run at a time.
 
-- Every workflow run from outside waits for the maintainer's approval (above).
-- The runner is registered for one job (`--ephemeral`), only when that job is waiting and no pull request has a run that
-  could take its place, and never installed as a service.
-- The job finds nothing worth taking, because the runner has a machine, or at least an account, of its own.
-
-A script in `ACTIONS_RUNNER_HOOK_JOB_STARTED` that refuses other jobs is no substitute: the runner treats it as a step,
-and steps with `if: always()` run even after it has failed.
-
-### The machine
-
-Best is a Mac that holds nothing else and is erased when in doubt. On the maintainer's own Mac, it is at least a
-separate account, which still shares the machine's network with the others, `localhost` included:
-
-- a standard account without administrator rights, not signed in to iCloud, `gh`, a registry or a cloud, with no SSH
-  key and nothing in its keychain;
-- the home folders of the other accounts closed to it (`chmod 700`): macOS may let every account read them;
-- Docker Desktop started in this account and no other Docker within reach, because whoever controls a Docker mounts
-  whatever its account can read;
-- the certificate authority of mkcert that the job checks (`ci.yml`), created in this account and trusted in the system
-  keychain (below).
-
-`mkcert -install` needs an administrator, and in another account it would create another authority. In the runner's
-account, `mkcert localhost` creates it, and the two files it writes can go; an administrator then has the system trust
-the `rootCA.pem` in the folder that `mkcert -CAROOT` names there, and keeps a copy of it:
-
-```sh
-sudo security add-trusted-cert -d -k /Library/Keychains/System.keychain rootCA.pem
-```
-
-The whole machine then trusts an authority whose key the job can read: one more reason for a Mac of its own. The trust
-outlives the account, so whoever deletes the account takes it back first, with that copy:
-
-```sh
-sudo security remove-trusted-cert -d rootCA.pem
-```
-
-A virtual machine that is reset after each run would be stronger, but does not fit the job as it is: it needs macOS and
-Docker, Docker Desktop needs virtualization, and Apple's framework offers that only to Linux guests. In a Linux machine,
-Docker would run directly; the job would then need other labels, other downloads of kind and mkcert and another check of
-the certificate authority.
-
-### A run
-
-1. Start the run, or wait for the push to `main`, until "Browser tests in the cluster" is waiting for a runner. Then
-   list every run that has not finished:
-
-   ```sh
-   for state in queued in_progress requested waiting pending; do
-     gh api --paginate "repos/u-nik/nacho-chat/actions/runs?status=$state&per_page=100" \
-       --jq '.workflow_runs[] | [.event, .head_branch, .name, .html_url] | @tsv'
-   done
-   ```
-
-   Go on only if every line begins with `push` or `workflow_dispatch`. Wait for any other run to finish, or cancel it,
-   whatever labels its jobs show: one of them may only be queued later.
-
-2. Create a registration token in the maintainer's account; it is valid for one hour. The runner's account gets only
-   this token, never a login.
-
-   ```sh
-   gh api --method POST repos/u-nik/nacho-chat/actions/runners/registration-token --jq .token
-   ```
-
-3. In the runner's account, unpack the [runner](https://github.com/actions/runner/releases) into a new folder and start
-   it there. It takes one job, is then removed from the repository and ends.
-
-   ```sh
-   ./config.sh --unattended --ephemeral --url https://github.com/u-nik/nacho-chat --token <token>
-   ./run.sh
-   ```
-
-4. Delete the folder and log the account out. `--ephemeral` ends only the registration: files and processes of the job
-   would stay, and so would changes it made to the runner itself. What a job left to start with the account, such as a
-   launch agent or a line in `~/.zshenv`, goes only with the account. Whenever a run is in doubt, erase the Mac, or take
-   back the trust in the authority of mkcert (above), delete the account and set it up again.
-
-Without a runner, the job waits and ends after 24 hours. The required checks of a pull request do not depend on it.
+GitHub's runners cost a public repository nothing. One of them has four processors and 16 GB of memory, half of that in a
+private repository: whoever makes this one private again has to see whether the browser tests still fit.

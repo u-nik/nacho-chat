@@ -88,7 +88,15 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 // is not. A new operation of the sign-in is decided here.
 func TestEveryOperationBeforeASessionThatTakesSomethingIsBraked(t *testing.T) {
 	for _, op := range LoadDescription(t).Operations {
-		if name := op.HandlerName(); signInOperations[name] && (op.Method == "POST") != guessedOperations[name] {
+		name := op.HandlerName()
+		// What the web client reports of its errors is no guess: every report counts, not only one that fails.
+		if _, limited := limitedOperations[name]; limited {
+			if guessedOperations[name] {
+				t.Errorf("%s is braked twice", name)
+			}
+			continue
+		}
+		if signInOperations[name] && (op.Method == "POST") != guessedOperations[name] {
 			t.Errorf("%s (%s): braked per IP address: %v", name, op.Method, guessedOperations[name])
 		}
 	}
@@ -358,7 +366,8 @@ func TestEveryOperationSaysWhatATokenMayDoWithIt(t *testing.T) {
 		described[op.HandlerName()] = true
 		switch {
 		case op.Public:
-			// Open to everybody needs no rule for tokens, except for the sign-in, which is closed to them.
+			// Open to everybody needs no rule for tokens, except for the sign-in and the errors of the web client, which
+			// are closed to them.
 			if op.Scope != "" || (op.Token != "" && op.Token != tokenForbidden) {
 				t.Errorf("%s is open to everybody and needs no rule for tokens but x-token: forbidden", op.ID)
 			}

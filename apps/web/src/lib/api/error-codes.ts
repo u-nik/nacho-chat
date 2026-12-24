@@ -44,6 +44,7 @@ export const ERROR_CODES = [
   "reauthentication_required",
   "sign_in_expired",
   "slug_taken",
+  "space_purge_started",
   "storage_occupied",
   "temporarily_unavailable",
   "unauthenticated",

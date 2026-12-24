@@ -2,6 +2,7 @@ import { RotateCcw } from "lucide-react";
 import { ExportButton } from "@/components/export/export-button";
 import { CenteredPage } from "@/components/layout/centered-page";
 import { ErrorNote } from "@/components/layout/error-note";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
@@ -17,11 +18,14 @@ interface DeletedSpaceProps {
   deletion: Schema<"SpaceDeletion">;
 }
 
-// A deleted Space within its grace period: when it disappears for good, and for Owners the way back.
+// A deleted Space: within its grace period when it disappears for good, and for Owners the way back; once its removal has
+// begun, that there is none any more.
 export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
   const messages = useMessages();
   const locale = useLocale();
   const { restore, busy, error } = useRestoreSpace(space);
+  // A server of the previous release does not send the field.
+  const removing = deletion.purgeStartedAt != null;
   return (
     <CenteredPage
       title={messages.space.deleted.title(space.name)}
@@ -33,31 +37,40 @@ export function DeletedSpace({ space, deletion }: DeletedSpaceProps) {
         </div>
       }
     >
-      <p className="text-muted" data-testid="deleted-space-purge" data-purge-at={deletion.purgeAt}>
-        {messages.space.deleted.text(formatDate(locale, deletion.purgeAt))}
-      </p>
-      {error !== null && (
-        <ErrorNote
-          error={error}
-          testId="restore-error"
-          overrides={{ limit_reached: messages.space.deleted.limitReached(LIMITS.spacesPerAccount) }}
-        />
-      )}
-      {canDeleteSpace(space.membership.role) && (
-        <div>
-          <Button onClick={restore} disabled={busy} aria-busy={busy} data-testid="restore-space">
-            <RotateCcw aria-hidden="true" />
-            {busy ? messages.space.deleted.restoring : messages.space.deleted.restore}
-          </Button>
-        </div>
-      )}
-      {canExportSpace(space.membership.role) && (
-        <ExportButton
-          target={{ kind: "space", spaceId: space.id }}
-          label={messages.space.deleted.export}
-          testId="deleted-space-export"
-        />
-      )}
+      <FocusKeeper className="gap-4">
+        <p
+          className="text-muted"
+          data-testid="deleted-space-purge"
+          data-purge-at={deletion.purgeAt}
+          data-removing={removing}
+        >
+          {removing
+            ? messages.space.deleted.removing
+            : messages.space.deleted.text(formatDate(locale, deletion.purgeAt))}
+        </p>
+        {error !== null && !removing && (
+          <ErrorNote
+            error={error}
+            testId="restore-error"
+            overrides={{ limit_reached: messages.space.deleted.limitReached(LIMITS.spacesPerAccount) }}
+          />
+        )}
+        {!removing && canDeleteSpace(space.membership.role) && (
+          <div>
+            <Button onClick={restore} disabled={busy} aria-busy={busy} data-testid="restore-space">
+              <RotateCcw aria-hidden="true" />
+              {busy ? messages.space.deleted.restoring : messages.space.deleted.restore}
+            </Button>
+          </div>
+        )}
+        {!removing && canExportSpace(space.membership.role) && (
+          <ExportButton
+            target={{ kind: "space", spaceId: space.id }}
+            label={messages.space.deleted.export}
+            testId="deleted-space-export"
+          />
+        )}
+      </FocusKeeper>
     </CenteredPage>
   );
 }

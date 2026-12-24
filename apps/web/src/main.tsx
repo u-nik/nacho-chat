@@ -5,6 +5,7 @@ import { PendingView } from "@/components/layout/pending-view";
 import { Providers } from "@/components/layout/providers";
 import { RouteError } from "@/components/layout/route-error";
 import { listenForInstall } from "@/lib/browser-install";
+import { reportClientError, startErrorReporting } from "@/lib/error-reporting";
 import { queryClient } from "@/lib/queries/client";
 import { routeTree } from "./routeTree.gen";
 import "./globals.css";
@@ -18,7 +19,10 @@ const router = createRouter({
   defaultPendingComponent: PendingView,
   defaultPendingMs: 300,
   defaultErrorComponent: RouteError,
+  defaultOnCatch: (error) => reportClientError("render", error),
 });
+
+startErrorReporting(() => router.state.matches.at(-1)?.fullPath);
 
 declare module "@tanstack/react-router" {
   interface Register {
