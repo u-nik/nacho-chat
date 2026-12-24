@@ -25,8 +25,9 @@ import (
 )
 
 // Account security in the settings (docs/specification.md 5.3, phase 3): changing the password and the address,
-// setting up and removing one-time codes and recovery codes. Whatever changes credentials asks for the password, or
-// for a fresh sign-in where the account has none; a wrong password counts toward the lockout as at the sign-in.
+// setting up and removing one-time codes and recovery codes (passkeys: passkeys.go). Whatever changes credentials asks
+// for the password, or for a fresh sign-in where the account has none; a wrong password counts toward the lockout as at
+// the sign-in.
 
 const (
 	// LinkChangeEmail is the purpose of the link that confirms a new address.
@@ -48,6 +49,7 @@ type Security struct {
 	EmailConfirmedAt  time.Time
 	PasswordChangedAt *time.Time
 	OneTimeCodesSince *time.Time
+	Passkeys          []Passkey
 	RecoveryCodesLeft int
 	Identities        []LinkedProvider
 }
@@ -67,6 +69,10 @@ func (b *BuiltIn) Security(ctx context.Context, accountID uuid.UUID) (Security, 
 	if err != nil {
 		return Security{}, fmt.Errorf("load security of account: %w", err)
 	}
+	passkeys, err := b.queries.ListPasskeys(ctx, accountID)
+	if err != nil {
+		return Security{}, fmt.Errorf("load passkeys of account: %w", err)
+	}
 	identities, err := b.queries.ListAccountIdentities(ctx, accountID)
 	if err != nil {
 		return Security{}, fmt.Errorf("load identities of account: %w", err)
@@ -75,8 +81,12 @@ func (b *BuiltIn) Security(ctx context.Context, accountID uuid.UUID) (Security, 
 		EmailConfirmedAt:  row.EmailConfirmedAt,
 		PasswordChangedAt: row.PasswordChangedAt,
 		OneTimeCodesSince: row.OneTimeCodesSince,
+		Passkeys:          make([]Passkey, 0, len(passkeys)),
 		RecoveryCodesLeft: int(row.RecoveryCodesLeft),
 		Identities:        make([]LinkedProvider, 0, len(identities)),
+	}
+	for _, passkey := range passkeys {
+		security.Passkeys = append(security.Passkeys, Passkey{ID: passkey.ID, Name: passkey.Name, AddedAt: passkey.CreatedAt})
 	}
 	for _, identity := range identities {
 		security.Identities = append(security.Identities, LinkedProvider{Provider: identity.Provider, Since: identity.CreatedAt})
@@ -454,7 +464,8 @@ func (b *BuiltIn) ProposeOneTimeCodes(ctx context.Context, accountID uuid.UUID) 
 }
 
 // EnableOneTimeCodes stores the proposed secret once a code of the app proves it holds it, and the password confirms
-// the change; one-time codes set up before give way. It returns the new recovery codes, shown once.
+// the change; one-time codes set up before give way. It returns the new recovery codes, shown once; they replace those
+// of the account, also from a passkey.
 func (b *BuiltIn) EnableOneTimeCodes(ctx context.Context, accountID, sessionID uuid.UUID, token, code, password string) ([]string, error) {
 	opened, ok := openSealed(b.box, purposeSetup, token)
 	var proposal setupProposal
@@ -476,7 +487,7 @@ func (b *BuiltIn) EnableOneTimeCodes(ctx context.Context, accountID, sessionID u
 	var codes []string
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
-		if _, err := lockSecondFactor(ctx, queries, accountID); err != nil {
+		if err := lockSecondFactors(ctx, queries, accountID); err != nil {
 			return err
 		}
 		if err := stillChecked(ctx, queries, accountID, checked); err != nil {
@@ -499,7 +510,8 @@ func (b *BuiltIn) EnableOneTimeCodes(ctx context.Context, accountID, sessionID u
 	return codes, nil
 }
 
-// DisableOneTimeCodes removes the one-time codes and recovery codes of an account after checking the password.
+// DisableOneTimeCodes removes the one-time codes of an account after checking the password, and the recovery codes with
+// them unless it has a passkey.
 func (b *BuiltIn) DisableOneTimeCodes(ctx context.Context, accountID, sessionID uuid.UUID, password string) error {
 	checked, err := b.confirmPassword(ctx, accountID, sessionID, password)
 	if err != nil {
@@ -507,7 +519,7 @@ func (b *BuiltIn) DisableOneTimeCodes(ctx context.Context, accountID, sessionID 
 	}
 	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
-		if _, err := lockSecondFactor(ctx, queries, accountID); err != nil {
+		if err := lockSecondFactors(ctx, queries, accountID); err != nil {
 			return err
 		}
 		if err := stillChecked(ctx, queries, accountID, checked); err != nil {
@@ -517,8 +529,8 @@ func (b *BuiltIn) DisableOneTimeCodes(ctx context.Context, accountID, sessionID 
 		if err != nil {
 			return fmt.Errorf("remove one-time codes: %w", err)
 		}
-		if err := queries.DeleteRecoveryCodes(ctx, accountID); err != nil {
-			return fmt.Errorf("remove recovery codes: %w", err)
+		if err := dropUnusedRecoveryCodes(ctx, queries, accountID); err != nil {
+			return err
 		}
 		if removed == 0 {
 			return nil
@@ -527,17 +539,14 @@ func (b *BuiltIn) DisableOneTimeCodes(ctx context.Context, accountID, sessionID 
 	})
 }
 
-// RenewRecoveryCodes replaces the recovery codes of an account that has one-time codes, after checking the password;
-// a notice goes to the address.
+// RenewRecoveryCodes replaces the recovery codes of an account that has a second factor, after checking the password; a
+// notice goes to the address.
 func (b *BuiltIn) RenewRecoveryCodes(ctx context.Context, accountID, sessionID uuid.UUID, password string) ([]string, error) {
-	security, err := b.queries.GetAccountSecurity(ctx, accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, apierror.Unauthenticated()
-	}
+	guarded, err := b.queries.AccountHasSecondFactor(ctx, accountID)
 	if err != nil {
-		return nil, fmt.Errorf("load security of account: %w", err)
+		return nil, fmt.Errorf("look up second factors: %w", err)
 	}
-	if security.OneTimeCodesSince == nil {
+	if !guarded {
 		return nil, apierror.NotFound()
 	}
 	checked, err := b.confirmPassword(ctx, accountID, sessionID, password)
@@ -547,12 +556,15 @@ func (b *BuiltIn) RenewRecoveryCodes(ctx context.Context, accountID, sessionID u
 	var codes []string
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
-		found, err := lockSecondFactor(ctx, queries, accountID)
-		if err != nil {
+		if err := lockSecondFactors(ctx, queries, accountID); err != nil {
 			return err
 		}
-		if !found {
-			// Turned off meanwhile: no recovery codes without one-time codes.
+		guarded, err := queries.AccountHasSecondFactor(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("look up second factors: %w", err)
+		}
+		if !guarded {
+			// The last one was removed meanwhile: no recovery codes without a second factor.
 			return apierror.NotFound()
 		}
 		if err := stillChecked(ctx, queries, accountID, checked); err != nil {
@@ -569,18 +581,33 @@ func (b *BuiltIn) RenewRecoveryCodes(ctx context.Context, accountID, sessionID u
 	return codes, nil
 }
 
-// lockSecondFactor holds the one-time codes of an account in a transaction, if it has any, before the password's row:
-// the order in which the sign-in's second step locks them (SecondStep), so that the two wait for each other instead of
-// deadlocking.
-func lockSecondFactor(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (bool, error) {
-	_, err := queries.LockSecondFactor(ctx, accountID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
+// lockSecondFactors holds the account and with it its second factors in a transaction, before the password's row: the
+// order in which the sign-in's second step locks them (completeSecondStep), so that the two wait for each other instead
+// of deadlocking. The one-time codes are locked on top: a pod of the previous release holds them without the account.
+func lockSecondFactors(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) error {
+	if err := queries.LockAccountLinks(ctx, accountID); err != nil {
+		return fmt.Errorf("lock account: %w", err)
 	}
+	if _, err := queries.LockSecondFactor(ctx, accountID); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return fmt.Errorf("lock one-time codes: %w", err)
+	}
+	return nil
+}
+
+// dropUnusedRecoveryCodes removes the recovery codes of an account whose last second factor just went: they take the
+// place of one and are good for nothing else.
+func dropUnusedRecoveryCodes(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) error {
+	guarded, err := queries.AccountHasSecondFactor(ctx, accountID)
 	if err != nil {
-		return false, fmt.Errorf("lock one-time codes: %w", err)
+		return fmt.Errorf("look up second factors: %w", err)
 	}
-	return true, nil
+	if guarded {
+		return nil
+	}
+	if err := queries.DeleteRecoveryCodes(ctx, accountID); err != nil {
+		return fmt.Errorf("remove recovery codes: %w", err)
+	}
+	return nil
 }
 
 // replaceRecoveryCodes makes new recovery codes for an account, stores their hashes and returns them, written in
@@ -671,8 +698,8 @@ func (b *BuiltIn) accountOf(ctx context.Context, email string) (uuid.UUID, error
 	return id, nil
 }
 
-// RemoveSecondFactor removes the one-time codes and recovery codes of an account whose person lost both, and reports
-// whether it had one-time codes; a notice goes to the address.
+// RemoveSecondFactor removes the one-time codes, passkeys and recovery codes of an account whose person lost them, and
+// reports whether it had a second factor; a notice goes to the address.
 func (b *BuiltIn) RemoveSecondFactor(ctx context.Context, email string) (uuid.UUID, bool, error) {
 	accountID, err := b.accountOf(ctx, email)
 	if err != nil {
@@ -681,14 +708,21 @@ func (b *BuiltIn) RemoveSecondFactor(ctx context.Context, email string) (uuid.UU
 	var had bool
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		if err := lockSecondFactors(ctx, queries, accountID); err != nil {
+			return err
+		}
 		removed, err := queries.DeleteOneTimeCodes(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("remove one-time codes: %w", err)
 		}
+		passkeys, err := queries.DeletePasskeys(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("remove passkeys: %w", err)
+		}
 		if err := queries.DeleteRecoveryCodes(ctx, accountID); err != nil {
 			return fmt.Errorf("remove recovery codes: %w", err)
 		}
-		if had = removed > 0; !had {
+		if had = removed+passkeys > 0; !had {
 			return nil
 		}
 		return b.queue(ctx, tx, SignInNoticeArgs{AccountID: accountID, Notice: NoticeSecondFactorChanged})

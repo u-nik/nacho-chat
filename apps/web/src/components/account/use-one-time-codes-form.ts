@@ -43,6 +43,7 @@ export function useOneTimeCodesForm(setupToken: string, hasPassword: boolean): O
           ? undefined
           : {
               ...security,
+              recoveryCodesLeft: recoveryCodes.length,
               oneTimeCodes: { since: new Date().toISOString(), recoveryCodesLeft: recoveryCodes.length },
             },
       );

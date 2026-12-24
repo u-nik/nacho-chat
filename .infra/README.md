@@ -1,9 +1,9 @@
 # Nacho
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform: Spaces with channels, direct messages,
-threads, files, search and notifications, and a sign-in of its own with passwords, one-time codes and identity
-providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted installation, the
-hosted service and local development.
+threads, files, search and notifications, and a sign-in of its own with passwords, one-time codes, passkeys and
+identity providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted
+installation, the hosted service and local development.
 
 Source, issues and the full documentation: <https://github.com/u-nik/nacho-chat>. The operations guide
 ([docs/operations.md](https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md)) is the reference for

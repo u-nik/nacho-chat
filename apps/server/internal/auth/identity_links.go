@@ -115,15 +115,15 @@ func (b *BuiltIn) identityLink(ctx context.Context, queries *dbgen.Queries, hash
 	return link, provider, nil
 }
 
-// passesOver reports whether linking an identity to the account through an email would pass over its one-time codes.
-// Where people sign in with no password, the codes guard nothing.
+// passesOver reports whether linking an identity to the account through an email would pass over its second factor.
+// Where people sign in with no password, that guards nothing.
 func (b *BuiltIn) passesOver(ctx context.Context, queries *dbgen.Queries, accountID uuid.UUID) (bool, error) {
 	if !b.PasswordSignIn() {
 		return false, nil
 	}
-	guarded, err := queries.AccountHasOneTimeCodes(ctx, accountID)
+	guarded, err := queries.AccountHasSecondFactor(ctx, accountID)
 	if err != nil {
-		return false, fmt.Errorf("look up one-time codes: %w", err)
+		return false, fmt.Errorf("look up second factors: %w", err)
 	}
 	return guarded, nil
 }
