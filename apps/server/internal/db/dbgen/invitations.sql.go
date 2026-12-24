@@ -62,10 +62,35 @@ func (q *Queries) CountInvitationUse(ctx context.Context, arg CountInvitationUse
 	return err
 }
 
+const countOpenInvitationsOf = `-- name: CountOpenInvitationsOf :one
+select count(*)
+from invitations
+where space_id = $1
+  and created_by = $2
+  and revoked_at is null
+  and expires_at > now()
+  and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
+`
+
+type CountOpenInvitationsOfParams struct {
+	SpaceID   uuid.UUID
+	CreatedBy uuid.UUID
+}
+
+// How many invitations somebody created, or renewed last, that are still open as in ListOpenInvitations.
+func (q *Queries) CountOpenInvitationsOf(ctx context.Context, arg CountOpenInvitationsOfParams) (int64, error) {
+	row := q.db.QueryRow(ctx, countOpenInvitationsOf, arg.SpaceID, arg.CreatedBy)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createLinkInvitation = `-- name: CreateLinkInvitation :one
-insert into invitations (space_id, id, kind, token_hash, created_by, invited_by_name, expires_at, max_uses)
-values ($1, $2, 'link', $3, $4, $5, $6, $7)
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+insert into invitations (space_id, id, kind, token_hash, created_by, invited_by_name, created_at, expires_at, max_uses)
+values ($1, $2, 'link', $3, $4, $5, clock_timestamp(), $6,
+        $7)
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 `
 
 type CreateLinkInvitationParams struct {
@@ -104,8 +129,35 @@ func (q *Queries) CreateLinkInvitation(ctx context.Context, arg CreateLinkInvita
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
+}
+
+const endedSinceInvitation = `-- name: EndedSinceInvitation :one
+select exists (select 1
+               from invitations i
+               join memberships m on m.space_id = i.space_id and m.account_id = $1 and m.status = 'removed'
+               where i.space_id = $2
+                 and i.id = $3
+                 and greatest(m.ended_at, m.updated_at) >= coalesce(i.renewed_at, i.created_at))
+`
+
+type EndedSinceInvitationParams struct {
+	AccountID *uuid.UUID
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+}
+
+// Whether the account's membership in the Space ended after the invitation was made, or renewed for the last time: such
+// an invitation does not bring them back (specification 3.4). A pod of the previous release ends a membership without
+// noting ended_at, or leaves an older one there; updated_at then is the end. ListInvitationsForEmail and
+// GetInvitedSpaceIcon hold the same condition.
+func (q *Queries) EndedSinceInvitation(ctx context.Context, arg EndedSinceInvitationParams) (bool, error) {
+	row := q.db.QueryRow(ctx, endedSinceInvitation, arg.AccountID, arg.SpaceID, arg.ID)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }
 
 const forgetInviterName = `-- name: ForgetInviterName :exec
@@ -128,7 +180,7 @@ func (q *Queries) ForgetInviterName(ctx context.Context, arg ForgetInviterNamePa
 }
 
 const getInvitationByTokenHash = `-- name: GetInvitationByTokenHash :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 from invitations
 where token_hash = $1
 `
@@ -153,6 +205,7 @@ func (q *Queries) GetInvitationByTokenHash(ctx context.Context, tokenHash []byte
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
 }
@@ -237,7 +290,10 @@ where i.id = $1
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
-                  where m.space_id = i.space_id and m.account_id = $3 and m.status = 'active')
+                  where m.space_id = i.space_id and m.account_id = $3
+                    and (m.status = 'active'
+                         or (m.status = 'removed'
+                             and greatest(m.ended_at, m.updated_at) >= coalesce(i.renewed_at, i.created_at))))
 `
 
 type GetInvitedSpaceIconParams struct {
@@ -262,7 +318,7 @@ func (q *Queries) GetInvitedSpaceIcon(ctx context.Context, arg GetInvitedSpaceIc
 }
 
 const getOpenInvitation = `-- name: GetOpenInvitation :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 from invitations
 where space_id = $1
   and id = $2
@@ -295,6 +351,7 @@ func (q *Queries) GetOpenInvitation(ctx context.Context, arg GetOpenInvitationPa
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
 }
@@ -386,7 +443,10 @@ where i.kind = 'email'
   and (i.guest_until is null or i.guest_until > now())
   and s.deleted_at is null
   and not exists (select 1 from memberships m
-                  where m.space_id = i.space_id and m.account_id = $2 and m.status = 'active')
+                  where m.space_id = i.space_id and m.account_id = $2
+                    and (m.status = 'active'
+                         or (m.status = 'removed'
+                             and greatest(m.ended_at, m.updated_at) >= coalesce(i.renewed_at, i.created_at))))
   and (i.expires_at, i.id) > ($3::timestamptz, $4::uuid)
 order by i.expires_at, i.id
 limit $5
@@ -411,7 +471,8 @@ type ListInvitationsForEmailRow struct {
 }
 
 // Open invitations to the address of an account across all Spaces, the one that expires first first. Spaces
-// in which the account is already a member are missing: there is nothing left to accept there.
+// in which the account is already a member are missing: there is nothing left to accept there. So are invitations
+// from before the end of the account's membership, which nobody comes back through (EndedSinceInvitation).
 func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitationsForEmailParams) ([]ListInvitationsForEmailRow, error) {
 	rows, err := q.db.Query(ctx, listInvitationsForEmail,
 		arg.Email,
@@ -447,7 +508,7 @@ func (q *Queries) ListInvitationsForEmail(ctx context.Context, arg ListInvitatio
 }
 
 const listOpenInvitations = `-- name: ListOpenInvitations :many
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 from invitations
 where space_id = $1
   and revoked_at is null
@@ -496,6 +557,7 @@ func (q *Queries) ListOpenInvitations(ctx context.Context, arg ListOpenInvitatio
 			&i.CreatedAt,
 			&i.Role,
 			&i.GuestUntil,
+			&i.RenewedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -508,7 +570,7 @@ func (q *Queries) ListOpenInvitations(ctx context.Context, arg ListOpenInvitatio
 }
 
 const lockInvitation = `-- name: LockInvitation :one
-select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+select space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 from invitations
 where space_id = $1
   and id = $2
@@ -538,6 +600,7 @@ func (q *Queries) LockInvitation(ctx context.Context, arg LockInvitationParams) 
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
 }
@@ -563,13 +626,14 @@ update invitations
 set token_hash      = $1,
     expires_at      = $2,
     created_by      = $3,
-    invited_by_name = $4
+    invited_by_name = $4,
+    renewed_at      = clock_timestamp()
 where space_id = $5
   and id = $6
   and kind = 'email'
   and revoked_at is null
   and uses = 0
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 `
 
 type RenewEmailInvitationParams struct {
@@ -606,6 +670,7 @@ func (q *Queries) RenewEmailInvitation(ctx context.Context, arg RenewEmailInvita
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
 }
@@ -635,19 +700,64 @@ func (q *Queries) RevokeInvitation(ctx context.Context, arg RevokeInvitationPara
 	return email, err
 }
 
+const revokeInvitationsOf = `-- name: RevokeInvitationsOf :many
+update invitations
+set revoked_at = now()
+where space_id = $1
+  and created_by = $2
+  and revoked_at is null
+  and expires_at > now()
+  and (max_uses is null or uses < max_uses)
+  and (guest_until is null or guest_until > now())
+returning id, email
+`
+
+type RevokeInvitationsOfParams struct {
+	SpaceID   uuid.UUID
+	CreatedBy uuid.UUID
+}
+
+type RevokeInvitationsOfRow struct {
+	ID    uuid.UUID
+	Email *string
+}
+
+// RevokeInvitation for everything CountOpenInvitationsOf counts. The caller holds the lock of the Space, under which
+// alone invitations change, so there is no order to keep between the rows.
+func (q *Queries) RevokeInvitationsOf(ctx context.Context, arg RevokeInvitationsOfParams) ([]RevokeInvitationsOfRow, error) {
+	rows, err := q.db.Query(ctx, revokeInvitationsOf, arg.SpaceID, arg.CreatedBy)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RevokeInvitationsOfRow
+	for rows.Next() {
+		var i RevokeInvitationsOfRow
+		if err := rows.Scan(&i.ID, &i.Email); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const upsertEmailInvitation = `-- name: UpsertEmailInvitation :one
-insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses,
-                         role, guest_until)
-values ($1, $2, 'email', $3, $4, $5, $6, $7, 1,
-        $8, $9)
+insert into invitations (space_id, id, kind, email, token_hash, created_by, invited_by_name, created_at, expires_at,
+                         max_uses, role, guest_until)
+values ($1, $2, 'email', $3, $4, $5, $6, clock_timestamp(), $7,
+        1, $8, $9)
 on conflict (space_id, lower(email)) where kind = 'email' and revoked_at is null and uses = 0
     do update set token_hash      = excluded.token_hash,
                   created_by      = excluded.created_by,
                   invited_by_name = excluded.invited_by_name,
                   expires_at      = excluded.expires_at,
                   role            = excluded.role,
-                  guest_until     = excluded.guest_until
-returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until
+                  guest_until     = excluded.guest_until,
+                  renewed_at      = clock_timestamp()
+returning space_id, id, kind, email, token_hash, created_by, invited_by_name, expires_at, max_uses, uses, revoked_at, created_at, role, guest_until, renewed_at
 `
 
 type UpsertEmailInvitationParams struct {
@@ -663,7 +773,8 @@ type UpsertEmailInvitationParams struct {
 }
 
 // There is one open invitation per Space and address; inviting again renews token and expiry, and what it
-// gives: the role and, for a guest, the end date (the channels are rows of their own).
+// gives: the role and, for a guest, the end date (the channels are rows of their own). created_at and renewed_at are
+// the time of the clock, here and below, like the end of a membership they are compared with (UpdateMembership).
 func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvitationParams) (Invitation, error) {
 	row := q.db.QueryRow(ctx, upsertEmailInvitation,
 		arg.SpaceID,
@@ -692,6 +803,7 @@ func (q *Queries) UpsertEmailInvitation(ctx context.Context, arg UpsertEmailInvi
 		&i.CreatedAt,
 		&i.Role,
 		&i.GuestUntil,
+		&i.RenewedAt,
 	)
 	return i, err
 }

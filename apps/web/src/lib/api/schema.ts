@@ -661,7 +661,8 @@ export interface paths {
         /**
          * Accept an invitation to the account's address
          * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-         *     existing membership. Without a name in the profile nobody joins (`name_required`).
+         *     existing membership. Whoever was removed or left comes back only through an invitation made or renewed
+         *     after that (`membership_ended`). Without a name in the profile nobody joins (`name_required`).
          */
         put: operations["acceptAccountInvitation"];
         post?: never;
@@ -1012,7 +1013,8 @@ export interface paths {
         /**
          * Remove a member or leave the Space
          * @description With their own member ID the person leaves the Space; owners and admins remove others according to the
-         *     table of permissions. The last owner cannot leave (`last_owner`).
+         *     table of permissions. The last owner cannot leave (`last_owner`). Whoever goes comes back only through an
+         *     invitation made or renewed after that (`membership_ended`).
          */
         delete: operations["deleteMember"];
         options?: never;
@@ -2028,7 +2030,9 @@ export interface paths {
         /**
          * The invitation behind a link
          * @description Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
-         *     used up. `invitation_not_for_you`: bound to another email address.
+         *     used up. `invitation_not_for_you`: bound to another email address. `membership_ended`: the account was
+         *     removed from the Space or left it after the invitation was made, or renewed; only a newer one brings it
+         *     back.
          */
         get: operations["getInvitation"];
         put?: never;
@@ -2054,10 +2058,10 @@ export interface paths {
          * @description For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
          *     every signed-in account for an invitation link, only the account with the invited address for an
          *     invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
-         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
-         *     to another address, and for a member behind such a link as well; to members `getInvitation` names
-         *     `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
-         *     or, without it, the initials of the name.
+         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up, bound
+         *     to another address or older than the end of the account's membership, and for a member behind such a
+         *     link as well; to members `getInvitation` names `getSpaceIcon`. `not_found` also as long as the Space
+         *     has no picture; then the emoji in `icon` applies or, without it, the initials of the name.
          */
         get: operations["getInvitationIcon"];
         put?: never;
@@ -2082,8 +2086,9 @@ export interface paths {
         /**
          * Accept an invitation through its link
          * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-         *     existing membership; the invitation then does not count as used. Without a name in the profile nobody
-         *     joins (`name_required`).
+         *     existing membership; the invitation then does not count as used. Whoever was removed or left comes back
+         *     only through an invitation made or renewed after that (`membership_ended`). Without a name in the profile
+         *     nobody joins (`name_required`).
          */
         put: operations["acceptInvitation"];
         post?: never;
@@ -5197,6 +5202,12 @@ export interface components {
              *     (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
              */
             privateChannelsAsOnlyActiveMember?: number;
+            /**
+             * @description How many open invitations, by email and as links, the member created or renewed last:
+             *     `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+             *     `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
+             */
+            openInvitations?: number;
         };
         MemberList: {
             items: components["schemas"]["Member"][];
@@ -9847,7 +9858,14 @@ export interface operations {
     };
     deleteMember: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+                 *     `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+                 *     earlier release ignores it: the member goes, the invitations stay.
+                 */
+                revokeInvitations?: boolean;
+            };
             header?: never;
             path: {
                 spaceId: components["parameters"]["SpaceId"];

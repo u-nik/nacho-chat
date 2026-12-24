@@ -52,6 +52,7 @@ const (
 	CodeMainChannel              Code = "main_channel"
 	CodeMemberDeactivated        Code = "member_deactivated"
 	CodeMemberOfOtherSpace       Code = "member_of_other_space"
+	CodeMembershipEnded          Code = "membership_ended"
 	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
@@ -78,7 +79,7 @@ var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
-	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
@@ -351,6 +352,12 @@ func NameRequired() *Error {
 
 func MemberDeactivated() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
+}
+
+// MembershipEnded answers a former member who comes back with an invitation from before they were removed or
+// left: only one made after that brings them back.
+func MembershipEnded() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeMembershipEnded, Message: "membership in this space ended after the invitation was made"}
 }
 
 const (

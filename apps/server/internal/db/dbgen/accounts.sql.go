@@ -187,17 +187,16 @@ func (q *Queries) ListAccountsNotBeingDeleted(ctx context.Context, ids []uuid.UU
 const listAccountsWithEmail = `-- name: ListAccountsWithEmail :many
 select id
 from accounts
-where lower(email) = lower($1::text collate "pg_c_utf8")
+where lower(email) in (select lower(invited collate "pg_c_utf8") from unnest($1::text[]) as invited)
   and deleted_at is null
 order by id
-limit 10
 `
 
-// The accounts an invitation by email is addressed to. The sign-in confirmed the address of each (specification
+// The accounts invitations by email are addressed to. The sign-in confirmed the address of each (specification
 // 5.3); an account whose deletion has begun is left out. An address belongs to one account (accounts_email_key), so
-// there is one at most.
-func (q *Queries) ListAccountsWithEmail(ctx context.Context, email string) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listAccountsWithEmail, email)
+// there are at most as many as addresses.
+func (q *Queries) ListAccountsWithEmail(ctx context.Context, emails []string) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listAccountsWithEmail, emails)
 	if err != nil {
 		return nil, err
 	}
