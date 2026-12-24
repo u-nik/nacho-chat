@@ -31,8 +31,8 @@ import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
 import { PinnedMark } from "./pinned-mark";
 import { ThreadSummary } from "./thread-summary";
-import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
+import { usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
 
 interface MessageRowProps {
@@ -128,8 +128,14 @@ export const MessageRow = memo(function MessageRow({
   const coarse = useCoarsePointer();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reacting, setReacting] = useState(false);
-  // On a touch screen, holding the message opens its menu.
-  const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
+  // On a touch screen, holding the message opens its menu, and a tap on one without replies opens its thread, to write
+  // the first; the replies of a thread open it (ThreadSummary). With a mouse, a click stays free for selecting text.
+  const touched = coarse && !editing && !deleted;
+  const startsThread = touched && openThread !== null && !archived && message.thread === null;
+  const press = usePress({
+    onHold: touched ? () => setMenuOpen(true) : null,
+    onTap: startsThread ? () => openThread(message) : null,
+  });
   const pin = pinOf(message);
 
   // After editing, focus returns to where it began: to this message's menu.
@@ -196,7 +202,7 @@ export const MessageRow = memo(function MessageRow({
     <div
       ref={rowRef}
       className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
-      {...longPress}
+      {...press}
       data-testid="message"
       data-message-id={message.id}
       data-seq={message.seq}
@@ -209,6 +215,7 @@ export const MessageRow = memo(function MessageRow({
       data-highlighted={highlighted}
       data-live={live}
       data-pinned={pin !== null}
+      data-starts-thread={startsThread}
     >
       {grouped ? (
         <span className={GROUPED_TIME} data-testid="message-group-time">

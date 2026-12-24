@@ -296,6 +296,11 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
   await expect(page.getByTestId("nav-threads")).toHaveCSS("font-weight", "400");
 
+  // With a mouse, a click on the message opens no thread, as a tap does on a touch screen: the button on it does.
+  await expect(messageAt(bensPage, 1)).toHaveAttribute("data-starts-thread", "false");
+  await bodyAt(bensPage, 1).click();
+  await expect(bensPage).not.toHaveURL(/[?&]thread=/);
+
   // Ben replies in the thread. The history does not show the reply, only the reply count on the root message.
   await openThread(bensPage, messageAt(bensPage, 1));
   await expect(thread(bensPage).getByTestId("thread-replies-count")).toHaveAttribute("data-count", "0");

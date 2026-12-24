@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LONG_PRESS_SLOP_PX } from "../../src/constants/chat.ts";
-import { pressable, stillHolding } from "../../src/lib/long-press.ts";
+import { pressable, stillHolding, tapsOn } from "../../src/lib/press.ts";
 
 test("a finger that moves a little still holds; one that moves further scrolls", () => {
   const start = { x: 100, y: 200, pointerId: 2 };
@@ -25,4 +25,14 @@ test("links and controls keep their own long press", () => {
   assert.equal(pressable(inside("button")), false);
   assert.equal(pressable(inside("textarea")), false);
   assert.equal(pressable(inside("[contenteditable='true']")), false);
+});
+
+test("a tap on an element is a click inside it, away from its links and controls", () => {
+  const text = { closest: () => null };
+  const button = { closest: (selector) => (selector.includes("button") ? {} : null) };
+  const row = { contains: (other) => other === text || other === button };
+  assert.equal(tapsOn(row, text), true);
+  assert.equal(tapsOn(row, button), false);
+  // A layer the element opened (its menu, an emoji picker) lies outside it; React hands on the click all the same.
+  assert.equal(tapsOn(row, { closest: () => null }), false);
 });

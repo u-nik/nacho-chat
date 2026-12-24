@@ -296,6 +296,25 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("thread-participants")).toBeVisible();
   await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
+  // A tap on a message without replies opens its thread, to write the first one; back closes it again.
+  await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  await followUp.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await followUp.getAttribute("data-message-id")) ?? "");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expect(threadInput(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
+  // A thread that exists opens through its replies, as before: a tap on its message leaves the conversation in front.
+  await expect(question).toHaveAttribute("data-starts-thread", "false");
+  await question.getByTestId("message-body").tap();
+  await expect(page).not.toHaveURL(/[?&]thread=/);
+  await question.getByTestId("thread-summary").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
+
   // A long press opens the menu, and the picker comes up from the bottom.
   await longPress(page, question.getByTestId("message-body"));
   await page.getByTestId("message-react-item").tap();
