@@ -742,8 +742,6 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 		"delete from audit_events where space_id = $1",
 		"delete from memberships where space_id = $1",
 		"delete from invitations where space_id = $1",
-		// What was said stays, as a row without text if need be; only removing its conversation takes it along.
-		"delete from messages where space_id = $1",
 	} {
 		err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, statement, w.acme)
@@ -1299,7 +1297,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 		if memberships, err := queries.CountOwnActiveMemberships(ctx); err != nil || memberships != 0 {
 			t.Errorf("memberships of nobody: %d, %v", memberships, err)
 		}
-		due, err := queries.SpacesDueForPurge(ctx, 10)
+		due, err := queries.SpacesDueForPurge(ctx, dbgen.SpacesDueForPurgeParams{MaxRows: 10})
 		if err != nil {
 			return err
 		}
@@ -1335,15 +1333,9 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	if n := removed(w.globex, w.globex); n != 1 {
 		t.Errorf("globex past its deadline: %d spaces removed, want 1", n)
 	}
-	for _, table := range []string{
-		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "message_actions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
-		"calls", "call_participants", "call_joins",
-		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
-		"shared_conversations", "channel_invitations", "external_members", "message_copies",
-	} {
-		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
-			t.Errorf("%d rows of %s are left of the removed space", got, table)
+	for column, got := range rowsOf(t, w.owner, w.globex) {
+		if got != 0 {
+			t.Errorf("%d rows are left that name the removed space in %s", got, column)
 		}
 	}
 	if err := w.tenants.InSpaceAsSystem(ctx, w.globex, func(*tenant.Scope) error { return nil }); !errors.Is(err, tenant.ErrSpaceGone) {

@@ -6,8 +6,8 @@ type: application
 # marker in its release pull request (.github/release-please-config.json); task chart:check compares them with
 # .github/release-please-manifest.json. The tag of the server image follows appVersion as long as image.server.tag is
 # empty.
-version: 0.43.0 # x-release-please-version
-appVersion: "0.43.0" # x-release-please-version
+version: 0.44.0 # x-release-please-version
+appVersion: "0.44.0" # x-release-please-version
 # The oldest Kubernetes minor version maintained upstream (docs/specification.md 7.6); task chart:check compares it with
 # the first of KUBERNETES_VERSIONS in Taskfile.yml.
 kubeVersion: ">=1.34.0-0"

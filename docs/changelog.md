@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.44.0](https://github.com/u-nik/nacho-chat/compare/v0.43.0...v0.44.0) (2026-12-24)
+
+
+### Features
+
+* passkeys as a second factor of the built-in sign-in ([#158](https://github.com/u-nik/nacho-chat/issues/158)) ([#219](https://github.com/u-nik/nacho-chat/issues/219)) ([796c102](https://github.com/u-nik/nacho-chat/commit/796c102b423d0281f2f40273aaa5568615722344))
+
+
+### Bug Fixes
+
+* **ci:** run the browser tests on hosted runners ([#241](https://github.com/u-nik/nacho-chat/issues/241)) ([3159703](https://github.com/u-nik/nacho-chat/commit/31597033d1a56d59ef9dcbc38079a39ccc70f3fb))
+
 ## [0.43.0](https://github.com/u-nik/nacho-chat/compare/v0.42.0...v0.43.0) (2026-12-24)
 
 

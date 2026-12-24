@@ -124,7 +124,9 @@ func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
 	row := &rivertype.JobRow{ID: 1}
 	long := map[string]func(ctx context.Context) error{
 		"removal of a space": func(ctx context.Context) error {
-			return spaces.NewPurgeWorker(tenants, jobs).Work(ctx, &river.Job[spaces.PurgeArgs]{JobRow: row})
+			return spaces.NewRemovalWorker(tenants, jobs).Work(ctx, &river.Job[spaces.RemovalArgs]{
+				JobRow: row, Args: spaces.RemovalArgs{SpaceID: gone.Id},
+			})
 		},
 		"removal of a channel": func(ctx context.Context) error {
 			return chat.NewPurgeWorker(tenants).Work(ctx, &river.Job[chat.PurgeArgs]{

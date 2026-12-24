@@ -183,33 +183,24 @@ where d.space_id = @space_id
                        order by r.object_key
                        for update);
 
--- name: LockDeletedConversation :exec
--- The purge holds the deleted channel before its messages, in the order every transaction locks them.
+-- name: LockDeletedConversation :execrows
+-- The purge holds the deleted channel before its messages, in the order every transaction locks them. No row if the
+-- channel is gone already, or was never deleted.
 select 1
 from conversations
 where space_id = @space_id
   and id = @id
+  and deleted_at is not null
 for update;
 
--- name: LockMessagesOfConversation :exec
--- Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
--- for, as the removal of the messages would wait for them. In the order of their ID, as the search index
--- jobs lock several messages.
-select 1
-from messages
-where space_id = @space_id
-  and conversation_id = @conversation_id
-order by id
-for update;
-
--- name: NotePreviewImagesOfConversationRemoved :exec
--- Then the pictures of its previews are noted for removal, each once, also where several previews share one.
+-- name: NotePreviewImagesOfMessagesRemoved :exec
+-- The pictures of the previews of messages that are about to go for good are noted for removal, each once, also where
+-- several previews share one. The messages are locked before (LockMessagesToPurge).
 insert into link_preview_images_removed (space_id, object_key)
 select distinct l.space_id, l.image_key
 from link_previews l
-         join messages m on m.space_id = l.space_id and m.id = l.message_id
 where l.space_id = @space_id
-  and m.conversation_id = @conversation_id
+  and l.message_id = any (@message_ids::uuid[])
   and l.image_key is not null
 order by l.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at;
