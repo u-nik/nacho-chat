@@ -2,12 +2,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { alert } from "@/lib/alertdialog";
+import { alert, alertWithChoice } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { removeListItem, replaceListItem } from "@/lib/lists";
-import { memberLabel, withConsequence } from "@/lib/members";
+import { memberLabel, revokesInvitationsAtFirst, withConsequence } from "@/lib/members";
 import { isDemotion } from "@/lib/permissions";
 import { reportMutationError } from "@/lib/queries/client";
+import { invitationQueries } from "@/lib/queries/invitations";
 import { memberQueries } from "@/lib/queries/members";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { withoutSpace, withSpaceChange } from "@/lib/spaces";
@@ -102,6 +103,9 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       queryClient.setQueryData(membersKey, (list) => removeListItem(list, variables.params.path.memberId));
       queryClient.setQueryData(guestsKey, (list) => removeListItem(list, variables.params.path.memberId));
       reload();
+      if (variables.params.query?.revokeInvitations === true) {
+        void queryClient.invalidateQueries({ queryKey: invitationQueries.list(space.id).queryKey });
+      }
       toast.success(texts.removed, { testId: "toast-member-removed" });
     },
     onError: reload,
@@ -122,8 +126,9 @@ export function useMemberActions(space: Space): MemberActionHandlers {
   const busy = role.isPending || status.isPending || removal.isPending || departure.isPending || departure.isSuccess;
 
   // The member as the server sees them now, with how many private channels go along with them or are left without an
-  // active member: the confirmation says so before anyone goes. If it cannot be read, nothing is asked and nothing
-  // happens; the error appears under the action's title. It is not retried: whoever clicked waits for the answer.
+  // active member, and how many open invitations they created: the confirmation says so before anyone goes. If it cannot
+  // be read, nothing is asked and nothing happens; the error appears under the action's title. It is not retried:
+  // whoever clicked waits for the answer.
   const current = async (member: Member, failed: string): Promise<Member | undefined> => {
     if (lookup.current) {
       return undefined;
@@ -210,7 +215,7 @@ export function useMemberActions(space: Space): MemberActionHandlers {
       if (fresh === undefined) {
         return;
       }
-      const confirmed = await alert({
+      const question = {
         title: texts.confirmRemove.title(nameOf(member)),
         description: withConsequence(
           texts.confirmRemove.text,
@@ -218,10 +223,22 @@ export function useMemberActions(space: Space): MemberActionHandlers {
           texts.confirmRemove.privateChannels,
         ),
         confirm: texts.confirmRemove.confirm,
-        tone: "danger",
+        tone: "danger" as const,
+      };
+      // Without a number (a server that does not count yet) there is nothing to offer.
+      const invitations = fresh.openInvitations ?? 0;
+      if (invitations === 0) {
+        if (await alert(question)) {
+          removal.mutate(target(member));
+        }
+        return;
+      }
+      const revokeInvitations = await alertWithChoice(question, {
+        label: texts.confirmRemove.invitations(invitations),
+        checked: revokesInvitationsAtFirst(fresh.role),
       });
-      if (confirmed) {
-        removal.mutate(target(member));
+      if (revokeInvitations !== null) {
+        removal.mutate({ params: { ...target(member).params, query: { revokeInvitations } } });
       }
     },
     leave: async (member) => {

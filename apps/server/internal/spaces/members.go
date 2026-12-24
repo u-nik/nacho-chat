@@ -214,8 +214,9 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 
 // GetMember returns one member, also one that has been removed: messages keep pointing at it. Whoever may
 // remove the member, and the member itself, also learns how many private channels removing, deactivating or
-// leaving would delete or leave without an active member: the web client says so before it asks
-// (docs/specification.md 3.5). A guest gets only whom they see (chat.SeesMember).
+// leaving would delete or leave without an active member, and with the right to invite how many open invitations
+// the member created: the web client says so before it asks (docs/specification.md 3.4, 3.5). A guest gets only
+// whom they see (chat.SeesMember).
 func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) (openapi.Member, error) {
 	var view openapi.Member
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
@@ -231,6 +232,10 @@ func (s *Service) GetMember(ctx context.Context, actor Actor, spaceID, memberID 
 			return err
 		}
 		view.PrivateChannelsAsOnlyMember, view.PrivateChannelsAsOnlyActiveMember, err = chat.PrivateChannelsLeftBehind(ctx, scope, view)
+		if err != nil {
+			return err
+		}
+		view.OpenInvitations, err = openInvitationsOf(ctx, scope, view)
 		return err
 	})
 	return view, err
@@ -531,8 +536,9 @@ func (s *Service) lockChannelsForRole(ctx context.Context, scope *tenant.Scope, 
 }
 
 // RemoveMember ends a membership: one's own to leave the space, somebody else's to remove them. The row
-// stays, so that what the member wrote keeps its author.
-func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID) error {
+// stays, so that what the member wrote keeps its author. revokeInvitations also ends the open invitations the
+// member created, for whoever may revoke invitations.
+func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, memberID uuid.UUID, revokeInvitations bool) error {
 	return s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -562,6 +568,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		if !scope.Member.CanRemove(target.ID, authz.Role(target.Role)) {
 			return apierror.Forbidden()
 		}
+		if revokeInvitations && !scope.Member.Can(authz.Invite, scope.Settings()) {
+			return apierror.Forbidden()
+		}
 		// The guests who share a channel with the member are read before the member leaves it.
 		noted, err := noteGuests(ctx, scope.Queries, scope.Outbox, spaceID, memberID)
 		if err != nil {
@@ -573,7 +582,7 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 				return err
 			}
 		}
-		// The role goes with the membership: whoever comes back through a new invitation starts as member.
+		// The role goes with the membership: whoever comes back gets the one their new invitation gives.
 		err = scope.Queries.UpdateMembership(ctx, dbgen.UpdateMembershipParams{
 			SpaceID: spaceID, ID: memberID,
 			Role: string(authz.RoleMember), Status: statusRemoved, DisplayName: target.DisplayName,
@@ -616,6 +625,11 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 		}
 		if err := leaveGroups(ctx, scope, memberID); err != nil {
 			return err
+		}
+		if revokeInvitations {
+			if err := revokeInvitationsOf(ctx, scope, memberID); err != nil {
+				return err
+			}
 		}
 		noted.tell()
 		// Their picture in the space went with the membership: whoever shows them shows that of the account.
