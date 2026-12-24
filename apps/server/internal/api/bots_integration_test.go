@@ -121,6 +121,7 @@ func botNames(bots []openapi.Bot) []string {
 // bot in the member list, as a member with the role Member and the mark of a bot (docs/specification.md
 // 3.22).
 func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -184,6 +185,7 @@ func TestOwnersAndAdminsManageBotsAndMembersWhereTheSpaceAllowsIt(t *testing.T) 
 // A bot is managed as a bot: the routes of members neither change its role nor remove it, and it never
 // gets more than the role Member.
 func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -209,14 +211,11 @@ func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
 	}
 	// Not even a pod of the previous release, which knows no bots, can make one more than a member or lock it out:
 	// nobody would see a deactivated bot to remove it.
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	for _, change := range []string{
 		"update memberships set role = 'owner' where id = $1",
 		"update memberships set status = 'deactivated' where id = $1",
 	} {
-		_, err := a.owner.Exec(context.Background(), change, bot.Id)
+		_, err := a.Owner(t).Exec(context.Background(), change, bot.Id)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "memberships_bot_is_member" {
 			t.Errorf("%s: %v, want the check that keeps a bot a member", change, err)
@@ -235,6 +234,7 @@ func TestTheRoutesOfMembersDoNotReachABot(t *testing.T) {
 // A bot has a name, a description and a picture, which whoever may manage bots changes; the form saves
 // name and description against the version it read.
 func TestABotIsChangedAgainstTheVersionThatWasRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -282,6 +282,7 @@ func TestABotIsChangedAgainstTheVersionThatWasRead(t *testing.T) {
 
 // A space has at most botsPerSpace bots; a removed one frees its place.
 func TestASpaceHasAtMostFiftyBots(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -304,6 +305,7 @@ func TestASpaceHasAtMostFiftyBots(t *testing.T) {
 // A token is shown once, starts with the prefix secret scanners look for, and the database holds only its
 // hash. A bot has at most tokensPerBot valid tokens; expired ones do not count.
 func TestATokenIsShownOnceAndStoredAsAHash(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -396,6 +398,7 @@ func TestATokenIsShownOnceAndStoredAsAHash(t *testing.T) {
 // The test of the issue: a bot with messages:write posts into its channel with a token, and can do nothing
 // its scopes and memberships do not allow.
 func TestABotWithMessagesWritePostsIntoItsChannelAndNothingElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -481,6 +484,7 @@ func TestABotWithMessagesWritePostsIntoItsChannelAndNothingElse(t *testing.T) {
 // A request carries the cookie or a token. A token needs neither the CSRF header nor an allowed origin;
 // one with a session cookie is refused, whatever the two are worth.
 func TestARequestCarriesTheCookieOrATokenNeverBoth(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -521,6 +525,7 @@ func TestARequestCarriesTheCookieOrATokenNeverBoth(t *testing.T) {
 // Whatever token does not count is unauthenticated: malformed, unknown, revoked, expired, of a removed bot
 // or of a deleted space. A token of another space reaches nothing in this one.
 func TestATokenThatDoesNotCountIsUnauthenticated(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -582,6 +587,7 @@ func TestATokenThatDoesNotCountIsUnauthenticated(t *testing.T) {
 // Removing a bot ends its membership like that of a person: it leaves its channels, the main channel
 // included, and stays the author of what it wrote.
 func TestRemovingABotTakesItOutOfItsChannelsAndKeepsWhatItWrote(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -668,6 +674,7 @@ func TestRemovingABotTakesItOutOfItsChannelsAndKeepsWhatItWrote(t *testing.T) {
 // let through to the operation's own checks. An operation closed to tokens answers forbidden, whatever the
 // scopes. A new operation is covered the moment it enters the description.
 func TestEveryOperationChecksTheScopeOfAToken(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -746,6 +753,7 @@ func weight(method string) int {
 // nothing in this one, and gets the answer of a space that does not exist. Inside its own space, a private
 // channel and a direct conversation it is not in do not exist for it either.
 func TestEveryOperationIsClosedToABotWhereItIsNoMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -838,6 +846,7 @@ func TestEveryOperationIsClosedToABotWhereItIsNoMember(t *testing.T) {
 
 // A token's frequent actions count in buckets of its own, with half the burst of a person.
 func TestATokenIsBrakedAtHalfTheBurstOfAPerson(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -845,7 +854,7 @@ func TestATokenIsBrakedAtHalfTheBurstOfAPerson(t *testing.T) {
 	bot := a.bot(t, ada, acme, "Deploy")
 	a.addTo(t, ada, acme, general.Id, bot.Id)
 	token := a.token(t, ada, acme, bot.Id, "messages:write").Secret
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Messages: {Burst: 4, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Messages: {Burst: 4, Every: time.Hour}}, nil))
 
 	for i := range 2 {
 		if got := a.botSays(t, token, acme, general.Id, "fast"); got.status != http.StatusCreated {
@@ -864,6 +873,7 @@ func TestATokenIsBrakedAtHalfTheBurstOfAPerson(t *testing.T) {
 // A bot sends, reacts and reads over the API and hears over its WebSocket connection what its member may
 // hear; revoking the token closes the connection.
 func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -930,6 +940,7 @@ func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
 // Pins are communication in a channel: a bot with pins:write pins and unpins, and with messages:read it
 // reads the list; everybody sees that a bot pinned.
 func TestABotPinsWithItsOwnScope(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -961,6 +972,7 @@ func TestABotPinsWithItsOwnScope(t *testing.T) {
 // A bot alone keeps no private channel in use: when its people are deactivated, the channel is orphaned for
 // the owners' cleanup, and the warning before deactivating counts it.
 func TestABotKeepsNoPrivateChannelInUse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")

@@ -148,6 +148,7 @@ func (a *app) copied(t *testing.T, who *person, space openapi.Space, conversatio
 // Two spaces share a channel: each keeps its own, people of the other space are external members of it, and what
 // is said, answered, reacted, edited and deleted in either arrives in the other, with mentions that mean the same.
 func TestTwoSpacesShareAChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 
@@ -274,6 +275,7 @@ func TestTwoSpacesShareAChannel(t *testing.T) {
 
 // A file sent in a shared channel reaches the other space as a file of its own, once it is released there.
 func TestTheFilesOfASharedChannelAreCopied(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	content := []byte("the plan for the launch")
@@ -297,6 +299,7 @@ func TestTheFilesOfASharedChannelAreCopied(t *testing.T) {
 // Nothing of a shared channel reaches a third space, and nothing of either space reaches the other except through
 // the channel: the other space's routes answer as for a space that does not exist.
 func TestASharedChannelIsClosedToEverybodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eve := a.person(t, "eve")
@@ -361,6 +364,7 @@ func TestASharedChannelIsClosedToEverybodyElse(t *testing.T) {
 // What a shared channel refuses: the main channel is not shared, a channel is shared once, a shared one is not
 // archived, a member does not share, and the copy takes nobody who is a member of the other space as well.
 func TestWhatASharedChannelRefuses(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 
@@ -419,6 +423,7 @@ func TestWhatASharedChannelRefuses(t *testing.T) {
 // Whoever shares a channel with somebody of the other space writes to them directly: each space keeps the direct
 // message, and what is said there reaches the other.
 func TestPeopleOfASharedChannelWriteToEachOtherDirectly(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var adaHere openapi.MemberRef
@@ -457,6 +462,7 @@ func TestPeopleOfASharedChannelWriteToEachOtherDirectly(t *testing.T) {
 // Somebody who took part from the other space and then joins the space that shared the channel becomes their stand-in
 // there: what they wrote keeps its author, and they take part through that space alone.
 func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var timThere openapi.MemberRef
@@ -490,6 +496,7 @@ func TestAStandInBecomesTheMemberOfWhoJoins(t *testing.T) {
 // A person who deletes their account is forgotten on the other side as well: their stand-in keeps what they wrote, as
 // "Deleted user", without name, picture or the ID of their account.
 func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var timThere openapi.MemberRef
@@ -525,6 +532,7 @@ func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {
 // A channel shared anew with the same space gets a new copy there, and a reply to a message from the first connection
 // arrives in it with that message.
 func TestAChannelSharedAgainGetsANewCopy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	root := a.say(t, s.ada, s.acme, s.launch.Id, "from the first time")
@@ -570,6 +578,7 @@ func TestAChannelSharedAgainGetsANewCopy(t *testing.T) {
 
 // A copy that its own people have all left goes, like every private channel nobody is in, and ends the connection.
 func TestACopyLeftByItsPeopleGoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eventually(t, "acme's people in the copy", func() bool {
@@ -599,6 +608,7 @@ func TestACopyLeftByItsPeopleGoes(t *testing.T) {
 // stand-in that is its author belongs to no conversation then and counts as a former member, whom everybody who sees
 // the whole space sees. A copy that names a former one again does not bring them back.
 func TestTheAuthorOfACopyIsShownWithoutTheChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	a.say(t, s.tim, s.globex, s.copy.Id, "before the link")
@@ -671,6 +681,7 @@ func (a *app) copyAgain(t *testing.T, space openapi.Space, message uuid.UUID) {
 // A message deleted right after it was sent does not come back in the other space, nor its file: the job that saw it
 // deleted leaves a tombstone, and a job that read it before the deletion and runs after that one copies nothing.
 func TestAMessageDeletedBeforeItWasCopiedStaysGone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	secret := a.upload(t, s.tim, s.globex, s.copy.Id, "secret.txt", []byte("hunter2"))
@@ -700,6 +711,7 @@ func TestAMessageDeletedBeforeItWasCopiedStaysGone(t *testing.T) {
 // A job that read a message while its file was still in the scan does not take the file from the copy that a later
 // job has given it: a copy loses only a file the original has lost.
 func TestAnOlderReadOfAMessageLeavesTheFilesOfItsCopy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	plan := a.upload(t, s.ada, s.acme, s.launch.Id, "plan.txt", []byte("the plan for the launch"))
@@ -721,6 +733,7 @@ func TestAnOlderReadOfAMessageLeavesTheFilesOfItsCopy(t *testing.T) {
 // A reply under a root from before the connection that was deleted since reaches the other space under the root's
 // placeholder, deleted as it is there, and the reply waits for no copy of the root that never comes.
 func TestAReplyUnderADeletedOlderRootArrivesWithThePlaceholder(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	// Before acme's side is linked: nothing of this is copied unless a reply needs it.
@@ -766,6 +779,7 @@ func TestAReplyUnderADeletedOlderRootArrivesWithThePlaceholder(t *testing.T) {
 // A person who deletes their account is forgotten wherever they have a stand-in, also once the space they took part
 // from has removed its copy, and with it every link to the other space.
 func TestTheStandInOfADeletedAccountIsForgottenAfterTheCopyIsGone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var timThere openapi.MemberRef
@@ -815,6 +829,7 @@ func TestTheStandInOfADeletedAccountIsForgottenAfterTheCopyIsGone(t *testing.T) 
 // A copy that read a person before they began to delete their account does not name them after it began: the stand-in
 // it makes for them is forgotten from the start, whatever becomes of the deletion's own jobs.
 func TestAStandInMadeAfterItsAccountBeganToGoHasNoName(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	said := a.say(t, s.tim, s.globex, s.copy.Id, "a last word")
@@ -839,6 +854,7 @@ func TestAStandInMadeAfterItsAccountBeganToGoHasNoName(t *testing.T) {
 // comes back takes part as that member again: they take their stand-in's place in the channel and leave the copy
 // (3.27), instead of being in the channel twice.
 func TestAMemberWhoComesBackTakesTheStandInsPlace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eventually(t, "tim in acme's channel", func() bool {
@@ -886,6 +902,7 @@ func TestAMemberWhoComesBackTakesTheStandInsPlace(t *testing.T) {
 // about, is not mirrored as a stand-in there: the next copy of the members puts them in as that member and has the copy
 // let go of them.
 func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var timThere openapi.MemberRef
@@ -939,6 +956,7 @@ func TestTheCopyOfTheMembersMovesAPersonOfBothSpacesToWhereTheChannelBegan(t *te
 // A reply reaches the copy of its root although the deletion of the root got there first and the copy had no answers
 // yet: deleted on both sides, the root holds its thread there as it does where it was written.
 func TestAReplyReachesTheCopyOfARootDeletedBeforeIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eventually(t, "mia in globex's copy", func() bool {
@@ -987,6 +1005,7 @@ func TestAReplyReachesTheCopyOfARootDeletedBeforeIt(t *testing.T) {
 // A job whose reading of a message is older than the revision its copy shows changes nothing of the copy's files: a
 // file released and removed again before any copy took it does not arrive with a job that read it released.
 func TestAnOlderRevisionChangesNothingOfTheFilesOfACopy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	release := a.holdScans()
 	defer close(release)
@@ -1015,6 +1034,7 @@ func TestAnOlderRevisionChangesNothingOfTheFilesOfACopy(t *testing.T) {
 // (3.26): the copies come, change, go and get reactions from the stand-ins that wrote and reacted, and the stand-ins
 // come and go like members.
 func TestABotHearsOfWhatTheOtherSpaceSaysInASharedChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	bot := a.bot(t, s.ada, s.acme, "Watcher")

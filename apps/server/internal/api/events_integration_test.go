@@ -178,6 +178,7 @@ func (l *live) quiet(t *testing.T, tabs ...*tab) {
 }
 
 func TestWhatIsSaidReachesTheMembersOfTheConversationAndNobodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -261,6 +262,7 @@ func TestWhatIsSaidReachesTheMembersOfTheConversationAndNobodyElse(t *testing.T)
 }
 
 func TestTheReadStateFollowsThePersonToTheirOtherDevices(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -308,6 +310,7 @@ func TestTheReadStateFollowsThePersonToTheirOtherDevices(t *testing.T) {
 }
 
 func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -433,6 +436,7 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
 }
 
 func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -518,6 +522,7 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 
 // The connection carries the longest message there can be, in characters that take the most room.
 func TestTheLongestMessageFitsThroughTheConnection(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

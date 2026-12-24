@@ -101,7 +101,7 @@ func (a *app) world(t *testing.T) world {
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
+		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.Endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
@@ -277,11 +277,8 @@ func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation,
 // said in them, the audit log and the queue: equal before and after means nothing was written.
 func (a *app) fingerprint(t *testing.T) string {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	var sum string
-	err := a.owner.QueryRow(context.Background(), `
+	err := a.Owner(t).QueryRow(context.Background(), `
 		select md5(string_agg(row, '|' order by row)) from (
 			select 'space ' || t::text as row from spaces t
 			union all select 'membership ' || t::text from memberships t
@@ -360,6 +357,7 @@ func withoutRequestID(t *testing.T, body []byte) string {
 // gets the answer of a space that does not exist, and changes nothing. A new operation under
 // /spaces/{spaceId} is covered the moment it enters the description.
 func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -445,6 +443,7 @@ var pastTheMembership = map[string]bool{"deletePrivateChannel": true}
 // space. A new operation under /conversations/{conversationId} is covered the moment it enters the
 // description.
 func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -522,6 +521,7 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 // Every operation except the open ones needs a session, and every writing one the header and the origin
 // of the web client (docs/specification.md 5.3), whatever else it checks.
 func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	anonymous := a.browser(t)

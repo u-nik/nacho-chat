@@ -67,6 +67,7 @@ func wayOf(detail openapi.WorkflowRunDetail, stepID any) (*openapi.WorkflowRunBr
 // holds, otherwise runs. Either way the run goes on with the step after the branch step, and the history says which
 // way it took, also for otherwise, and for no other step.
 func TestTheFirstBranchThatHoldsRunsAndOtherwiseWhenNoneDoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
@@ -131,6 +132,7 @@ func TestTheFirstBranchThatHoldsRunsAndOtherwiseWhenNoneDoes(t *testing.T) {
 // The branches compare the text of the message that started the run as it stands when the step runs, read once for
 // all of them.
 func TestTheBranchesReadTheTextOfTheMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -165,6 +167,7 @@ func TestTheBranchesReadTheTextOfTheMessage(t *testing.T) {
 // The run goes on after the branch step also from an empty otherwise, and a branch step at the end of a workflow ends
 // the run there.
 func TestTheRunGoesOnAfterAnEmptyWay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -192,6 +195,7 @@ func TestTheRunGoesOnAfterAnEmptyWay(t *testing.T) {
 // A branch may hold one more branch step, and a run goes into it and out of both; a third level is refused, also in
 // a draft. The 50 steps of a workflow count every step in every list.
 func TestABranchInABranchAndTheLimits(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -232,6 +236,7 @@ func TestABranchInABranchAndTheLimits(t *testing.T) {
 // Publishing checks a branch step: two branches at least, each with a name and comparisons, the members and channels
 // they compare with, and the rule for variables: what a step inside a branch provides is not available after it.
 func TestPublishingChecksABranch(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -279,6 +284,7 @@ func TestPublishingChecksABranch(t *testing.T) {
 // A delay and buttons inside a branch: the run waits and goes on in the same branch, also after an attempt of its job
 // died; a condition inside a branch stops the whole run.
 func TestStepsThatWaitOrStopInsideABranch(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -353,6 +359,7 @@ func TestStepsThatWaitOrStopInsideABranch(t *testing.T) {
 // Done when (issue #110): a request with "Approve" and "Decline" ends in two different messages, depending on the
 // button, and the history says which way each run went.
 func TestARequestEndsInTheMessageOfTheButtonChosen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -396,6 +403,7 @@ func TestARequestEndsInTheMessageOfTheButtonChosen(t *testing.T) {
 // A web request step works inside a branch as outside: the run waits for its call, goes on in that branch with what
 // the system answered and then after the branch step, and the history notes the way and the status of the call.
 func TestAWebRequestRunsInsideABranch(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")

@@ -16,6 +16,7 @@ import (
 )
 
 func TestOnlyTheVersionIsOpen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	anonymous := a.browser(t)
 
@@ -40,6 +41,7 @@ func TestOnlyTheVersionIsOpen(t *testing.T) {
 
 // Paths under /api/ that no operation claims must not fall through to the web client.
 func TestUnknownAPIPathsAnswerInTheErrorFormat(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	for _, target := range []struct{ method, path string }{
 		{http.MethodGet, "/api/v1/nothing"},
@@ -57,6 +59,7 @@ func TestUnknownAPIPathsAnswerInTheErrorFormat(t *testing.T) {
 // Every answer under /api/ is marked as no page and as nothing to keep, also when no operation is reached:
 // a parameter that cannot be read, a body that cannot be read, a path no operation claims.
 func TestEveryAnswerOfTheAPIIsMarkedAsNoPage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	json := map[string]string{"Content-Type": "application/json"}
 	for _, target := range []struct {
@@ -87,6 +90,7 @@ func TestEveryAnswerOfTheAPIIsMarkedAsNoPage(t *testing.T) {
 }
 
 func TestSignInSetsAHostBoundCookieAndShowsTheAccount(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	client := a.browser(t)
 	finished := a.signIn(t, client, "kc-ada", "ada@example.com")
@@ -129,6 +133,7 @@ func TestSignInSetsAHostBoundCookieAndShowsTheAccount(t *testing.T) {
 }
 
 func TestSecondSignInReplacesTheSessionOfTheBrowser(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	client := a.browser(t)
 	a.signIn(t, client, "kc-ada", "ada@example.com")
@@ -158,6 +163,7 @@ func TestSecondSignInReplacesTheSessionOfTheBrowser(t *testing.T) {
 // A page of another site can make the browser send the cookie, but it can neither set the header nor
 // fake the origin.
 func TestWritingNeedsHeaderAndOrigin(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	client := a.browser(t)
 	a.signIn(t, client, "kc-ada", "ada@example.com")
@@ -182,6 +188,7 @@ func TestWritingNeedsHeaderAndOrigin(t *testing.T) {
 }
 
 func TestSignOutEndsTheSessionHereAndQueuesTheSignOutAtTheProvider(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	client := a.browser(t)
 	a.signIn(t, client, "kc-ada", "ada@example.com")
@@ -214,6 +221,7 @@ func TestSignOutEndsTheSessionHereAndQueuesTheSignOutAtTheProvider(t *testing.T)
 // leads the browser into the app with a code; the app exchanges it with its verifier and puts the cookie from the
 // answer into its web view. The app's session belongs to the same account and is a session of its own.
 func TestTheDesktopAppSignsInWithACodeFromTheConfirmation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	client := a.browser(t)
 	a.signIn(t, client, "kc-ada", "ada@example.com")
@@ -277,6 +285,7 @@ func TestTheDesktopAppSignsInWithACodeFromTheConfirmation(t *testing.T) {
 // The server reads a body before it looks at the session, so the limit is what bounds the work a stranger
 // can cause. Up to the limit a body is read and judged; beyond it, it cannot be read at all.
 func TestARequestBodyIsReadUpToItsLimit(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	const limit = 64 << 10

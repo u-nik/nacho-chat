@@ -77,6 +77,7 @@ func at(n int) *int { return &n }
 // A member makes groups, fills, orders, renames, collapses and deletes them; every tab of theirs hears each change
 // and nobody else, and what changes nothing tells nobody.
 func TestAMemberSortsTheirChannelsIntoGroupsOfTheirOwn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -241,6 +242,7 @@ func TestAMemberSortsTheirChannelsIntoGroupsOfTheirOwn(t *testing.T) {
 // Only the member reads and changes their groups: not another member, not an owner or admin, and nobody of
 // another membership finds one of them under their own.
 func TestTheChannelGroupsOfAMemberAreTheirsAlone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -311,6 +313,7 @@ func TestTheChannelGroupsOfAMemberAreTheirsAlone(t *testing.T) {
 // Somebody from another space reaches no group here, not even with their own member and group from there, and a
 // group of theirs is not found under a membership here.
 func TestChannelGroupsAreClosedToOtherSpaces(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -355,6 +358,7 @@ func TestChannelGroupsAreClosedToOtherSpaces(t *testing.T) {
 
 // Only channels the member belongs to go into a group, archived ones too; names are checked like other names.
 func TestAChannelGroupTakesOnlyChannelsOfTheMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -442,6 +446,7 @@ func TestAChannelGroupTakesOnlyChannelsOfTheMember(t *testing.T) {
 }
 
 func TestAMemberHasAtMost50ChannelGroupsInASpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -471,6 +476,7 @@ func TestAMemberHasAtMost50ChannelGroupsInASpace(t *testing.T) {
 // Whatever way the member goes out of a channel, it goes out of their group with them, and coming back does not
 // put it there again.
 func TestLeavingAChannelTakesItOutOfItsGroup(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -526,6 +532,7 @@ func TestLeavingAChannelTakesItOutOfItsGroup(t *testing.T) {
 // The groups belong to the membership like its colors: leaving, being removed and the deletion of the account take
 // them away, being deactivated keeps them; a deactivated member is out of the space and changes nothing.
 func TestTheChannelGroupsGoWithTheMembership(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -594,6 +601,7 @@ func TestTheChannelGroupsGoWithTheMembership(t *testing.T) {
 // The information an account is owed holds its groups in each space, in their order; the export of a space does
 // not: they say nothing about the space.
 func TestTheAccessRequestHoldsTheChannelGroupsAndTheSpaceExportDoesNot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -647,6 +655,7 @@ func TestTheAccessRequestHoldsTheChannelGroupsAndTheSpaceExportDoesNot(t *testin
 // Two tabs that change the groups at the same moment take turns, and none of it waits for leaving a channel or the
 // space in a cycle: every request gets an answer of its own, and no two channels share a place.
 func TestChangesToChannelGroupsTakeTurnsAndWaitForNobody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

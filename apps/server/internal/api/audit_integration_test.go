@@ -85,6 +85,7 @@ func entry(t *testing.T, events []openapi.AuditEvent, action string) openapi.Aud
 // The log is the owners', like the export that contains it as well; admins and members are told so, and
 // whoever is no member does not learn that the space exists (docs/specification.md 3.3, 5.4).
 func TestOnlyOwnersReadTheAuditLog(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia, eve := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -122,6 +123,7 @@ func TestOnlyOwnersReadTheAuditLog(t *testing.T) {
 // An owner can tell who removed a member and when, by name and as things are now; the log names nothing
 // they may not see, and reading it leaves no trace (docs/specification.md 3.15).
 func TestTheAuditLogTellsWhoDidWhat(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -233,6 +235,7 @@ func TestTheAuditLogTellsWhoDidWhat(t *testing.T) {
 // Whoever deleted their account appears as a member without a name, the way messages show them; the
 // system acting appears as nobody (docs/specification.md 5.6).
 func TestTheAuditLogNamesADeletedAccountByNoName(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -254,6 +257,7 @@ func TestTheAuditLogNamesADeletedAccountByNoName(t *testing.T) {
 // one would tie the member who used it to the address, even once their account is deleted and the member is
 // anonymous (docs/specification.md 3.15, 5.6).
 func TestTheAuditLogNamesAnInvitationByItsAddressOnlyWhileItIsOpen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -280,6 +284,7 @@ func TestTheAuditLogNamesAnInvitationByItsAddressOnlyWhileItIsOpen(t *testing.T)
 // Each filter narrows the log, and they narrow it together; since includes its moment and until excludes
 // it, as in the search.
 func TestTheAuditLogFilters(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -369,6 +374,7 @@ func TestTheAuditLogFilters(t *testing.T) {
 // Paging through the log is stable while new entries arrive: they come on top, and no later page repeats
 // or skips one, also among entries of the same moment.
 func TestPagingTheAuditLogIsStableWhileEntriesArrive(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

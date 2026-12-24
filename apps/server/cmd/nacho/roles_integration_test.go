@@ -168,7 +168,7 @@ func (p *process) ended(t *testing.T) {
 }
 
 // api as the binary runs it: what the constructor returns is started, served on both ports and asked for readiness.
-func TestTheRoleAPIRunsWhatItIsPutTogetherFrom(t *testing.T) {
+func TestTheRoleAPIRunsWhatItIsPutTogetherFrom(t *testing.T) { //nolint:paralleltest // sets the environment of the process
 	const script = "index-abcdefgh.js"
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, "assets"), 0o755); err != nil {
@@ -218,7 +218,7 @@ func TestTheRoleAPIRunsWhatItIsPutTogetherFrom(t *testing.T) {
 
 // realtime as the binary runs it: the connection of a browser opens, ends with its session and with the pod, and there
 // is no room for more than the pod may hold.
-func TestTheRoleRealtimeRunsWhatItIsPutTogetherFrom(t *testing.T) {
+func TestTheRoleRealtimeRunsWhatItIsPutTogetherFrom(t *testing.T) { //nolint:paralleltest // sets the environment of the process
 	ctx := context.Background()
 	database := testenv.Database(t)
 	p := startRole(t, runRealtime, database, map[string]string{"NACHO_REALTIME_MAX_CONNECTIONS": "1"})

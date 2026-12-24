@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
+	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -179,49 +181,25 @@ func (r *Role) Ready() error {
 	return r.site.Ready()
 }
 
-// New puts the role api together. Production and the integration tests both run what it returns, so that a part left
-// out here is missing in the tests as well.
-func New(deps Dependencies) (*Role, error) {
-	if err := deps.check(); err != nil {
-		return nil, err
-	}
-	role := &Role{}
+// Services are the domain packages of the role, put together: what the handlers call.
+type Services struct {
+	Jobs      *river.Client[pgx.Tx]
+	Tenants   *tenant.Tenants
+	Accounts  *accounts.Service
+	Chat      *chat.Service
+	Spaces    *spaces.Service
+	Workflows *workflows.Service
+}
+
+// NewServices puts the domain packages together, for New and for the integration tests of these packages, which run them
+// without HTTP (internal/apptest). It does not check deps, as New does, and leaves alone what only HTTP needs: WebDir,
+// Passwords, Limits.
+func NewServices(deps Dependencies) (*Services, error) {
 	jobs, err := worker.NewInserter(deps.Pool)
 	if err != nil {
 		return nil, err
 	}
-	// The installation signs people in itself, with passwords and through identity providers (docs/specification.md
-	// 5.3).
-	sessions := auth.NewManager(deps.Pool, deps.Box, deps.Bus, jobs).WithPlatformAdmins(deps.Installation.PlatformAdmins).WithProviders(deps.Providers)
-	builtIn := auth.NewBuiltIn(deps.Pool, sessions, deps.Passwords, deps.Captcha, deps.Box, jobs, deps.Installation.Registration).
-		WithProviders(deps.Providers, deps.PasswordSignIn).WithAppName(deps.AppName)
-	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
-	deps.Metrics.MustRegister(builtIn)
-	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
-	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
-	assets := web.NewAssets(deps.Store)
-	deps.Metrics.MustRegister(assets)
-	features := web.Features{
-		LinkPreviews: deps.LinkPreviews, OutboundIntegrations: deps.OutboundIntegrations,
-		Captcha: deps.Captcha != nil, PasswordSignIn: deps.PasswordSignIn, Providers: providerButtons(deps.Providers),
-		ConnectedApplications: deps.ConnectedApplications,
-	}
-	if deps.Calls != nil {
-		features.Calls = deps.Calls.PublicURL()
-	}
-	site, err := web.NewSite(deps.WebDir, deps.Public, deps.Store.PublicOrigin(), deps.Installation.Registration, deps.AppName, features, assets)
-	if err != nil {
-		return nil, err
-	}
-	role.site = site
 	tenants := tenant.New(deps.Pool, events.NewPublisher(deps.Bus, deps.Metrics))
-	if deps.ManageBucket {
-		origins := append(deps.Public.AllowedOrigins(), deps.UploadOrigins...)
-		role.background = append(role.background, func(ctx context.Context) { prepareBucket(ctx, deps.Store, origins) })
-	}
-	// On its own, not after the bucket is set up: the rules for uploads from the browser do not hold it up.
-	// Until the bucket exists, it tries again.
-	role.background = append(role.background, site.Publish)
 	chatService := chat.NewService(tenants, jobs, deps.Public, deps.Store)
 	if deps.LinkPreviews {
 		// api notes which links wait for their preview; worker fetches them.
@@ -242,13 +220,69 @@ func New(deps Dependencies) (*Role, error) {
 	// transaction; worker makes them (docs/specification.md 3.26).
 	spaceService.EventSubscriptions(deps.Outbound, deps.OutboundIntegrations)
 	tenants.Subscribe(spaceService)
+	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
+	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
+	workflowService := workflows.NewService(tenants, jobs, chatService, deps.Public)
+	// The guard checks the addresses of web request steps when a workflow is saved, also where the installation
+	// switched the calls off; worker makes the calls (docs/specification.md 3.25).
+	workflowService.WebRequests(deps.Outbound, deps.Box, deps.OutboundIntegrations)
+	deps.Metrics.MustRegister(workflowService)
+	tenants.Subscribe(workflowService)
+	return &Services{
+		Jobs: jobs, Tenants: tenants, Chat: chatService, Spaces: spaceService, Workflows: workflowService,
+		Accounts: accounts.NewService(deps.Pool, tenants, deps.Push, deps.Installation.SpaceCreation, jobs),
+	}, nil
+}
+
+// New puts the role api together. Production and the integration tests both run what it returns, so that a part left
+// out here is missing in the tests as well.
+func New(deps Dependencies) (*Role, error) {
+	if err := deps.check(); err != nil {
+		return nil, err
+	}
+	role := &Role{}
+	services, err := NewServices(deps)
+	if err != nil {
+		return nil, err
+	}
+	// The installation signs people in itself, with passwords and through identity providers (docs/specification.md
+	// 5.3).
+	sessions := auth.NewManager(deps.Pool, deps.Box, deps.Bus, services.Jobs).WithPlatformAdmins(deps.Installation.PlatformAdmins).WithProviders(deps.Providers)
+	builtIn := auth.NewBuiltIn(deps.Pool, sessions, deps.Passwords, deps.Captcha, deps.Box, services.Jobs, deps.Installation.Registration).
+		WithProviders(deps.Providers, deps.PasswordSignIn).WithAppName(deps.AppName)
+	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
+	deps.Metrics.MustRegister(builtIn)
+	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
+	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
+	assets := web.NewAssets(deps.Store)
+	deps.Metrics.MustRegister(assets)
+	features := web.Features{
+		LinkPreviews: deps.LinkPreviews, OutboundIntegrations: deps.OutboundIntegrations,
+		Captcha: deps.Captcha != nil, PasswordSignIn: deps.PasswordSignIn, Providers: providerButtons(deps.Providers),
+		ConnectedApplications: deps.ConnectedApplications,
+	}
+	if deps.Calls != nil {
+		features.Calls = deps.Calls.PublicURL()
+	}
+	site, err := web.NewSite(deps.WebDir, deps.Public, deps.Store.PublicOrigin(), deps.Installation.Registration, deps.AppName, features, assets)
+	if err != nil {
+		return nil, err
+	}
+	role.site = site
+	if deps.ManageBucket {
+		origins := append(deps.Public.AllowedOrigins(), deps.UploadOrigins...)
+		role.background = append(role.background, func(ctx context.Context) { prepareBucket(ctx, deps.Store, origins) })
+	}
+	// On its own, not after the bucket is set up: the rules for uploads from the browser do not hold it up.
+	// Until the bucket exists, it tries again.
+	role.background = append(role.background, site.Publish)
 	var caller commands.Caller
 	if deps.OutboundIntegrations {
 		caller = deps.Outbound
 	}
 	// The sign-in asks the invitation somebody arrives with whom it is for.
 	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
-		address, ok, err := spaceService.AddressOf(ctx, token)
+		address, ok, err := services.Spaces.AddressOf(ctx, token)
 		return address.Email, address.Registered, ok, err
 	}
 	signIn := auth.NewHandlers(sessions, deps.Box, deps.Public, invited, deps.Installation.Registration).WithProviders(deps.Providers, builtIn)
@@ -259,22 +293,13 @@ func New(deps Dependencies) (*Role, error) {
 	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
 	// page that asks the person. api reads the document of an application through the guard of outbound calls.
 	var authorization *auth.Authorization
-	connections := auth.NewConnections(tenants, builtIn)
+	connections := auth.NewConnections(services.Tenants, builtIn)
 	if deps.ConnectedApplications {
 		authorization = auth.NewAuthorization(signIn, connections,
 			auth.NewApplications(deps.Applications, deps.Outbound), deps.Limits, site.AppName())
 		authorization.Register(mux)
 	}
-	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
-	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
-	workflowService := workflows.NewService(tenants, jobs, chatService, deps.Public)
-	// The guard checks the addresses of web request steps when a workflow is saved, also where the installation
-	// switched the calls off; worker makes the calls (docs/specification.md 3.25).
-	workflowService.WebRequests(deps.Outbound, deps.Box, deps.OutboundIntegrations)
-	deps.Metrics.MustRegister(workflowService)
-	tenants.Subscribe(workflowService)
-	accountService := accounts.NewService(deps.Pool, tenants, deps.Push, deps.Installation.SpaceCreation, jobs)
-	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(tenants), deps.Public, deps.Limits, deps.TrustedProxies, accountService, spaceService, chatService, caller, workflowService)
+	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows)
 	if deps.ConnectedApplications {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, deps.Public, site.AppName(), deps.Metrics))
@@ -294,7 +319,7 @@ func New(deps Dependencies) (*Role, error) {
 	if deps.Calls != nil {
 		role.Internal = append(role.Internal, ops.Route{
 			Pattern: "POST " + CallEventsPath,
-			Handler: httpx.Wrap(callEvents(deps.Calls, chatService), metrics, apierror.WriteInternal),
+			Handler: httpx.Wrap(callEvents(deps.Calls, services.Chat), metrics, apierror.WriteInternal),
 		})
 	}
 	return role, nil

@@ -84,6 +84,7 @@ func (f *providerFixture) accountOf(t *testing.T, token string) uuid.UUID {
 // A trusted provider's confirmed new address gets an account at once, with the provider's name, and the identity
 // signs it in from then on; the session follows the provider.
 func TestATrustedProviderCreatesTheAccount(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-1", "grace@example.com", "sid-1"), f.browser, "en")
@@ -111,6 +112,7 @@ func TestATrustedProviderCreatesTheAccount(t *testing.T) {
 // A provider that is not trusted, or one that has not confirmed the address, gets the account only after the link
 // sent to the address; the link creates it, linked, and signs in.
 func TestAnUntrustedProviderConfirmsTheAddressWithALink(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	for _, tc := range []struct {
@@ -142,6 +144,7 @@ func TestAnUntrustedProviderConfirmsTheAddressWithALink(t *testing.T) {
 // An address that has an account links the identity after the link sent to it, which signs nobody in, or after the
 // account's password sign-in in the same browser; an account with one-time codes gets no link.
 func TestAnAddressWithAnAccountLinksOnlyAfterItsLinkOrItsPassword(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
@@ -214,6 +217,7 @@ func TestAnAddressWithAnAccountLinksOnlyAfterItsLinkOrItsPassword(t *testing.T) 
 // A provider that creates accounts only where the registration allows creates none where nobody registers; an
 // address that has an account still links.
 func TestAProviderForRegistrationCreatesNoAccountWhereNobodyRegisters(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{Mode: installation.RegistrationOff})
 	ctx := context.Background()
 	if _, err := f.signIn.SignInThrough(ctx, f.forSignUp, providerTokens("sub-new", "new@example.com", ""), f.browser, "en"); !errors.Is(err, auth.ErrRegistrationClosed) {
@@ -252,6 +256,7 @@ func TestAProviderForRegistrationCreatesNoAccountWhereNobodyRegisters(t *testing
 
 // Unlinking keeps a way to sign in, and ends the sessions signed in through the provider but the one that asks.
 func TestUnlinkingKeepsAWayIn(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-only", "only@example.com", "s-1"), f.browser, "en")
@@ -304,6 +309,7 @@ func TestUnlinkingKeepsAWayIn(t *testing.T) {
 
 // A provider's back-channel report ends only the sessions it follows, of its own sign-in or of the person.
 func TestTheBackChannelOfAProviderEndsOnlyItsSessions(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	first, _ := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-b", "b@example.com", "shared-sid"), f.browser, "en")
@@ -334,6 +340,7 @@ func TestTheBackChannelOfAProviderEndsOnlyItsSessions(t *testing.T) {
 // A session the provider follows renews at it and follows a confirmed address that no other account carries; it ends
 // when the provider says so.
 func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	f.register(t, "taken@example.com", "correct horse battery")
@@ -408,6 +415,7 @@ func TestASessionAProviderFollowsRenewsAtIt(t *testing.T) {
 // Where a renewal changes the address, the request that caused it already goes by the new one: an account that leaves
 // the list of the platform admins is none any more, and one that comes onto it is one (docs/specification.md 5.3).
 func TestARenewalDecidesAnewWhoIsAPlatformAdmin(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	f.manager.WithPlatformAdmins(installation.PlatformAdmins{"admin@example.com"})
 	ctx := context.Background()
@@ -433,6 +441,7 @@ func TestARenewalDecidesAnewWhoIsAPlatformAdmin(t *testing.T) {
 
 // One-time codes turned on after a link went make the link hold no more: the email alone must not pass over them.
 func TestALinkHoldsNoMoreOnceOneTimeCodesAreOn(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "late@example.com", "correct horse battery")
@@ -451,6 +460,7 @@ func TestALinkHoldsNoMoreOnceOneTimeCodesAreOn(t *testing.T) {
 // Only providers the installation still has count as a way in; the session that unlinks the provider it signed in
 // through stays, as a session of Nacho's own.
 func TestUnlinkingCountsOnlyProvidersThatAreThere(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-gone", "gone@example.com", "sid-gone"), f.browser, "en")
@@ -484,6 +494,7 @@ func TestUnlinkingCountsOnlyProvidersThatAreThere(t *testing.T) {
 
 // Where people sign in with no password, an old password confirms nothing: a fresh sign-in does.
 func TestWithThePasswordOffAFreshSignInConfirms(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, session := f.register(t, "former@example.com", "correct horse battery")
@@ -502,6 +513,7 @@ func TestWithThePasswordOffAFreshSignInConfirms(t *testing.T) {
 
 // A sign-in through the identity of an account whose deletion has begun says so.
 func TestAnAccountBeingDeletedSaysSoAtItsProvider(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	result, err := f.signIn.SignInThrough(ctx, f.trusted, providerTokens("sub-del", "del@example.com", ""), f.browser, "en")
@@ -521,6 +533,7 @@ func TestAnAccountBeingDeletedSaysSoAtItsProvider(t *testing.T) {
 // a sign-in name without a colon) end at their next renewal, without asking anybody (docs/specification.md 5.3, phase
 // 5; review of #164).
 func TestASessionNoConfiguredProviderFollowsEndsAtItsRenewal(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	n := 0

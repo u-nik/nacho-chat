@@ -16,10 +16,7 @@ import (
 // jobs returns the states of the jobs of one kind, in the order they were queued.
 func (a *app) jobs(t *testing.T, kind string) []string {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	rows, err := a.owner.Query(t.Context(), "select state::text from river.river_job where kind = $1 order by id", kind)
+	rows, err := a.Owner(t).Query(t.Context(), "select state::text from river.river_job where kind = $1 order by id", kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,6 +38,7 @@ func (a *app) jobs(t *testing.T, kind string) []string {
 // An address the mail server refuses for good is not written to again and again, and what is kept about
 // the failure names neither the address nor what the server said.
 func TestAnInvitationToAnAddressThatDoesNotExistIsGivenUp(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -67,6 +65,7 @@ func TestAnInvitationToAnAddressThatDoesNotExistIsGivenUp(t *testing.T) {
 
 // A mail server that cannot be reached is another matter: the job waits and tries again.
 func TestAnInvitationWaitsForAMailServerThatIsDown(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -84,6 +83,7 @@ func TestAnInvitationWaitsForAMailServerThatIsDown(t *testing.T) {
 // Whoever has not chosen a language reads the one of the person who caused the e-mail: what that person
 // has chosen, and only without a choice what their browser asks for. A choice of the recipient beats both.
 func TestEmailsAreWrittenInTheLanguageOfWhoCausedThem(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
@@ -119,6 +119,7 @@ func TestEmailsAreWrittenInTheLanguageOfWhoCausedThem(t *testing.T) {
 // A space that was restored before the notice about its deletion went out has no deadline to name any
 // more. The notice is dropped; the one about the restoring says what there is to say.
 func TestTheNoticeAboutADeletionThatWasTakenBackIsDropped(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -141,6 +142,7 @@ func TestTheNoticeAboutADeletionThatWasTakenBackIsDropped(t *testing.T) {
 // One space that cannot be removed does not keep the others from going. The job reports the failure, so
 // it shows up and is tried again.
 func TestASpaceThatCannotBeRemovedDoesNotHoldUpTheOthers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	stuck, fine := a.space(t, ada, "stuck"), a.space(t, ada, "fine")
@@ -165,6 +167,7 @@ func TestASpaceThatCannotBeRemovedDoesNotHoldUpTheOthers(t *testing.T) {
 
 // Invitations that ran out or were revoked long ago are removed, and with them the invited address.
 func TestInvitationsNobodyCanAcceptAnyMoreAreRemovedAfter30Days(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

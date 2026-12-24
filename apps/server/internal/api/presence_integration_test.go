@@ -68,6 +68,7 @@ func typing(space openapi.Space, conversation uuid.UUID) object {
 }
 
 func TestWhoTypesIsShownToWhoHasTheConversationInFrontAndNobodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -138,6 +139,7 @@ func TestWhoTypesIsShownToWhoHasTheConversationInFrontAndNobodyElse(t *testing.T
 }
 
 func TestTheStatusOfAMemberIsForTheMembersOfTheirSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

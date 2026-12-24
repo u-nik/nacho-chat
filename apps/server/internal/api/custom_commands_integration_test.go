@@ -73,7 +73,7 @@ func (a *app) commandReceiver(t *testing.T, answer func(w http.ResponseWriter, c
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.commands.open(port)
+	a.commands.Open(port)
 	r.url = "http://localhost:" + port + "/command"
 	return r
 }
@@ -110,6 +110,7 @@ func (a *app) followUp(t *testing.T, address string, body any) answer {
 // A custom command calls its system, signed, with who ran it, where and what they typed; what the system answers
 // comes back as a reply for the caller alone or as a message of the command's bot (docs/specification.md 3.10).
 func TestACustomCommandCallsItsSystemAndAnswersAsItsBot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -247,6 +248,7 @@ func TestACustomCommandCallsItsSystemAndAnswersAsItsBot(t *testing.T) {
 
 // Whatever goes wrong between the call and its answer is command_failed, and the caller learns what, not where.
 func TestAFailingSystemIsCommandFailed(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -339,6 +341,7 @@ func TestAFailingSystemIsCommandFailed(t *testing.T) {
 // The responseUrl of a call posts later answers as the command's bot where the command ran, for a short time and a
 // few times, with the checks of the caller as of then.
 func TestTheResponseUrlPostsLaterAnswers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -456,6 +459,7 @@ func TestTheResponseUrlPostsLaterAnswers(t *testing.T) {
 // Names are those of commands, in lower case, once per space, and never one a built-in command takes; the address
 // is one the installation may call.
 func TestTheNameAndAddressOfACustomCommand(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -550,6 +554,7 @@ func TestTheNameAndAddressOfACustomCommand(t *testing.T) {
 // Whoever may manage bots manages the commands; a change needs the state it is based on, and every change is in
 // the audit log and heard by the members.
 func TestOnlyWhoMayManageBotsManagesCommands(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -642,6 +647,7 @@ func TestOnlyWhoMayManageBotsManagesCommands(t *testing.T) {
 
 // Only who may write in a conversation runs a command there, and the system hears nothing of the others.
 func TestACustomCommandRunsOnlyWhereTheCallerMayWrite(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -684,6 +690,7 @@ func TestACustomCommandRunsOnlyWhereTheCallerMayWrite(t *testing.T) {
 
 // One space runs at most commandsAtOncePerSpace calls at once; more wait a moment.
 func TestASpaceRunsOnlySoManyCommandsAtOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -734,6 +741,7 @@ func TestASpaceRunsOnlySoManyCommandsAtOnce(t *testing.T) {
 
 // Where the installation switched outbound integrations off, no custom command runs; managing them still works.
 func TestCustomCommandsWaitWhereIntegrationsAreOff(t *testing.T) {
+	t.Parallel()
 	a := newAppFrom(t, installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,

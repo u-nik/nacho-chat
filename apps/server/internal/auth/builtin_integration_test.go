@@ -171,6 +171,7 @@ func fieldError(err error, field, code string) bool {
 // Registering: a link to the address, and only the link leads to the password; the account exists from then on, with
 // its address confirmed, and the browser is signed in. The link holds once.
 func TestRegisteringGoesThroughALinkToTheAddress(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	if err := f.signIn.Register(ctx, "Ada@Example.com", "", "de"); err != nil {
@@ -227,6 +228,7 @@ func TestRegisteringGoesThroughALinkToTheAddress(t *testing.T) {
 // The answer does not say whether the address has an account: the address that has one gets a notice instead of a
 // link. A second request replaces the first link.
 func TestRegisteringAnAddressWithAnAccountSendsANoticeInstead(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	f.register(t, "taken@example.com", "correct horse battery")
@@ -258,6 +260,7 @@ func TestRegisteringAnAddressWithAnAccountSendsANoticeInstead(t *testing.T) {
 
 // At most five emails of the sign-in go to an address in an hour; the answer stays the same.
 func TestAtMostFiveEmailsGoToAnAddressInAnHour(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	for range 7 {
@@ -291,6 +294,7 @@ func TestAtMostFiveEmailsGoToAnAddressInAnHour(t *testing.T) {
 
 // Who may register follows registration.mode; an address whose lower case is another one's is refused.
 func TestWhoMayRegister(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	off := newBuiltIn(t, installation.Registration{Mode: installation.RegistrationOff}, nil)
 	if err := off.signIn.Register(ctx, "ada@example.com", "", "en"); !errors.Is(err, auth.ErrRegistrationClosed) {
@@ -312,6 +316,7 @@ func TestWhoMayRegister(t *testing.T) {
 
 // A solved captcha counts once per installation; without one the registration is refused.
 func TestACaptchaCountsOnce(t *testing.T) {
+	t.Parallel()
 	captcha, err := auth.NewCaptcha([]byte("0123456789abcdef0123456789abcdef"), 6, 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -336,6 +341,7 @@ func TestACaptchaCountsOnce(t *testing.T) {
 // signing in: a wrong password counts, ten in a row lock the account, during the lockout not even the right one gets
 // in, and an unknown address answers like a wrong password.
 func TestTheLockoutAfterTenFailures(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "guarded@example.com", "correct horse battery")
@@ -385,6 +391,7 @@ func TestTheLockoutAfterTenFailures(t *testing.T) {
 // Signing in makes a new session; its sign-in has a name of its own, so that signing out ends the desktop app's copy
 // with it.
 func TestASessionOfTheBuiltInSignInEndsWithItsCopy(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	f.register(t, "copied@example.com", "correct horse battery")
@@ -417,6 +424,7 @@ func TestASessionOfTheBuiltInSignInEndsWithItsCopy(t *testing.T) {
 // A reset: a link to an account's address, a new password, every session ends, a notice goes to the address, and
 // nobody is signed in by it. An address without an account gets nothing, and the answer is the same.
 func TestAResetEndsEverySession(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	_, session := f.register(t, "forgetful@example.com", "correct horse battery")
@@ -465,6 +473,7 @@ func TestAResetEndsEverySession(t *testing.T) {
 // With one-time codes the password leads to the second step; the code counts once, a wrong one counts toward the
 // lockout, and a recovery code takes the code's place once.
 func TestTheSecondStepTakesAOneTimeCodeOrARecoveryCode(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "careful@example.com", "correct horse battery")
@@ -528,6 +537,7 @@ func (f *builtInFixture) failures(t *testing.T, accountID uuid.UUID) int {
 // Attempts at once do not outrun the lockout: each counts before its password is checked, and once ten have counted,
 // the others are refused unchecked (review of phase 2).
 func TestABurstOfSignInsStopsAtTheLockout(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "burst@example.com", "correct horse battery")
@@ -559,6 +569,7 @@ func TestABurstOfSignInsStopsAtTheLockout(t *testing.T) {
 // The second step holds the same line: codes tried at once take their turns and stop at the lockout; and a password
 // reset between the two steps ends the step.
 func TestTheSecondStepStopsAtTheLockoutAndEndsWithAReset(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "steps@example.com", "correct horse battery")
@@ -616,6 +627,7 @@ func TestTheSecondStepStopsAtTheLockoutAndEndsWithAReset(t *testing.T) {
 // of an account that signed in meanwhile still work. One that did not gets its code refused, and a recovery code still
 // signs it in.
 func TestASignInWithACodeSealsTheSecretWithTheNewestKey(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	oldKey, newKey := bytes.Repeat([]byte{3}, 32), bytes.Repeat([]byte{4}, 32)
@@ -676,6 +688,7 @@ func TestASignInWithACodeSealsTheSecretWithTheNewestKey(t *testing.T) {
 // or thirteen whose lockout has run out, the password and the right code still sign in (review of #164). The failures
 // before it end only with the code.
 func TestTheRightPasswordDoesNotLockOutItsCode(t *testing.T) {
+	t.Parallel()
 	for _, before := range []int{9, 13} {
 		t.Run(fmt.Sprintf("%d failures before", before), func(t *testing.T) {
 			f := newBuiltIn(t, installation.Registration{}, nil)
@@ -710,6 +723,7 @@ func TestTheRightPasswordDoesNotLockOutItsCode(t *testing.T) {
 
 // Failures are forgotten twelve hours after the last one, as Keycloak's realm forgot them (docs/specification.md 5.3).
 func TestFailuresAreForgottenTwelveHoursAfterTheLast(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "forgetful@example.com", "correct horse battery")
@@ -758,6 +772,7 @@ func (f *builtInFixture) waitFor(t *testing.T, holder int) {
 // (AGENTS.md): one that comes while a reset holds the account waits for it instead of deadlocking with it, and then
 // finds the password changed (review of #164).
 func TestASignInLocksTheAccountBeforeItsPassword(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	key := []byte("12345678901234567890")
@@ -826,6 +841,7 @@ func TestASignInLocksTheAccountBeforeItsPassword(t *testing.T) {
 // A link of the sign-in holds only for its own purpose and account, and only until it runs out (review of #164): an
 // expired link to register creates no account, and one account's reset leaves another's password and sessions alone.
 func TestALinkHoldsOnlyForItsAccountAndUntilItRunsOut(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	if err := f.signIn.Register(ctx, "late@example.com", "", "en"); err != nil {
@@ -865,6 +881,7 @@ func TestALinkHoldsOnlyForItsAccountAndUntilItRunsOut(t *testing.T) {
 // Whoever sets a password, by a registration, the first link of a made account, a reset or in the settings, cannot
 // take a common or a simple one, their own name included. The link stays good for the next attempt.
 func TestNobodySetsACommonOrASimplePassword(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	named := func(accountID uuid.UUID) {
@@ -938,6 +955,7 @@ func TestNobodySetsACommonOrASimplePassword(t *testing.T) {
 
 // The check applies when a password is set: one from before it still signs in, and still counts as the current one.
 func TestACommonPasswordFromBeforeTheCheckStillSignsIn(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "early@example.com", "correct horse battery")

@@ -7,305 +7,76 @@ import (
 	"context"
 	"encoding/json"
 	"io"
-	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"regexp"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
-	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
-	"github.com/u-nik/nacho-chat/apps/server/internal/events"
-	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
-	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail/mailtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
-	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
-	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
-// The test binary is also the decoder of images that worker starts in a process of its own, as the
-// server's binary is: started with "thumbnail", it serves as `nacho thumbnail` does.
-func TestMain(m *testing.M) {
-	if len(os.Args) > 1 && os.Args[1] == "thumbnail" {
-		os.Exit(sandbox.Serve(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
-	}
-	os.Exit(m.Run())
-}
+// The previews of images that worker makes start this binary again (apptest.Main).
+func TestMain(m *testing.M) { apptest.Main(m) }
 
-// app is the role api as production runs it (api.New), with stand-ins for what lies outside the process, such as an
-// identity provider that the sessions follow, as a company's Keycloak does (testProvider). Tests that follow a change
-// all the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
+// app is the role api as production runs it (api.New), with stand-ins for what lies outside the process (apptest.App),
+// such as an identity provider that the sessions follow, as a company's Keycloak does (testProvider). Tests that follow
+// a change all the way to an e-mail also start the role worker (startWorker), with an outbox instead of a mail server.
 type app struct {
+	*apptest.App
 	origin string
-	// idp stands in for the provider testProvider, which signs in every person a test makes (person); an app of
-	// newBuiltInApp has no provider, and idp stands for nothing.
-	idp       *authtest.IdentityProvider
-	providers *auth.Providers
-	database  *testenv.DB
-	server    *httptest.Server
-	// deps is what the role was put together from, role what became of it.
-	deps api.Dependencies
+	server *httptest.Server
+	// role is what became of the dependencies (apptest.App.Deps).
 	role *api.Role
 	// internal serves what api offers on its internal port.
 	internal http.Handler
-	outbox   *mailtest.Outbox
-	box      *secret.Box
-	public   *urls.Public
-	owner    *pgx.Conn
-	// bus is the connection to NATS the events of the API go out on.
-	bus *nats.Conn
-	// store is the bucket files go into, in a real object store.
-	store *storage.Store
-	// pushes stands in for the push service of the browsers, presence for who is at one.
-	pushes   *pushService
-	pusher   *push.Sender
-	presence *presence
-	// scanner is the virus scanner the worker hands files to: the clamd of the test run, unless a test
-	// puts another in place before it starts the worker.
-	scanner chat.Scanner
-	// limits brakes frequent actions once a test puts rules in place; until then nothing is braked, as
-	// many tests send long histories in a moment.
-	limits *testLimits
-	// installation is who may register and who may create spaces, for api and worker alike.
-	installation installation.Settings
-	// applications are the documents connected applications publish about themselves, by address; the installation
-	// itself names one application, namedApplication.
-	applications *applicationDocuments
 	// secondPod is another pod of api for the same installation.
 	secondPod *httptest.Server
-	// previews calls the pages of links for the worker; without one, worker leaves every link without a
-	// preview, as where the installation switched them off.
-	previews chat.Fetcher
-	// commands calls the systems of custom commands, the addresses of event subscriptions and of web request steps:
-	// the client of production, only that it reaches the servers of a test (commandReceiver, eventReceiver).
-	commands *commandCalls
-	// integrations is false where the installation switched outbound integrations off.
-	integrations bool
-	// thumbnails is the process worker decodes the images in whose header does not bound decoding.
-	thumbnails *countingSandbox
-	// livekit stands in for the media server of calls, media is how api and worker reach it.
-	livekit *mediatest.LiveKit
-	media   *media.Server
-}
 
-// testCallPeople is how many people may be in one call in a test: few, so that a test fills a call.
-const testCallPeople = 3
-
-// countingSandbox is worker's sandbox as cmd/nacho wires it, and counts the images it gets.
-type countingSandbox struct {
-	*sandbox.Sandbox
-	images atomic.Int32
-}
-
-func (s *countingSandbox) MakePreview(ctx context.Context, data []byte, maxWidth, maxHeight int) (imaging.Preview, error) {
-	s.images.Add(1)
-	return s.Sandbox.MakePreview(ctx, data, maxWidth, maxHeight)
-}
-
-// commandCalls is the outbound client of custom commands in a test: it reaches localhost at the ports of the
-// receivers a test started, and nothing else.
-type commandCalls struct {
-	mu     sync.Mutex
-	ports  []string
-	client *outbound.Client
-}
-
-func newCommandCalls() *commandCalls {
-	return &commandCalls{client: outbound.New(outbound.Config{InternalHosts: []string{"localhost"}})}
-}
-
-func (c *commandCalls) current() *outbound.Client {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.client
-}
-
-func (c *commandCalls) open(port string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.ports = append(c.ports, port)
-	c.client = outbound.New(outbound.Config{InternalHosts: []string{"localhost"}, ExtraPorts: c.ports})
-}
-
-func (c *commandCalls) Post(ctx context.Context, request outbound.PostRequest) (outbound.Answer, error) {
-	return c.current().Post(ctx, request)
-}
-
-func (c *commandCalls) Allowed(address *url.URL) error {
-	return c.current().Allowed(address)
-}
-
-func (c *commandCalls) Describe(ch chan<- *prometheus.Desc) { c.current().Describe(ch) }
-
-func (c *commandCalls) Collect(ch chan<- prometheus.Metric) { c.current().Collect(ch) }
-
-// testOutbound is the outbound client of api in a test: its calls reach the receivers of the test, and the documents of
-// applications are those the test published.
-type testOutbound struct {
-	*commandCalls
-	*applicationDocuments
-}
-
-// testProxies is how many proxies the installation of the tests names: a request without X-Forwarded-For has passed none
-// of them, and its address is not certain (httpx.ClientAddress).
-const testProxies = 1
-
-// testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
-type testLimits struct {
-	set atomic.Pointer[ratelimit.Set]
-}
-
-func newTestLimits() *testLimits {
-	limits := &testLimits{}
-	limits.set.Store(ratelimit.NewSet(ratelimit.Rules{}, nil))
-	return limits
-}
-
-func (l *testLimits) Allow(class ratelimit.Class, key string) (bool, time.Duration) {
-	return l.set.Load().Allow(class, key)
-}
-
-func (l *testLimits) Return(class ratelimit.Class, key string) {
-	l.set.Load().Return(class, key)
-}
-
-func (l *testLimits) AllowToken(class ratelimit.Class, key string) (bool, time.Duration) {
-	return l.set.Load().AllowToken(class, key)
-}
-
-func (l *testLimits) Describe(ch chan<- *prometheus.Desc) { l.set.Load().Describe(ch) }
-
-func (l *testLimits) Collect(ch chan<- prometheus.Metric) { l.set.Load().Collect(ch) }
-
-// pushService is a push service of a test: it notes which addresses were woken and answers what the test
-// tells it to.
-type pushService struct {
-	server *httptest.Server
-	mu     sync.Mutex
-	woken  []string
-	// gone are the addresses the service says it no longer knows.
-	gone map[string]bool
-}
-
-// pushHost is the name the stand-in for a push service goes by: the one the certificate of httptest is
-// made out to. The server only calls push services at the port of HTTPS, so the transport leads there.
-const pushHost = "example.com"
-
-func newPushService(t *testing.T) *pushService {
-	t.Helper()
-	p := &pushService{gone: map[string]bool{}}
-	p.server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		p.mu.Lock()
-		defer p.mu.Unlock()
-		if p.gone[r.URL.Path] {
-			w.WriteHeader(http.StatusGone)
-			return
-		}
-		p.woken = append(p.woken, r.URL.Path)
-		w.WriteHeader(http.StatusCreated)
-	}))
-	t.Cleanup(p.server.Close)
-	return p
-}
-
-// endpoint is the address of a browser at the service.
-func (p *pushService) endpoint(name string) string {
-	return "https://" + pushHost + "/" + name
-}
-
-// transport reaches the service under its name.
-func (p *pushService) transport() http.RoundTripper {
-	transport := p.server.Client().Transport.(*http.Transport).Clone()
-	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, network, p.server.Listener.Addr().String())
-	}
-	return transport
-}
-
-// pushed returns how often the browser behind an address was woken.
-func (p *pushService) pushed(name string) (n int) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for _, path := range p.woken {
-		if path == "/"+name {
-			n++
-		}
-	}
-	return n
-}
-
-// forget makes the service answer that it no longer knows the address.
-func (p *pushService) forget(name string) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.gone["/"+name] = true
-}
-
-// presence says where members are, for the jobs that ask before they send a push or an e-mail. Nobody is
-// anywhere until a test says so.
-type presence struct {
-	mu     sync.Mutex
-	status map[uuid.UUID]openapi.PresenceStatus
-	// down makes the store fail, as it does without NATS.
-	down bool
-}
-
-func (p *presence) Status(_ context.Context, _, memberID uuid.UUID) (openapi.PresenceStatus, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.down {
-		return openapi.Offline, events.ErrStoreUnavailable
-	}
-	if status, ok := p.status[memberID]; ok {
-		return status, nil
-	}
-	return openapi.Offline, nil
-}
-
-func (p *presence) set(member uuid.UUID, status openapi.PresenceStatus) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.status[member] = status
-}
-
-func (p *presence) fail(down bool) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	p.down = down
+	// What the tests reach for most, by a short name: the parts of App and of its dependencies.
+	database     *testenv.DB
+	idp          *authtest.IdentityProvider
+	outbox       *mailtest.Outbox
+	pushes       *apptest.PushService
+	presence     *apptest.Presence
+	limits       *apptest.Limits
+	commands     *apptest.CommandCalls
+	applications *apptest.ApplicationDocuments
+	livekit      *mediatest.LiveKit
+	thumbnails   *apptest.CountingSandbox
+	box          *secret.Box
+	public       *urls.Public
+	bus          *nats.Conn
+	store        *storage.Store
+	pusher       *push.Sender
+	media        *media.Server
+	installation installation.Settings
 }
 
 // everybody are the settings of most tests: anybody registers, and everybody creates spaces.
-var everybody = installation.Settings{
-	Registration:  installation.Registration{Mode: installation.RegistrationOpen},
-	SpaceCreation: installation.SpaceCreationEveryone,
-}
+var everybody = apptest.Everybody
 
 func newApp(t *testing.T) *app {
 	t.Helper()
@@ -337,7 +108,7 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 }
 
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
-const testProvider = "test"
+const testProvider = apptest.Provider
 
 // newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
 func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
@@ -345,14 +116,11 @@ func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeout
 	return newAppOf(t, testenv.Database(t, func(cfg *config.Database) { cfg.PoolSize, cfg.Timeouts = poolSize, timeouts }), nil)
 }
 
-// newAppOf runs api with what lies outside its process replaced: a database of the test, a provider that signs people
-// in, a media server, a push service, systems to call. The options are on except the captcha, which no test solves, the
-// set-up of the bucket, which testenv does, and a name for the app (everythingOn switches on these as well). change, if
-// there is one, replaces what a test is about.
+// newAppOf runs api with what lies outside its process replaced (apptest.New), a build of the web client and an
+// application the installation names itself. everythingOn switches on the options that are off here. change, if there is
+// one, replaces what a test is about.
 func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)) *app {
 	t.Helper()
-	idp := &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"}
-
 	// The public origin is only known once the server listens; the session cookie needs HTTPS.
 	var handler http.Handler
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -361,71 +129,20 @@ func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)
 	server.StartTLS()
 	t.Cleanup(server.Close)
 
-	base, err := url.Parse(server.URL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{4}, 32)})
-	if err != nil {
-		t.Fatal(err)
-	}
-	passwords, err := auth.NewPasswords(auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32})
-	if err != nil {
-		t.Fatal(err)
-	}
-	livekit := mediatest.New(t)
-	pushes := newPushService(t)
-	// Any key will do: the stand-in for the push service does not check who signs.
-	pusher, err := push.NewSender(push.Config{
-		PrivateKey: bytes.Repeat([]byte{7}, 32), Subject: server.URL,
-		Hosts: []string{pushHost}, Transport: pushes.transport(),
+	parts := apptest.New(t, server.URL, database, func(deps *api.Dependencies) {
+		deps.WebDir = webClient(t, nil)
+		deps.Applications = []auth.Application{namedApplication}
+		if change != nil {
+			change(deps)
+		}
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	calls, documents, limits := newCommandCalls(), &applicationDocuments{}, newTestLimits()
-	deps := api.Dependencies{
-		Pool:         database.Pool,
-		Bus:          testenv.NATS(t),
-		Store:        testenv.ObjectStore(t, server.URL),
-		Box:          box,
-		Public:       urls.New(base),
-		WebDir:       webClient(t, nil),
-		Installation: everybody,
-		Passwords:    passwords,
-		Push:         pusher,
-		Outbound:     testOutbound{calls, documents},
-		Limits:       limits,
-		Metrics:      prometheus.NewRegistry(),
-		// Trusted, for every address and following the session: a person signs in at once, with the provider's name,
-		// and renews the session there.
-		Providers: auth.NewProviders([]*auth.Provider{{
-			ID: testProvider, Name: "Test", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: idp,
-		}}),
-		PasswordSignIn:       true,
-		LinkPreviews:         true,
-		OutboundIntegrations: true,
-		TrustedProxies:       testProxies,
-		Calls: media.New(media.Config{
-			PublicURL: &url.URL{Scheme: "https", Host: "calls.nacho.example"}, APIURL: livekit.URL,
-			Key: mediatest.Key, Secret: mediatest.Secret,
-		}),
-		CallPeople:            testCallPeople,
-		ConnectedApplications: true,
-		Applications:          []auth.Application{namedApplication},
-	}
-	if change != nil {
-		change(&deps)
-	}
+	deps := parts.Deps
 	a := &app{
-		origin: server.URL, idp: idp, providers: deps.Providers, database: database, server: server, deps: deps,
-		outbox: &mailtest.Outbox{}, box: deps.Box, public: deps.Public, bus: deps.Bus, store: deps.Store,
-		pushes: pushes, pusher: deps.Push, presence: &presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
-		scanner: clamav.New(testenv.ClamdAddress(t)), limits: limits, installation: deps.Installation, commands: calls,
-		applications: documents, integrations: deps.OutboundIntegrations, livekit: livekit, media: deps.Calls,
-		thumbnails: &countingSandbox{
-			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
-		},
+		App: parts, origin: server.URL, server: server,
+		database: database, idp: parts.IDP, outbox: parts.Outbox, pushes: parts.Pushes, presence: parts.Presence,
+		limits: parts.Limits, commands: parts.Commands, applications: parts.Applications, livekit: parts.LiveKit,
+		thumbnails: parts.Thumbnails, box: deps.Box, public: deps.Public, bus: deps.Bus, store: deps.Store,
+		pusher: deps.Push, media: deps.Calls, installation: deps.Installation,
 	}
 	a.role = startPod(t, deps)
 	handler = a.role.Handler
@@ -457,79 +174,29 @@ func startPod(t *testing.T, deps api.Dependencies) *api.Role {
 // startWorker runs the role worker until the test ends. Jobs the API has queued are worked from then on.
 func (a *app) startWorker(t *testing.T) {
 	t.Helper()
-	a.startWorkerOn(t, a.store)
+	a.StartWorker(t)
 }
 
-// startWorkerOn runs the role worker with the given object store, such as one that holds a job up at a
-// moment the test wants to act in.
+// startWorkerOn is startWorker with the given object store (apptest.App.StartWorkerOn).
 func (a *app) startWorkerOn(t *testing.T, store chat.Store) {
 	t.Helper()
-	deps := worker.Dependencies{
-		Providers: a.providers, Box: a.box, Public: a.public, Mail: a.outbox,
-		Events: events.NewPublisher(a.bus, prometheus.NewRegistry()), Store: store, Marks: a.store, WebAssets: a.store,
-		Presence: a.presence, Push: a.pusher, Scanner: a.scanner, Installation: a.installation, Previews: a.previews,
-		Sandbox: a.thumbnails, CallPeople: testCallPeople,
-	}
-	// A nil *media.Server in the interface would count as one.
-	if a.media != nil {
-		deps.Calls = a.media
-	}
-	if a.integrations {
-		deps.Integrations = a.commands
-	}
-	client, err := worker.NewClient(a.database.Pool, deps)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	stopped := make(chan error, 1)
-	go func() { stopped <- worker.Run(ctx, client) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case err := <-stopped:
-			if err != nil {
-				t.Errorf("worker: %v", err)
-			}
-		case <-time.After(40 * time.Second):
-			t.Error("the worker did not stop")
-		}
-	})
+	a.StartWorkerOn(t, store)
 }
 
-// sql runs a statement as the owner of the tables, past the rules that bind the application: to put a
-// state in place that would take days to come about, or to look at what a request left behind.
+// sql runs a statement as the owner of the tables, past the rules that bind the application (apptest.App.SQL).
 func (a *app) sql(t *testing.T, statement string, args ...any) {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	if _, err := a.owner.Exec(context.Background(), statement, args...); err != nil {
-		t.Fatalf("%s: %v", statement, err)
-	}
+	a.SQL(t, statement, args...)
 }
 
-func (a *app) count(t *testing.T, statement string, args ...any) (n int) {
+func (a *app) count(t *testing.T, statement string, args ...any) int {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	if err := a.owner.QueryRow(context.Background(), statement, args...).Scan(&n); err != nil {
-		t.Fatalf("%s: %v", statement, err)
-	}
-	return n
+	return a.Count(t, statement, args...)
 }
 
-// eventually waits for something another goroutine brings about, such as a worked job.
 func eventually(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(20 * time.Second)
-	for !done() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	apptest.Eventually(t, what, done)
 }
 
 // mails waits until n e-mails to address have gone out and returns them.

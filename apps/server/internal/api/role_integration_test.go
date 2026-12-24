@@ -22,6 +22,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
@@ -46,7 +47,7 @@ func everythingOn(t *testing.T) func(*api.Dependencies) {
 		deps.Store, deps.ManageBucket = storage.New(testenv.NewBucket(t)), true
 		deps.UploadOrigins = []string{"https://desktop.nacho.example"}
 		deps.AppName = "Acme Chat"
-		deps.Limits.(*testLimits).set.Store(ratelimit.NewSet(ratelimit.Defaults().Scaled(1000), nil))
+		deps.Limits.(*apptest.Limits).Set.Store(ratelimit.NewSet(ratelimit.Defaults().Scaled(1000), nil))
 	}
 }
 
@@ -98,6 +99,7 @@ var nothingThere = map[string]string{
 // With every option on, no route of the description is missing, and no service behind one says that the installation
 // lacks something.
 func TestWithEveryOptionOnEveryOperationIsServed(t *testing.T) {
+	t.Parallel()
 	a := newAppOf(t, testenv.Database(t), everythingOn(t))
 	a.ready(t)
 	w := a.world(t)
@@ -147,6 +149,7 @@ func TestWithEveryOptionOnEveryOperationIsServed(t *testing.T) {
 // What an installation switches on is there: for the web client, on the public and the internal port, and in the
 // metrics.
 func TestEveryOptionReachesTheRole(t *testing.T) {
+	t.Parallel()
 	registry := prometheus.NewRegistry()
 	on := everythingOn(t)
 	a := newAppOf(t, testenv.Database(t), func(deps *api.Dependencies) {
@@ -224,6 +227,7 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 
 // What an installation leaves out is off, and nothing else goes with it.
 func TestEveryOptionLeftOutIsOff(t *testing.T) {
+	t.Parallel()
 	registry := prometheus.NewRegistry()
 	a := newAppOf(t, testenv.Database(t), func(deps *api.Dependencies) {
 		// The provider stays: somebody has to sign in.
@@ -302,6 +306,7 @@ func TestEveryOptionLeftOutIsOff(t *testing.T) {
 // of the application and the further origins upload into it, puts the files of its build there and answers for those of
 // other builds. Until its own files are there, a pod is not ready.
 func TestTheRoleSetsUpItsBucketAndPublishesItsBuild(t *testing.T) {
+	t.Parallel()
 	name := func(what string) string {
 		return "assets/" + what + "-" + strings.ReplaceAll(uuid.NewString(), "-", "")[:8] + ".js"
 	}

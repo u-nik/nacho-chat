@@ -19,6 +19,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -93,6 +94,7 @@ func (a *app) channels(t *testing.T, who *person, change object) openapi.Account
 // One message reaches people in different ways, by turns in the order in which they joined: their memberships are locked
 // in that order all the same, which every transaction keeps to (testenv.Database).
 func TestAMessageTellsPeopleInDifferentWaysAtOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -119,6 +121,7 @@ func TestAMessageTellsPeopleInDifferentWaysAtOnce(t *testing.T) {
 // names, and whoever wants to hear everything. Whoever muted a conversation hears nothing of it, and
 // nobody is told about what they wrote themselves.
 func TestAMessageConcernsWhoAskedToHearOfIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -189,6 +192,7 @@ func TestAMessageConcernsWhoAskedToHearOfIt(t *testing.T) {
 
 // The level belongs to the member and is theirs to set, in conversations they belong to.
 func TestTheLevelOfAConversationIsSetByItsMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -247,35 +251,22 @@ func TestTheLevelOfAConversationIsSetByItsMember(t *testing.T) {
 	l.quiet(t, adaTab, bobTab)
 }
 
-// A muted conversation does not count towards what is unread in the space; what mentions the member does.
-func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
+// The commands /mute and /unmute; what a muted conversation does to the counts is tested in internal/chat.
+func TestMuteAndUnmuteSetTheLevelOfAConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
-	one := a.say(t, ada, acme, general.Id, "one")
-	a.say(t, ada, acme, general.Id, "two "+mention(bobMember.Id))
-	// bob follows a thread there with an answer he has not read.
-	a.reply(t, bob, acme, general.Id, one.Id, "me too")
-	a.reply(t, ada, acme, general.Id, one.Id, "good")
+	a.say(t, ada, acme, general.Id, "one")
 
-	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MentionCount != 1 || got.ThreadCount != 1 {
-		t.Fatalf("before muting: %d unread, %d mentions, %d threads, want 2, 1 and 1", got.UnreadCount, got.MentionCount, got.ThreadCount)
-	}
-	if got := a.unread(t, bob, acme); got.MutedCount != 0 {
-		t.Fatalf("before muting: %d muted conversations", got.MutedCount)
-	}
 	a.ran(t, bob, acme, general.Id, "/mute")
-	if got := a.unread(t, bob, acme); got.UnreadCount != 0 || got.MentionCount != 1 || got.MutedCount != 1 || got.ThreadCount != 0 {
-		t.Errorf("muted: %d unread, %d mentions, %d muted, %d threads, want 0, 1, 1 and 0", got.UnreadCount, got.MentionCount, got.MutedCount, got.ThreadCount)
+	if got := a.conversation(t, bob, acme, general.Id).Membership.NotificationLevel; got != openapi.Muted {
+		t.Errorf("/mute leaves the level %q, want muted", got)
 	}
-	// The conversation itself still says how much there is to read.
-	if got := a.conversation(t, bob, acme, general.Id).Membership; got.UnreadCount != 2 || got.MentionCount != 1 || got.NotificationLevel != openapi.Muted {
-		t.Errorf("the muted conversation reads %d unread, %d mentions, level %q", got.UnreadCount, got.MentionCount, got.NotificationLevel)
-	}
-	if got := a.unread(t, ada, acme); got.UnreadCount != 0 {
-		t.Errorf("ada, who wrote, has %d unread", got.UnreadCount)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 0 || got.MutedCount != 1 {
+		t.Errorf("muted: %d unread, %d muted, want 0 and 1", got.UnreadCount, got.MutedCount)
 	}
 
 	// /unmute gives back the level of the kind of conversation, whatever was chosen before.
@@ -283,8 +274,8 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 	if got := a.conversation(t, bob, acme, general.Id).Membership.NotificationLevel; got != openapi.Mentions {
 		t.Errorf("/unmute in a channel leaves the level %q, want mentions", got)
 	}
-	if got := a.unread(t, bob, acme); got.UnreadCount != 2 || got.MutedCount != 0 || got.ThreadCount != 1 {
-		t.Errorf("unmuted: %d unread, %d muted, %d threads, want 2, 0 and 1", got.UnreadCount, got.MutedCount, got.ThreadCount)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 1 || got.MutedCount != 0 {
+		t.Errorf("unmuted: %d unread, %d muted, want 1 and 0", got.UnreadCount, got.MutedCount)
 	}
 	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
 		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
@@ -302,6 +293,7 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 
 // <@channel> addresses everybody in the conversation, <@here> those who are connected right now.
 func TestHereAddressesOnlyWhoIsConnected(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, fay := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "fay")
 	acme := a.space(t, ada, "acme")
@@ -311,8 +303,8 @@ func TestHereAddressesOnlyWhoIsConnected(t *testing.T) {
 	fayMember := a.join(t, ada, acme, fay, "member")
 	a.startWorker(t)
 	general := a.mainChannel(t, ada, acme)
-	a.presence.set(bobMember.Id, openapi.Online)
-	a.presence.set(cyMember.Id, openapi.Away)
+	a.presence.Set(bobMember.Id, openapi.Online)
+	a.presence.Set(cyMember.Id, openapi.Away)
 	a.leveled(t, fay, acme, general.Id, "muted")
 	_ = fayMember
 
@@ -339,7 +331,7 @@ func TestHereAddressesOnlyWhoIsConnected(t *testing.T) {
 	a.hears(t, fay, nil)
 
 	// Without the store nobody is known to be here: <@here> reaches whom it names, <@channel> everybody.
-	a.presence.fail(true)
+	a.presence.Fail(true)
 	unknown := a.say(t, ada, acme, general.Id, "<@here> anybody?")
 	a.told(t)
 	if got := a.heardOf(t, bob); got[unknown.Id] != "" {
@@ -349,6 +341,7 @@ func TestHereAddressesOnlyWhoIsConnected(t *testing.T) {
 
 // An answer concerns who follows its thread and still belongs to the conversation.
 func TestAnAnswerConcernsWhoFollowsItsThread(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -423,6 +416,7 @@ func TestAnAnswerConcernsWhoFollowsItsThread(t *testing.T) {
 // connected or want to hear everything of the channel: answers do not count at the channel, and only who
 // follows a thread has read it so far (docs/specification.md 3.14). Who may use them is checked all the same.
 func TestChannelAndHereInAnAnswerReachOnlyWhoFollowsTheThread(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -435,7 +429,7 @@ func TestChannelAndHereInAnAnswerReachOnlyWhoFollowsTheThread(t *testing.T) {
 		a.joinChannel(t, ada, acme, team.Id, member)
 	}
 	// cy is at a browser, dan wants to hear everything of the channel; neither follows the thread.
-	a.presence.set(cyMember.Id, openapi.Online)
+	a.presence.Set(cyMember.Id, openapi.Online)
 	a.leveled(t, dan, acme, team.Id, "all")
 	root := a.say(t, ada, acme, team.Id, "where do we eat?")
 	first := a.reply(t, bob, acme, team.Id, root.Id, "the usual")
@@ -465,6 +459,7 @@ func TestChannelAndHereInAnAnswerReachOnlyWhoFollowsTheThread(t *testing.T) {
 // The list of notifications runs across the spaces of the account in pages, the latest notification
 // first: by when the job told of a message, not by when the message was sent.
 func TestNotificationsAreListedAcrossSpacesInPages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -539,6 +534,7 @@ func uuidOrder(left, right uuid.UUID) int {
 // The installed app counts on its icon the direct messages and mentions only: the list gives just these
 // kinds when asked, across pages, and refuses a kind it does not know.
 func TestNotificationsAreListedByKind(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -603,6 +599,7 @@ func TestNotificationsAreListedByKind(t *testing.T) {
 // What a notification shows is written for the one who was told: who wrote where, and the beginning of
 // the text with names in place of ids.
 func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -723,6 +720,7 @@ func TestANotificationShowsWhoWroteWhereAndTheBeginningOfTheText(t *testing.T) {
 // The browsers of who is told hear of it over their connection: an event that names the message and
 // carries nothing of it.
 func TestANotificationReachesTheBrowsersOfWhoIsTold(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -748,6 +746,7 @@ func TestANotificationReachesTheBrowsersOfWhoIsTold(t *testing.T) {
 
 // Web Push wakes the browsers of an account nobody is connected for; what the push is about, they ask.
 func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -756,7 +755,7 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 	general := a.mainChannel(t, ada, acme)
 	subscribe := func(who *person, name string) openapi.PushSubscription {
 		t.Helper()
-		put := a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.endpoint(name)})
+		put := a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint(name)})
 		return into[openapi.PushSubscription](t, put, http.StatusOK)
 	}
 	// woken waits until every push that was queued has gone out.
@@ -781,30 +780,30 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 
 	subscribe(bob, "laptop")
 	ping()
-	if got := a.pushes.pushed("laptop"); got != 1 {
+	if got := a.pushes.Pushed("laptop"); got != 1 {
 		t.Fatalf("the laptop was woken %d times, want 1", got)
 	}
 	// Somebody who is connected hears of it there: at a browser, or away from it.
 	for _, status := range []openapi.PresenceStatus{openapi.Online, openapi.Away} {
-		a.presence.set(bobMember.Id, status)
+		a.presence.Set(bobMember.Id, status)
 		ping()
-		if got := a.pushes.pushed("laptop"); got != 1 {
+		if got := a.pushes.Pushed("laptop"); got != 1 {
 			t.Errorf("while bob is %s the laptop was woken %d times, want still 1", status, got)
 		}
 	}
-	a.presence.set(bobMember.Id, openapi.Offline)
+	a.presence.Set(bobMember.Id, openapi.Offline)
 
 	// Switched off for the account, nothing goes out; switched on again, it does.
 	if got := a.channels(t, bob, object{"push": false}); got.Notifications.Push || !got.Notifications.Browser || !got.Notifications.Email {
 		t.Fatalf("notifications = %+v", got.Notifications)
 	}
 	ping()
-	if got := a.pushes.pushed("laptop"); got != 1 {
+	if got := a.pushes.Pushed("laptop"); got != 1 {
 		t.Errorf("with push switched off the laptop was woken %d times, want still 1", got)
 	}
 	a.channels(t, bob, object{"push": true})
 	ping()
-	if got := a.pushes.pushed("laptop"); got != 2 {
+	if got := a.pushes.Pushed("laptop"); got != 2 {
 		t.Errorf("with push switched on again the laptop was woken %d times, want 2", got)
 	}
 
@@ -812,8 +811,8 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 	subscribe(ada, "ada-laptop")
 	a.say(t, ada, acme, general.Id, "nothing for anybody")
 	woken()
-	if a.pushes.pushed("ada-laptop") != 0 || a.pushes.pushed("laptop") != 2 {
-		t.Errorf("a message that concerns nobody woke somebody: ada %d, bob %d", a.pushes.pushed("ada-laptop"), a.pushes.pushed("laptop"))
+	if a.pushes.Pushed("ada-laptop") != 0 || a.pushes.Pushed("laptop") != 2 {
+		t.Errorf("a message that concerns nobody woke somebody: ada %d, bob %d", a.pushes.Pushed("ada-laptop"), a.pushes.Pushed("laptop"))
 	}
 
 	// An address the push service no longer knows is forgotten; the other browsers are still woken.
@@ -821,10 +820,10 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 	a.signInWith(t, phone, authtest.Tokens("kc-bob", bob.email, "refresh-bob-phone"))
 	bobPhone := &person{name: "bob", email: bob.email, client: phone, id: bob.id}
 	subscribe(bobPhone, "phone")
-	a.pushes.forget("laptop")
+	a.pushes.Forget("laptop")
 	ping()
-	if a.pushes.pushed("phone") != 1 || a.pushes.pushed("laptop") != 2 {
-		t.Errorf("phone woken %d times, laptop %d, want 1 and 2", a.pushes.pushed("phone"), a.pushes.pushed("laptop"))
+	if a.pushes.Pushed("phone") != 1 || a.pushes.Pushed("laptop") != 2 {
+		t.Errorf("phone woken %d times, laptop %d, want 1 and 2", a.pushes.Pushed("phone"), a.pushes.Pushed("laptop"))
 	}
 	if n := a.count(t, "select count(*) from push_subscriptions where account_id = $1", bob.id); n != 1 {
 		t.Errorf("bob has %d browsers signed up, want the phone alone", n)
@@ -835,8 +834,8 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 		t.Fatalf("sign out: status %d, body %q", got.status, got.body)
 	}
 	ping()
-	if a.pushes.pushed("phone") != 1 {
-		t.Errorf("after signing out the phone was woken %d times, want still 1", a.pushes.pushed("phone"))
+	if a.pushes.Pushed("phone") != 1 {
+		t.Errorf("after signing out the phone was woken %d times, want still 1", a.pushes.Pushed("phone"))
 	}
 	if states := a.jobs(t, "push_wake"); slices.Contains(states, "retryable") || slices.Contains(states, "discarded") {
 		t.Errorf("pushes ended as %v", states)
@@ -846,6 +845,7 @@ func TestAPushWakesTheBrowsersOfWhoIsNotConnected(t *testing.T) {
 // A browser signs up with the address its push service gave it; the server takes only addresses of push
 // services it knows and keeps one per session.
 func TestABrowserSignsUpForPushWithTheAddressOfItsPushService(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 
@@ -856,9 +856,9 @@ func TestABrowserSignsUpForPushWithTheAddressOfItsPushService(t *testing.T) {
 
 	for _, endpoint := range []any{
 		"", "nonsense", "http://fcm.googleapis.com/fcm/send/abc", "https://evil.example/abc", "https://169.254.169.254/latest",
-		"https://localhost:5432/", a.origin + "/api/v1/account", "https://" + pushHost + ":5432/abc",
-		strings.Replace(a.pushes.endpoint("abc"), "https://", "https://user@", 1),
-		a.pushes.endpoint(strings.Repeat("a", 1000)), nil, 7,
+		"https://localhost:5432/", a.origin + "/api/v1/account", "https://" + apptest.PushHost + ":5432/abc",
+		strings.Replace(a.pushes.Endpoint("abc"), "https://", "https://user@", 1),
+		a.pushes.Endpoint(strings.Repeat("a", 1000)), nil, 7,
 	} {
 		got := a.call(t, ada, http.MethodPut, pushSubscriptionPath, object{"endpoint": endpoint})
 		if !got.failed(t, http.StatusBadRequest, "invalid_request") {
@@ -871,21 +871,18 @@ func TestABrowserSignsUpForPushWithTheAddressOfItsPushService(t *testing.T) {
 
 	put := func(who *person, name string) openapi.PushSubscription {
 		t.Helper()
-		got := a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.endpoint(name)})
+		got := a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint(name)})
 		return into[openapi.PushSubscription](t, got, http.StatusOK)
 	}
 	owner := func(name string) (account uuid.UUID) {
 		t.Helper()
-		if a.owner == nil {
-			a.owner = a.database.Owner(t)
-		}
-		if err := a.owner.QueryRow(t.Context(), "select account_id from push_subscriptions where endpoint = $1", a.pushes.endpoint(name)).Scan(&account); err != nil {
+		if err := a.Owner(t).QueryRow(t.Context(), "select account_id from push_subscriptions where endpoint = $1", a.pushes.Endpoint(name)).Scan(&account); err != nil {
 			t.Fatalf("who holds %s: %v", name, err)
 		}
 		return account
 	}
 	first := put(ada, "one")
-	if first.Endpoint != a.pushes.endpoint("one") || first.CreatedAt.IsZero() {
+	if first.Endpoint != a.pushes.Endpoint("one") || first.CreatedAt.IsZero() {
 		t.Errorf("subscription = %+v", first)
 	}
 	// The same address again changes nothing; a new one takes its place.
@@ -919,12 +916,12 @@ func TestABrowserSignsUpForPushWithTheAddressOfItsPushService(t *testing.T) {
 		a.signInWith(t, browser, authtest.Tokens("kc-ada", ada.email, "refresh-ada-"+string(rune('a'+i))))
 		put(&person{name: "ada", email: ada.email, client: browser, id: ada.id}, "many-"+string(rune('a'+i)))
 		// Addresses are told apart by when they came; the clock of the database moves on between them.
-		a.sql(t, "update push_subscriptions set created_at = created_at - interval '1 minute' * $2 where endpoint = $1", a.pushes.endpoint("many-"+string(rune('a'+i))), 30-i)
+		a.sql(t, "update push_subscriptions set created_at = created_at - interval '1 minute' * $2 where endpoint = $1", a.pushes.Endpoint("many-"+string(rune('a'+i))), 30-i)
 	}
 	if n := a.count(t, "select count(*) from push_subscriptions where account_id = $1", ada.id); n != 20 {
 		t.Errorf("ada has %d browsers signed up, want 20", n)
 	}
-	if n := a.count(t, "select count(*) from push_subscriptions where endpoint = $1", a.pushes.endpoint("many-a")); n != 0 {
+	if n := a.count(t, "select count(*) from push_subscriptions where endpoint = $1", a.pushes.Endpoint("many-a")); n != 0 {
 		t.Error("the browser that signed up first is still there")
 	}
 }
@@ -994,6 +991,7 @@ func (a *app) age(t *testing.T, space openapi.Space, by string) {
 // What stays unread for 15 minutes while its reader is away from the application is said by e-mail: one
 // for the space, which counts and does not quote.
 func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1083,11 +1081,11 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" still there?")
 	a.told(t)
 	a.age(t, acme, "16 minutes")
-	a.presence.set(bobMember.Id, openapi.Online)
+	a.presence.Set(bobMember.Id, openapi.Online)
 	if err := a.digest(t, acme, bobMember.Id); err != nil {
 		t.Fatal(err)
 	}
-	a.presence.set(bobMember.Id, openapi.Offline)
+	a.presence.Set(bobMember.Id, openapi.Offline)
 	if err := a.digest(t, acme, bobMember.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -1100,15 +1098,15 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 	pending := func() int {
 		return a.count(t, "select count(*) from notifications where member_id = $1 and mail_pending", bobMember.Id)
 	}
-	a.presence.set(bobMember.Id, openapi.Online)
+	a.presence.Set(bobMember.Id, openapi.Online)
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" you are here")
 	a.told(t)
 	if n := pending(); n != 0 {
 		t.Errorf("%d notifications wait for an e-mail although bob was at a browser", n)
 	}
-	a.presence.set(bobMember.Id, openapi.Away)
+	a.presence.Set(bobMember.Id, openapi.Away)
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" you are away")
-	a.presence.fail(true)
+	a.presence.Fail(true)
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" who knows where you are")
 	a.told(t)
 	if n := pending(); n != 2 {
@@ -1123,8 +1121,8 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 	if !strings.Contains(second.Body, "– #"+general.Name+": 2 mentions\n") {
 		t.Errorf("the second e-mail:\n%s", second.Body)
 	}
-	a.presence.fail(false)
-	a.presence.set(bobMember.Id, openapi.Offline)
+	a.presence.Fail(false)
+	a.presence.Set(bobMember.Id, openapi.Offline)
 
 	// Switched off for the account, nothing is noted, and what waited is settled without an e-mail.
 	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" before switching off")
@@ -1176,12 +1174,13 @@ func TestWhatStaysUnreadIsSaidByEmail(t *testing.T) {
 // A job that is repeated, because its pod died or the database hung, tells nobody twice: no second
 // notification, no second push, no second job for the e-mail.
 func TestAJobThatRunsTwiceTellsOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
-	put := a.call(t, bob, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.endpoint("laptop")})
+	put := a.call(t, bob, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint("laptop")})
 	into[openapi.PushSubscription](t, put, http.StatusOK)
 
 	named := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" once")
@@ -1219,6 +1218,7 @@ func TestAJobThatRunsTwiceTellsOnce(t *testing.T) {
 // The job tells a page of members at a time. Whoever the message names comes first: the limit of what one
 // job tells must not leave out somebody it addresses.
 func TestAMessageForManyIsToldInPages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1265,6 +1265,7 @@ func TestAMessageForManyIsToldInPages(t *testing.T) {
 // What is gone by the time the job runs concerns nobody: a deleted message, a member who left the
 // conversation or muted it.
 func TestWhatIsGoneWhenTheJobRunsConcernsNobody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -1305,6 +1306,7 @@ func TestWhatIsGoneWhenTheJobRunsConcernsNobody(t *testing.T) {
 // Somebody who is deactivated, and everybody once a space is deleted, is told nothing of it any more:
 // neither by a browser that is woken nor by e-mail.
 func TestNothingIsToldOfASpaceSomebodyIsNoLongerIn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -1354,6 +1356,7 @@ func TestNothingIsToldOfASpaceSomebodyIsNoLongerIn(t *testing.T) {
 // one of them while the removal is under way waits for it and then tells nobody who is gone; the removal
 // does not leave a notification behind that came in after it cleared them.
 func TestARemovalUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1420,6 +1423,7 @@ func (m meanwhile) Send(ctx context.Context, message mail.Message) error {
 // Only what the e-mail counted is said by it. A notification that is stored while the e-mail goes out
 // waits for the next one, however old its message is by then.
 func TestTheEmailSettlesOnlyWhatItSaid(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1468,6 +1472,7 @@ func (refusing) Send(context.Context, mail.Message) error {
 // Two jobs of a member never write about the same: the one of the next span of time that runs while the
 // first sends its e-mail finds nothing of its own. What a job leaves behind for good, another takes over.
 func TestTwoJobsOfAMemberSayEverythingOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1521,6 +1526,7 @@ func TestTwoJobsOfAMemberSayEverythingOnce(t *testing.T) {
 
 // Notifications nobody will read any more are removed after 30 days, in every space.
 func TestOldNotificationsAreRemoved(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -1549,6 +1555,7 @@ func TestOldNotificationsAreRemoved(t *testing.T) {
 
 // worker reads who is at a browser from where the pods of realtime write it.
 func TestWorkerReadsWhoIsAtABrowser(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

@@ -14,7 +14,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -24,7 +23,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
 
@@ -43,42 +41,8 @@ const (
 	verifier      = "a-verifier-of-at-least-forty-three-characters-0123456789"
 )
 
-// applicationDocuments are the documents applications publish about themselves. The guard of outbound calls has tests
-// of its own (internal/outbound); an address missing here answers as one that leads nowhere.
-type applicationDocuments struct {
-	mu    sync.Mutex
-	at    map[string]string
-	asked int
-}
-
-func (d *applicationDocuments) put(address, document string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.at == nil {
-		d.at = map[string]string{}
-	}
-	d.at[address] = document
-}
-
-func (d *applicationDocuments) calls() int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.asked
-}
-
-func (d *applicationDocuments) Get(_ context.Context, request outbound.Request) (outbound.Answer, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.asked++
-	document, ok := d.at[request.URL.String()]
-	if !ok {
-		return outbound.Answer{}, &outbound.StatusError{Status: http.StatusNotFound}
-	}
-	return outbound.Answer{Body: []byte(document), MediaType: "application/json"}, nil
-}
-
 func (a *app) publishAssistant() {
-	a.applications.put(assistant, `{"client_id":"`+assistant+`","client_name":"Assistant","redirect_uris":["`+assistantBack+`","http://localhost/callback"],"token_endpoint_auth_method":"none"}`)
+	a.applications.Put(assistant, `{"client_id":"`+assistant+`","client_name":"Assistant","redirect_uris":["`+assistantBack+`","http://localhost/callback"],"token_endpoint_auth_method":"none"}`)
 }
 
 func challengeOf(verifier string) string {
@@ -247,6 +211,7 @@ func refused(t *testing.T, what string, got answer, tokens tokenAnswer, want str
 }
 
 func TestApplicationsReadHowToConnect(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	for _, path := range []string{"/.well-known/oauth-protected-resource/mcp", "/.well-known/oauth-protected-resource"} {
 		var resource struct {
@@ -279,6 +244,7 @@ func TestApplicationsReadHowToConnect(t *testing.T) {
 }
 
 func TestAPersonConnectsAnApplicationInTheSpacesTheyChoose(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, beta, closed, visited := a.space(t, ada, "acme"), a.space(t, ada, "beta"), a.space(t, ada, "closed"), a.space(t, bob, "visited")
@@ -292,8 +258,8 @@ func TestAPersonConnectsAnApplicationInTheSpacesTheyChoose(t *testing.T) {
 	// Without a session, the person signs in first, and nobody has the server call an address before that.
 	stranger := a.browser(t)
 	started := a.do(t, stranger, http.MethodGet, a.asking(nil), nil)
-	if started.status != http.StatusSeeOther || a.applications.calls() != 0 {
-		t.Fatalf("without a session: %d to %q, %d calls", started.status, started.header.Get("Location"), a.applications.calls())
+	if started.status != http.StatusSeeOther || a.applications.Calls() != 0 {
+		t.Fatalf("without a session: %d to %q, %d calls", started.status, started.header.Get("Location"), a.applications.Calls())
 	}
 	signIn, err := url.Parse(started.header.Get("Location"))
 	if err != nil || !strings.HasPrefix(signIn.Query().Get("returnTo"), askingPage+"?continue=") {
@@ -377,6 +343,7 @@ func TestAPersonConnectsAnApplicationInTheSpacesTheyChoose(t *testing.T) {
 
 // Saying no leads back to the application, with nothing in hand.
 func TestAPersonRefusesAnApplication(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -395,14 +362,15 @@ func TestAPersonRefusesAnApplication(t *testing.T) {
 
 // Whatever is wrong with a request, the page says it; nobody is led to an address nobody checked.
 func TestARequestThatIsWrongLeadsNowhereElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	a.publishAssistant()
-	a.applications.put("https://impostor.example/client", `{"client_id":"`+assistant+`","client_name":"Assistant","redirect_uris":["https://impostor.example/back"]}`)
+	a.applications.Put("https://impostor.example/client", `{"client_id":"`+assistant+`","client_name":"Assistant","redirect_uris":["https://impostor.example/back"]}`)
 	// Sealed with the longest name, a request can outgrow what outlives another sign-in; with a short one it fits.
 	wordy, terse := "https://wordy.example/client?"+strings.Repeat("c", 450), "https://terse.example/client?"+strings.Repeat("c", 450)
-	a.applications.put(wordy, `{"client_id":"`+wordy+`","client_name":"`+strings.Repeat("🌮", 80)+`","redirect_uris":["`+assistantBack+`"]}`)
-	a.applications.put(terse, `{"client_id":"`+terse+`","client_name":"Terse","redirect_uris":["`+assistantBack+`"]}`)
+	a.applications.Put(wordy, `{"client_id":"`+wordy+`","client_name":"`+strings.Repeat("🌮", 80)+`","redirect_uris":["`+assistantBack+`"]}`)
+	a.applications.Put(terse, `{"client_id":"`+terse+`","client_name":"Terse","redirect_uris":["`+assistantBack+`"]}`)
 	long := strings.Repeat("s", 540)
 	a.requested(t, ada, map[string]any{"client_id": terse, "state": long})
 	for name, tc := range map[string]struct {
@@ -441,15 +409,16 @@ func TestARequestThatIsWrongLeadsNowhereElse(t *testing.T) {
 		t.Errorf("a request the server did not seal: %d %s", got.status, got.body)
 	}
 	// The one the installation names needs no document.
-	calls := a.applications.calls()
+	calls := a.applications.Calls()
 	a.requested(t, ada, map[string]any{"client_id": namedApplication.ClientID, "redirect_uri": "http://127.0.0.1:52011/callback"})
-	if a.applications.calls() != calls {
+	if a.applications.Calls() != calls {
 		t.Error("the server called an address for an application the installation names")
 	}
 }
 
 // Only the page of the application itself sends a decision, for the person it asked, with the session they have.
 func TestADecisionComesFromThePersonWhoWasAsked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -498,6 +467,7 @@ func TestADecisionComesFromThePersonWhoWasAsked(t *testing.T) {
 // Whoever has no password here confirms by signing in once more. The sign-in then does not send them straight back for
 // being signed in, neither on its page nor at the provider, and the new session is recent enough.
 func TestSigningInOnceMoreConfirms(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -546,6 +516,7 @@ func TestSigningInOnceMoreConfirms(t *testing.T) {
 }
 
 func TestACodeHoldsOnceAndForWhomItWasMade(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -608,6 +579,7 @@ func TestACodeHoldsOnceAndForWhomItWasMade(t *testing.T) {
 
 // Several exchanges of one code at the same moment: one connection at most, and since the code came twice, it ends.
 func TestACodeHoldsOnceAlsoAtTheSameMoment(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -679,6 +651,7 @@ func (a *app) whileHeld(t *testing.T, account uuid.UUID, change string, request 
 
 // Two confirmations take turns, and codes not exchanged yet count, so that no burst gets past the limit.
 func TestAnAccountHasABoundedNumberOfConnections(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -718,6 +691,7 @@ func TestAnAccountHasABoundedNumberOfConnections(t *testing.T) {
 
 // The end of everything comes between the look at a code and its use.
 func TestAResetEndsAnExchangeUnderWay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -733,6 +707,7 @@ func TestAResetEndsAnExchangeUnderWay(t *testing.T) {
 
 // Whoever leaves a Space, or is removed, takes it out of their connections: an invitation back lets no application in.
 func TestLeavingASpaceTakesItOutOfTheConnections(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, beta := a.space(t, ada, "acme"), a.space(t, ada, "beta")
@@ -787,6 +762,7 @@ func TestLeavingASpaceTakesItOutOfTheConnections(t *testing.T) {
 
 // The Space may have closed between the decision and the exchange.
 func TestACodeReachesOnlyWhatIsStillOpen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, beta := a.space(t, ada, "acme"), a.space(t, ada, "beta")
@@ -807,6 +783,7 @@ func TestACodeReachesOnlyWhatIsStillOpen(t *testing.T) {
 }
 
 func TestARefreshTokenHoldsOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -861,6 +838,7 @@ func TestARefreshTokenHoldsOnce(t *testing.T) {
 
 // Two exchanges of one refresh token at the same moment: one pair at most, and the connection ends.
 func TestARefreshTokenHoldsOnceAlsoAtTheSameMoment(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -872,6 +850,7 @@ func TestARefreshTokenHoldsOnceAlsoAtTheSameMoment(t *testing.T) {
 }
 
 func TestAnApplicationGivesItsAccessBack(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -902,6 +881,7 @@ func TestAnApplicationGivesItsAccessBack(t *testing.T) {
 
 // What the settings of an account show of its applications, and that "Disconnect" ends one there and then.
 func TestAPersonSeesAndDisconnectsTheirApplications(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, beta, gone := a.space(t, ada, "acme"), a.space(t, ada, "beta"), a.space(t, ada, "gone")
@@ -999,6 +979,7 @@ func TestAPersonSeesAndDisconnectsTheirApplications(t *testing.T) {
 // What the profile says of a connection near its end, of one that has run out, and of one in a Space where the person
 // has become a guest.
 func TestTheProfileSaysHowAConnectionStands(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, gone := a.space(t, ada, "acme"), a.space(t, ada, "gone")
@@ -1063,6 +1044,7 @@ func TestTheProfileSaysHowAConnectionStands(t *testing.T) {
 
 // A Space is closed to applications until an owner opens it: an admin changes every other setting, not this one.
 func TestOnlyAnOwnerOpensASpaceToApplications(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -1115,6 +1097,7 @@ func TestOnlyAnOwnerOpensASpaceToApplications(t *testing.T) {
 // The token of a connected application opens the MCP endpoint alone: not the API, not the events, also not next to the
 // cookie of the person.
 func TestTheTokenOfAnApplicationOpensNothingElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	l := a.startRealtime(t)
 	ada := a.person(t, "ada")
@@ -1150,6 +1133,7 @@ func TestTheTokenOfAnApplicationOpensNothingElse(t *testing.T) {
 
 // What makes a stolen browser harmless makes a connection from it harmless as well.
 func TestConnectionsEndWithThePassword(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
@@ -1269,6 +1253,7 @@ func TestConnectionsEndWithThePassword(t *testing.T) {
 }
 
 func TestConnectionsEndWithTheAccount(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1296,6 +1281,7 @@ func TestConnectionsEndWithTheAccount(t *testing.T) {
 // A connection belongs to one account: nobody else sees it in the database either, and a Space sees only that one
 // reaches it.
 func TestAnAccountSeesOnlyItsOwnConnections(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, beta := a.space(t, ada, "acme"), a.space(t, bob, "beta")
@@ -1339,9 +1325,10 @@ func TestAnAccountSeesOnlyItsOwnConnections(t *testing.T) {
 // How often somebody has addresses called or a password checked is bounded, and a call nobody answers is not one the
 // person sees through.
 func TestLookingUpApplicationsIsBraked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Defaults(), nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Defaults(), nil))
 	braked := false
 	for i := range 40 {
 		query := leadsTo(t, a.do(t, ada.client, http.MethodGet, a.asking(map[string]any{"client_id": "https://nowhere.example/" + strings.Repeat("a", i+1)}), nil), askingPage)

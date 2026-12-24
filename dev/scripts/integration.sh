@@ -3,7 +3,12 @@
 # chart) and clamd: starts all four as throwaway containers on free ports of the machine, runs the tests
 # and cleans up. Further arguments go to `go test`,
 # for example `-run TestName ./internal/auth/`.
+#
+# NACHO_TEST_PARALLEL is how many tests of one package run at once. They wait more than they compute, so it may be more
+# than there are processors; what bounds it is how many databases PostgreSQL works on at once. CI sets its own value.
 set -eu
+
+parallel=${NACHO_TEST_PARALLEL:-8}
 
 cd "$(git rev-parse --show-toplevel)"
 
@@ -33,8 +38,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# Nothing outlives the container, so PostgreSQL need not wait for the disk: with a database per test, those waits are
+# most of what creating and dropping them costs. Every test holds the connections of a whole server, hence so many.
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
-  --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" >/dev/null
+  --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" \
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=600 >/dev/null
 # With JetStream: it holds who is online (specification 5.8). Without a volume, as in the cluster.
 docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
 # Without a volume: the objects of a run disappear with the container.
@@ -103,4 +111,4 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
-  go test -tags integration -race -count=1 -timeout 17m "$@"
+  go test -tags integration -race -count=1 -timeout 17m -parallel "$parallel" "$@"

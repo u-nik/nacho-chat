@@ -149,6 +149,7 @@ func (a *app) last(t *testing.T, who *person, space openapi.Space, conversation 
 // member of that channel starts it and sees the message of the bot there, labeled with the workflow
 // (docs/specification.md 3.25).
 func TestAMemberStartsAWorkflowAndSeesTheMessageOfItsBot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -285,6 +286,7 @@ func reasonOf(reason *openapi.WorkflowInactiveReason) string {
 // A workflow is saved as a whole, based on the version that was read; a save that changes nothing changes nothing.
 // The audit log names the fields that changed, never their content.
 func TestAWorkflowIsSavedWithTheVersionThatWasRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -384,6 +386,7 @@ func twice(step object) []object {
 // Publishing checks everything a workflow needs to run, each gap by its field; a draft may have every one of them.
 // A published workflow is saved under the same checks. Unpublishing makes it a draft again.
 func TestPublishingChecksEverythingAndADraftNothing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -492,6 +495,7 @@ func (a *app) inChannel(t *testing.T, channel, member uuid.UUID) bool {
 // channel. A direct message takes no workflow, an archived channel no new one, and a private channel of others is
 // not there (docs/specification.md 3.25).
 func TestAWorkflowIsSwitchedOnInTheChannelsWhereItRuns(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia, bob := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -651,6 +655,7 @@ func channelIDs(channels []openapi.WorkflowChannel) []uuid.UUID {
 // Only somebody who may use @channel lets a workflow use it, and a workflow without the permission fails a run that
 // tries. A bot of the workflow's own stays an ordinary bot, and so does an existing one a workflow acts as.
 func TestAWorkflowActsAsABotWithItsOwnPermissionToMentionEverybody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -737,6 +742,7 @@ func TestAWorkflowActsAsABotWithItsOwnPermissionToMentionEverybody(t *testing.T)
 
 // The start by hand refuses at once what it can check, and the same client ID starts one run.
 func TestTheStartByHandRefusesWhatItCanCheck(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -868,6 +874,7 @@ func TestTheStartByHandRefusesWhatItCanCheck(t *testing.T) {
 // A step sends where it says: into another channel, or as a direct message to a member, one it names or one a
 // variable holds. Publishing let the bot into the other channel.
 func TestAStepSendsIntoAnotherChannelOrToAMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -951,6 +958,7 @@ func stepID(t *testing.T, step openapi.WorkflowStep) string {
 // What a step refuses fails the run at once, with the reason and the step; the checks of sending apply as they
 // stand when the step runs, not when the run started.
 func TestWhatAStepRefusesFailsTheRunWithItsReason(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob, cy := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -1064,6 +1072,7 @@ func TestWhatAStepRefusesFailsTheRunWithItsReason(t *testing.T) {
 // An attempt of the job that dies after its message went out sends nothing twice: the next one finds the message by
 // the ID that follows from the run and the step, and goes on from there.
 func TestAnAttemptThatDiesAfterSendingSendsNothingTwice(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1107,6 +1116,7 @@ func TestAnAttemptThatDiesAfterSendingSendsNothingTwice(t *testing.T) {
 // A run executes the steps it started with: editing, unpublishing or switching off the workflow does not change a
 // run that is under way. Whoever manages bots cancels a run that has not ended.
 func TestARunKeepsItsStepsAndCanBeCancelled(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
 	acme := a.space(t, ada, "acme")
@@ -1191,6 +1201,7 @@ func TestARunKeepsItsStepsAndCanBeCancelled(t *testing.T) {
 // workflow after a token mentions nobody with it. One workflow per kind of token; each may mention everybody, so
 // that it is not the missing permission that keeps the mention from counting.
 func TestATextValueMentionsNobody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -1245,6 +1256,7 @@ func TestATextValueMentionsNobody(t *testing.T) {
 // After 20 failed runs in a row the system switches a workflow off; a run that succeeds in between starts the count
 // anew, and publishing switches the workflow on again (docs/specification.md 3.25).
 func TestAWorkflowThatKeepsFailingIsSwitchedOff(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -1326,6 +1338,7 @@ func (a *app) plant(t *testing.T, space openapi.Space, workflow, channel uuid.UU
 
 // A workflow has at most 1,000 runs that have not ended, a space 5,000; a start beyond that is told to wait.
 func TestTheCapsOnRunsThatHaveNotEnded(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1368,6 +1381,7 @@ func TestTheCapsOnRunsThatHaveNotEnded(t *testing.T) {
 
 // A finished run goes 30 days after it ended, and a removed workflow with the last of its runs.
 func TestFinishedRunsGoAfterThirtyDays(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1416,6 +1430,7 @@ func TestFinishedRunsGoAfterThirtyDays(t *testing.T) {
 // Each limit at its boundary: 50 workflows per space, removed ones not counted; a workflow in 25 channels; a
 // channel with 20 workflows.
 func TestTheLimitsOfWorkflows(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1501,6 +1516,7 @@ func TestTheLimitsOfWorkflows(t *testing.T) {
 
 // The members of a channel hear when what is switched on there changes, and nobody else does.
 func TestTheChannelHearsWhenItsWorkflowsChange(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1590,6 +1606,7 @@ func TestTheChannelHearsWhenItsWorkflowsChange(t *testing.T) {
 // The export of a space carries its workflows with trigger and steps and the channels it carries itself; the
 // access request carries the runs a person started.
 func TestTheExportsCarryWorkflowsAndTheRunsOfAPerson(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -1635,6 +1652,7 @@ func TestTheExportsCarryWorkflowsAndTheRunsOfAPerson(t *testing.T) {
 
 // Only a person manages and starts workflows: a bot's token is refused on every route, whatever its scopes.
 func TestWorkflowsAreClosedToTokens(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1661,13 +1679,14 @@ func TestWorkflowsAreClosedToTokens(t *testing.T) {
 // Starting by hand is braked per person in a class of its own; a start that is refused stores nothing, and another
 // person is not held up.
 func TestStartingByHandIsBraked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, mia, "member")
 	general := a.mainChannel(t, ada, acme)
 	welcome := a.running(t, ada, acme, general.Id, "Welcome", nil)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Workflows: {Burst: 2, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Workflows: {Burst: 2, Every: time.Hour}}, nil))
 
 	for range 2 {
 		a.start(t, mia, acme, general.Id, welcome.Id)

@@ -65,6 +65,7 @@ func (a *app) byBot(t *testing.T, who *person, space openapi.Space, conversation
 // bot writes start nothing. The answer, which repeats the keyword, does not start the workflow again
 // (docs/specification.md 3.25).
 func TestAMessageWithAKeywordGetsItsAnswerInTheThread(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -151,6 +152,7 @@ func TestAMessageWithAKeywordGetsItsAnswerInTheThread(t *testing.T) {
 // A reaction with the emoji starts its workflow in every skin tone, on any message of the channel and its threads,
 // once per person, message and emoji; another emoji and a bot's reaction start nothing.
 func TestAReactionStartsItsWorkflowOncePerPersonMessageAndEmoji(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -216,6 +218,7 @@ func TestAReactionStartsItsWorkflowOncePerPersonMessageAndEmoji(t *testing.T) {
 // channel, into a default channel and the main channel when they join the space, and with everybody when the
 // channel takes in the members of the space. Joining again counts again; a bot joining counts for nothing.
 func TestWhoeverJoinsIsWelcomedEveryWayIn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -326,6 +329,7 @@ func TestWhoeverJoinsIsWelcomedEveryWayIn(t *testing.T) {
 
 // The job that comes again for the same change starts nothing twice: a run carries the key of what started it.
 func TestTheJobTwiceForTheSameChangeStartsOneRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -346,7 +350,7 @@ func TestTheJobTwiceForTheSameChangeStartsOneRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rows, err := a.owner.Query(context.Background(), "select args from river.river_job where kind = 'conversation_event' order by id")
+	rows, err := a.Owner(t).Query(context.Background(), "select args from river.river_job where kind = 'conversation_event' order by id")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,6 +382,7 @@ func TestTheJobTwiceForTheSameChangeStartsOneRun(t *testing.T) {
 // deleted before a step reads it leaves the text empty and its thread gone. An edit that adds the keyword before the
 // job runs starts nothing either: the keywords are compared when the message is sent.
 func TestAMessageDeletedInTheMeantimeStartsNothingAndLosesItsText(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -456,6 +461,7 @@ func TestAMessageDeletedInTheMeantimeStartsNothingAndLosesItsText(t *testing.T) 
 
 // The text of a message is a text value: whatever it addresses, the answer that quotes it reaches nobody.
 func TestTheTextOfATriggeringMessageMentionsNobody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -482,6 +488,7 @@ func TestTheTextOfATriggeringMessageMentionsNobody(t *testing.T) {
 
 // Beyond the caps of unfinished runs, a trigger starts nothing and the history says how often that happened.
 func TestTheCapsKeepATriggerFromStartingRuns(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -516,6 +523,7 @@ func TestTheCapsKeepATriggerFromStartingRuns(t *testing.T) {
 // What happens in one space never starts a workflow of another, and a workflow starts only in the channels it is
 // switched on in, while it is published.
 func TestATriggerStartsOnlyWhereTheWorkflowRuns(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -567,6 +575,7 @@ func TestATriggerStartsOnlyWhereTheWorkflowRuns(t *testing.T) {
 // sent instead of failing the step: past a message, or waiting for the buttons it carries. A step that never sent
 // fails as invalid.
 func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -668,6 +677,7 @@ func TestARetryFindsWhatAnAttemptBeforeSent(t *testing.T) {
 // whoever reacted choose, each where the step names them, and the run goes on with both. The author of a bot's
 // message chooses nothing, so that step fails as invalid instead of waiting for nobody (docs/specification.md 3.25).
 func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -773,6 +783,7 @@ func TestButtonsOfATriggeredRunAskInTheThreadWhomTheTriggerNames(t *testing.T) {
 // after it committed, as when its pod dies before the queue notes the job, it does not count them twice. The worker
 // here fails each job right after it has done its work, and the queue tries it again at once.
 func TestACappedStartIsCountedOnceAlsoWhenItsJobComesAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -859,6 +870,7 @@ func (a *app) byBotIn(t *testing.T, who *person, space openapi.Space, conversati
 // {{trigger.emoji}} is the emoji as the message carries it when the run starts, also where the reaction was taken
 // back and given again under another spelling before the job ran.
 func TestTheEmojiOfARunIsTheSpellingTheMessageCarries(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -888,6 +900,7 @@ func TestTheEmojiOfARunIsTheSpellingTheMessageCarries(t *testing.T) {
 // What the people of another space do in a shared channel starts no workflow here: their stand-ins never act, and
 // what they do starts the workflows of their own space. A person of this space still does.
 func TestTheStandInsOfASharedChannelStartNoWorkflow(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	deploy := a.running(t, s.ada, s.acme, s.launch.Id, "Deploy", object{"trigger": keywords(false, "deploy")})

@@ -152,6 +152,7 @@ func (f *fixture) expectNotEnded(t *testing.T, sessionID uuid.UUID) {
 }
 
 func TestStartCreatesAccountOnceAndASessionPerSignIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 
@@ -183,6 +184,7 @@ func TestStartCreatesAccountOnceAndASessionPerSignIn(t *testing.T) {
 
 // A copy of the database must hold nothing a browser or a provider would accept.
 func TestDatabaseHoldsNeitherCookieNorRefreshTokenInTheClear(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-token-in-the-clear"))
 
@@ -200,6 +202,7 @@ func TestDatabaseHoldsNeitherCookieNorRefreshTokenInTheClear(t *testing.T) {
 }
 
 func TestAuthenticateRejectsWhatIsNotASession(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh"))
 	unknown, _ := secret.NewToken()
@@ -218,6 +221,7 @@ func TestAuthenticateRejectsWhatIsNotASession(t *testing.T) {
 }
 
 func TestSessionEndsWithItsRefreshToken(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh")
 	tokens.RefreshExpiry = time.Now().Add(-time.Minute)
@@ -228,6 +232,7 @@ func TestSessionEndsWithItsRefreshToken(t *testing.T) {
 }
 
 func TestAuthenticateRenewsExpiredTokenAndFollowsTheAddress(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
@@ -256,6 +261,7 @@ func TestAuthenticateRenewsExpiredTokenAndFollowsTheAddress(t *testing.T) {
 }
 
 func TestRenewalIgnoresUnverifiedAddress(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
@@ -273,6 +279,7 @@ func TestRenewalIgnoresUnverifiedAddress(t *testing.T) {
 }
 
 func TestSessionEndsWhenTheProviderRefusesTheRefreshToken(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	// Without OnRefresh the provider answers that the session has ended.
@@ -288,6 +295,7 @@ func TestSessionEndsWhenTheProviderRefusesTheRefreshToken(t *testing.T) {
 
 // An outage of the provider must not sign everybody out.
 func TestSessionSurvivesAnUnreachableProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.Fail = true
@@ -307,6 +315,7 @@ func TestSessionSurvivesAnUnreachableProvider(t *testing.T) {
 // The provider accepts the connection and never answers: the renewal gives up, and the time it spent waiting
 // must not be missing when the session is told to try again later.
 func TestSessionSurvivesAProviderThatDoesNotAnswer(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.Hang = true
@@ -325,6 +334,7 @@ func TestSessionSurvivesAProviderThatDoesNotAnswer(t *testing.T) {
 }
 
 func TestRequestsThatArriveTogetherRenewOnce(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, _ := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.OnRefresh = func(string) (auth.Tokens, error) {
@@ -353,6 +363,7 @@ func TestRequestsThatArriveTogetherRenewOnce(t *testing.T) {
 
 // The sign-out at the provider is a job of the same transaction; worker runs it (internal/worker).
 func TestEndSignsOutHereAndQueuesTheSignOutAtTheProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	token, identity := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -386,6 +397,7 @@ func TestEndSignsOutHereAndQueuesTheSignOutAtTheProvider(t *testing.T) {
 }
 
 func TestEndDoesNotDependOnTheProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	token, identity := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
 	f.idp.Fail = true

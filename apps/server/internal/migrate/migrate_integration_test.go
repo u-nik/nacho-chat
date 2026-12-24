@@ -26,6 +26,7 @@ const insufficientPrivilege = "42501"
 
 // Every pod migrates before it starts; on all but the first run there is nothing to do.
 func TestRunIsRepeatable(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	for range 2 {
 		if err := migrate.Run(context.Background(), database.Migrate); err != nil {
@@ -35,6 +36,7 @@ func TestRunIsRepeatable(t *testing.T) {
 }
 
 func TestPodsThatStartTogetherMigrateOneAfterTheOther(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	failures := make(chan error, 4)
 	for range cap(failures) {
@@ -50,6 +52,7 @@ func TestPodsThatStartTogetherMigrateOneAfterTheOther(t *testing.T) {
 // A migration does not wait long for a table the application uses, since whoever wants the table next waits behind it;
 // the pod starts over and tries again. Waiting for the migration of another pod holds up nobody and has no limit.
 func TestAMigrationWaitsForAnotherPodButNotForATable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 	cfg := database.Migrate
@@ -88,6 +91,7 @@ func TestAMigrationWaitsForAnotherPodButNotForATable(t *testing.T) {
 // addresses under pg_c_utf8; then they fall together. The migration keeps the newest instead of stopping at the
 // unique index on open invitations.
 func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -146,6 +150,7 @@ func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *t
 // Migration 00018 commits statement by statement, so that it never holds both of its tables at once. A pod that
 // dies halfway leaves no version behind; the next one runs every statement again, and each must take that.
 func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -212,6 +217,7 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 // What must not be seen half done goes to PostgreSQL as one statement, which it runs as one implicit transaction:
 // the function that reads across all Spaces with the revoke that closes it, and the update policy with its grant.
 func TestTheMigrationOfReactionKeysSendsWhatBelongsTogetherAtOnce(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -277,6 +283,7 @@ func (r statementRecorder) WithGroup(string) slog.Handler { return r }
 // A request of the previous release that reads the tables a migration changes in the other order does not deadlock with
 // it: the migration holds neither while it waits for the other.
 func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
+	t.Parallel()
 	for _, test := range []struct {
 		version        int64
 		held, awaiting string
@@ -346,6 +353,7 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 // Migration 00058 commits statement by statement as well: a pod that dies halfway leaves no version behind, and the next
 // one runs every statement again. What the first one noted stays, what a pod of the previous release did since is added.
 func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -407,6 +415,7 @@ func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
 
 // The application role gets what the migrations grant it and nothing else.
 func TestApplicationRoleRights(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 
@@ -442,6 +451,7 @@ func TestApplicationRoleRights(t *testing.T) {
 // one address. The migration that makes addresses unique stops with a message naming both accounts by their ID, not
 // the address; once whoever runs the installation has settled the pair, it runs. A deleted account does not count.
 func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -492,6 +502,7 @@ func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
 // Keycloak is gone (docs/specification.md 5.3, phase 5): its sessions end with the migration, the desktop app's copies
 // of them too, and the sessions of Nacho's own and those a provider follows stay.
 func TestKeycloaksSessionsEndWithTheMigration(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -545,6 +556,7 @@ func TestKeycloaksSessionsEndWithTheMigration(t *testing.T) {
 // Memberships that ended before the migration have the time of their last change as their end, and an invitation that
 // had been renewed counts from its renewal (docs/specification.md 3.4). Nothing else gets either.
 func TestTheMigrationNotesEndsAndRenewals(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))

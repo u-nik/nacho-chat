@@ -98,6 +98,7 @@ func appCookie(t *testing.T, response *http.Response) *http.Cookie {
 
 // A signed-in browser does not hand the app anything by itself: it goes to the confirmation, and no code exists yet.
 func TestAppSignInOfASignedInBrowserAsksFirst(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	handler := f.handlers(t)
 	browserToken, _ := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -111,6 +112,7 @@ func TestAppSignInOfASignedInBrowserAsksFirst(t *testing.T) {
 // After the confirmation, the app exchanges the code itself for a session of its own of the same account. The code
 // holds once.
 func TestAppSignInHandsTheAppASessionOfItsOwn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	handler := f.handlers(t)
@@ -139,6 +141,7 @@ func TestAppSignInHandsTheAppASessionOfItsOwn(t *testing.T) {
 // A browser that is sent to the exchange with someone else's code does not end up signed in as that person: the
 // exchange takes no GET and never sets a cookie.
 func TestABrowserSentToTheExchangeStaysWhoItIs(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	handler := f.handlers(t)
 	_, attacker := f.start(t, authtest.Tokens("kc-1", "mallory@example.com", "refresh-1"))
@@ -156,6 +159,7 @@ func TestABrowserSentToTheExchangeStaysWhoItIs(t *testing.T) {
 
 // The exchange waits for a deletion of the account that is under way, or refuses an account marked for deletion.
 func TestAppCodeOfAnAccountBeingDeletedHoldsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -170,6 +174,7 @@ func TestAppCodeOfAnAccountBeingDeletedHoldsNothing(t *testing.T) {
 
 // Whoever catches the code on its way into the app lacks the verifier. A wrong one uses the code up all the same.
 func TestAppCodeNeedsTheVerifierOfItsChallenge(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -188,6 +193,7 @@ func TestAppCodeNeedsTheVerifierOfItsChallenge(t *testing.T) {
 }
 
 func TestAppCodeHoldsTwoMinutes(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		after time.Duration
 		valid bool
@@ -222,6 +228,7 @@ func TestAppCodeHoldsTwoMinutes(t *testing.T) {
 
 // A session has one code at a time: a second confirmation replaces the first one's code.
 func TestNewAppCodeReplacesTheOneBefore(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -251,6 +258,7 @@ func TestNewAppCodeReplacesTheOneBefore(t *testing.T) {
 
 // Whoever signed out in the browser between the code and the exchange hands the app nothing.
 func TestAppCodeOfAnEndedSessionHoldsNothing(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -268,6 +276,7 @@ func TestAppCodeOfAnEndedSessionHoldsNothing(t *testing.T) {
 
 // The app's session belongs to the same sign-in at the provider: when the provider ends that one, both end.
 func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	tokens := authtest.Tokens("kc-1", "ada@example.com", "refresh-1")
@@ -300,6 +309,7 @@ func TestAppSessionEndsWithTheSignInAtTheProvider(t *testing.T) {
 // Signing out in the browser ends the app's session at once, and the other way round: both are one sign-in at the
 // provider, whose report through the back channel would otherwise end the other only later. Another sign-in stays.
 func TestSigningOutEndsTheAppsSessionAtOnce(t *testing.T) {
+	t.Parallel()
 	for _, signsOut := range []string{"browser", "app"} {
 		t.Run(signsOut, func(t *testing.T) {
 			f := newFixture(t)
@@ -346,6 +356,7 @@ func TestSigningOutEndsTheAppsSessionAtOnce(t *testing.T) {
 // session that ends or an earlier copy on the same sign-in: the sign-out waits for the copy instead of deleting past
 // it.
 func TestAppSessionUnderWayEndsWithTheSignOut(t *testing.T) {
+	t.Parallel()
 	for _, signsOut := range []string{"browser", "app"} {
 		t.Run(signsOut, func(t *testing.T) {
 			f := newFixture(t)
@@ -406,6 +417,7 @@ func TestAppSessionUnderWayEndsWithTheSignOut(t *testing.T) {
 // A copy for the app that is under way while the provider ends the sign-in ends with it: the end waits for the
 // copy instead of deleting past it.
 func TestAppSessionUnderWayEndsWithTheSignInAtTheProvider(t *testing.T) {
+	t.Parallel()
 	for name, token := range map[string]auth.LogoutToken{
 		"session": {Subject: "kc-1", SessionID: "kc-session-1"},
 		"subject": {Subject: "kc-1"},
@@ -452,6 +464,7 @@ func TestAppSessionUnderWayEndsWithTheSignInAtTheProvider(t *testing.T) {
 
 // The app's session renews itself like any other, and the browser's goes on.
 func TestAppSessionRenewsItself(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	browserToken, browser := f.start(t, expired("kc-1", "ada@example.com", "refresh-1"))
@@ -481,6 +494,7 @@ func TestAppSessionRenewsItself(t *testing.T) {
 // Without a session the browser signs in first, here at a provider; its callback opens the browser's session and leads
 // to the confirmation as well.
 func TestCallbackOfAnAppSignInLeadsToTheConfirmation(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	handler := f.handlers(t)
@@ -523,6 +537,7 @@ func confirmation(account string) url.Values {
 
 // The person's confirmation leads the browser into the app with the code; no script of the page sees it on the way.
 func TestAppConfirmationLeadsIntoTheAppWithACode(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	handler := f.handlers(t)
@@ -538,6 +553,7 @@ func TestAppConfirmationLeadsIntoTheAppWithACode(t *testing.T) {
 
 // If another account signed in since the page showed whom the app would sign in as, the page asks again.
 func TestAppConfirmationForAnotherAccountAsksAgain(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	handler := f.handlers(t)
 	token, _ := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -556,6 +572,7 @@ func TestAppConfirmationForAnotherAccountAsksAgain(t *testing.T) {
 // A browser signed out since the page loaded goes back to the page, which offers the sign-in. Not straight to the
 // identity provider: the browser would stop that redirect of the form at the CSP's form-action.
 func TestAppConfirmationWithoutSessionSignsInFirst(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	handler := f.handlers(t)
 	_, browser := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))

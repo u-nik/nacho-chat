@@ -42,6 +42,7 @@ func encryptedZip(t *testing.T) []byte {
 // told why. Its object stays out of reach until the file is deleted and goes 30 days later, like any
 // other (docs/specification.md 5.10).
 func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -91,6 +92,7 @@ func TestMalwareIsBlockedAndOnlyItsUploaderToldWhy(t *testing.T) {
 // where there is no scanner at all. Such an image gets no preview: its decoder would read what nobody
 // checked.
 func TestWhatNobodyCouldCheckIsReleasedAsNotChecked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -110,8 +112,9 @@ func TestWhatNobodyCouldCheckIsReleasedAsNotChecked(t *testing.T) {
 }
 
 func TestWithoutAScannerEveryFileIsReleasedAsNotCheckedAndWithoutAPreview(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
-	a.scanner = nil
+	a.Scanner = nil
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	channel := a.mainChannel(t, ada, acme)
@@ -130,13 +133,14 @@ func TestWithoutAScannerEveryFileIsReleasedAsNotCheckedAndWithoutAPreview(t *tes
 
 // While clamd cannot be reached the file stays locked, and the job tries again later.
 func TestAFileStaysLockedWhileTheScannerCannotBeReached(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	channel := a.mainChannel(t, ada, acme)
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("Hallo"))
 	// Nothing listens on port 1.
-	a.scanner = clamav.New("127.0.0.1:1")
+	a.Scanner = clamav.New("127.0.0.1:1")
 	a.startWorker(t)
 	eventually(t, "a failed attempt", func() bool {
 		return a.count(t, `select count(*) from river.river_job
@@ -151,6 +155,7 @@ func TestAFileStaysLockedWhileTheScannerCannotBeReached(t *testing.T) {
 // A verdict counts only for the whole file: when the object store gives fewer bytes than the upload
 // confirmed, the scan is no verdict, and the file stays locked until a later attempt reads it whole.
 func TestAScanOfLessThanTheWholeFileIsNoVerdict(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -171,6 +176,7 @@ func TestAScanOfLessThanTheWholeFileIsNoVerdict(t *testing.T) {
 // A run that finds the file judged already says so once more: The earlier run may have failed after its
 // transaction, before the conversation heard of it.
 func TestARepeatedScanAnnouncesWhatAnEarlierRunDecided(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -191,6 +197,7 @@ func TestARepeatedScanAnnouncesWhatAnEarlierRunDecided(t *testing.T) {
 
 // A blocked file goes out with no message, even from a tab that missed the event about it.
 func TestABlockedFileCannotBeSent(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -208,6 +215,7 @@ func TestABlockedFileCannotBeSent(t *testing.T) {
 // A file whose scan the queue gave up, because clamd stayed away for hours, gets a new one with the next
 // cleanup. One whose scan has not ended gets no second.
 func TestAScanTheQueueGaveUpIsQueuedAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
