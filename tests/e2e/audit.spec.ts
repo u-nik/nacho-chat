@@ -66,7 +66,8 @@ test("a role change appears in the audit log, which only Owners read", async ({ 
   await openView(page, "members");
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "member").click();
-  await expect(page.getByTestId("toast-role-changed")).toBeVisible();
+  // Not the toast: that of the first change may still be shown.
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
   await openAuditLog(page);
   await expect(roleChange).toHaveCount(2);
   await expect(entries.first().getByTestId("audit-entry-text")).toHaveText(

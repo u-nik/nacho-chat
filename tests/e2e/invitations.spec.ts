@@ -737,7 +737,12 @@ test("a revoked invitation link is done", async ({ page, newSession, guard }) =>
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 });
 
-test("whoever was removed comes back only through an invitation made after that", async ({ page, newSession, guard }) => {
+test("whoever was removed comes back only through an invitation made after that", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -786,6 +791,7 @@ test("whoever left comes back through a new link, not through the one they came 
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const bensPage = await newSession();
