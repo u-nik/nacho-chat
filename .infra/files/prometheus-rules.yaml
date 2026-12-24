@@ -117,7 +117,8 @@ groups:
           summary: "Many actions of class {{ $labels.class }} are being rate limited"
           description: >-
             For a quarter of an hour api has rejected more than one action of class {{ $labels.class }} per second: a
-            script, a bug in the client or limits that are too tight (5.7).
+            script, a bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is
+            guessing passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: nacho.database
     rules:
@@ -366,7 +367,7 @@ groups:
     rules:
       - alert: NachoSignInErrors
         # Sign-ins api refused for a wrong address, password or one-time code, an unknown address and a locked account
-        # included, as a number without address or person (5.3).
+        # included, or because their IP address failed too often, as a number without address or person (5.3).
         expr: sum by (namespace) (rate(nacho_sign_in_failures_total[15m])) * 60 > 30
         for: 15m
         labels:
@@ -375,5 +376,5 @@ groups:
           summary: "Unusually many sign-ins fail"
           description: >-
             For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-            one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
+            one-time code, on a locked account, or after too many failures from one IP address: someone is guessing passwords, or sign-in is disrupted. The count
             names no person, and Nacho keeps no history of sign-ins (5.3).

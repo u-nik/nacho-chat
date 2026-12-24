@@ -127,6 +127,19 @@ spec:
             # listens there.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
+            {{- $natsAuth := include "nacho.natsAuth" $ }}
+            {{- if eq $natsAuth "password" }}
+            - name: NACHO_NATS_USER
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: username }
+            - name: NACHO_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: password }
+            {{- else if eq $natsAuth "credentials" }}
+            - name: NACHO_NATS_CREDENTIALS
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: credentials }
+            {{- end }}
             {{- with $.Values.observability.traces }}
             {{- if .endpoint }}
             # Traces via OTLP to the observability stack (docs/specification.md 4.4); pod and namespace are on
@@ -317,6 +330,18 @@ spec:
             # (docs/specification.md 5.7).
             - name: NACHO_RATE_LIMIT_FACTOR
               value: {{ $.Values.api.rateLimitFactor | quote }}
+            {{- end }}
+            {{- /* Both count the proxies in front of Traefik; trustedProxies counts Traefik too. A smaller number takes a
+            proxy for the browser and could refuse everybody. */}}
+            {{- $depth := int $.Values.signInRateLimit.ipDepth }}
+            {{- if and $.Values.signInRateLimit.enabled (gt $depth 0) (gt (int $.Values.api.trustedProxies) 0) (ne (int $.Values.api.trustedProxies) (add1 $depth | int)) }}
+            {{- fail (printf "signInRateLimit.ipDepth names %d proxies in front of Traefik: with Traefik itself, api.trustedProxies is %d, or 0" $depth (add1 $depth)) }}
+            {{- end }}
+            {{- if and (eq $role "api") (gt (int $.Values.api.trustedProxies) 0) }}
+            # Which entry of X-Forwarded-For is the browser's address, for the brake before sign-in
+            # (docs/specification.md 5.3).
+            - name: NACHO_TRUSTED_PROXIES
+              value: {{ $.Values.api.trustedProxies | quote }}
             {{- end }}
             {{- if eq $role "worker" }}
             {{- with include "nacho.clamdAddress" $ }}

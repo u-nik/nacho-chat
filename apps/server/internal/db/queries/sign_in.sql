@@ -47,6 +47,83 @@ set failed_attempts = greatest(failed_attempts - 1, 0),
 where account_id = @account_id
   and failed_attempts > 0;
 
+-- name: ClaimBrowserAttempt :one
+-- An attempt from a browser the account is known in: it counts on the browser's own counter, by the rules of
+-- ClaimSignInAttempt, and neither the account's count nor its lockout matters (specification 5.3). No row while the
+-- browser is locked, or if the account is not known in it (BrowserIsKnown tells the two apart).
+update account_browsers b
+set failed_attempts = case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1,
+    locked_until    = case
+                          when case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 >= 10
+                              then now() + least(case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 - 9, 15) * interval '1 minute'
+                          else b.locked_until
+                      end,
+    last_failed_at  = now()
+from account_credentials c
+where b.id = @id
+  and b.account_id = @account_id
+  and b.expires_at > now()
+  and (b.locked_until is null or b.locked_until <= now())
+  and c.account_id = b.account_id
+  and c.changed_at <= b.created_at
+returning c.password_hash, c.changed_at, b.failed_attempts;
+
+-- name: BrowserIsKnown :one
+-- Whether an account is still known in a browser. A password changed since voids the browser even where a pod of the
+-- previous release changed it, which does not remove the row.
+select exists (select 1
+               from account_browsers b
+               join account_credentials c on c.account_id = b.account_id
+               where b.id = @id
+                 and b.account_id = @account_id
+                 and b.expires_at > now()
+                 and c.changed_at <= b.created_at)::boolean;
+
+-- name: ReleaseBrowserAttempt :exec
+-- ReleaseSignInAttempt for an attempt that ClaimBrowserAttempt counted.
+update account_browsers
+set failed_attempts = greatest(failed_attempts - 1, 0),
+    locked_until    = case when failed_attempts = @counted then null else locked_until end
+where id = @id
+  and failed_attempts > 0;
+
+-- name: NoteBrowserAttemptSucceeded :exec
+-- The right password in the settings, from a browser the account is known in: the browser's count starts over. The
+-- account's stays, since it counts what others try.
+update account_browsers
+set failed_attempts = 0,
+    locked_until    = null
+where id = @id
+  and (failed_attempts <> 0 or locked_until is not null);
+
+-- name: AddAccountBrowser :exec
+-- Makes an account known in the browser that signs in with the password or sets it. After ShareAccountForSignIn or
+-- LockAccountLinks in the same transaction, so that a reset or the end of every session that comes later finds the row.
+insert into account_browsers (id, account_id, expires_at)
+values (@id, @account_id, @expires_at);
+
+-- name: DeleteAccountBrowser :exec
+delete from account_browsers
+where id = @id
+  and account_id = @account_id;
+
+-- name: DeleteAccountBrowsers :exec
+-- After a new password and with the end of every session, the account is known in no browser any more.
+delete from account_browsers
+where account_id = @account_id;
+
+-- name: DeleteExpiredAccountBrowsers :exec
+delete from account_browsers
+where expires_at <= now();
+
+-- name: ListAccountBrowsers :many
+-- For the access request: since when, and until when, an account is known in browsers.
+select created_at, expires_at
+from account_browsers
+where account_id = @account_id
+  and expires_at > now()
+order by created_at, id;
+
 -- name: ShareAccountForSignIn :exec
 -- The account of a sign-in that ends, locked before its password and its one-time codes, in the order every change of
 -- the sign-in locks them (AGENTS.md): a reset or a change in the settings waits for the sign-in, or it for them.
@@ -159,9 +236,27 @@ where id = @id;
 
 -- name: PeekEmailLink :one
 -- The link a secret names, without using it up: the form is checked against its address first.
-select id, purpose, account_id, email, expires_at, provider, subject, name
+select id, purpose, account_id, email, expires_at
 from email_links
 where token_hash = @token_hash
+  and expires_at > now();
+
+-- name: GetIdentityLink :one
+-- The link of a sign-in through a provider that a secret names, without using it up. The browser that began the
+-- sign-in and what the provider calls the identity count only where they were written for this link (details_of): a
+-- pod of the release before that replaces a link leaves those of the one before. Without them, no browser and the
+-- provider's subject.
+select id,
+       account_id,
+       email,
+       coalesce(provider, '')::text                                                 as provider,
+       coalesce(subject, '')::text                                                  as subject,
+       coalesce(name, '')::text                                                     as name,
+       coalesce(case when details_of = id then browser_hash end, ''::bytea)::bytea  as browser_hash,
+       coalesce(case when details_of = id then identity end, subject, '')::text     as identity
+from email_links
+where token_hash = @token_hash
+  and purpose = 'link_identity'
   and expires_at > now();
 
 -- name: TakeEmailLink :one
@@ -244,6 +339,13 @@ from accounts
 where id = @id
   and deleted_at is null;
 
+-- name: GetPasswordOwner :one
+-- What a new password of the account must not be: its address, or its name with digits.
+select email, name
+from accounts
+where id = @id
+  and deleted_at is null;
+
 -- name: ChangeAccountEmail :one
 -- The address a link confirmed becomes the account's, unless another account carries it meanwhile; the old one comes
 -- back for the notice.
@@ -316,34 +418,45 @@ values (@account_id, @code_hash);
 
 -- name: RequestIdentityLink :exec
 -- A link that links an identity of a provider to the account of its address; it replaces the account's link of the
--- same purpose (specification 5.3).
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject)
-values (@id, 'link_identity', @account_id, @email, @locale, @expires_at, @provider, @subject)
+-- same purpose (specification 5.3). browser_hash is that of the cookie of the browser that began the sign-in, identity
+-- what the provider calls it.
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, browser_hash, identity,
+                         details_of)
+values (@id, 'link_identity', @account_id, @email, @locale, @expires_at, @provider, @subject, @browser_hash, @identity,
+        @id)
 on conflict (account_id, purpose) where account_id is not null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        created_at = now();
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now();
 
 -- name: RequestNewIdentityLink :exec
 -- A link that confirms the address an identity of a provider reported, where no account carries it: opening it creates
 -- the account, linked to the identity, with the name the provider gave. It replaces the one before for the address.
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name)
-values (@id, 'link_identity', null, @email, @locale, @expires_at, @provider, @subject, @name)
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name, browser_hash,
+                         identity, details_of)
+values (@id, 'link_identity', null, @email, @locale, @expires_at, @provider, @subject, @name, @browser_hash, @identity,
+        @id)
 on conflict (lower(email)) where purpose = 'link_identity' and account_id is null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        name       = excluded.name,
-        created_at = now();
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        name         = excluded.name,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now();
 
 -- name: GetIdentityAccount :one
 -- The account an identity of a provider signs in, and whether its deletion has begun.
@@ -373,6 +486,14 @@ where id = @id
 insert into account_identities (account_id, provider, subject)
 values (@account_id, @provider, @subject)
 on conflict do nothing;
+
+-- name: DeleteIdentityLink :exec
+-- The link that would link an identity to an account that has it by now, under the lock of the account's links.
+delete from email_links
+where account_id = @account_id::uuid
+  and purpose = 'link_identity'
+  and provider = @provider::text
+  and subject = @subject::text;
 
 -- name: UnlinkIdentity :execrows
 delete from account_identities

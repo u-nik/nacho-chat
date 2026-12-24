@@ -72,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 // start signs in through the provider with its answer tokens, as its callback does, and returns the session's token.
 func (f *fixture) start(t *testing.T, tokens auth.Tokens) string {
 	t.Helper()
-	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "en")
+	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "", "en")
 	if err != nil || result.SessionToken == "" {
 		t.Fatalf("SignInThrough: %+v, %v", result, err)
 	}

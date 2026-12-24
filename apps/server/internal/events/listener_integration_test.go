@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 )
 
@@ -304,7 +305,7 @@ func TestAProcessThatStartedWithoutNATSHearsOfItsFirstConnection(t *testing.T) {
 	if err := door.Close(); err != nil {
 		t.Fatal(err)
 	}
-	conn, err := Connect("nats://"+addr, "nacho-test-late", prometheus.NewRegistry())
+	conn, err := Connect(config.NATS{URL: "nats://" + addr}, "nacho-test-late", prometheus.NewRegistry())
 	if err != nil {
 		t.Fatalf("Connect without NATS: %v", err)
 	}

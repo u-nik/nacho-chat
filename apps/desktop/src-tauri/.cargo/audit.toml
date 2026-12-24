@@ -1,0 +1,5 @@
+# cargo audit for the desktop client (dev/scripts/cargo-audit.sh, docs/specification.md 7.5). An advisory without a
+# severity counts as well. Exceptions do not go here but into .github/vulnerability-exceptions.txt, with a reason and an
+# end: the check refuses a list `ignore`.
+[advisories]
+severity_threshold = "high"

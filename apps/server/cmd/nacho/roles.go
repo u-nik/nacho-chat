@@ -196,7 +196,7 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-api", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-api", registry)
 	if err != nil {
 		return err
 	}
@@ -219,7 +219,7 @@ func runAPI(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	builtIn.WithProviders(providers, cfg.SignIn.Password)
+	builtIn.WithProviders(providers, cfg.SignIn.Password).WithAppName(cfg.AppName)
 	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
 	registry.MustRegister(builtIn)
 	store := objectStore(cfg.ObjectStore)
@@ -290,6 +290,9 @@ func runAPI(ctx context.Context) error {
 	signIn.Register(mux)
 	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
 	registry.MustRegister(limits)
+	if cfg.TrustedProxies == 0 {
+		slog.Info("no trusted proxies named: too many failures before sign-in from one address only hold it up")
+	}
 	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
 	// page that asks the person. api reads the document of an application through the guard of outbound calls.
 	var authorization *auth.Authorization
@@ -307,7 +310,7 @@ func runAPI(ctx context.Context) error {
 	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
 	registry.MustRegister(workflowService)
 	tenants.Subscribe(workflowService)
-	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, cfg.TrustedProxies, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 	if cfg.MCP.Enabled {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, site.AppName(), registry))
@@ -367,7 +370,7 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-realtime", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-realtime", registry)
 	if err != nil {
 		return err
 	}
@@ -457,7 +460,7 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-worker", registry)
 	if err != nil {
 		return err
 	}

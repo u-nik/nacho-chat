@@ -2,6 +2,12 @@
 insert into audit_events (space_id, id, actor_id, action, target_type, target_id, data)
 values (@space_id, @id, sqlc.narg('actor_id'), @action, @target_type, sqlc.narg('target_id'), @data);
 
+-- name: InsertAuditEvents :exec
+-- One entry per target for the same action; ids and target_ids go in pairs.
+insert into audit_events (space_id, id, actor_id, action, target_type, target_id, data)
+select @space_id, unnest(@ids::uuid[]), sqlc.narg('actor_id')::uuid, @action::text, @target_type::text,
+       unnest(@target_ids::uuid[]), @data::jsonb;
+
 -- name: CountAuditEventsSince :one
 select count(*)
 from audit_events

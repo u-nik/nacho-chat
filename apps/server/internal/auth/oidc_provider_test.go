@@ -62,7 +62,7 @@ func idClaims(issuer string) map[string]any {
 	now := time.Now()
 	return map[string]any{
 		"iss": issuer, "aud": "nacho", "sub": "subject-1", "nonce": "nonce", "iat": now.Unix(), "exp": now.Add(time.Minute).Unix(),
-		"email": "ada@example.com", "email_verified": true, "name": "Ada",
+		"email": "ada@example.com", "email_verified": true, "name": "Ada", "preferred_username": "ada.l",
 	}
 }
 
@@ -76,7 +76,7 @@ func TestAProviderThatOnlySignsInNeedsNoEndOfSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Exchange: %v", err)
 	}
-	if tokens.Subject != "subject-1" || tokens.Email != "ada@example.com" || !tokens.EmailVerified || tokens.RefreshToken != "" {
+	if tokens.Subject != "subject-1" || tokens.Username != "ada.l" || tokens.Email != "ada@example.com" || !tokens.EmailVerified || tokens.RefreshToken != "" {
 		t.Errorf("tokens: %+v", tokens)
 	}
 	if err := signInOnly.Logout(context.Background(), "refresh"); err != nil {

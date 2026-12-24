@@ -85,9 +85,13 @@ export interface paths {
          * Sign in with address and password
          * @description Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
          *     answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
-         *     session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
-         *     `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     session the browser held, and the cookie `__Host-nacho-browser`, by which the account is known in this browser
+         *     for 90 days: attempts that bring it count toward a lockout of their own instead of the account's. With
+         *     `next: code` the account has one-time codes, and the answer sets the cookie `__Host-nacho-sign-in`, which
+         *     carries the sign-in to `createSignInCode` for five minutes. After too many failures from one IP address,
+         *     `rate_limited`, as for every operation of this tag that takes a password, a code, a link or an address
+         *     (specification 5.7). Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`);
+         *     otherwise `not_found`.
          */
         post: operations["createSignIn"];
         delete?: never;
@@ -110,8 +114,9 @@ export interface paths {
          * @description Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
          *     `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
          *     and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
-         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where people
-         *     sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie and
+         *     `__Host-nacho-browser`, as `createSignIn` does. Only where people sign in with passwords of Nacho's own
+         *     (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createSignInCode"];
         delete?: never;
@@ -157,10 +162,13 @@ export interface paths {
          * @description Sets the password with the secret of a link from an email (specification 5.3): the first one when
          *     registering, which creates the account with the confirmed address, or that of an account somebody else
          *     created, both of which sign in and set the session cookie; or a new one after a reset, which ends every
-         *     session of the account, sends a notice to the address and signs nobody in. The password is checked before the
-         *     link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
-         *     address itself) leaves the link as it was. `link_invalid` for a link that is unknown, used, expired or meant
-         *     for something else. Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+         *     session of the account, sends a notice to the address and signs nobody in. Either way the account is known in
+         *     this browser from then on, and in no other (`__Host-nacho-browser`, as in `createSignIn`). The password is
+         *     checked before the link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`,
+         *     `not_allowed` for the address itself, `too_common` for one on the list of common passwords, `too_simple` for
+         *     one character repeated, a sequence, or the name of the application or the person with digits) leaves the link
+         *     as it was. `link_invalid` for a link that is unknown, used, expired or meant for something else. Only where
+         *     people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
          */
         post: operations["createPassword"];
         delete?: never;
@@ -213,6 +221,52 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/auth/identity-lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a link of a sign-in through a provider stands for
+         * @description Says what a link that a sign-in through a provider sent would link, before anybody confirms it (specification
+         *     5.3): the provider, what it calls the identity, the account, and what this browser can do with the link
+         *     (`next`). It changes nothing and uses nothing up; a `POST`, because the secret of a link goes into no address.
+         *     `link_invalid` as for `createIdentityConfirmation`. Needs no session; the one the browser has counts.
+         */
+        post: operations["createIdentityLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/identity-rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn down a link of a sign-in through a provider
+         * @description Makes a link that a sign-in through a provider sent invalid, for whoever did not begin that sign-in
+         *     (specification 5.3): nothing is linked and no account is created. `link_invalid` for a link that holds no more
+         *     already; it may have been used. The identity no longer waits for a sign-in with the password in this browser
+         *     either. Needs no session: whoever holds the link may turn it down.
+         */
+        post: operations["createIdentityRejection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/identity-confirmations": {
         parameters: {
             query?: never;
@@ -227,7 +281,9 @@ export interface paths {
          * @description Takes a link that a sign-in through a provider sent (specification 5.3): it links the provider's identity to
          *     the account of the address, or, for an address without an account, creates the account, linked to the
          *     identity, and signs the browser in (`signedIn`). An account that existed signs in through the provider next,
-         *     so that a link alone signs nobody in to it. `link_invalid` for a link that is unknown, used, expired or meant
+         *     so that a link alone signs nobody in to it. It works in the browser that began the sign-in and, for an account
+         *     that exists, in one that is signed in to that account; anywhere else the answer is `link_other_browser`, and
+         *     the link stays as it was. `link_invalid` for a link that is unknown, used, turned down, expired or meant
          *     for something else, and when the identity or the address went to another account meanwhile; `forbidden` where
          *     the provider creates accounts only for addresses the registration allows. Needs no session.
          */
@@ -272,7 +328,8 @@ export interface paths {
          * Change the password
          * @description Sets a new password after checking the current one, which counts toward the lockout like a sign-in
          *     (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
-         *     address. An account without a password (one that only a provider signs in) sets one without
+         *     address. The account stays known in this browser and in no other (`__Host-nacho-browser`, as in
+         *     `createSignIn`). An account without a password (one that only a provider signs in) sets one without
          *     `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
          *     `invalid_request` on `newPassword` as for `createPassword`. Only where people sign in with passwords
          *     of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
@@ -655,7 +712,8 @@ export interface paths {
         /**
          * Accept an invitation to the account's address
          * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-         *     existing membership. Without a name in the profile nobody joins (`name_required`).
+         *     existing membership. Whoever was removed or left comes back only through an invitation made or renewed
+         *     after that (`membership_ended`). Without a name in the profile nobody joins (`name_required`).
          */
         put: operations["acceptAccountInvitation"];
         post?: never;
@@ -1006,7 +1064,8 @@ export interface paths {
         /**
          * Remove a member or leave the Space
          * @description With their own member ID the person leaves the Space; owners and admins remove others according to the
-         *     table of permissions. The last owner cannot leave (`last_owner`).
+         *     table of permissions. The last owner cannot leave (`last_owner`). Whoever goes comes back only through an
+         *     invitation made or renewed after that (`membership_ended`).
          */
         delete: operations["deleteMember"];
         options?: never;
@@ -2022,7 +2081,9 @@ export interface paths {
         /**
          * The invitation behind a link
          * @description Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
-         *     used up. `invitation_not_for_you`: bound to another email address.
+         *     used up. `invitation_not_for_you`: bound to another email address. `membership_ended`: the account was
+         *     removed from the Space or left it after the invitation was made, or renewed; only a newer one brings it
+         *     back.
          */
         get: operations["getInvitation"];
         put?: never;
@@ -2048,10 +2109,10 @@ export interface paths {
          * @description For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
          *     every signed-in account for an invitation link, only the account with the invited address for an
          *     invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
-         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
-         *     to another address, and for a member behind such a link as well; to members `getInvitation` names
-         *     `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
-         *     or, without it, the initials of the name.
+         *     `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up, bound
+         *     to another address or older than the end of the account's membership, and for a member behind such a
+         *     link as well; to members `getInvitation` names `getSpaceIcon`. `not_found` also as long as the Space
+         *     has no picture; then the emoji in `icon` applies or, without it, the initials of the name.
          */
         get: operations["getInvitationIcon"];
         put?: never;
@@ -2076,8 +2137,9 @@ export interface paths {
         /**
          * Accept an invitation through its link
          * @description Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-         *     existing membership; the invitation then does not count as used. Without a name in the profile nobody
-         *     joins (`name_required`).
+         *     existing membership; the invitation then does not count as used. Whoever was removed or left comes back
+         *     only through an invitation made or renewed after that (`membership_ended`). Without a name in the profile
+         *     nobody joins (`name_required`).
          */
         put: operations["acceptInvitation"];
         post?: never;
@@ -4137,6 +4199,42 @@ export interface components {
             /** @description Where a new account goes once signed in, when the link is opened in the browser that started. */
             returnTo?: string;
         };
+        IdentityLookup: {
+            /** @description The ID of the provider. */
+            provider: string;
+            /**
+             * @description What the provider calls the identity: its user name there, otherwise the address it reported or its
+             *     subject. Whoever has the identity may have chosen it.
+             */
+            identity: string;
+            /** @description The address of the account that the link is about. */
+            email: string;
+            /** @description Whether the account exists; otherwise confirming creates it. */
+            existing: boolean;
+            /**
+             * @description Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+             *     begun it, also where this browser may confirm the link.
+             */
+            beganHere: boolean;
+            /**
+             * @description What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+             *     through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+             *     link works only in the browser in which the sign-in began.
+             * @enum {string}
+             */
+            next: "confirm" | "sign_in" | "other_browser";
+            /** @description Whether this browser is signed in to the account of the link. */
+            signedIn: boolean;
+            /** @description With `sign_in`, the address of another account that this browser is signed in to. */
+            signedInAs?: string;
+            signIn: components["schemas"]["IdentityLookupSignIn"];
+        };
+        /** @description With `sign_in`, how the account signs in; otherwise no way at all. */
+        IdentityLookupSignIn: {
+            password: boolean;
+            /** @description The IDs of the providers linked to the account. */
+            providers: string[];
+        };
         IdentityLinkRequest: {
             provider: string;
             password?: string;
@@ -4522,7 +4620,7 @@ export interface components {
         /**
          * @description What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
          *     was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-         *     are left, the linked identity providers.
+         *     are left, the linked identity providers, the browsers the account is known in.
          */
         ExportedSignIn: {
             /** Format: date-time */
@@ -4539,6 +4637,17 @@ export interface components {
             oneTimeCodesSince: string | null;
             recoveryCodesLeft: number;
             providers: components["schemas"]["ExportedSignInProvider"][];
+            knownBrowsers: components["schemas"]["ExportedKnownBrowser"][];
+        };
+        /**
+         * @description A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+         *     passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+         */
+        ExportedKnownBrowser: {
+            /** Format: date-time */
+            since: string;
+            /** Format: date-time */
+            expiresAt: string;
         };
         /** @description An identity provider linked to the account, and since when. */
         ExportedSignInProvider: {
@@ -5180,6 +5289,12 @@ export interface components {
              *     (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
              */
             privateChannelsAsOnlyActiveMember?: number;
+            /**
+             * @description How many open invitations, by email and as links, the member created or renewed last:
+             *     `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+             *     `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
+             */
+            openInvitations?: number;
         };
         MemberList: {
             items: components["schemas"]["Member"][];
@@ -6611,7 +6726,8 @@ export interface components {
             field: string;
             /**
              * @description What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-             *     values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+             *     values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+             *     `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
              *     treat an unknown value like `invalid`.
              */
             code: string;
@@ -8475,6 +8591,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+        LinkBrowser: string;
         SpaceId: string;
         MemberId: string;
         ChannelGroupId: string;
@@ -8791,12 +8909,68 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createIdentityLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+                "__Host-nacho-identity"?: components["parameters"]["LinkBrowser"];
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description What the link stands for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityLookup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIdentityRejection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description An identity of a provider that waits for a sign-in with the password (specification 5.3). */
+                "__Host-nacho-pending"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The link holds no more. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     createIdentityConfirmation: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: {
+                /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+                "__Host-nacho-identity"?: components["parameters"]["LinkBrowser"];
                 /** @description The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo. */
                 "__Host-nacho-return"?: string;
             };
@@ -9830,7 +10004,14 @@ export interface operations {
     };
     deleteMember: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+                 *     `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+                 *     earlier release ignores it: the member goes, the invitations stay.
+                 */
+                revokeInvitations?: boolean;
+            };
             header?: never;
             path: {
                 spaceId: components["parameters"]["SpaceId"];
