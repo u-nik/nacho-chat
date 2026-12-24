@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 )
 
 // The account's security in the settings (docs/specification.md 5.3, phase 3) through HTTP.
@@ -84,7 +83,7 @@ func (a *app) security(t *testing.T, client *http.Client) securityState {
 }
 
 func TestAccountSecurityThroughHTTP(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	browser := a.registered(t, "grace@example.com", "correct horse battery", 0)
 	other := a.browser(t)

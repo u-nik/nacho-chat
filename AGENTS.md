@@ -210,6 +210,11 @@ findings:
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
+- `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
+  it from the configuration, the integration tests with stand-ins for what lies outside the process. What a role cannot
+  do without is missing with an error (`check`); what an installation may leave out says at its field what the zero
+  value means. A new option has a test that fails without the line that switches it on, and `everythingOn` in the tests
+  of `internal/api` and `cmd/nacho` switches it on.
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never

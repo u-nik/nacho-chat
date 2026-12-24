@@ -226,6 +226,30 @@ func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 	return recorder
 }
 
+// A session follows the provider it began at: once its token has run out, the next request renews it there, and it ends
+// where the provider says that it is over (docs/specification.md 5.3).
+func TestASessionIsRenewedAtTheProviderItFollows(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	runOut := func() {
+		t.Helper()
+		a.sql(t, "update sessions set token_expires_at = now() - interval '1 second'")
+	}
+	a.idp.SetOnRefresh(func(string) (auth.Tokens, error) { return authtest.Tokens("kc-ada", ada.email, "refresh-next"), nil })
+	runOut()
+	if got := a.call(t, ada, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusOK {
+		t.Errorf("after the renewal: status %d, body %q", got.status, got.body)
+	}
+	a.idp.SetOnRefresh(nil)
+	runOut()
+	if got := a.call(t, ada, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusUnauthorized {
+		t.Errorf("after the provider ended the session: status %d, body %q", got.status, got.body)
+	}
+	if got, want := a.idp.Refreshed(), []string{"refresh-ada", "refresh-next"}; !slices.Equal(got, want) {
+		t.Errorf("renewed with %v, want %v", got, want)
+	}
+}
+
 // An admin ends a session at a provider that the sessions follow, or the person signs out there: the provider tells
 // the application, and the session here ends with it (docs/specification.md 5.3).
 func TestAProviderEndsSessionsOverTheBackChannel(t *testing.T) {

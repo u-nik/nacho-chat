@@ -12,23 +12,20 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/u-nik/nacho-chat/apps/server/internal/accounts"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
-	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
-	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
-	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/migrate"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ops"
@@ -39,12 +36,9 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
-	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tracing"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
-	"github.com/u-nik/nacho-chat/apps/server/internal/web"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
-	"github.com/u-nik/nacho-chat/apps/server/internal/workflows"
 )
 
 const (
@@ -52,8 +46,6 @@ const (
 	// the stop signal until the ingress has dropped the pod (preStop).
 	shutdownGrace = 20 * time.Second
 	startTimeout  = 15 * time.Second
-	// bucketRetry is how long api waits before it tries again to set up the bucket.
-	bucketRetry = 15 * time.Second
 	// traceFlush is how long a stopping role may take to send the spans it still holds.
 	traceFlush = 5 * time.Second
 )
@@ -103,33 +95,10 @@ func objectStore(cfg config.ObjectStore) *storage.Store {
 	})
 }
 
-// prepareBucket sets up the bucket of the chart's own object store: it exists, and pages of the
-// application may upload into it. api starts and serves without the object store, as it does without NATS;
-// until this has worked once, only uploads fail.
-func prepareBucket(ctx context.Context, store *storage.Store, origins []string) {
-	for {
-		err := store.Prepare(ctx, origins)
-		if err == nil {
-			slog.Info("bucket for files is set up")
-			return
-		}
-		slog.Warn("bucket for files is not set up yet", "error", err)
-		select {
-		case <-ctx.Done():
-			return
-		case <-time.After(bucketRetry):
-		}
-	}
-}
-
 // pushSender builds what signs Web Push. The push service is told to turn to the address of the
 // application; without a key the environment offers no Web Push.
 func pushSender(cfg config.Push, public *urls.Public) (*push.Sender, error) {
 	return push.NewSender(push.Config{PrivateKey: cfg.PrivateKey, Subject: public.Origin(), Hosts: cfg.Hosts})
-}
-
-func onPanic(w http.ResponseWriter, r *http.Request) {
-	apierror.Write(w, r, &apierror.Error{Status: http.StatusInternalServerError, Code: apierror.CodeInternal, Message: "internal error"})
 }
 
 // openDatabase connects with the login of the application and refuses one that could bypass row-level
@@ -202,144 +171,82 @@ func runAPI(ctx context.Context) error {
 	}
 	defer nats.Close()
 
-	box, err := secret.NewBox(cfg.SecretKeys)
+	deps, err := apiDependencies(cfg, pool, nats, registry)
 	if err != nil {
 		return err
 	}
-	public := urls.New(cfg.PublicURL)
-	jobs, err := worker.NewInserter(pool)
+	role, err := api.New(deps)
 	if err != nil {
 		return err
 	}
-	// The installation signs people in itself, with passwords and through identity providers (docs/specification.md
-	// 5.3).
-	providers := signInProviders(cfg.SignIn, public)
-	sessions := auth.NewManager(pool, box, nats, jobs).WithPlatformAdmins(cfg.Installation.PlatformAdmins).WithProviders(providers)
-	builtIn, err := builtInSignIn(pool, sessions, box, jobs, cfg)
-	if err != nil {
-		return err
-	}
-	builtIn.WithProviders(providers, cfg.SignIn.Password)
-	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
-	registry.MustRegister(builtIn)
-	store := objectStore(cfg.ObjectStore)
-	// Pods of other builds find the files of this one in the object store, and this one theirs, during a
-	// rollout and for tabs of an older build after it (docs/specification.md 5.12).
-	assets := web.NewAssets(store)
-	registry.MustRegister(assets)
-	site, err := web.NewSite(cfg.WebDir, public, store.PublicOrigin(), cfg.Installation.Registration, cfg.AppName, web.Features{
-		LinkPreviews: cfg.LinkPreviews, OutboundIntegrations: cfg.OutboundIntegrations,
-		Captcha: builtIn.Captcha() != nil, Calls: cfg.Calls.PublicURL,
-		PasswordSignIn: cfg.SignIn.Password, Providers: providerButtons(providers),
-		ConnectedApplications: cfg.MCP.Enabled,
-	}, assets)
-	if err != nil {
-		return err
-	}
-	tenants := tenant.New(pool, events.NewPublisher(nats, registry))
-	if cfg.ObjectStore.ManageBucket {
-		go prepareBucket(ctx, store, append(public.AllowedOrigins(), cfg.ObjectStore.UploadOrigins...))
-	}
-	// On its own, not after the bucket is set up: the rules for uploads from the browser do not hold it up.
-	// Until the bucket exists, it tries again.
-	go site.Publish(ctx)
-	chatService := chat.NewService(tenants, jobs, public, store)
-	if cfg.LinkPreviews {
-		// api notes which links wait for their preview; worker fetches them.
-		chatService.LinkPreviews(nil)
-	}
-	// api hands out the tokens of calls and takes what the media server reports, on its internal port
-	// (docs/specification.md 3.29).
-	routes := []ops.Route{}
-	mediaServer := mediaServerOf(cfg.Calls)
-	if mediaServer != nil {
-		registry.MustRegister(mediaServer)
-		chatService.UseMedia(mediaServer, cfg.Calls.MaxParticipants)
-	} else {
-		slog.Info("calls switched off: no media server")
-	}
-	spaceService := spaces.NewService(tenants, jobs, box, public, chatService, cfg.Installation)
-	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
-	// guard checks their addresses also where the installation switched the calls off.
-	calls := outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL)
-	registry.MustRegister(calls)
-	spaceService.CustomCommands(calls, cfg.OutboundIntegrations, commands.Builtin)
-	// What a request changes in a conversation queues the calls of the event subscriptions of the bots there, in its
-	// transaction; worker makes them (docs/specification.md 3.26).
-	spaceService.EventSubscriptions(calls, cfg.OutboundIntegrations)
-	tenants.Subscribe(spaceService)
-	var caller commands.Caller
-	if cfg.OutboundIntegrations {
-		caller = calls
-	} else {
-		slog.Info("outbound integrations switched off")
-	}
-	// api only hands out the public key and checks addresses; worker sends.
-	pusher, err := pushSender(cfg.Push, public)
-	if err != nil {
-		return err
-	}
-	// The sign-in asks the invitation somebody arrives with whom it is for.
-	invited := func(ctx context.Context, token string) (string, bool, bool, error) {
-		address, ok, err := spaceService.AddressOf(ctx, token)
-		return address.Email, address.Registered, ok, err
-	}
-	signIn := auth.NewHandlers(sessions, box, public, invited, cfg.Installation.Registration).WithProviders(providers, builtIn)
+	role.Start(ctx)
 
-	mux := http.NewServeMux()
-	signIn.Register(mux)
-	limits := ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil)
-	registry.MustRegister(limits)
-	// Connected applications (docs/specification.md 3.30), where the installation has them: how one gets a token, and the
-	// page that asks the person. api reads the document of an application through the guard of outbound calls.
-	var authorization *auth.Authorization
-	connections := auth.NewConnections(tenants, builtIn)
-	if cfg.MCP.Enabled {
-		authorization = auth.NewAuthorization(signIn, connections,
-			auth.NewApplications(namedApplications(cfg.MCP), calls), limits, site.AppName())
-		authorization.Register(mux)
-	}
-	// api starts the runs of workflows and counts those it cancels; worker executes them. What a request changes in a
-	// channel queues the start of the workflows that start on it, in its transaction (docs/specification.md 3.25).
-	workflowService := workflows.NewService(tenants, jobs, chatService, public)
-	// The guard checks the addresses of web request steps when a workflow is saved, also where the installation
-	// switched the calls off; worker makes the calls (docs/specification.md 3.25).
-	workflowService.WebRequests(calls, box, cfg.OutboundIntegrations)
-	registry.MustRegister(workflowService)
-	tenants.Subscribe(workflowService)
-	connected := api.Register(mux, sessions, builtIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(pool, tenants, pusher, cfg.Installation.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
-	if cfg.MCP.Enabled {
-		// Its tools call the operations of the API in this process, through the guard of the API.
-		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, site.AppName(), registry))
-	}
-	mux.Handle("/", site)
-
-	metrics := httpx.NewMetrics(registry, "api")
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Wrap(mux, metrics, onPanic),
+		Handler:           role.Handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	// Providers the sessions follow report ended sessions from inside the cluster; the route is not on the public port.
-	if len(providers.List()) > 0 {
-		routes = append(routes, ops.Route{
-			Pattern: "POST " + auth.ProviderBackchannelLogoutPath + "{provider}",
-			Handler: httpx.Wrap(signIn.ProviderBackchannelLogout(), metrics, onPanic),
-		})
+	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", deps.Public.Origin())
+	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, role.Ready, role.Internal...))
+}
+
+// apiDependencies is what api is put together from in production: the connections of the process and what its
+// configuration says. A test switches each option of the configuration and looks at what arrives here.
+func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics prometheus.Registerer) (api.Dependencies, error) {
+	box, err := secret.NewBox(cfg.SecretKeys)
+	if err != nil {
+		return api.Dependencies{}, err
 	}
-	// So does the media server who joins and leaves the rooms of calls.
-	if mediaServer != nil {
-		routes = append(routes, ops.Route{
-			Pattern: "POST " + api.CallEventsPath,
-			Handler: httpx.Wrap(api.CallEvents(mediaServer, chatService), metrics, onPanic),
-		})
+	passwords, err := auth.NewPasswords(auth.DefaultPasswordParams)
+	if err != nil {
+		return api.Dependencies{}, err
 	}
-	slog.Info("api listening", "addr", cfg.HTTPAddr, "origin", public.Origin())
-	// Ready once the files of this build are where pods of other builds find them (web.Site.Ready).
-	return serve(ctx, server, ops.Server(ctx, cfg.InternalAddr, registry, database, site.Ready, routes...))
+	captcha, err := captchaOf(cfg.Captcha)
+	if err != nil {
+		return api.Dependencies{}, err
+	}
+	public := urls.New(cfg.PublicURL)
+	// api only hands out the public key and checks addresses; worker sends.
+	pusher, err := pushSender(cfg.Push, public)
+	if err != nil {
+		return api.Dependencies{}, err
+	}
+	calls := mediaServerOf(cfg.Calls)
+	if calls == nil {
+		slog.Info("calls switched off: no media server")
+	}
+	if !cfg.OutboundIntegrations {
+		slog.Info("outbound integrations switched off")
+	}
+	return api.Dependencies{
+		Pool:                  pool,
+		Bus:                   bus,
+		Store:                 objectStore(cfg.ObjectStore),
+		Box:                   box,
+		Public:                public,
+		WebDir:                cfg.WebDir,
+		Installation:          cfg.Installation,
+		Passwords:             passwords,
+		Push:                  pusher,
+		Outbound:              outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL),
+		Limits:                ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil),
+		Metrics:               metrics,
+		AppName:               cfg.AppName,
+		PasswordSignIn:        cfg.SignIn.Password,
+		Providers:             signInProviders(cfg.SignIn, public),
+		Captcha:               captcha,
+		LinkPreviews:          cfg.LinkPreviews,
+		OutboundIntegrations:  cfg.OutboundIntegrations,
+		Calls:                 calls,
+		CallPeople:            cfg.Calls.MaxParticipants,
+		ConnectedApplications: cfg.MCP.Enabled,
+		Applications:          namedApplications(cfg.MCP),
+		ManageBucket:          cfg.ObjectStore.ManageBucket,
+		UploadOrigins:         cfg.ObjectStore.UploadOrigins,
+	}, nil
 }
 
 func runRealtime(ctx context.Context) error {
@@ -373,31 +280,19 @@ func runRealtime(ctx context.Context) error {
 	}
 	defer nats.Close()
 
-	// realtime only reads: it never emits, so its way into tenant data has no publisher.
-	tenants := tenant.New(pool, nil)
-	audience := chat.NewAudience(tenants)
-	listener := events.NewListener(nats)
-	defer listener.Close()
-	// Who is online lies in NATS, in memory alone: every pod writes there whom it serves.
-	presence := events.NewPresenceStore(nats, cfg.NATSReplicas)
-	connections := realtime.NewServer(auth.NewStore(pool), auth.NewBotTokens(tenants), audience, listener, presence, urls.New(cfg.PublicURL), registry)
-	connections.SetConnectionLimit(cfg.MaxConnections)
-	// After a break in the connection to NATS nobody knows what was missed: the browsers load again.
-	listener.OnGap(connections.Resync)
-	if _, err := connections.Start(); err != nil {
+	role, err := realtime.New(realtimeDependencies(cfg, pool, nats, registry))
+	if err != nil {
 		return err
 	}
-
-	mux := http.NewServeMux()
-	mux.Handle("GET /ws", connections)
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		apierror.Write(w, r, apierror.NotFound())
-	})
+	defer role.Close()
+	if err := role.Start(); err != nil {
+		return err
+	}
 
 	// No read or write timeout: a WebSocket connection stays open for hours.
 	server := &http.Server{
 		Addr:              cfg.HTTPAddr,
-		Handler:           httpx.Wrap(mux, httpx.NewMetrics(registry, "realtime"), onPanic),
+		Handler:           role.Handler,
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
@@ -412,10 +307,22 @@ func runRealtime(ctx context.Context) error {
 		<-groupCtx.Done()
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(groupCtx), shutdownGrace)
 		defer cancel()
-		connections.Shutdown(closeCtx)
+		role.Shutdown(closeCtx)
 		return nil
 	})
 	return group.Wait()
+}
+
+// realtimeDependencies is what realtime is put together from in production.
+func realtimeDependencies(cfg config.Realtime, pool *pgxpool.Pool, bus *nats.Conn, metrics prometheus.Registerer) realtime.Dependencies {
+	return realtime.Dependencies{
+		Pool:             pool,
+		Bus:              bus,
+		PresenceReplicas: cfg.NATSReplicas,
+		Public:           urls.New(cfg.PublicURL),
+		Metrics:          metrics,
+		MaxConnections:   cfg.MaxConnections,
+	}
 }
 
 func runWorker(ctx context.Context) error {
@@ -585,23 +492,13 @@ func runMigrate(ctx context.Context) error {
 	return migrate.Run(ctx, cfg.Database)
 }
 
-// builtInSignIn builds the built-in sign-in of api (docs/specification.md 5.3): the hashes of passwords and, where the
-// installation has a key for it, the captcha of the registration.
-func builtInSignIn(pool *pgxpool.Pool, sessions *auth.Manager, box *secret.Box, jobs auth.Jobs, cfg config.API) (*auth.BuiltIn, error) {
-	passwords, err := auth.NewPasswords(auth.DefaultPasswordParams)
-	if err != nil {
-		return nil, err
-	}
-	var captcha *auth.Captcha
-	if cfg.Captcha.Key != nil {
-		captcha, err = auth.NewCaptcha(cfg.Captcha.Key, cfg.Captcha.Complexity, cfg.Captcha.Lifetime)
-		if err != nil {
-			return nil, err
-		}
-	} else {
+// captchaOf is the captcha of the registration, nil where the installation has no key for it.
+func captchaOf(cfg config.Captcha) (*auth.Captcha, error) {
+	if cfg.Key == nil {
 		slog.Warn("no captcha before registration")
+		return nil, nil
 	}
-	return auth.NewBuiltIn(pool, sessions, passwords, captcha, box, jobs, cfg.Installation.Registration), nil
+	return auth.NewCaptcha(cfg.Key, cfg.Complexity, cfg.Lifetime)
 }
 
 // namedApplications are the applications the installation names in its values.
@@ -635,13 +532,4 @@ func signInProviders(cfg config.SignIn, public *urls.Public) *auth.Providers {
 		})
 	}
 	return auth.NewProviders(list)
-}
-
-// providerButtons are the providers as the sign-in page shows them.
-func providerButtons(providers *auth.Providers) []web.SignInProvider {
-	buttons := make([]web.SignInProvider, 0, len(providers.List()))
-	for _, provider := range providers.List() {
-		buttons = append(buttons, web.SignInProvider{ID: provider.ID, Name: provider.Name})
-	}
-	return buttons
 }

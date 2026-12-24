@@ -415,3 +415,8 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 		slog.DebugContext(r.Context(), "write error response", "requestId", requestID, "error", writeErr)
 	}
 }
+
+// WriteInternal answers a request whose handler panicked (httpx.Wrap). The panic is in the log already.
+func WriteInternal(w http.ResponseWriter, r *http.Request) {
+	Write(w, r, &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"})
+}

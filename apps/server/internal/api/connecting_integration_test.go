@@ -24,7 +24,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 )
@@ -1151,7 +1150,7 @@ func TestTheTokenOfAnApplicationOpensNothingElse(t *testing.T) {
 
 // What makes a stolen browser harmless makes a connection from it harmless as well.
 func TestConnectionsEndWithThePassword(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{SpaceCreation: installation.SpaceCreationEveryone})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
 	grace := &person{name: "grace", email: "grace@example.com", client: a.registered(t, "grace@example.com", password, 0)}
