@@ -171,7 +171,8 @@ test("the emoji of a reaction trigger comes from the emoji picker, and publishin
   await expect(editor.getByTestId("trigger-emoji-value")).toHaveText("🎫");
   await expect(editor.getByTestId("trigger-emoji-error")).toHaveCount(0);
   await editor.getByTestId("workflow-save").click();
-  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+  // Not the toast: that of the first save may still be there.
+  await expect(editor.getByTestId("workflow-unsaved")).toHaveCount(0);
   await page.reload();
   await expect(page.getByTestId("workflow-editor").getByTestId("trigger-emoji-value")).toHaveText("🎫");
 });

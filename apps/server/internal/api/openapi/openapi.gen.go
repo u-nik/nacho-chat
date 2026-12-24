@@ -6049,6 +6049,11 @@ type SpaceDeletion struct {
 
 	// PurgeAt From then on the Space is finally removed.
 	PurgeAt time.Time `json:"purgeAt"`
+
+	// PurgeStartedAt When the final removal began; `null` before. From then on the Space can neither be restored nor
+	// exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+	// earlier release; a client then takes it as `null`.
+	PurgeStartedAt *time.Time `json:"purgeStartedAt"`
 }
 
 // SpaceDeletionRequest defines model for SpaceDeletionRequest.

@@ -251,6 +251,16 @@ groups:
             In the last 24 hours the queue has discarded {{ $value }} {{ $labels.kind }} jobs after the last attempt.
             Nothing more happens on its own; what the job was supposed to do is in 5.9. The alert ends one day after the
             last discarded job.
+      - alert: NachoSpaceRemovalOverdue
+        # When healthy, worker begins within an hour of the deadline; it removes a million messages in a few minutes.
+        expr: max by (namespace) (nacho_space_purge_delay_seconds) > 24 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "A deleted Space is still there although its time is over"
+          description: >-
+            A deleted Space should have been removed for good {{ $value | humanizeDuration }} ago and still exists with
+            its messages (3.2). Its removal fails, does not run or is still under way (5.9).
       - alert: NachoScansFailing
         expr: |
           sum by (namespace) (rate(nacho_file_scans_total{result="error"}[15m])) > 0

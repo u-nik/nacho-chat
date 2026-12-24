@@ -80,7 +80,7 @@ export async function gap({ api, clock }) {
   if (last && clock.now() - Date.parse(last.created_at) <= longestGap) return known;
   throw new Refused(
     `${known ?? "No CI run on main has passed"}, and main is at ${head} by now. ` +
-      "The browser tests need the self-hosted runner: see whether one is registered and what the last runs say (Actions → CI)",
+      "See what the last runs say (Actions → CI)",
   );
 }
 

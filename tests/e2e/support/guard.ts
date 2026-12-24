@@ -6,6 +6,10 @@ const CSP_BINDING = "nachoE2eCspViolation";
 // This is how Chromium reports every response with an error status in the console.
 const FAILED_RESPONSE = /^Failed to load resource: the server responded with a status of (\d{3})\b/;
 
+// What a tab reloads after a random delay (apps/web/src/lib/realtime/cache.ts).
+const SPREAD_RELOADS =
+  /^\/api\/v1\/spaces\/[^/]+\/(?:commands|conversations|conversations\/[^/]+\/workflows|emoji|groups|members\/[^/]+)$/;
+
 export type FindingKind = "csp" | "console" | "pageerror";
 
 export interface Finding {
@@ -102,6 +106,16 @@ export class PageGuard {
    */
   allowSignedOut(): void {
     this.allowStatus(401, /^\/api\/v1\//);
+  }
+
+  /**
+   * Expects that somebody loses a channel or a Space while a tab of theirs is open. After a change, every tab reloads
+   * what is spread out within a second. If that falls into the moment in which the person has already lost access but
+   * their tab has not heard of it yet or still shows what is lost, the server answers 403 or 404.
+   */
+  allowLosingAccess(): void {
+    this.allowStatus(403, SPREAD_RELOADS);
+    this.allowStatus(404, SPREAD_RELOADS);
   }
 
   /** Expects errors in the console and unhandled exceptions whose text matches. */

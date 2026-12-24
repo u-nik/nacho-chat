@@ -742,8 +742,6 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 		"delete from audit_events where space_id = $1",
 		"delete from memberships where space_id = $1",
 		"delete from invitations where space_id = $1",
-		// What was said stays, as a row without text if need be; only removing its conversation takes it along.
-		"delete from messages where space_id = $1",
 	} {
 		err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, statement, w.acme)
@@ -1299,7 +1297,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 		if memberships, err := queries.CountOwnActiveMemberships(ctx); err != nil || memberships != 0 {
 			t.Errorf("memberships of nobody: %d, %v", memberships, err)
 		}
-		due, err := queries.SpacesDueForPurge(ctx, 10)
+		due, err := queries.SpacesDueForPurge(ctx, dbgen.SpacesDueForPurgeParams{MaxRows: 10})
 		if err != nil {
 			return err
 		}
@@ -1335,19 +1333,93 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	if n := removed(w.globex, w.globex); n != 1 {
 		t.Errorf("globex past its deadline: %d spaces removed, want 1", n)
 	}
-	for _, table := range []string{
-		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "message_actions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
-		"calls", "call_participants", "call_joins",
-		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
-		"shared_conversations", "channel_invitations", "external_members", "message_copies",
-	} {
-		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
-			t.Errorf("%d rows of %s are left of the removed space", got, table)
+	for column, got := range rowsOf(t, w.owner, w.globex) {
+		if got != 0 {
+			t.Errorf("%d rows are left that name the removed space in %s", got, column)
 		}
 	}
 	if err := w.tenants.InSpaceAsSystem(ctx, w.globex, func(*tenant.Scope) error { return nil }); !errors.Is(err, tenant.ErrSpaceGone) {
 		t.Errorf("entering the removed space: error = %v, want ErrSpaceGone", err)
+	}
+}
+
+// The candidates of a search come from a function to which the policies do not apply (docs/specification.md 5.11). It
+// keeps to the space of the transaction by itself, whatever the caller asks for, and finds nothing without one.
+func TestTheCandidatesOfASearchStayInTheSpaceOfTheTransaction(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	// Every message says hello; one word is said in globex alone.
+	if _, err := w.owner.Exec(ctx, "update message_search set search = to_tsvector('simple', 'hello zebra') where space_id = $1", w.globex); err != nil {
+		t.Fatal(err)
+	}
+	indexed := func(spaceID uuid.UUID) []uuid.UUID {
+		t.Helper()
+		rows, err := w.owner.Query(ctx, "select message_id from message_search where space_id = $1 order by message_id desc", spaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil || len(ids) < 2 {
+			t.Fatalf("the search index of the space holds %v, %v", ids, err)
+		}
+		return ids
+	}
+	ask := func(queries *dbgen.Queries, words string, before uuid.UUID, most int32) []uuid.UUID {
+		t.Helper()
+		ids, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{SearchLanguage: "en", Query: words, BeforeID: before, MaxRows: most})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	acme, globex := indexed(w.acme), indexed(w.globex)
+	for _, tc := range []struct {
+		name   string
+		space  uuid.UUID
+		words  string
+		before uuid.UUID
+		most   int32
+		want   []uuid.UUID
+	}{
+		{"a word of both spaces, in acme", w.acme, "hello", uuid.Max, 100, acme},
+		{"a word of both spaces, in globex", w.globex, "hello", uuid.Max, 100, globex},
+		{"a word of globex, in acme", w.acme, "zebra", uuid.Max, 100, nil},
+		{"a word of globex, in globex", w.globex, "zebra", uuid.Max, 100, globex},
+		{"the latest", w.acme, "hello", uuid.Max, 1, acme[:1]},
+		{"the ones before it", w.acme, "hello", acme[0], 100, acme[1:]},
+		{"before a message of globex, in acme", w.acme, "zebra", globex[0], 100, nil},
+	} {
+		err := w.tenants.InSpaceAsSystem(ctx, tc.space, func(scope *tenant.Scope) error {
+			if got := ask(scope.Queries, tc.words, tc.before, tc.most); !slices.Equal(got, tc.want) {
+				t.Errorf("%s: candidates %v, want %v", tc.name, got, tc.want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		for _, words := range []string{"hello", "zebra"} {
+			if got := ask(queries, words, uuid.Max, 100); len(got) != 0 {
+				t.Errorf("bound to no space, %q finds %v", words, got)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nobody else may call it, and it finds its tables whatever the caller's search_path says.
+	var everybody, application bool
+	var settings []string
+	if err := w.owner.QueryRow(ctx, `
+		select has_function_privilege('public', p.oid, 'execute'), has_function_privilege($1, p.oid, 'execute'), p.proconfig
+		from pg_proc p where p.proname = 'nacho_search_candidates' and p.prosecdef`, db.AppRole).Scan(&everybody, &application, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if everybody || !application || !slices.Contains(settings, "search_path=public, pg_temp") {
+		t.Errorf("everybody may call the function: %t, the application: %t, its settings: %q", everybody, application, settings)
 	}
 }
 

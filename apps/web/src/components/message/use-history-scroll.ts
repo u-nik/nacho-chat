@@ -9,6 +9,7 @@ import {
 } from "@/constants/chat";
 import { focusPermalink } from "@/lib/focus";
 import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
+import { isAtBottom } from "@/lib/scroll";
 
 interface ScrollOptions {
   rows: readonly HistoryRow[];
@@ -172,7 +173,15 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
       }
       return;
     }
-    setAtBottom(bottom);
+    // When the view follows a new message, the virtualizer has moved the element already but learns its new position only
+    // from the scroll event. Until then the element decides: otherwise every message would take the view away from the
+    // end and back, two more renders each, and a quick run of messages on a slow device would hit React's limit for
+    // nested updates and take the whole conversation down.
+    const scroller = scrollerRef.current;
+    const shownAtBottom = bottom || (atBottom && scroller !== null && isAtBottom(scroller));
+    if (shownAtBottom !== atBottom) {
+      setAtBottom(shownAtBottom);
+    }
     if (landed !== followed.current) {
       // The effect below scrolls to the end right away.
       return;

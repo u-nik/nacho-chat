@@ -365,6 +365,7 @@ test("what only the server knows stands at its field, and answers to a form chan
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   guard.allowStatus(400, /\/workflow-runs$/);
   const { anna, ben, bensPage, space, main } = await spaceWithTwo(page, newSession);
   // A key that every object inherits as a property is a key like any other.
