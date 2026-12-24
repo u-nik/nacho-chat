@@ -439,10 +439,8 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       }
       return;
     case "workflows.changed":
-      workflowsChanged(
-        queryClient,
-        workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey,
-        (reload) => spreadIn(queryClient, event.spaceId, reload),
+      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, (reload) =>
+        spreadIn(queryClient, event.spaceId, reload),
       );
       return;
     case "call.changed":
