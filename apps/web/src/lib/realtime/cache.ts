@@ -90,7 +90,7 @@ function reloadIfConcerned(queryClient: QueryClient, spaceId: string, conversati
     return;
   }
   void fetchSettled(queryClient, conversationQueries.list(spaceId).queryKey).then(() => {
-    if (isConcerned(queryClient, spaceId, conversationId)) {
+    if (isMemberOf(queryClient, spaceId) && isConcerned(queryClient, spaceId, conversationId)) {
       reload();
     }
   });
