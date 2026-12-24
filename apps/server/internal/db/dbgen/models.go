@@ -311,17 +311,20 @@ type CustomEmojiUse struct {
 }
 
 type EmailLink struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Purpose   string
-	AccountID *uuid.UUID
-	Email     string
-	Locale    string
-	ExpiresAt time.Time
-	CreatedAt time.Time
-	Provider  *string
-	Subject   *string
-	Name      *string
+	ID          uuid.UUID
+	TokenHash   []byte
+	Purpose     string
+	AccountID   *uuid.UUID
+	Email       string
+	Locale      string
+	ExpiresAt   time.Time
+	CreatedAt   time.Time
+	Provider    *string
+	Subject     *string
+	Name        *string
+	BrowserHash []byte
+	Identity    *string
+	DetailsOf   *uuid.UUID
 }
 
 type EmailNotice struct {

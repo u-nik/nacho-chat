@@ -55,6 +55,9 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   // A link from an email that is used, expired or unknown: the page offers to ask for a new one.
   link_invalid: { tone: "warning", retryable: false },
+  // The link of a sign-in through a provider, opened in another browser than the one that began it: the account signs in
+  // there first.
+  link_other_browser: { tone: "warning", retryable: false },
   // Unlinking a provider would leave the account without a way to sign in.
   last_way_in: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },

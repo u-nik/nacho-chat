@@ -368,7 +368,7 @@ func TestAProviderSignInGivesNoAttempts(t *testing.T) {
 		}
 	}
 	before := f.browserFailures(t, accountID)
-	result, err := f.signIn.SignInThrough(browserWith(known), f.trusted, providerTokens("sub-ada", "ada@example.com", "sid-ada"), "en")
+	result, err := f.signIn.SignInThrough(browserWith(known), f.trusted, providerTokens("sub-ada", "ada@example.com", "sid-ada"), f.browser, "en")
 	if err != nil || result.SessionToken == "" {
 		t.Fatalf("SignInThrough: %+v, %v", result, err)
 	}

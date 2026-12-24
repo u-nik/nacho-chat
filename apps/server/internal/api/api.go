@@ -85,6 +85,8 @@ var publicOperations = map[string]bool{
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
+	"CreateIdentityLookup":       true,
+	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
 }
 
@@ -98,6 +100,8 @@ var signInOperations = map[string]bool{
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
+	"CreateIdentityLookup":       true,
+	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
 }
 
@@ -326,14 +330,15 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 }
 
 // beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the accounts
-// known in it, the session it holds for a sign-in to replace, and a jar for the cookies it sets, which go out with its
-// answer. Failures count for the IP address (braked).
+// known in it, the session it holds, for a sign-in to replace and for the link of a sign-in through a provider to see,
+// and a jar for the cookies it sets, which go out with its answer. Failures count for the IP address (braked).
 func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc, operationID string) (any, error) {
 	jar := &cookieJar{}
 	ctx = context.WithValue(ctx, cookieJarKey{}, jar)
 	ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
 	ctx = auth.WithBrowser(ctx, r)
 	ctx = context.WithValue(ctx, previousSessionKey{}, func() { g.sessions.EndReplaced(ctx, r) })
+	ctx = context.WithValue(ctx, browserSessionKey{}, func() (auth.Identity, error) { return g.sessions.Authenticate(ctx, r) })
 	response, err := g.braked(ctx, r, operationID, func() (any, error) { return next(ctx, w, r, request) })
 	if err != nil {
 		return response, err
@@ -343,6 +348,9 @@ func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *htt
 }
 
 type previousSessionKey struct{}
+
+// browserSessionKey holds how an operation that needs no session learns of the one the browser has all the same.
+type browserSessionKey struct{}
 
 // asBot authenticates a request with a bot's token. It needs neither the CSRF header nor an allowed origin:
 // a token is no ambient credential that a page of another origin could make a browser send. What it may do

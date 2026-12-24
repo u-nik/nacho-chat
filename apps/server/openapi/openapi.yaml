@@ -649,6 +649,72 @@ paths:
                 $ref: "#/components/schemas/Account"
         default:
           $ref: "#/components/responses/Error"
+  /auth/identity-lookups:
+    post:
+      operationId: createIdentityLookup
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: What a link of a sign-in through a provider stands for
+      description: |
+        Says what a link that a sign-in through a provider sent would link, before anybody confirms it (specification
+        5.3): the provider, what it calls the identity, the account, and what this browser can do with the link
+        (`next`). It changes nothing and uses nothing up; a `POST`, because the secret of a link goes into no address.
+        `link_invalid` as for `createIdentityConfirmation`. Needs no session; the one the browser has counts.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, link_invalid, rate_limited, forbidden, not_found, internal]
+      parameters:
+        - $ref: "#/components/parameters/LinkBrowser"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailConfirmation"
+      responses:
+        "200":
+          description: What the link stands for
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityLookup"
+        default:
+          $ref: "#/components/responses/Error"
+  /auth/identity-rejections:
+    post:
+      operationId: createIdentityRejection
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [sign-in]
+      summary: Turn down a link of a sign-in through a provider
+      description: |
+        Makes a link that a sign-in through a provider sent invalid, for whoever did not begin that sign-in
+        (specification 5.3): nothing is linked and no account is created. `link_invalid` for a link that holds no more
+        already; it may have been used. The identity no longer waits for a sign-in with the password in this browser
+        either. Needs no session: whoever holds the link may turn it down.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, link_invalid, rate_limited, forbidden, not_found, internal]
+      parameters:
+        - name: __Host-nacho-pending
+          in: cookie
+          required: false
+          description: An identity of a provider that waits for a sign-in with the password (specification 5.3).
+          schema:
+            type: string
+            maxLength: 1024
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailConfirmation"
+      responses:
+        "204":
+          description: The link holds no more.
+        default:
+          $ref: "#/components/responses/Error"
   /auth/identity-confirmations:
     post:
       operationId: createIdentityConfirmation
@@ -661,12 +727,15 @@ paths:
         Takes a link that a sign-in through a provider sent (specification 5.3): it links the provider's identity to
         the account of the address, or, for an address without an account, creates the account, linked to the
         identity, and signs the browser in (`signedIn`). An account that existed signs in through the provider next,
-        so that a link alone signs nobody in to it. `link_invalid` for a link that is unknown, used, expired or meant
+        so that a link alone signs nobody in to it. It works in the browser that began the sign-in and, for an account
+        that exists, in one that is signed in to that account; anywhere else the answer is `link_other_browser`, and
+        the link stays as it was. `link_invalid` for a link that is unknown, used, turned down, expired or meant
         for something else, and when the identity or the address went to another account meanwhile; `forbidden` where
         the provider creates accounts only for addresses the registration allows. Needs no session.
       x-guest: allowed
-      x-error-codes: [origin_rejected, invalid_request, link_invalid, rate_limited, forbidden, not_found, internal]
+      x-error-codes: [origin_rejected, invalid_request, link_invalid, link_other_browser, rate_limited, forbidden, not_found, internal]
       parameters:
+        - $ref: "#/components/parameters/LinkBrowser"
         - name: __Host-nacho-return
           in: cookie
           required: false
@@ -6665,6 +6734,14 @@ components:
         A token of a bot (`createBotToken`): `nacho_bot_` and 43 characters of URL-safe Base64. The prefix lets
         secret scanners recognize a token that was published by mistake. The server stores only its hash.
   parameters:
+    LinkBrowser:
+      name: __Host-nacho-identity
+      in: cookie
+      required: false
+      description: Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+      schema:
+        type: string
+        maxLength: 128
     SpaceId:
       name: spaceId
       in: path
@@ -7275,6 +7352,57 @@ components:
         returnTo:
           type: string
           description: Where a new account goes once signed in, when the link is opened in the browser that started.
+    IdentityLookup:
+      type: object
+      required: [provider, identity, email, existing, beganHere, next, signedIn, signIn]
+      properties:
+        provider:
+          type: string
+          description: The ID of the provider.
+        identity:
+          type: string
+          description: |
+            What the provider calls the identity: its user name there, otherwise the address it reported or its
+            subject. Whoever has the identity may have chosen it.
+        email:
+          type: string
+          description: The address of the account that the link is about.
+        existing:
+          type: boolean
+          description: Whether the account exists; otherwise confirming creates it.
+        beganHere:
+          type: boolean
+          description: |
+            Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+            begun it, also where this browser may confirm the link.
+        next:
+          type: string
+          enum: [confirm, sign_in, other_browser]
+          x-enum-varnames: [IdentityLookupConfirm, IdentityLookupSignInFirst, IdentityLookupOtherBrowser]
+          description: |
+            What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+            through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+            link works only in the browser in which the sign-in began.
+        signedIn:
+          type: boolean
+          description: Whether this browser is signed in to the account of the link.
+        signedInAs:
+          type: string
+          description: With `sign_in`, the address of another account that this browser is signed in to.
+        signIn:
+          $ref: "#/components/schemas/IdentityLookupSignIn"
+    IdentityLookupSignIn:
+      type: object
+      description: With `sign_in`, how the account signs in; otherwise no way at all.
+      required: [password, providers]
+      properties:
+        password:
+          type: boolean
+        providers:
+          type: array
+          description: The IDs of the providers linked to the account.
+          items:
+            type: string
     IdentityLinkRequest:
       type: object
       required: [provider]

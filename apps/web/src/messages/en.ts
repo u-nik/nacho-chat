@@ -290,22 +290,44 @@ export const en: Messages = {
       linking: {
         // The same text with one-time codes or without: it tells nobody whether the account has them.
         account: (name: string, email: string) =>
-          `${email} has an account already. To link ${name} to it, sign in here with your password, and your one-time code if you use one. Without one-time codes, the link we sent to that address links it too.`,
+          `${email} has an account already. To link ${name} to it, sign in here with your password, and your one-time code if you use one. Without one-time codes, the link we sent to that address links it too, opened in this browser.`,
         accountLinkOnly: (name: string, email: string) =>
-          `${email} has an account already. To link ${name} to it, open the link we sent to that address.`,
+          `${email} has an account already. To link ${name} to it, open the link we sent to that address in this browser.`,
         confirm: (name: string, email: string) =>
-          `We sent a link to ${email}. Open it to finish signing in with ${name}.`,
+          `We sent a link to ${email}. Open it in this browser to finish signing in with ${name}.`,
       },
     },
     confirmIdentity: {
       title: "Confirm your sign-in",
-      text: "Once confirmed, the sign-in through your provider is linked to your account on Nacho.",
+      existing: (name: string) =>
+        `Somebody signed in through ${name} with the address of this account. Once you confirm, this sign-in at ${name} opens the account. Confirm only if it was you.`,
+      created: (name: string, email: string) =>
+        `Somebody signed in through ${name} with the address ${email}. Once you confirm, Nacho creates an account for it, which this sign-in at ${name} opens. Confirm only if it was you.`,
+      provider: "Provider",
+      identity: "Signed in there as",
+      account: "Account on Nacho",
+      newAccount: "New account on Nacho",
+      elsewhere: "This sign-in did not begin in this browser",
+      signedInHere: "If you did not begin it in another browser yourself, choose “This was not me”.",
+      signInFirst: (email: string) =>
+        `If it was you, sign in to the account ${email} here first, or open the link in the browser in which it began.`,
+      noWayIn:
+        "If it was you, open the link in the browser in which it began, or sign in through the provider once more.",
+      otherBrowser:
+        "If it was you, open the link in the browser in which it began: only there it creates the account. Or sign in through the provider here once more.",
+      signedInAs: (email: string) =>
+        `This browser is signed in to another account, ${email}. Signing in here takes its place.`,
       submit: "Confirm",
       submitting: "Confirming …",
+      reject: "This was not me",
+      rejecting: "Turning down …",
+      rejected: "The link no longer works, and it linked nothing.",
       linked: (name: string) => `${name} is linked to your account now. Sign in with it.`,
+      linkedHere: (name: string) => `${name} is linked to your account now. From now on, you can sign in with it.`,
       continueWith: (name: string) => `Continue with ${name}`,
+      open: "Open Nacho",
       missing: "This link is incomplete. Open it once more from the email.",
-      gone: "This link is no longer valid: it was used already, its time has run out, or the sign-in belongs to another account meanwhile. Sign in through your provider once more.",
+      gone: "This link is no longer valid: it was used or turned down already, its time has run out, or the sign-in belongs to another account meanwhile. If you still want to link it, sign in through your provider once more. The settings of your account show which providers are linked.",
     },
     confirmEmail: {
       title: "Confirm your new address",
@@ -355,6 +377,7 @@ export const en: Messages = {
     last_owner: "A space needs at least one owner. Appoint another one first.",
     limit_reached: "A limit has been reached. Please try again later.",
     link_invalid: "This link is no longer valid: it was used already, or its time has run out.",
+    link_other_browser: "This sign-in began in another browser. Sign in to the account of the link first.",
     main_channel:
       "Every member belongs to the main channel, but no guest. Nobody leaves it, and guests are not added to it.",
     member_deactivated: "Your membership in this space is deactivated.",

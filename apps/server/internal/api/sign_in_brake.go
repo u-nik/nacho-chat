@@ -32,6 +32,8 @@ var guessedOperations = map[string]bool{
 	"CreatePasswordReset":        true,
 	"CreatePassword":             true,
 	"CreateEmailConfirmation":    true,
+	"CreateIdentityLookup":       true,
+	"CreateIdentityRejection":    true,
 	"CreateIdentityConfirmation": true,
 }
 

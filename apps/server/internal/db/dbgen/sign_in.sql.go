@@ -320,6 +320,26 @@ func (q *Queries) DeleteExpiredSignInBrakes(ctx context.Context) error {
 	return err
 }
 
+const deleteIdentityLink = `-- name: DeleteIdentityLink :exec
+delete from email_links
+where account_id = $1::uuid
+  and purpose = 'link_identity'
+  and provider = $2::text
+  and subject = $3::text
+`
+
+type DeleteIdentityLinkParams struct {
+	AccountID uuid.UUID
+	Provider  string
+	Subject   string
+}
+
+// The link that would link an identity to an account that has it by now, under the lock of the account's links.
+func (q *Queries) DeleteIdentityLink(ctx context.Context, arg DeleteIdentityLinkParams) error {
+	_, err := q.db.Exec(ctx, deleteIdentityLink, arg.AccountID, arg.Provider, arg.Subject)
+	return err
+}
+
 const deleteOneTimeCodes = `-- name: DeleteOneTimeCodes :execrows
 delete from account_totp
 where account_id = $1
@@ -538,6 +558,52 @@ func (q *Queries) GetIdentityAccount(ctx context.Context, arg GetIdentityAccount
 	row := q.db.QueryRow(ctx, getIdentityAccount, arg.Provider, arg.Subject)
 	var i GetIdentityAccountRow
 	err := row.Scan(&i.ID, &i.Deleting)
+	return i, err
+}
+
+const getIdentityLink = `-- name: GetIdentityLink :one
+select id,
+       account_id,
+       email,
+       coalesce(provider, '')::text                                                 as provider,
+       coalesce(subject, '')::text                                                  as subject,
+       coalesce(name, '')::text                                                     as name,
+       coalesce(case when details_of = id then browser_hash end, ''::bytea)::bytea  as browser_hash,
+       coalesce(case when details_of = id then identity end, subject, '')::text     as identity
+from email_links
+where token_hash = $1
+  and purpose = 'link_identity'
+  and expires_at > now()
+`
+
+type GetIdentityLinkRow struct {
+	ID          uuid.UUID
+	AccountID   *uuid.UUID
+	Email       string
+	Provider    string
+	Subject     string
+	Name        string
+	BrowserHash []byte
+	Identity    string
+}
+
+// The link of a sign-in through a provider that a secret names, without using it up. The browser that began the
+// sign-in and what the provider calls the identity count only where they were written for this link (details_of): a
+// pod of the release before that replaces a link leaves those of the one before. Without them, no browser and the
+// provider's subject.
+func (q *Queries) GetIdentityLink(ctx context.Context, tokenHash []byte) (GetIdentityLinkRow, error) {
+	row := q.db.QueryRow(ctx, getIdentityLink, tokenHash)
+	var i GetIdentityLinkRow
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.Email,
+		&i.Provider,
+		&i.Subject,
+		&i.Name,
+		&i.BrowserHash,
+		&i.Identity,
+	)
 	return i, err
 }
 
@@ -854,7 +920,7 @@ func (q *Queries) NoteSignedIn(ctx context.Context, accountID uuid.UUID) error {
 }
 
 const peekEmailLink = `-- name: PeekEmailLink :one
-select id, purpose, account_id, email, expires_at, provider, subject, name
+select id, purpose, account_id, email, expires_at
 from email_links
 where token_hash = $1
   and expires_at > now()
@@ -866,9 +932,6 @@ type PeekEmailLinkRow struct {
 	AccountID *uuid.UUID
 	Email     string
 	ExpiresAt time.Time
-	Provider  *string
-	Subject   *string
-	Name      *string
 }
 
 // The link a secret names, without using it up: the form is checked against its address first.
@@ -881,9 +944,6 @@ func (q *Queries) PeekEmailLink(ctx context.Context, tokenHash []byte) (PeekEmai
 		&i.AccountID,
 		&i.Email,
 		&i.ExpiresAt,
-		&i.Provider,
-		&i.Subject,
-		&i.Name,
 	)
 	return i, err
 }
@@ -1026,31 +1086,39 @@ func (q *Queries) RequestAccountLink(ctx context.Context, arg RequestAccountLink
 }
 
 const requestIdentityLink = `-- name: RequestIdentityLink :exec
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject)
-values ($1, 'link_identity', $2, $3, $4, $5, $6, $7)
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, browser_hash, identity,
+                         details_of)
+values ($1, 'link_identity', $2, $3, $4, $5, $6, $7, $8, $9,
+        $1)
 on conflict (account_id, purpose) where account_id is not null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        created_at = now()
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now()
 `
 
 type RequestIdentityLinkParams struct {
-	ID        uuid.UUID
-	AccountID *uuid.UUID
-	Email     string
-	Locale    string
-	ExpiresAt time.Time
-	Provider  *string
-	Subject   *string
+	ID          uuid.UUID
+	AccountID   *uuid.UUID
+	Email       string
+	Locale      string
+	ExpiresAt   time.Time
+	Provider    *string
+	Subject     *string
+	BrowserHash []byte
+	Identity    *string
 }
 
 // A link that links an identity of a provider to the account of its address; it replaces the account's link of the
-// same purpose (specification 5.3).
+// same purpose (specification 5.3). browser_hash is that of the cookie of the browser that began the sign-in, identity
+// what the provider calls it.
 func (q *Queries) RequestIdentityLink(ctx context.Context, arg RequestIdentityLinkParams) error {
 	_, err := q.db.Exec(ctx, requestIdentityLink,
 		arg.ID,
@@ -1060,33 +1128,42 @@ func (q *Queries) RequestIdentityLink(ctx context.Context, arg RequestIdentityLi
 		arg.ExpiresAt,
 		arg.Provider,
 		arg.Subject,
+		arg.BrowserHash,
+		arg.Identity,
 	)
 	return err
 }
 
 const requestNewIdentityLink = `-- name: RequestNewIdentityLink :exec
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name)
-values ($1, 'link_identity', null, $2, $3, $4, $5, $6, $7)
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name, browser_hash,
+                         identity, details_of)
+values ($1, 'link_identity', null, $2, $3, $4, $5, $6, $7, $8, $9,
+        $1)
 on conflict (lower(email)) where purpose = 'link_identity' and account_id is null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        name       = excluded.name,
-        created_at = now()
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        name         = excluded.name,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now()
 `
 
 type RequestNewIdentityLinkParams struct {
-	ID        uuid.UUID
-	Email     string
-	Locale    string
-	ExpiresAt time.Time
-	Provider  *string
-	Subject   *string
-	Name      *string
+	ID          uuid.UUID
+	Email       string
+	Locale      string
+	ExpiresAt   time.Time
+	Provider    *string
+	Subject     *string
+	Name        *string
+	BrowserHash []byte
+	Identity    *string
 }
 
 // A link that confirms the address an identity of a provider reported, where no account carries it: opening it creates
@@ -1100,6 +1177,8 @@ func (q *Queries) RequestNewIdentityLink(ctx context.Context, arg RequestNewIden
 		arg.Provider,
 		arg.Subject,
 		arg.Name,
+		arg.BrowserHash,
+		arg.Identity,
 	)
 	return err
 }

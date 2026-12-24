@@ -221,6 +221,52 @@ export interface paths {
         patch: operations["updateAccount"];
         trace?: never;
     };
+    "/auth/identity-lookups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * What a link of a sign-in through a provider stands for
+         * @description Says what a link that a sign-in through a provider sent would link, before anybody confirms it (specification
+         *     5.3): the provider, what it calls the identity, the account, and what this browser can do with the link
+         *     (`next`). It changes nothing and uses nothing up; a `POST`, because the secret of a link goes into no address.
+         *     `link_invalid` as for `createIdentityConfirmation`. Needs no session; the one the browser has counts.
+         */
+        post: operations["createIdentityLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/identity-rejections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Turn down a link of a sign-in through a provider
+         * @description Makes a link that a sign-in through a provider sent invalid, for whoever did not begin that sign-in
+         *     (specification 5.3): nothing is linked and no account is created. `link_invalid` for a link that holds no more
+         *     already; it may have been used. The identity no longer waits for a sign-in with the password in this browser
+         *     either. Needs no session: whoever holds the link may turn it down.
+         */
+        post: operations["createIdentityRejection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/identity-confirmations": {
         parameters: {
             query?: never;
@@ -235,7 +281,9 @@ export interface paths {
          * @description Takes a link that a sign-in through a provider sent (specification 5.3): it links the provider's identity to
          *     the account of the address, or, for an address without an account, creates the account, linked to the
          *     identity, and signs the browser in (`signedIn`). An account that existed signs in through the provider next,
-         *     so that a link alone signs nobody in to it. `link_invalid` for a link that is unknown, used, expired or meant
+         *     so that a link alone signs nobody in to it. It works in the browser that began the sign-in and, for an account
+         *     that exists, in one that is signed in to that account; anywhere else the answer is `link_other_browser`, and
+         *     the link stays as it was. `link_invalid` for a link that is unknown, used, turned down, expired or meant
          *     for something else, and when the identity or the address went to another account meanwhile; `forbidden` where
          *     the provider creates accounts only for addresses the registration allows. Needs no session.
          */
@@ -4150,6 +4198,42 @@ export interface components {
             signedIn: boolean;
             /** @description Where a new account goes once signed in, when the link is opened in the browser that started. */
             returnTo?: string;
+        };
+        IdentityLookup: {
+            /** @description The ID of the provider. */
+            provider: string;
+            /**
+             * @description What the provider calls the identity: its user name there, otherwise the address it reported or its
+             *     subject. Whoever has the identity may have chosen it.
+             */
+            identity: string;
+            /** @description The address of the account that the link is about. */
+            email: string;
+            /** @description Whether the account exists; otherwise confirming creates it. */
+            existing: boolean;
+            /**
+             * @description Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+             *     begun it, also where this browser may confirm the link.
+             */
+            beganHere: boolean;
+            /**
+             * @description What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+             *     through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+             *     link works only in the browser in which the sign-in began.
+             * @enum {string}
+             */
+            next: "confirm" | "sign_in" | "other_browser";
+            /** @description Whether this browser is signed in to the account of the link. */
+            signedIn: boolean;
+            /** @description With `sign_in`, the address of another account that this browser is signed in to. */
+            signedInAs?: string;
+            signIn: components["schemas"]["IdentityLookupSignIn"];
+        };
+        /** @description With `sign_in`, how the account signs in; otherwise no way at all. */
+        IdentityLookupSignIn: {
+            password: boolean;
+            /** @description The IDs of the providers linked to the account. */
+            providers: string[];
         };
         IdentityLinkRequest: {
             provider: string;
@@ -8507,6 +8591,8 @@ export interface components {
         };
     };
     parameters: {
+        /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+        LinkBrowser: string;
         SpaceId: string;
         MemberId: string;
         ChannelGroupId: string;
@@ -8823,12 +8909,68 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    createIdentityLookup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+                "__Host-nacho-identity"?: components["parameters"]["LinkBrowser"];
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description What the link stands for */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityLookup"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createIdentityRejection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                /** @description An identity of a provider that waits for a sign-in with the password (specification 5.3). */
+                "__Host-nacho-pending"?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailConfirmation"];
+            };
+        };
+        responses: {
+            /** @description The link holds no more. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     createIdentityConfirmation: {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: {
+                /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
+                "__Host-nacho-identity"?: components["parameters"]["LinkBrowser"];
                 /** @description The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo. */
                 "__Host-nacho-return"?: string;
             };

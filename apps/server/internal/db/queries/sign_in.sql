@@ -236,9 +236,27 @@ where id = @id;
 
 -- name: PeekEmailLink :one
 -- The link a secret names, without using it up: the form is checked against its address first.
-select id, purpose, account_id, email, expires_at, provider, subject, name
+select id, purpose, account_id, email, expires_at
 from email_links
 where token_hash = @token_hash
+  and expires_at > now();
+
+-- name: GetIdentityLink :one
+-- The link of a sign-in through a provider that a secret names, without using it up. The browser that began the
+-- sign-in and what the provider calls the identity count only where they were written for this link (details_of): a
+-- pod of the release before that replaces a link leaves those of the one before. Without them, no browser and the
+-- provider's subject.
+select id,
+       account_id,
+       email,
+       coalesce(provider, '')::text                                                 as provider,
+       coalesce(subject, '')::text                                                  as subject,
+       coalesce(name, '')::text                                                     as name,
+       coalesce(case when details_of = id then browser_hash end, ''::bytea)::bytea  as browser_hash,
+       coalesce(case when details_of = id then identity end, subject, '')::text     as identity
+from email_links
+where token_hash = @token_hash
+  and purpose = 'link_identity'
   and expires_at > now();
 
 -- name: TakeEmailLink :one
@@ -400,34 +418,45 @@ values (@account_id, @code_hash);
 
 -- name: RequestIdentityLink :exec
 -- A link that links an identity of a provider to the account of its address; it replaces the account's link of the
--- same purpose (specification 5.3).
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject)
-values (@id, 'link_identity', @account_id, @email, @locale, @expires_at, @provider, @subject)
+-- same purpose (specification 5.3). browser_hash is that of the cookie of the browser that began the sign-in, identity
+-- what the provider calls it.
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, browser_hash, identity,
+                         details_of)
+values (@id, 'link_identity', @account_id, @email, @locale, @expires_at, @provider, @subject, @browser_hash, @identity,
+        @id)
 on conflict (account_id, purpose) where account_id is not null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        created_at = now();
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now();
 
 -- name: RequestNewIdentityLink :exec
 -- A link that confirms the address an identity of a provider reported, where no account carries it: opening it creates
 -- the account, linked to the identity, with the name the provider gave. It replaces the one before for the address.
-insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name)
-values (@id, 'link_identity', null, @email, @locale, @expires_at, @provider, @subject, @name)
+insert into email_links (id, purpose, account_id, email, locale, expires_at, provider, subject, name, browser_hash,
+                         identity, details_of)
+values (@id, 'link_identity', null, @email, @locale, @expires_at, @provider, @subject, @name, @browser_hash, @identity,
+        @id)
 on conflict (lower(email)) where purpose = 'link_identity' and account_id is null do update
-    set id         = excluded.id,
-        token_hash = null,
-        email      = excluded.email,
-        locale     = excluded.locale,
-        expires_at = excluded.expires_at,
-        provider   = excluded.provider,
-        subject    = excluded.subject,
-        name       = excluded.name,
-        created_at = now();
+    set id           = excluded.id,
+        token_hash   = null,
+        email        = excluded.email,
+        locale       = excluded.locale,
+        expires_at   = excluded.expires_at,
+        provider     = excluded.provider,
+        subject      = excluded.subject,
+        name         = excluded.name,
+        browser_hash = excluded.browser_hash,
+        identity     = excluded.identity,
+        details_of   = excluded.details_of,
+        created_at   = now();
 
 -- name: GetIdentityAccount :one
 -- The account an identity of a provider signs in, and whether its deletion has begun.
@@ -457,6 +486,14 @@ where id = @id
 insert into account_identities (account_id, provider, subject)
 values (@account_id, @provider, @subject)
 on conflict do nothing;
+
+-- name: DeleteIdentityLink :exec
+-- The link that would link an identity to an account that has it by now, under the lock of the account's links.
+delete from email_links
+where account_id = @account_id::uuid
+  and purpose = 'link_identity'
+  and provider = @provider::text
+  and subject = @subject::text;
 
 -- name: UnlinkIdentity :execrows
 delete from account_identities
