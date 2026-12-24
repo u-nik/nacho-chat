@@ -258,6 +258,8 @@ export const de = {
     submit: "Anmelden",
     submitting: "Wird angemeldet …",
     forgot: "Passwort vergessen?",
+    refused:
+      "Die E-Mail-Adresse oder das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder über „Passwort vergessen?“ ein neues setzen.",
     noAccount: "Noch keinen Account?",
     register: "Account anlegen",
     passwordSet: "Dein neues Passwort ist gespeichert. Melde dich damit an.",
@@ -274,7 +276,8 @@ export const de = {
       submit: "Bestätigen",
       submitting: "Wird geprüft …",
       back: "« Zurück zur Anmeldung",
-      wrong: "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt.",
+      wrong:
+        "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
     },
     registration: {
       title: "Account anlegen",

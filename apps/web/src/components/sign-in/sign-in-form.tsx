@@ -56,7 +56,9 @@ export function SignInForm({ email, returnTo }: SignInFormProps) {
           />
         )}
       </FormField>
-      {form.error !== null && <ErrorNote error={form.error} testId="sign-in-error" />}
+      {form.error !== null && (
+        <ErrorNote error={form.error} testId="sign-in-error" overrides={{ invalid_credentials: texts.refused }} />
+      )}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <SubmitButton busy={form.busy} label={texts.submit} busyLabel={texts.submitting} data-testid="sign-in-submit" />
         <Link

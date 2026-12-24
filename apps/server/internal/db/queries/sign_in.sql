@@ -47,6 +47,83 @@ set failed_attempts = greatest(failed_attempts - 1, 0),
 where account_id = @account_id
   and failed_attempts > 0;
 
+-- name: ClaimBrowserAttempt :one
+-- An attempt from a browser the account is known in: it counts on the browser's own counter, by the rules of
+-- ClaimSignInAttempt, and neither the account's count nor its lockout matters (specification 5.3). No row while the
+-- browser is locked, or if the account is not known in it (BrowserIsKnown tells the two apart).
+update account_browsers b
+set failed_attempts = case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1,
+    locked_until    = case
+                          when case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 >= 10
+                              then now() + least(case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 - 9, 15) * interval '1 minute'
+                          else b.locked_until
+                      end,
+    last_failed_at  = now()
+from account_credentials c
+where b.id = @id
+  and b.account_id = @account_id
+  and b.expires_at > now()
+  and (b.locked_until is null or b.locked_until <= now())
+  and c.account_id = b.account_id
+  and c.changed_at <= b.created_at
+returning c.password_hash, c.changed_at, b.failed_attempts;
+
+-- name: BrowserIsKnown :one
+-- Whether an account is still known in a browser. A password changed since voids the browser even where a pod of the
+-- previous release changed it, which does not remove the row.
+select exists (select 1
+               from account_browsers b
+               join account_credentials c on c.account_id = b.account_id
+               where b.id = @id
+                 and b.account_id = @account_id
+                 and b.expires_at > now()
+                 and c.changed_at <= b.created_at)::boolean;
+
+-- name: ReleaseBrowserAttempt :exec
+-- ReleaseSignInAttempt for an attempt that ClaimBrowserAttempt counted.
+update account_browsers
+set failed_attempts = greatest(failed_attempts - 1, 0),
+    locked_until    = case when failed_attempts = @counted then null else locked_until end
+where id = @id
+  and failed_attempts > 0;
+
+-- name: NoteBrowserAttemptSucceeded :exec
+-- The right password in the settings, from a browser the account is known in: the browser's count starts over. The
+-- account's stays, since it counts what others try.
+update account_browsers
+set failed_attempts = 0,
+    locked_until    = null
+where id = @id
+  and (failed_attempts <> 0 or locked_until is not null);
+
+-- name: AddAccountBrowser :exec
+-- Makes an account known in the browser that signs in with the password or sets it. After ShareAccountForSignIn or
+-- LockAccountLinks in the same transaction, so that a reset or the end of every session that comes later finds the row.
+insert into account_browsers (id, account_id, expires_at)
+values (@id, @account_id, @expires_at);
+
+-- name: DeleteAccountBrowser :exec
+delete from account_browsers
+where id = @id
+  and account_id = @account_id;
+
+-- name: DeleteAccountBrowsers :exec
+-- After a new password and with the end of every session, the account is known in no browser any more.
+delete from account_browsers
+where account_id = @account_id;
+
+-- name: DeleteExpiredAccountBrowsers :exec
+delete from account_browsers
+where expires_at <= now();
+
+-- name: ListAccountBrowsers :many
+-- For the access request: since when, and until when, an account is known in browsers.
+select created_at, expires_at
+from account_browsers
+where account_id = @account_id
+  and expires_at > now()
+order by created_at, id;
+
 -- name: ShareAccountForSignIn :exec
 -- The account of a sign-in that ends, locked before its password and its one-time codes, in the order every change of
 -- the sign-in locks them (AGENTS.md): a reset or a change in the settings waits for the sign-in, or it for them.
