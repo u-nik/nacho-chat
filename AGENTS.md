@@ -154,6 +154,10 @@ findings:
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
   one, checks `worker.PoolSize` and the pool in the chart (specification 5.9).
+- Every job stands being cancelled and repeated (specification 5.9). One that notes a failure for good at its last attempt
+  asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
+  `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
+  in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is. Always lock in the order account, Space, conversation, then

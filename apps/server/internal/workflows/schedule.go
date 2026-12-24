@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -326,7 +327,7 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
 	if err != nil {
-		if job.Attempt >= job.MaxAttempts && w.service.giveUpSchedule(ctx, job.Args, job.ID, err) != nil {
+		if queue.LastAttempt(ctx, job.JobRow) && w.service.giveUpSchedule(ctx, job.Args, job.ID, err) != nil {
 			// Ending the schedule failed as well: the queue would discard the job while the workflow still shows its
 			// time. A snooze counts no attempt: the job comes again at its last attempt and tries both once more.
 			return river.JobSnooze(giveUpRetry)
