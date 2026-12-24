@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -210,9 +211,9 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
-// The indexes of 00062 are built concurrently, so the migration runs outside a transaction: a pod that dies halfway
-// leaves an invalid index behind, and the next one builds it anew. Pods that start together do so one after the other,
-// although the build waits for every transaction older than itself.
+// 00065 commits statement by statement, and the indexes of 00066 are built concurrently: a pod that dies halfway leaves
+// a part of the schema or an invalid index behind, and the next one goes on from there. Pods that start together do so
+// one after the other, although the build waits for every transaction older than itself.
 func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T) {
 	database := testenv.Database(t)
 	ctx := context.Background()
@@ -225,8 +226,8 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 61); err != nil {
-		t.Fatalf("down to 61: %v", err)
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
 	}
 	const indexes = `from pg_index where indexrelid::regclass::text in ('files_message_reference_idx',
 		'files_conversation_reference_idx', 'scheduled_messages_thread_root_idx', 'reactions_member_idx')`
@@ -282,14 +283,29 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 	if n := valid(); n != 4 {
 		t.Errorf("%d of the four indexes are valid", n)
 	}
-	// Once more from the top, as if the version had not been written, and down and up again.
-	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 62"); err != nil {
+	// Once more from the top, as if the versions had not been written, and down and up again.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id >= 65"); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Run(ctx, database.Migrate); err != nil {
-		t.Fatalf("up after the version went missing: %v", err)
+		t.Fatalf("up after the versions went missing: %v", err)
 	}
-	if _, err := provider.DownTo(ctx, 61); err != nil {
+	// Down as well: one that breaks off after its last statement starts over.
+	for _, version := range []int64{66, 65} {
+		if _, err := provider.ApplyVersion(ctx, version, false); err != nil {
+			t.Fatalf("down from %d: %v", version, err)
+		}
+		if _, err := conn.ExecContext(ctx, "insert into goose_db_version (version_id, is_applied) values ($1, true)", version); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.ApplyVersion(ctx, version, false); err != nil {
+			t.Fatalf("down from %d a second time: %v", version, err)
+		}
+	}
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up after the way down: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 64); err != nil {
 		t.Fatalf("down again: %v", err)
 	}
 	if err := migrate.Run(ctx, database.Migrate); err != nil {
@@ -306,9 +322,9 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 	}
 }
 
-// A pod of the release before 00062 waits for the migration lock in the database. The build of an index waits for it in
+// A pod of the release before 00066 waits for the migration lock in the database. The build of an index waits for it in
 // turn, while the pod that builds holds the lock: that one gives up after a while, the other gets on, and the next
-// attempt goes through.
+// attempt goes through. That one goes on with the indexes alone, also while something reads the other tables for long.
 func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	database := testenv.Database(t)
 	ctx := context.Background()
@@ -321,8 +337,8 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 61); err != nil {
-		t.Fatalf("down to 61: %v", err)
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
 	}
 	// The migration gets as far as the builds and stays there, behind a transaction that has written to the table.
 	owner := database.Owner(t)
@@ -339,11 +355,13 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	first := make(chan error, 1)
 	go func() { first <- migrate.Run(ctx, cfg) }()
 	watcher := database.Owner(t)
-	waitFor := func(what, query string) {
+	waitFor := func(what, lock string) {
 		t.Helper()
 		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 			var there bool
-			if err := watcher.QueryRow(ctx, query).Scan(&there); err != nil {
+			// Of this database alone: tests of other packages wait for locks on the same server.
+			if err := watcher.QueryRow(ctx, `select count(*) > 0 from pg_locks where not granted and locktype = $1
+				and pid in (select pid from pg_stat_activity where datname = current_database())`, lock).Scan(&there); err != nil {
 				t.Fatal(err)
 			}
 			if there {
@@ -354,14 +372,14 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 			}
 		}
 	}
-	waitFor("the build", "select count(*) > 0 from pg_locks where not granted and locktype = 'virtualxid'")
+	waitFor("the build", "virtualxid")
 	old := make(chan error, 1)
 	previous := database.Owner(t)
 	go func() {
 		_, err := previous.Exec(ctx, fmt.Sprintf("select pg_advisory_lock(%d)", migrate.Lock))
 		old <- err
 	}()
-	waitFor("the pod of the previous release", "select count(*) > 0 from pg_locks where not granted and locktype = 'advisory'")
+	waitFor("the pod of the previous release", "advisory")
 	exec(owner, "rollback")
 
 	var gaveUp *pgconn.PgError
@@ -372,8 +390,41 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 		t.Fatalf("the pod of the previous release: %v", err)
 	}
 	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
+	exec(owner, "begin")
+	exec(owner, "lock table spaces, messages in access share mode")
 	if err := migrate.Run(ctx, cfg); err != nil {
 		t.Errorf("the next attempt: %v", err)
+	}
+	exec(owner, "rollback")
+}
+
+// The builds of 00066 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
+func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
+	file, err := migrations.Files.ReadFile("00066_space_purge_indexes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
+	if limit == "" {
+		t.Fatal("the migration sets no limit")
+	}
+	ctx := context.Background()
+	conn := testenv.Database(t).Owner(t)
+	for before, want := range map[string]string{"0": "1min", "3s": "1min", "200ms": "4s", "1min": "20min"} {
+		if _, err := conn.Exec(ctx, "select set_config('lock_timeout', $1, false)", before); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, limit); err != nil {
+			t.Fatalf("limit after %s: %v", before, err)
+		}
+		var got string
+		if err := conn.QueryRow(ctx, "show lock_timeout").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("a build waits %s where the connection waits %s, want %s", got, before, want)
+		}
 	}
 }
 

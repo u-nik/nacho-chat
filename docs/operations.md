@@ -1203,14 +1203,20 @@ its node has CPUs, but at least four.
   migration of the new pods cannot connect and the rollout stops there.
 
 The release that removes deleted Spaces in batches (its release notes say "removal of a Space"; specification 5.9)
-builds four indexes while the previous build keeps running. Requests go on meanwhile, but the build waits for every
-transaction in the database that began before it, a `pg_dump` for example, or a pod of the previous release that starts
-in that moment. After a minute (twenty times `postgres.migrationLockTimeoutSeconds`) it gives up with `canceling
-statement due to lock timeout`, and Kubernetes starts the init container again, which goes on with the indexes that are
-missing: the rollout goes through by itself once that transaction has ended. The pool of `worker` grows by two connections per pod; the chart checks
-`postgres.maxConnections`, and an external PostgreSQL needs the room as well ("Database connections"). The jobs run in
-a queue of their own, `purges`, which a `worker` of the release before does not work. Such a `worker` still removes
-Spaces the way it did, also one whose removal has begun; nothing needs to be observed for that.
+changes `spaces` and `messages` and then builds four indexes while the previous build keeps running.
+
+- The first part needs each of the two tables for a moment, like most migrations. Something that reads them for long, such
+  as a `pg_dump`, keeps it from that: it gives up after `postgres.migrationLockTimeoutSeconds`, and requests to the table
+  wait for as long. Do not upgrade while a dump runs.
+- Requests go on while the indexes are built, but a build waits for every transaction in the database that began before
+  it: a dump again, or a pod of the previous release that starts in that moment. After a minute (twenty times
+  `postgres.migrationLockTimeoutSeconds`) it gives up.
+- Either way the init container ends with `canceling statement due to lock timeout`, Kubernetes starts it again, and it
+  goes on where it was: the rollout goes through by itself once that transaction has ended.
+- The pool of `worker` grows by two connections per pod. The chart checks `postgres.maxConnections`, and an external
+  PostgreSQL needs the room as well ("Database connections").
+- The jobs run in a queue of their own, `purges`, which a `worker` of the release before does not work. Such a `worker`
+  still removes Spaces the way it did, also one whose removal has begun; nothing needs to be observed for that.
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
