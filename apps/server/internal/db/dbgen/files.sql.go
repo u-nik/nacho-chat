@@ -29,18 +29,23 @@ func (q *Queries) AbandonFiles(ctx context.Context, arg AbandonFilesParams) (int
 }
 
 const attachFiles = `-- name: AttachFiles :many
-update files
+update files d
 set message_id = $1,
-    position   = array_position($2::uuid[], id)
-where space_id = $3
-  and id = any ($2::uuid[])
-  and conversation_id = $4
-  and uploader_id = $5
-  and message_id is null
-  and scheduled_message_id is not distinct from $6::uuid
-  and status in ('scanning', 'released')
-  and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+    position   = array_position($2::uuid[], d.id)
+where d.space_id = $3
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $3
+                 and f.id = any ($2::uuid[])
+                 and f.conversation_id = $4
+                 and f.uploader_id = $5
+                 and f.message_id is null
+                 and f.scheduled_message_id is not distinct from $6::uuid
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type AttachFilesParams struct {
@@ -94,6 +99,8 @@ func (q *Queries) AttachFiles(ctx context.Context, arg AttachFilesParams) ([]Fil
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
 			&i.OriginalID,
+			&i.Arrived,
+			&i.ThumbnailSize,
 		); err != nil {
 			return nil, err
 		}
@@ -112,7 +119,7 @@ where space_id = $1
   and id = $2
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type BlockFileParams struct {
@@ -147,6 +154,8 @@ func (q *Queries) BlockFile(ctx context.Context, arg BlockFileParams) (File, err
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
@@ -174,7 +183,7 @@ func (q *Queries) CountAttachments(ctx context.Context, arg CountAttachmentsPara
 const createFile = `-- name: CreateFile :one
 insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key)
 values ($1, $2, $3, $4, $5, $6, $7)
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type CreateFileParams struct {
@@ -220,6 +229,8 @@ func (q *Queries) CreateFile(ctx context.Context, arg CreateFileParams) (File, e
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
@@ -268,7 +279,7 @@ func (q *Queries) FilesWaitingForScan(ctx context.Context, arg FilesWaitingForSc
 }
 
 const getFile = `-- name: GetFile :one
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 from files
 where space_id = $1
   and id = $2
@@ -305,12 +316,63 @@ func (q *Queries) GetFile(ctx context.Context, arg GetFileParams) (File, error) 
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
 
+const lapsedUploads = `-- name: LapsedUploads :many
+select u.space_id::uuid as space_id, u.id::uuid as id, u.created_at::timestamptz as created_at, u.object_key::text as object_key
+from nacho_lapsed_uploads($1, $2, $3, $4) u
+`
+
+type LapsedUploadsParams struct {
+	CreatedBefore time.Time
+	AfterCreated  time.Time
+	AfterID       uuid.UUID
+	MaxRows       int32
+}
+
+type LapsedUploadsRow struct {
+	SpaceID   uuid.UUID
+	ID        uuid.UUID
+	CreatedAt time.Time
+	ObjectKey string
+}
+
+func (q *Queries) LapsedUploads(ctx context.Context, arg LapsedUploadsParams) ([]LapsedUploadsRow, error) {
+	rows, err := q.db.Query(ctx, lapsedUploads,
+		arg.CreatedBefore,
+		arg.AfterCreated,
+		arg.AfterID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LapsedUploadsRow
+	for rows.Next() {
+		var i LapsedUploadsRow
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.ID,
+			&i.CreatedAt,
+			&i.ObjectKey,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listAttachments = `-- name: ListAttachments :many
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 from files
 where space_id = $1
   and message_id = any ($2::uuid[])
@@ -354,6 +416,8 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
 			&i.OriginalID,
+			&i.Arrived,
+			&i.ThumbnailSize,
 		); err != nil {
 			return nil, err
 		}
@@ -417,7 +481,7 @@ select pg_advisory_xact_lock(hashtextextended('nacho.files:' || $1::text, 0))
 `
 
 // Serializes the registration of files of a Space, so that two concurrent registrations do not exceed the
-// quota together. The lock belongs to nothing else and ends with the transaction.
+// quota, or what the Space may occupy, together. The lock belongs to nothing else and ends with the transaction.
 func (q *Queries) LockFileQuota(ctx context.Context, space string) error {
 	_, err := q.db.Exec(ctx, lockFileQuota, space)
 	return err
@@ -483,7 +547,7 @@ where space_id = $2
   and status = 'uploading'
   and created_at > $4
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type MarkFileUploadedParams struct {
@@ -525,19 +589,26 @@ func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedPara
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
 
 const markFilesOfConversationDeleted = `-- name: MarkFilesOfConversationDeleted :exec
-update files f
+update files d
 set deleted_at = now()
-where f.space_id = $1
-  and f.conversation_id = $2
-  and f.deleted_at is null
-  and exists (select
-              from conversations c
-              where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null)
+where d.space_id = $1
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $1
+                 and f.conversation_id = $2
+                 and f.deleted_at is null
+                 and exists (select
+                             from conversations c
+                             where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null)
+               order by f.id
+               for no key update)
 `
 
 type MarkFilesOfConversationDeletedParams struct {
@@ -552,11 +623,16 @@ func (q *Queries) MarkFilesOfConversationDeleted(ctx context.Context, arg MarkFi
 }
 
 const markFilesOfMessageDeleted = `-- name: MarkFilesOfMessageDeleted :exec
-update files
+update files d
 set deleted_at = now()
-where space_id = $1
-  and message_id = $2
-  and deleted_at is null
+where d.space_id = $1
+  and d.id in (select l.id
+               from files l
+               where l.space_id = $1
+                 and l.message_id = $2
+                 and l.deleted_at is null
+               order by l.id
+               for no key update)
 `
 
 type MarkFilesOfMessageDeletedParams struct {
@@ -566,6 +642,30 @@ type MarkFilesOfMessageDeletedParams struct {
 
 func (q *Queries) MarkFilesOfMessageDeleted(ctx context.Context, arg MarkFilesOfMessageDeletedParams) error {
 	_, err := q.db.Exec(ctx, markFilesOfMessageDeleted, arg.SpaceID, arg.MessageID)
+	return err
+}
+
+const noteArrival = `-- name: NoteArrival :exec
+update files u
+set arrived = $1::boolean
+where u.space_id = $2
+  and u.id in (select f.id
+               from files f
+               where f.space_id = $2 and f.id = any ($3::uuid[]) and f.status = 'uploading'
+               order by f.id
+               for update skip locked)
+`
+
+type NoteArrivalParams struct {
+	Arrived bool
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// What the cleanup found of registrations nobody can confirm any more: whether their content lies in the object
+// storage. A row held by somebody else, such as the purge of its channel, waits for the next run, which finds the same.
+func (q *Queries) NoteArrival(ctx context.Context, arg NoteArrivalParams) error {
+	_, err := q.db.Exec(ctx, noteArrival, arg.Arrived, arg.SpaceID, arg.Ids)
 	return err
 }
 
@@ -609,7 +709,7 @@ where space_id = $2
   and id = $3
   and status = 'scanning'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type ReleaseFileParams struct {
@@ -643,15 +743,20 @@ func (q *Queries) ReleaseFile(ctx context.Context, arg ReleaseFileParams) (File,
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
 
 const removeFiles = `-- name: RemoveFiles :execrows
-delete from files
-where space_id = $1
-  and id = any ($2::uuid[])
-  and deleted_at is not null
+delete from files d
+where d.space_id = $1
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $1 and f.id = any ($2::uuid[]) and f.deleted_at is not null
+               order by f.id
+               for update)
 `
 
 type RemoveFilesParams struct {
@@ -667,17 +772,38 @@ func (q *Queries) RemoveFiles(ctx context.Context, arg RemoveFilesParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const reserveThumbnail = `-- name: ReserveThumbnail :exec
+update files
+set thumbnail_size = $1::bigint
+where space_id = $2
+  and id = $3
+  and thumbnail_key is null
+`
+
+type ReserveThumbnailParams struct {
+	ThumbnailSize int64
+	SpaceID       uuid.UUID
+	ID            uuid.UUID
+}
+
+// What the thumbnail of a file is about to take up, noted before it is stored.
+func (q *Queries) ReserveThumbnail(ctx context.Context, arg ReserveThumbnailParams) error {
+	_, err := q.db.Exec(ctx, reserveThumbnail, arg.ThumbnailSize, arg.SpaceID, arg.ID)
+	return err
+}
+
 const setFileImage = `-- name: SetFileImage :one
 update files
 set width            = $1,
     height           = $2,
     thumbnail_key    = $3,
     thumbnail_width  = $4,
-    thumbnail_height = $5
-where space_id = $6
-  and id = $7
+    thumbnail_height = $5,
+    thumbnail_size   = $6
+where space_id = $7
+  and id = $8
   and thumbnail_key is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type SetFileImageParams struct {
@@ -686,6 +812,7 @@ type SetFileImageParams struct {
 	ThumbnailKey    *string
 	ThumbnailWidth  *int32
 	ThumbnailHeight *int32
+	ThumbnailSize   *int64
 	SpaceID         uuid.UUID
 	ID              uuid.UUID
 }
@@ -700,6 +827,7 @@ func (q *Queries) SetFileImage(ctx context.Context, arg SetFileImageParams) (Fil
 		arg.ThumbnailKey,
 		arg.ThumbnailWidth,
 		arg.ThumbnailHeight,
+		arg.ThumbnailSize,
 		arg.SpaceID,
 		arg.ID,
 	)
@@ -726,6 +854,8 @@ func (q *Queries) SetFileImage(ctx context.Context, arg SetFileImageParams) (Fil
 		&i.CreatedAt,
 		&i.ScheduledMessageID,
 		&i.OriginalID,
+		&i.Arrived,
+		&i.ThumbnailSize,
 	)
 	return i, err
 }
@@ -760,23 +890,49 @@ func (q *Queries) SpacesWithFilesToRemove(ctx context.Context, arg SpacesWithFil
 }
 
 const sumFileSizes = `-- name: SumFileSizes :one
-select coalesce(sum(size), 0)::bigint as total
-from files
-where space_id = $1
-  and deleted_at is null
-  and (status <> 'uploading' or created_at > $2)
+select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
+       coalesce(sum(f.size + f.thumbnail_size) filter (where not f.in_use), 0)::bigint as kept,
+       coalesce(sum(f.size + f.thumbnail_size), 0)::bigint as occupied,
+       coalesce(min(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as first_withdrawn_at,
+       coalesce(max(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as last_withdrawn_at
+from (select size,
+             coalesce(thumbnail_size, 0) as thumbnail_size,
+             deleted_at is null and (status <> 'uploading' or created_at > $1) as in_use,
+             coalesce(deleted_at, created_at + make_interval(secs => $2::float8)) as withdrawn_at
+      from files
+      where space_id = $3
+        and arrived is not false) f
 `
 
 type SumFileSizesParams struct {
-	SpaceID        uuid.UUID
 	UploadingSince time.Time
+	UnsentSeconds  float64
+	SpaceID        uuid.UUID
 }
 
-// What the files of the Space take up. A file that is registered but not uploaded counts for one hour: its
-// upload can still be running that long.
-func (q *Queries) SumFileSizes(ctx context.Context, arg SumFileSizesParams) (int64, error) {
-	row := q.db.QueryRow(ctx, sumFileSizes, arg.SpaceID, arg.UploadingSince)
-	var total int64
-	err := row.Scan(&total)
-	return total, err
+type SumFileSizesRow struct {
+	Used             int64
+	Kept             int64
+	Occupied         int64
+	FirstWithdrawnAt time.Time
+	LastWithdrawnAt  time.Time
+}
+
+// What the files of the Space take up. used counts toward the quota: every file that is not deleted; one that is
+// registered but not uploaded for one hour, since its upload can still be running that long. kept is what lies in the
+// object storage besides: deleted files until the cleanup removes them, and registrations that lapsed or were
+// withdrawn, unless the cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
+// times say when the first and the last of what is kept was withdrawn, or will be if nobody has yet; without any, they
+// mean nothing.
+func (q *Queries) SumFileSizes(ctx context.Context, arg SumFileSizesParams) (SumFileSizesRow, error) {
+	row := q.db.QueryRow(ctx, sumFileSizes, arg.UploadingSince, arg.UnsentSeconds, arg.SpaceID)
+	var i SumFileSizesRow
+	err := row.Scan(
+		&i.Used,
+		&i.Kept,
+		&i.Occupied,
+		&i.FirstWithdrawnAt,
+		&i.LastWithdrawnAt,
+	)
+	return i, err
 }

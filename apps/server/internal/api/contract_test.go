@@ -12,6 +12,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
@@ -63,6 +64,11 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 			t.Errorf("%s is braked in the code, but the description does not list rate_limited", name)
 		}
 	}
+	for name := range guessedOperations {
+		if !described[name] {
+			t.Errorf("%s is braked per IP address in the code, but the description does not list rate_limited", name)
+		}
+	}
 	for name := range countedExactly {
 		if !described[name] {
 			t.Errorf("%s counts exactly, but the description does not list rate_limited", name)
@@ -72,8 +78,23 @@ func TestLimitedOperationsMatchTheDescription(t *testing.T) {
 		}
 	}
 	for name := range described {
-		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] {
+		if _, ok := limitedOperations[name]; !ok && !countedExactly[name] && !guessedOperations[name] {
 			t.Errorf("%s lists rate_limited in the description, but the code does not brake it", name)
+		}
+	}
+}
+
+// Whatever takes something before there is a session is braked per IP address: only the captcha, which takes nothing,
+// is not. A new operation of the sign-in is decided here.
+func TestEveryOperationBeforeASessionThatTakesSomethingIsBraked(t *testing.T) {
+	for _, op := range LoadDescription(t).Operations {
+		if name := op.HandlerName(); signInOperations[name] && (op.Method == "POST") != guessedOperations[name] {
+			t.Errorf("%s (%s): braked per IP address: %v", name, op.Method, guessedOperations[name])
+		}
+	}
+	for name := range guessedOperations {
+		if !signInOperations[name] {
+			t.Errorf("%s is braked as an operation before a session, but is none", name)
 		}
 	}
 }
@@ -198,6 +219,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"searchQueryLength":              chat.MaxSearchQueryLength,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
+		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
@@ -223,6 +245,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"botDescriptionLength":           spaces.MaxBotDescriptionLength,
 		"tokensPerBot":                   spaces.MaxTokensPerBot,
 		"tokenNameLength":                spaces.MaxTokenNameLength,
+		"passkeysPerAccount":             auth.MaxPasskeysPerAccount,
+		"passkeyNameLength":              auth.MaxPasskeyNameLength,
 		"connectionsPerToken":            realtime.MaxConnectionsPerToken,
 		"webhooksPerChannel":             spaces.MaxWebhooksPerChannel,
 		"webhookBurst":                   ratelimit.Defaults()[ratelimit.Webhooks].Burst,
@@ -240,6 +264,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"eventSubscriptionUrlLength":     spaces.MaxEventSubscriptionURLLength,
 		"eventDeliveryTimeoutSeconds":    int(spaces.EventDeliveryTimeout / time.Second),
 		"eventDeliveryRetryHours":        int(spaces.EventDeliveryRetry / time.Hour),
+		"eventDeliveriesPerMinute":       spaces.MaxEventDeliveriesPerMinute,
 		"eventDeliveriesWaiting":         spaces.MaxEventDeliveriesWaiting,
 		"eventPauseSeconds":              int(spaces.EventPause / time.Second),
 		"eventDeliveriesListed":          spaces.MaxEventDeliveriesListed,

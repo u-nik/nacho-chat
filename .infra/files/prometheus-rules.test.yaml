@@ -39,6 +39,110 @@ tests:
               description: >-
                 For ten minutes nacho-worker-1 has delivered no metrics. Alerts based on them stay silent for that long.
 
+  - name: Rollout
+    interval: 1m
+    input_series:
+      # worker makes no progress from the third minute on, until the rollback at the twelfth.
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="ReplicaSetUpdated", condition="Progressing", status="false"}
+        values: 0 0 0 stale
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: _ _ _ 1x8 stale
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
+        values: _x11 0x10
+      # A finished rollout, a pod that is missing for another reason, the media server, which is not rolled, and
+      # somebody else's deployment.
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
+        values: 0x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="true"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="MinimumReplicasUnavailable", condition="Available", status="false"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-livekit", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="other", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: 1x22
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NachoRolloutStuck
+      - eval_time: 5m
+        alertname: NachoRolloutStuck
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, deployment: nacho-worker }
+            exp_annotations:
+              summary: The rollout of nacho-worker does not finish
+              description: >-
+                For ten minutes no new pod of nacho-worker has become ready. Often its init container migrate fails or
+                hangs. The pods of the release before keep running, but nothing newer reaches anybody (4.4).
+      - eval_time: 14m
+        alertname: NachoRolloutStuck
+
+  - name: Volumes
+    interval: 1m
+    input_series:
+      # The database's volume: 70 % in use, then 85, then 95.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 300x9 150x29 50x29
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 1000x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 900x70
+      # The backup storage has space, but its inodes run out.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 500x70
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 180x70
+      # A file system without a fixed number of inodes, a volume of somebody else, and a peak of three minutes.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 500x20 50x2 500x45
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 0x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 0x70
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="other"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="other"}
+        values: 0x70
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: NachoVolumeFilling
+      - eval_time: 23m
+        alertname: NachoVolumeAlmostFull
+      - eval_time: 30m
+        alertname: NachoVolumeFilling
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, persistentvolumeclaim: nacho-postgres-1, resource: space }
+            exp_annotations:
+              summary: nacho-postgres-1 is filling up
+              description: >-
+                For a quarter of an hour more than 80% of nacho-postgres-1 has been in use (space), now 85%. Expand it
+                before it is full (4.4).
+          - exp_labels: { severity: warning, namespace: nacho, persistentvolumeclaim: data-nacho-backup-store-0, resource: inodes }
+            exp_annotations:
+              summary: data-nacho-backup-store-0 is filling up
+              description: >-
+                For a quarter of an hour more than 80% of data-nacho-backup-store-0 has been in use (inodes), now 82%.
+                Expand it before it is full (4.4).
+      - eval_time: 38m
+        alertname: NachoVolumeAlmostFull
+      - eval_time: 50m
+        alertname: NachoVolumeAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: nacho, persistentvolumeclaim: nacho-postgres-1, resource: space }
+            exp_annotations:
+              summary: nacho-postgres-1 is almost full
+              description: >-
+                For five minutes more than 90% of nacho-postgres-1 has been in use (space), now 95%. A full volume of
+                the database stops everything, one of the files refuses uploads, and one of the backups stops the
+                backup, after which the WAL fills the volume of the database (4.4).
+
   - name: Connections to the database
     interval: 1m
     input_series:
@@ -67,6 +171,33 @@ tests:
               description: >-
                 For five minutes more than one request or job at a time has waited in nacho-api-1 for a connection to
                 PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+
+  - name: Deadlocks in the database
+    interval: 1m
+    input_series:
+      # One in the fifth minute, in one of two pods.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-1"}
+        values: 0x4 1x120
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-2"}
+        values: 0x124
+      # One from before the hour that counts.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="worker", pod="nacho-worker-1"}
+        values: 1x124
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NachoDatabaseDeadlocks
+      - eval_time: 30m
+        alertname: NachoDatabaseDeadlocks
+        exp_alerts:
+          - exp_labels: { severity: info, namespace: nacho, role: api }
+            exp_annotations:
+              summary: Transactions of api waited for each other
+              description: >-
+                In the past hour PostgreSQL has ended a transaction of api because it and another one waited for each
+                other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their rows
+                in different orders (5.5).
+      - eval_time: 90m
+        alertname: NachoDatabaseDeadlocks
 
   - name: Object storage
     interval: 1m
@@ -203,7 +334,8 @@ tests:
               summary: Many actions of class messages are being rate limited
               description: >-
                 For a quarter of an hour api has rejected more than one action of class messages per second: a script, a
-                bug in the client or limits that are too tight (5.7).
+                bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is guessing
+                passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: Realtime
     interval: 1m
@@ -459,13 +591,13 @@ tests:
   - name: Overdue backup
     interval: 1m
     input_series:
-      # Files daily, last backed up at 01:00; offsite hourly, and a copy succeeds every minute.
+      # Both hourly: the files last backed up at 01:00, while a copy offsite succeeds every minute.
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
       - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
       - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
-        values: 90000x1700
+        values: 7200x1700
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-offsite"}
         values: 0+60x1700
       - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-offsite"}
@@ -478,9 +610,10 @@ tests:
       - series: barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="nacho", pod="nacho-restore-copy-1"}
         values: 0+60x1700
     alert_rule_test:
-      - eval_time: 27h
+      # Three hours after the last success: the interval plus two hours.
+      - eval_time: 3h50m
         alertname: NachoBackupOverdue
-      - eval_time: 28h
+      - eval_time: 4h10m
         alertname: NachoBackupOverdue
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, cronjob: nacho-backup-files }
@@ -522,6 +655,29 @@ tests:
               summary: nacho-backup-offsite is overdue
               description: >-
                 nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
+
+  # An environment keeps the files daily, as the default was until v0.98: 26 hours.
+  - name: Daily schedule
+    interval: 10m
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 0x180
+      - series: kube_cronjob_status_last_schedule_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 0x180
+      - series: kube_cronjob_next_schedule_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 86400x180
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: NachoBackupOverdue
+      - eval_time: 27h
+        alertname: NachoBackupOverdue
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: daily, cronjob: nacho-backup-files }
+            exp_annotations:
+              summary: nacho-backup-files is overdue
+              description: >-
+                nacho-backup-files has not succeeded for longer than its schedule allows. What was added since then may
                 not be backed up (7.4).
 
   # The offsite copy is suspended and forgotten: kube-state-metrics no longer reports a next run.
@@ -640,6 +796,7 @@ tests:
             exp_annotations:
               summary: Unusually many sign-ins fail
               description: >-
-                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
-                names no person, and Nacho keeps no history of sign-ins (5.3).
+                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password,
+                one-time code or passkey, on a locked account, or after too many failures from one IP address: someone is
+                guessing passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of
+                sign-ins (5.3).

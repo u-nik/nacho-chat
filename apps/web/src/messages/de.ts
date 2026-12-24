@@ -258,14 +258,20 @@ export const de = {
     submit: "Anmelden",
     submitting: "Wird angemeldet …",
     forgot: "Passwort vergessen?",
+    refused:
+      "Die E-Mail-Adresse oder das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder über „Passwort vergessen?“ ein neues setzen.",
     noAccount: "Noch keinen Account?",
     register: "Account anlegen",
     passwordSet: "Dein neues Passwort ist gespeichert. Melde dich damit an.",
-    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse.`,
+    passwordRules: (min: number) => `Mindestens ${min} Zeichen, nicht deine E-Mail-Adresse und kein häufiges Passwort.`,
     passwordErrors: {
-      too_short: (min: number) => `Das Passwort braucht mindestens ${min} Zeichen.`,
+      too_short: (min: number) =>
+        `Das Passwort braucht mindestens ${min} Zeichen. Leerzeichen am Anfang und Ende zählen nicht.`,
       too_long: "Das Passwort ist zu lang.",
       not_allowed: "Das Passwort darf nicht deine E-Mail-Adresse sein.",
+      too_common: "Dieses Passwort steht auf Listen häufiger Passwörter. Bitte wähle ein anderes.",
+      too_simple:
+        "Dieses Passwort ist leicht zu erraten: ein wiederholtes Zeichen, eine Folge wie 1234567890 oder ein Name mit Ziffern.",
     },
     code: {
       title: "Einmalcode eingeben",
@@ -274,7 +280,31 @@ export const de = {
       submit: "Bestätigen",
       submitting: "Wird geprüft …",
       back: "« Zurück zur Anmeldung",
-      wrong: "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt.",
+      wrong:
+        "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      usePasskey: "Stattdessen einen Passkey nutzen",
+      recovery: {
+        title: "Wiederherstellungscode eingeben",
+        help: "Ohne deinen Passkey meldest du dich mit einem deiner Wiederherstellungscodes an.",
+        label: "Wiederherstellungscode",
+      },
+    },
+    passkey: {
+      title: "Mit deinem Passkey bestätigen",
+      help: "Dein Browser fragt dich nach Fingerabdruck, Gesicht, PIN oder deinem Sicherheitsschlüssel.",
+      submit: "Passkey nutzen",
+      submitting: "Wartet auf deinen Passkey …",
+      useCode: "Stattdessen einen Einmalcode nutzen",
+      useRecoveryCode: "Stattdessen einen Wiederherstellungscode nutzen",
+      back: "« Zurück zur Anmeldung",
+      wrong:
+        "Der Passkey wurde nicht angenommen, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      gone: "Dein Account hat hier keinen Passkey mehr. Geh zurück und melde dich neu an.",
+      problems: {
+        cancelled:
+          "Der Browser hat keinen Passkey geschickt: Es wurde abgebrochen, hat zu lange gedauert, oder auf diesem Gerät liegt keiner.",
+        failed: "Der Browser konnte den Passkey nicht nutzen.",
+      },
     },
     registration: {
       title: "Account anlegen",
@@ -323,22 +353,45 @@ export const de = {
       continueWith: (name: string) => `Weiter mit ${name}`,
       linking: {
         account: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode, falls du einen nutzt. Ohne Einmalcodes verbindet ihn auch der Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode oder Passkey, falls du so etwas nutzt. Falls nicht, verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.`,
         accountLinkOnly: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne den Link, den wir an diese Adresse geschickt haben.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne in diesem Browser den Link, den wir an diese Adresse geschickt haben.`,
         confirm: (name: string, email: string) =>
-          `Wir haben einen Link an ${email} geschickt. Öffne ihn, um die Anmeldung mit ${name} abzuschließen.`,
+          `Wir haben einen Link an ${email} geschickt. Öffne ihn in diesem Browser, um die Anmeldung mit ${name} abzuschließen.`,
       },
     },
     confirmIdentity: {
       title: "Anmeldung bestätigen",
-      text: "Mit der Bestätigung verbindest du die Anmeldung über deinen Anbieter mit deinem Account bei Nacho.",
+      existing: (name: string) =>
+        `Jemand hat sich über ${name} mit der Adresse dieses Accounts angemeldet. Bestätigst du das, öffnet diese Anmeldung bei ${name} den Account. Bestätige nur, wenn du das warst.`,
+      created: (name: string, email: string) =>
+        `Jemand hat sich über ${name} mit der Adresse ${email} angemeldet. Bestätigst du das, legt Nacho dafür einen Account an, den diese Anmeldung bei ${name} öffnet. Bestätige nur, wenn du das warst.`,
+      provider: "Anbieter",
+      identity: "Dort angemeldet als",
+      account: "Account bei Nacho",
+      newAccount: "Neuer Account bei Nacho",
+      elsewhere: "Diese Anmeldung hat nicht in diesem Browser begonnen",
+      signedInHere: "Hast du sie nicht selbst in einem anderen Browser begonnen, wähle „Das war ich nicht“.",
+      signInFirst: (email: string) =>
+        `Warst du das, melde dich hier zuerst am Account ${email} an, oder öffne den Link in dem Browser, in dem sie begonnen hat.`,
+      noWayIn:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat, oder melde dich noch einmal über den Anbieter an.",
+      otherBrowser:
+        "Warst du das, öffne den Link in dem Browser, in dem sie begonnen hat: Nur dort legt er den Account an. Oder melde dich hier noch einmal über den Anbieter an.",
+      signedInAs: (email: string) =>
+        `Dieser Browser ist an einem anderen Account angemeldet, ${email}. Eine Anmeldung hier tritt an dessen Stelle.`,
       submit: "Bestätigen",
       submitting: "Wird bestätigt …",
+      reject: "Das war ich nicht",
+      rejecting: "Wird abgelehnt …",
+      rejected: "Der Link gilt nicht mehr, und er hat nichts verbunden.",
       linked: (name: string) => `${name} ist jetzt mit deinem Account verbunden. Melde dich damit an.`,
+      linkedHere: (name: string) =>
+        `${name} ist jetzt mit deinem Account verbunden. Ab jetzt kannst du dich damit anmelden.`,
       continueWith: (name: string) => `Weiter mit ${name}`,
+      open: "Nacho öffnen",
       missing: "Dieser Link ist unvollständig. Öffne ihn noch einmal aus der E-Mail.",
-      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Melde dich noch einmal über deinen Anbieter an.",
+      gone: "Dieser Link gilt nicht mehr: Er wurde schon benutzt oder abgelehnt, seine Zeit ist abgelaufen, oder die Anmeldung gehört inzwischen zu einem anderen Account. Willst du sie noch verbinden, melde dich noch einmal über deinen Anbieter an. Welche Anbieter verbunden sind, zeigen die Einstellungen deines Accounts.",
     },
     confirmEmail: {
       title: "Neue Adresse bestätigen",
@@ -391,6 +444,8 @@ export const de = {
     last_owner: "Ein Space braucht mindestens einen Owner. Ernenne zuerst einen weiteren.",
     limit_reached: "Eine Grenze ist erreicht. Bitte versuche es später noch einmal.",
     link_invalid: "Dieser Link gilt nicht mehr: Er wurde schon benutzt, oder seine Zeit ist abgelaufen.",
+    link_other_browser:
+      "Diese Anmeldung hat in einem anderen Browser begonnen. Melde dich zuerst an dem Account an, um den es geht.",
     main_channel:
       "Dem Haupt-Channel gehören alle Mitglieder an, aber kein Gast. Niemand verlässt ihn, und Gäste kommen nicht hinzu.",
     member_deactivated: "Deine Mitgliedschaft in diesem Space ist deaktiviert.",
@@ -409,6 +464,7 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    storage_occupied: "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
     temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
@@ -940,6 +996,8 @@ export const de = {
     // Der Objektspeicher nennt keinen Grund, den die Person lesen könnte.
     refusedByStore: "Der Speicher hat die Datei nicht angenommen.",
     quota: "Der Speicherplatz dieses Space ist voll.",
+    occupied: (days: number) =>
+      `Gelöschte Dateien belegen noch den Speicher dieses Space. Platz wird frei, sobald sie endgültig entfernt werden, ${days} Tage nach dem Löschen.`,
     uploadsPerHour: (perHour: number) =>
       `Du hast in diesem Space in der letzten Stunde ${perHour} Dateien angemeldet. Versuche es später noch einmal.`,
     retry: "Erneut versuchen",
@@ -1899,6 +1957,17 @@ export const de = {
       title: "Mitglieder und Gäste",
       members: "Aktive Mitglieder",
       guests: "Aktive Gäste",
+    },
+    storage: {
+      title: "Speicher",
+      description: (days: number) =>
+        `Eine gelöschte Datei bleibt noch ${days} Tage im Speicher. Sobald die Dateien in Benutzung oder alle Dateien zusammen ihre Grenze erreichen, kann niemand mehr etwas hochladen.`,
+      used: "In Benutzung",
+      of: (size: string, limit: string) => `${size} von ${limit}`,
+      kept: "Nach dem Löschen aufbewahrt",
+      removedOn: (date: string) => `Wird am ${date} endgültig entfernt`,
+      removedBetween: (first: string, last: string) => `Wird zwischen dem ${first} und dem ${last} endgültig entfernt`,
+      occupied: "Alle Dateien zusammen, mit Vorschaubildern",
     },
     search: {
       title: "Suche",
@@ -3884,7 +3953,7 @@ export const de = {
     },
     security: {
       title: "Anmeldung und Sicherheit",
-      text: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes, die deine Anmeldung zusätzlich schützen.",
+      text: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes und Passkeys, die deine Anmeldung zusätzlich schützen.",
       email: "E-Mail-Adresse",
       loading: "Wird geladen …",
       password: "Passwort",
@@ -3892,8 +3961,8 @@ export const de = {
       noPassword: "Kein Passwort: Du meldest dich über einen Anbieter an.",
       oneTimeCodes: "Einmalcodes",
       codesOff: "Aus: Die Anmeldung fragt nur nach deinem Passwort.",
-      codesOn: (date: string, left: number) =>
-        `An seit ${date}. ${left === 1 ? "1 Wiederherstellungscode" : `${left} Wiederherstellungscodes`} übrig.`,
+      codesOffWithPasskeys: "Aus: Nach dem Passwort fragt die Anmeldung nach einem Passkey.",
+      codesOn: (date: string) => `An seit ${date}.`,
       currentPassword: "Aktuelles Passwort",
       wrongPassword: "Das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt.",
       changeEmail: {
@@ -3923,6 +3992,8 @@ export const de = {
         button: "Einrichten",
         title: "Einmalcodes einrichten",
         text: "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, nach dem die Anmeldung nach deinem Passwort fragt.",
+        textWithPasskeys:
+          "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, den du bei der Anmeldung auch statt eines Passkeys nutzen kannst. Du bekommst auch neue Wiederherstellungscodes; die alten gelten danach nicht mehr.",
         scan: "Scanne den QR-Code mit deiner Authenticator-App, oder gib den Schlüssel von Hand ein.",
         qr: "QR-Code für die Authenticator-App",
         qrFailed: "Der QR-Code ließ sich nicht laden. Gib den Schlüssel von Hand ein.",
@@ -3937,19 +4008,64 @@ export const de = {
       },
       recovery: {
         title: "Deine Wiederherstellungscodes",
-        text: "Ohne deine Authenticator-App meldest du dich mit einem dieser Codes an, jeden nur einmal. Bewahre sie an einem sicheren Ort auf: Nacho zeigt sie nur jetzt.",
+        text: "Ohne deine Authenticator-App oder deinen Passkey meldest du dich mit einem dieser Codes an, jeden nur einmal. Bewahre sie an einem sicheren Ort auf: Nacho zeigt sie nur jetzt.",
         list: "Wiederherstellungscodes",
+        left: (count: number) => (count === 1 ? "Noch 1 Code übrig." : `Noch ${count} Codes übrig.`),
         copy: "Kopieren",
         copied: "Die Codes sind kopiert.",
         copyFailed: "Kopieren ging nicht. Markiere die Codes und kopiere sie von Hand.",
         download: "Herunterladen",
         fileName: "nacho-wiederherstellungscodes.txt",
         done: "Fertig",
-        renew: "Neue Wiederherstellungscodes",
+        renew: "Neue Codes",
         renewTitle: "Neue Wiederherstellungscodes",
         renewText: "Die neuen Codes ersetzen die alten; die alten gelten danach nicht mehr.",
         renewSubmit: "Neue Codes erzeugen",
         renewing: "Wird erzeugt …",
+      },
+      passkeys: {
+        title: "Passkeys",
+        none: "Keiner. Mit einem Passkey meldest du dich nach deinem Passwort mit Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel an.",
+        some: (count: number): string =>
+          count === 1
+            ? "Bei der Anmeldung nutzt du ihn nach deinem Passwort."
+            : "Bei der Anmeldung nutzt du einen davon nach deinem Passwort.",
+        addInBrowser: "Hinzufügen geht im Browser, nicht in der App.",
+        unsupported: "Dieser Browser kann hier keine Passkeys nutzen.",
+        addedOn: (date: string) => `Hinzugefügt am ${date}`,
+        add: {
+          button: "Passkey hinzufügen",
+          title: "Passkey hinzufügen",
+          text: "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich nach deinem Passwort auch mit diesem Passkey an.",
+          textFirst:
+            "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich mit deinem Passwort und diesem Passkey an.",
+          name: "Name",
+          nameHint: "Damit du ihn später wiedererkennst, zum Beispiel das Gerät, auf dem er liegt.",
+          nameTooLong: (max: number) => `Der Name darf höchstens ${max} Zeichen haben.`,
+          submit: "Weiter",
+          submitting: "Wartet auf deinen Passkey …",
+          done: (name: string) => `Der Passkey „${name}“ ist hinzugefügt.`,
+          limit: (max: number) => `Ein Account hat höchstens ${max} Passkeys. Entferne zuerst einen.`,
+          notOffered: "Passkeys sind hier gerade nicht verfügbar.",
+          problems: {
+            cancelled: "Der Browser hat keinen Passkey erstellt: Es wurde abgebrochen oder hat zu lange gedauert.",
+            exists: "Auf diesem Gerät oder Sicherheitsschlüssel liegt schon ein Passkey für deinen Account.",
+            failed:
+              "Der Passkey ließ sich nicht hinzufügen. Versuch es noch einmal, oder nimm ein anderes Gerät oder einen anderen Sicherheitsschlüssel.",
+            expired: "Das Hinzufügen hat zu lange gedauert. Bitte versuch es noch einmal.",
+          },
+        },
+        remove: {
+          button: "Entfernen",
+          label: (name: string) => `Passkey „${name}“ entfernen`,
+          title: (name: string) => `Passkey „${name}“ entfernen`,
+          text: "Danach meldest du dich nicht mehr damit an. Auf deinem Gerät bleibt er, bis du ihn dort löschst.",
+          textLast:
+            "Danach fragt die Anmeldung nur noch nach deinem Passwort, und deine Wiederherstellungscodes gelten nicht mehr. Auf deinem Gerät bleibt der Passkey, bis du ihn dort löschst.",
+          submit: "Entfernen",
+          submitting: "Wird entfernt …",
+          done: (name: string) => `Der Passkey „${name}“ ist entfernt.`,
+        },
       },
       providers: {
         linkedSince: (date: string) => `Verbunden seit ${date}.`,
@@ -3980,6 +4096,8 @@ export const de = {
         button: "Ausschalten",
         title: "Einmalcodes ausschalten",
         text: "Danach fragt die Anmeldung nur noch nach deinem Passwort, und deine Wiederherstellungscodes gelten nicht mehr.",
+        textWithPasskeys:
+          "Nach dem Passwort fragt die Anmeldung dann nach einem Passkey. Deine Wiederherstellungscodes bleiben, wie sie sind.",
         submit: "Ausschalten",
         submitting: "Wird ausgeschaltet …",
         done: "Die Einmalcodes sind ausgeschaltet.",

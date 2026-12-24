@@ -1,10 +1,10 @@
 import { PUSH_SUBSCRIBE_MS, WORKER_RETRY_MS, WORKER_TAKEN_MS, WORKER_VERDICT_MS } from "../constants/chat.ts";
+import { fromBase64Url } from "./base64url.ts";
 import { inDesktopApp, setDesktopBadge } from "./desktop.ts";
 import {
   type HeardNotice,
   isWorkerGo,
   isWorkerTaken,
-  keyBytes,
   type NotificationAccess,
   parseWorkerRequest,
   parseWorkerVerdict,
@@ -200,7 +200,7 @@ export function onWorkerRequest(prepare: (request: WorkerRequest) => (() => void
 // browser cannot do Web Push, its push service refuses or does not answer within the deadline. A subscription for a
 // different key is replaced: otherwise the push service would accept nothing from the server.
 export async function subscribeToPush(serverKey: string): Promise<string | null> {
-  const key = keyBytes(serverKey);
+  const key = fromBase64Url(serverKey);
   const registration = await workerRegistration();
   if (key === null || registration === null || !("pushManager" in registration)) {
     return null;

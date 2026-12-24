@@ -35,12 +35,13 @@ import (
 // hand into an outbox.
 type builtInFixture struct {
 	*fixture
-	box     *secret.Box
-	signIn  *auth.BuiltIn
-	outbox  *mailtest.Outbox
-	links   *auth.SignInMailWorker
-	notices *auth.SignInNoticeWorker
-	moved   *auth.EmailNoticeWorker
+	box      *secret.Box
+	passkeys *auth.Passkeys
+	signIn   *auth.BuiltIn
+	outbox   *mailtest.Outbox
+	links    *auth.SignInMailWorker
+	notices  *auth.SignInNoticeWorker
+	moved    *auth.EmailNoticeWorker
 }
 
 var testParams = auth.PasswordParams{Memory: 64, Passes: 1, Lanes: 1, SaltLen: 16, KeyLen: 32}
@@ -59,14 +60,19 @@ func newBuiltIn(t *testing.T, registration installation.Registration, captcha *a
 	}
 	public := urls.New(&url.URL{Scheme: "https", Host: "chat.example"})
 	outbox := &mailtest.Outbox{}
+	passkeys, err := auth.NewPasskeys(public)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return &builtInFixture{
-		fixture: f,
-		box:     box,
-		signIn:  auth.NewBuiltIn(f.db.Pool, f.manager, passwords, captcha, box, jobs, registration),
-		outbox:  outbox,
-		links:   auth.NewSignInMailWorker(f.db.Pool, public, outbox),
-		notices: auth.NewSignInNoticeWorker(f.db.Pool, public, outbox),
-		moved:   auth.NewEmailNoticeWorker(f.db.Pool, public, outbox),
+		fixture:  f,
+		box:      box,
+		passkeys: passkeys,
+		signIn:   auth.NewBuiltIn(f.db.Pool, f.manager, passwords, captcha, box, jobs, registration).WithPasskeys(passkeys),
+		outbox:   outbox,
+		links:    auth.NewSignInMailWorker(f.db.Pool, public, outbox),
+		notices:  auth.NewSignInNoticeWorker(f.db.Pool, public, outbox),
+		moved:    auth.NewEmailNoticeWorker(f.db.Pool, public, outbox),
 	}
 }
 
@@ -488,14 +494,14 @@ func TestTheSecondStepTakesAOneTimeCodeOrARecoveryCode(t *testing.T) {
 		t.Errorf("a wrong code: %v", err)
 	}
 	code := auth.TOTPNow(key)
-	token, err := f.signIn.SecondStep(ctx, step, code)
-	if err != nil || token == "" {
+	signedIn, err := f.signIn.SecondStep(ctx, step, code)
+	if err != nil || signedIn.SessionToken == "" {
 		t.Fatalf("the right code: %v", err)
 	}
 	if _, err := f.signIn.SecondStep(ctx, firstStep(), code); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("the same code again: %v", err)
 	}
-	if token, err := f.signIn.SecondStep(ctx, firstStep(), "AB3D-EF4G H2"); err != nil || token == "" {
+	if signedIn, err := f.signIn.SecondStep(ctx, firstStep(), "AB3D-EF4G H2"); err != nil || signedIn.SessionToken == "" {
 		t.Errorf("a recovery code: %v", err)
 	}
 	var failures int
@@ -697,8 +703,8 @@ func TestTheRightPasswordDoesNotLockOutItsCode(t *testing.T) {
 			if n := f.failures(t, accountID); n != before {
 				t.Errorf("%d attempts counted after the right password, want %d", n, before)
 			}
-			token, err := f.signIn.SecondStep(ctx, result.SecondStep, auth.TOTPNow(key))
-			if err != nil || token == "" {
+			signedIn, err := f.signIn.SecondStep(ctx, result.SecondStep, auth.TOTPNow(key))
+			if err != nil || signedIn.SessionToken == "" {
 				t.Fatalf("the right code: %v", err)
 			}
 			if n := f.failures(t, accountID); n != 0 {
@@ -732,6 +738,25 @@ func TestFailuresAreForgottenTwelveHoursAfterTheLast(t *testing.T) {
 		if n := f.failures(t, accountID); n != tc.want || locked != (tc.want >= 10) {
 			t.Errorf("twelve failures, the last %s ago, and one more: %d counted, locked %t; want %d", tc.ago, n, locked, tc.want)
 		}
+	}
+}
+
+// waitFor returns once somebody waits for a lock that the session holder of the database has.
+func (f *builtInFixture) waitFor(t *testing.T, holder int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := f.db.Pool.QueryRow(context.Background(), "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waited for the lock")
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }
 
@@ -780,20 +805,7 @@ func TestASignInLocksTheAccountBeforeItsPassword(t *testing.T) {
 				_, err := f.signIn.SecondStep(ctx, second, auth.TOTPNow(key))
 				done <- err
 			}()
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				var waiting int
-				if err := f.db.Pool.QueryRow(ctx, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
-					t.Fatal(err)
-				}
-				if waiting > 0 {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the sign-in did not wait for the account")
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			f.waitFor(t, holder)
 			// The reset goes on to the codes and the password; the sign-in holds neither.
 			_, err = reset.Exec(ctx, `update account_credentials set changed_at = now() + interval '1 second',
 				password_hash = '$argon2id$v=19$m=64,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo' where account_id = $1`, accountID)
@@ -853,5 +865,101 @@ func TestALinkHoldsOnlyForItsAccountAndUntilItRunsOut(t *testing.T) {
 	}
 	if result, err := f.signIn.SignIn(ctx, "bob@example.com", "bob's horse battery"); err != nil || result.SessionToken == "" {
 		t.Errorf("Bob's password after Ada's reset: %+v, %v", result, err)
+	}
+}
+
+// Whoever sets a password, by a registration, the first link of a made account, a reset or in the settings, cannot
+// take a common or a simple one, their own name included. The link stays good for the next attempt.
+func TestNobodySetsACommonOrASimplePassword(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	named := func(accountID uuid.UUID) {
+		t.Helper()
+		if _, err := f.db.Pool.Exec(ctx, "update accounts set name = 'Grace Hopper' where id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	refused := func(field string, set func(password string) error, passwords map[string]string) {
+		t.Helper()
+		for password, code := range passwords {
+			if err := set(password); !fieldError(err, field, code) {
+				t.Errorf("%q: %v, want %s", password, err, code)
+			}
+		}
+	}
+	through := func(token string) func(string) error {
+		return func(password string) error {
+			_, err := f.signIn.SetPassword(ctx, token, password)
+			return err
+		}
+	}
+	unnamed := map[string]string{"Password123": "too_common", "cdefghijklmnop": "too_simple", "nacho-2026!": "too_simple"}
+	withName := map[string]string{"Password123": "too_common", "cdefghijklmnop": "too_simple", "hopper-1906": "too_simple"}
+
+	// A registration: there is no account yet, and so no name.
+	if err := f.signIn.Register(ctx, "grace@example.com", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	token := f.link(t, "grace@example.com")
+	refused("password", through(token), unnamed)
+	result, err := f.signIn.SetPassword(ctx, token, "correct horse battery")
+	if err != nil || result.SessionToken == "" {
+		t.Fatalf("a good password after the refused ones: %+v, %v", result, err)
+	}
+	identity, err := f.manager.Authenticate(ctx, requestWith(result.SessionToken))
+	if err != nil {
+		t.Fatal(err)
+	}
+	named(identity.AccountID)
+
+	// The settings.
+	refused("newPassword", func(password string) error {
+		_, err := f.signIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, "correct horse battery", password)
+		return err
+	}, withName)
+
+	// A reset.
+	if err := f.signIn.RequestReset(ctx, "grace@example.com", "en"); err != nil {
+		t.Fatal(err)
+	}
+	token = f.link(t, "grace@example.com")
+	refused("password", through(token), withName)
+	f.signedIn(t, "grace@example.com", "correct horse battery")
+	if result, err := f.signIn.SetPassword(ctx, token, "a new horse battery"); err != nil || !result.Reset {
+		t.Errorf("a good password after the refused ones: %+v, %v", result, err)
+	}
+
+	// The first password of an account made from the command line.
+	made, err := f.signIn.CreateAccount(ctx, "made@example.com", "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	named(made)
+	token = f.link(t, "made@example.com")
+	refused("password", through(token), withName)
+	if _, err := f.signIn.SetPassword(ctx, token, "correct horse battery"); err != nil {
+		t.Errorf("a good password after the refused ones: %v", err)
+	}
+}
+
+// The check applies when a password is set: one from before it still signs in, and still counts as the current one.
+func TestACommonPasswordFromBeforeTheCheckStillSignsIn(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	accountID, _ := f.register(t, "early@example.com", "correct horse battery")
+	passwords, err := auth.NewPasswords(testParams)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hash, err := passwords.Hash(ctx, "Password123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.Pool.Exec(ctx, "update account_credentials set password_hash = $1 where account_id = $2", hash, accountID); err != nil {
+		t.Fatal(err)
+	}
+	_, session := f.signedIn(t, "early@example.com", "Password123")
+	if _, err := f.signIn.ChangePassword(ctx, accountID, session, "Password123", "a new horse battery"); err != nil {
+		t.Errorf("changing it: %v", err)
 	}
 }

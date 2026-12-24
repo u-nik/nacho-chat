@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/riverqueue/river"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 type AssetCleanupArgs struct{}
 
 func (AssetCleanupArgs) Kind() string { return "web_assets_cleanup" }
+
+func (AssetCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type AssetCleanupWorker struct {
 	river.WorkerDefaults[AssetCleanupArgs]

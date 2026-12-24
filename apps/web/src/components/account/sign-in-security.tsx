@@ -7,8 +7,10 @@ import { formatDate } from "@/lib/format";
 import { publicConfig } from "@/lib/public-config";
 import { accountQueries } from "@/lib/queries/account";
 import { useLocale, useMessages } from "@/messages";
+import type { Passkey } from "@/types";
 import { EmailChangeForm } from "./email-change-form";
 import { OneTimeCodesForm } from "./one-time-codes-form";
+import { PasskeysRow } from "./passkeys-row";
 import { PasswordChangeForm } from "./password-change-form";
 import { ProviderRow } from "./provider-row";
 import { SecondFactorChangeForm } from "./second-factor-change-form";
@@ -18,8 +20,8 @@ import { useSignedInAccount } from "./use-signed-in-account";
 
 type SecurityDialog = "email" | "password" | "setup" | "renew" | "off";
 
-// Where Nacho signs people in itself (docs/specification.md 5.3): the address, the password and the one-time codes,
-// each with what changes it.
+// Where Nacho signs people in itself (docs/specification.md 5.3): the address, the password, the one-time codes, the
+// passkeys and the recovery codes, each with what changes it.
 export function SignInSecurity() {
   const messages = useMessages();
   const locale = useLocale();
@@ -43,6 +45,12 @@ export function SignInSecurity() {
     );
   }
   const { password, oneTimeCodes, providers } = security.data;
+  // While a new release rolls out, the server before it may answer: it knows no passkeys and has the number of recovery
+  // codes with the one-time codes.
+  const passkeys: Passkey[] | undefined = security.data.passkeys;
+  const hasPasskeys = passkeys !== undefined && passkeys.length > 0;
+  const recoveryCodesLeft: number =
+    (security.data.recoveryCodesLeft as number | undefined) ?? oneTimeCodes?.recoveryCodesLeft ?? 0;
   // Where people sign in with no password, an old one confirms nothing: a fresh sign-in does.
   const hasPassword = password !== null && publicConfig.passwordSignIn;
   const opened = (name: SecurityDialog) => (open: boolean) => setDialog(open ? name : null);
@@ -97,23 +105,36 @@ export function SignInSecurity() {
                     {texts.setup.button}
                   </Button>
                 ) : (
-                  <>
-                    <Button variant="secondary" onClick={() => setDialog("renew")} data-testid="recovery-codes-renew">
-                      {texts.recovery.renew}
-                    </Button>
-                    <Button variant="secondary" onClick={() => setDialog("off")} data-testid="one-time-codes-off">
-                      {texts.off.button}
-                    </Button>
-                  </>
+                  <Button variant="secondary" onClick={() => setDialog("off")} data-testid="one-time-codes-off">
+                    {texts.off.button}
+                  </Button>
                 )
               }
             >
               <p data-testid="one-time-codes-state" data-state={oneTimeCodes === null ? "off" : "on"}>
-                {oneTimeCodes === null
-                  ? texts.codesOff
-                  : texts.codesOn(formatDate(locale, oneTimeCodes.since), oneTimeCodes.recoveryCodesLeft)}
+                {oneTimeCodes !== null
+                  ? texts.codesOn(formatDate(locale, oneTimeCodes.since))
+                  : hasPasskeys
+                    ? texts.codesOffWithPasskeys
+                    : texts.codesOff}
               </p>
             </SecurityRow>
+            {passkeys !== undefined && (
+              <PasskeysRow passkeys={passkeys} hasOneTimeCodes={oneTimeCodes !== null} hasPassword={hasPassword} />
+            )}
+            {(oneTimeCodes !== null || hasPasskeys) && (
+              <SecurityRow
+                title={texts.recovery.list}
+                testId="security-recovery-codes"
+                actions={
+                  <Button variant="secondary" onClick={() => setDialog("renew")} data-testid="recovery-codes-renew">
+                    {texts.recovery.renew}
+                  </Button>
+                }
+              >
+                <p data-testid="recovery-codes-state">{texts.recovery.left(recoveryCodesLeft)}</p>
+              </SecurityRow>
+            )}
           </>
         )}
         {publicConfig.providers.map((provider) => (
@@ -149,7 +170,7 @@ export function SignInSecurity() {
         open={dialog === "setup"}
         onOpenChange={opened("setup")}
         title={texts.setup.title}
-        description={texts.setup.text}
+        description={hasPasskeys ? texts.setup.textWithPasskeys : texts.setup.text}
         testId="one-time-codes-dialog"
         fallbackFocus={() => codesRow.current}
       >
@@ -177,7 +198,7 @@ export function SignInSecurity() {
         open={dialog === "off"}
         onOpenChange={opened("off")}
         title={texts.off.title}
-        description={texts.off.text}
+        description={hasPasskeys ? texts.off.textWithPasskeys : texts.off.text}
         testId="one-time-codes-off-dialog"
         fallbackFocus={() => codesRow.current}
       >

@@ -69,7 +69,7 @@ func newFixture(t *testing.T) *fixture {
 // session.
 func (f *fixture) startToken(t *testing.T, tokens auth.Tokens) string {
 	t.Helper()
-	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "en")
+	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "", "en")
 	if err != nil || result.SessionToken == "" {
 		t.Fatalf("SignInThrough: %+v, %v", result, err)
 	}

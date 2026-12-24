@@ -38,10 +38,13 @@ where space_id = @space_id
 for no key update;
 
 -- name: UpdateEventSubscription :one
--- A new address starts without the failures of the old one: their results say nothing about it. What the old address
--- may have missed since they began stays in gap_since, which it returns with what a resync to the new address needs.
+-- A new address starts without the failures of the old one, its timeouts included: their results say nothing about it.
+-- What the old address may have missed since they began stays in gap_since, which it returns with what a resync to the
+-- new address needs.
 update event_subscriptions
 set failing_since = case when url = @url then failing_since end,
+    timeouts      = case when url = @url then timeouts else 0 end,
+    held_until    = case when url = @url then held_until end,
     gap_since     = case when url = @url then gap_since else least(gap_since, failing_since) end,
     url           = @url,
     event_types   = @event_types,
@@ -58,6 +61,8 @@ returning gap_since, generation, disabled_at;
 update event_subscriptions
 set secret        = @secret,
     failing_since = null,
+    timeouts      = 0,
+    held_until    = null,
     gap_since     = least(gap_since, failing_since),
     version       = version + 1
 where space_id = @space_id
@@ -69,6 +74,8 @@ where space_id = @space_id
 update event_subscriptions
 set disabled_at   = null,
     failing_since = null,
+    timeouts      = 0,
+    held_until    = null,
     paused_until  = null,
     version       = version + 1
 where space_id = @space_id
@@ -125,6 +132,16 @@ from (select 1
         and state = 'pending'
       limit sqlc.arg(max_rows)::integer) pending;
 
+-- name: CountPendingDeliveriesOfSpace :one
+-- How many calls of all subscriptions of a Space wait, counted up to max_rows: the more, the later its next ones come
+-- (callPriority in internal/spaces).
+select count(*)
+from (select 1
+      from event_deliveries
+      where space_id = @space_id
+        and state = 'pending'
+      limit sqlc.arg(max_rows)::integer) pending;
+
 -- name: PauseEventSubscription :one
 -- Pauses a subscription from gap_start until the given time, unless it is paused or disabled already, and returns since
 -- when its address may have missed calls: gap_start, or an earlier gap no resync that arrived has named yet. The resync
@@ -160,8 +177,8 @@ values (@space_id, @id, @subscription_id, @event_type, @state, 1, @status, @erro
 
 -- name: GetEventSubscriptionForDelivery :one
 -- What a call of a subscription needs, when it is made: the subscription as it is now.
-select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, d.state, d.event_type, d.attempts,
-       d.attempted_at
+select s.member_id, s.url, s.secret, s.event_types, s.disabled_at, s.generation, s.held_until, d.state, d.event_type,
+       d.attempts, d.attempted_at
 from event_subscriptions s
 join event_deliveries d on d.space_id = s.space_id and d.subscription_id = s.id
 where s.space_id = @space_id
@@ -171,8 +188,8 @@ where s.space_id = @space_id
 -- name: LockEventSubscriptionOfCall :one
 -- The subscription of a call, locked before the call's row is written, as LockEventSubscription does before a change:
 -- the job of a call, a change and a removal take turns, and each takes the subscription before its calls. Returns the
--- address and the sealed secret it has now.
-select url, secret
+-- address, the sealed secret and the timeouts in a row it has now.
+select url, secret, timeouts, held_until
 from event_subscriptions
 where space_id = @space_id
   and id = @id
@@ -264,14 +281,55 @@ where space_id = @space_id
 returning failing_since::timestamptz as failing_since, disabled_at;
 
 -- name: ClearEventSubscriptionFailing :exec
--- A call was delivered: the run of failures is over. Writes nothing when there was none, nor for a subscription that
--- is disabled: its failures say from when the resync after enabling it reaches back.
+-- A call was delivered: the run of failures is over, and the timeouts in a row with it. Writes nothing when there was
+-- none, nor for a subscription that is disabled: its failures say from when the resync after enabling it reaches back.
 update event_subscriptions
-set failing_since = null
+set failing_since = null,
+    timeouts      = 0,
+    held_until    = null
 where space_id = @space_id
   and id = @id
-  and failing_since is not null
+  and (failing_since is not null or timeouts > 0)
   and disabled_at is null;
+
+-- name: SetEventSubscriptionTimeouts :exec
+-- How many calls of a subscription timed out in a row, and until when none of its calls is made because of that, null
+-- where they were too few. The caller holds the lock of the subscription (LockEventSubscriptionOfCall).
+update event_subscriptions
+set timeouts   = @timeouts,
+    held_until = sqlc.narg(held_until)
+where space_id = @space_id
+  and id = @id;
+
+-- name: TryHeldEventSubscription :execrows
+-- Takes the one call that tries the address of a subscription again once its hold is over: until trying_until every
+-- other call of it waits on. No row where another call tries it already, or an answer ended the hold meanwhile.
+update event_subscriptions
+set held_until = sqlc.arg(trying_until)::timestamptz
+where space_id = @space_id
+  and id = @id
+  and held_until <= sqlc.arg(now)::timestamptz;
+
+-- name: GetEventSubscriptionHold :one
+-- Until when no call of a subscription is made, as it is now; null where its calls go again.
+select held_until
+from event_subscriptions
+where space_id = @space_id
+  and id = @id;
+
+-- name: SpendEventDeliveryBudget :one
+-- Counts one call against the minute of the Space and returns the minute with what it has used, this call included. A
+-- new minute starts once the last one is over (window_start before minute_ago).
+insert into event_delivery_budgets (space_id, window_start, used)
+values (@space_id, @now, 1)
+on conflict (space_id) do update
+    set window_start = case
+                           when event_delivery_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then excluded.window_start
+                           else event_delivery_budgets.window_start end,
+        used         = case
+                           when event_delivery_budgets.window_start <= sqlc.arg(minute_ago)::timestamptz then 1
+                           else event_delivery_budgets.used + 1 end
+returning window_start, used;
 
 -- name: AcknowledgeEventGap :exec
 -- A resync that names the gap from gap_start to gap_end arrived: the gap its subscription noted is told, unless it

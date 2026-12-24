@@ -1,16 +1,27 @@
 -- name: LockFileQuota :exec
 -- Serializes the registration of files of a Space, so that two concurrent registrations do not exceed the
--- quota together. The lock belongs to nothing else and ends with the transaction.
+-- quota, or what the Space may occupy, together. The lock belongs to nothing else and ends with the transaction.
 select pg_advisory_xact_lock(hashtextextended('nacho.files:' || @space::text, 0));
 
 -- name: SumFileSizes :one
--- What the files of the Space take up. A file that is registered but not uploaded counts for one hour: its
--- upload can still be running that long.
-select coalesce(sum(size), 0)::bigint as total
-from files
-where space_id = @space_id
-  and deleted_at is null
-  and (status <> 'uploading' or created_at > @uploading_since);
+-- What the files of the Space take up. used counts toward the quota: every file that is not deleted; one that is
+-- registered but not uploaded for one hour, since its upload can still be running that long. kept is what lies in the
+-- object storage besides: deleted files until the cleanup removes them, and registrations that lapsed or were
+-- withdrawn, unless the cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
+-- times say when the first and the last of what is kept was withdrawn, or will be if nobody has yet; without any, they
+-- mean nothing.
+select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
+       coalesce(sum(f.size + f.thumbnail_size) filter (where not f.in_use), 0)::bigint as kept,
+       coalesce(sum(f.size + f.thumbnail_size), 0)::bigint as occupied,
+       coalesce(min(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as first_withdrawn_at,
+       coalesce(max(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as last_withdrawn_at
+from (select size,
+             coalesce(thumbnail_size, 0) as thumbnail_size,
+             deleted_at is null and (status <> 'uploading' or created_at > @uploading_since) as in_use,
+             coalesce(deleted_at, created_at + make_interval(secs => @unsent_seconds::float8)) as withdrawn_at
+      from files
+      where space_id = @space_id
+        and arrived is not false) f;
 
 -- name: NthNewestUploadSince :one
 -- When the member registered its n-th newest file since since (skip = n - 1), including withdrawn and blocked
@@ -70,6 +81,14 @@ where space_id = @space_id
   and deleted_at is null
 returning *;
 
+-- name: ReserveThumbnail :exec
+-- What the thumbnail of a file is about to take up, noted before it is stored.
+update files
+set thumbnail_size = @thumbnail_size::bigint
+where space_id = @space_id
+  and id = @id
+  and thumbnail_key is null;
+
 -- name: SetFileImage :one
 -- What the thumbnail job read from the image and made of it; once per file. Also on a file that was deleted
 -- during the job: its thumbnail is then already in object storage, and the cleanup only finds it through this
@@ -79,7 +98,8 @@ set width            = @width,
     height           = @height,
     thumbnail_key    = @thumbnail_key,
     thumbnail_width  = @thumbnail_width,
-    thumbnail_height = @thumbnail_height
+    thumbnail_height = @thumbnail_height,
+    thumbnail_size   = @thumbnail_size
 where space_id = @space_id
   and id = @id
   and thumbnail_key is null
@@ -90,17 +110,22 @@ returning *;
 -- for this conversation counts, what is not yet attached to any message and in which the virus scan found
 -- nothing, even if a tab missed the event for it. A file that waits with a scheduled message goes only with
 -- that message (scheduled_message_id), and a message sent now takes none of those.
-update files
+update files d
 set message_id = @message_id,
-    position   = array_position(@file_ids::uuid[], id)
-where space_id = @space_id
-  and id = any (@file_ids::uuid[])
-  and conversation_id = @conversation_id
-  and uploader_id = @uploader_id
-  and message_id is null
-  and scheduled_message_id is not distinct from sqlc.narg(scheduled_message_id)::uuid
-  and status in ('scanning', 'released')
-  and deleted_at is null
+    position   = array_position(@file_ids::uuid[], d.id)
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.id = any (@file_ids::uuid[])
+                 and f.conversation_id = @conversation_id
+                 and f.uploader_id = @uploader_id
+                 and f.message_id is null
+                 and f.scheduled_message_id is not distinct from sqlc.narg(scheduled_message_id)::uuid
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 returning *;
 
 -- name: ListAttachments :many
@@ -140,22 +165,32 @@ where space_id = @space_id
   and deleted_at is null;
 
 -- name: MarkFilesOfMessageDeleted :exec
-update files
+update files d
 set deleted_at = now()
-where space_id = @space_id
-  and message_id = @message_id
-  and deleted_at is null;
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from files l
+               where l.space_id = @space_id
+                 and l.message_id = @message_id
+                 and l.deleted_at is null
+               order by l.id
+               for no key update);
 
 -- name: MarkFilesOfConversationDeleted :exec
 -- The files of a deleted channel, before it is removed for good.
-update files f
+update files d
 set deleted_at = now()
-where f.space_id = @space_id
-  and f.conversation_id = @conversation_id
-  and f.deleted_at is null
-  and exists (select
-              from conversations c
-              where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null);
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.conversation_id = @conversation_id
+                 and f.deleted_at is null
+                 and exists (select
+                             from conversations c
+                             where c.space_id = f.space_id and c.id = f.conversation_id and c.deleted_at is not null)
+               order by f.id
+               for no key update);
 
 -- name: AbandonFiles :one
 select nacho_abandon_files(@created_before, @max_rows);
@@ -172,11 +207,30 @@ order by deleted_at
 limit @max_rows;
 
 -- name: RemoveFiles :execrows
-delete from files
-where space_id = @space_id
-  and id = any (@ids::uuid[])
-  and deleted_at is not null;
+delete from files d
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id and f.id = any (@ids::uuid[]) and f.deleted_at is not null
+               order by f.id
+               for update);
 
 -- name: FilesWaitingForScan :many
 select w.space_id::uuid as space_id, w.id::uuid as id, w.created_at::timestamptz as created_at
 from nacho_files_waiting_for_scan(@created_before, @after_created, @after_id, @max_rows) w;
+
+-- name: LapsedUploads :many
+select u.space_id::uuid as space_id, u.id::uuid as id, u.created_at::timestamptz as created_at, u.object_key::text as object_key
+from nacho_lapsed_uploads(@created_before, @after_created, @after_id, @max_rows) u;
+
+-- name: NoteArrival :exec
+-- What the cleanup found of registrations nobody can confirm any more: whether their content lies in the object
+-- storage. A row held by somebody else, such as the purge of its channel, waits for the next run, which finds the same.
+update files u
+set arrived = @arrived::boolean
+where u.space_id = @space_id
+  and u.id in (select f.id
+               from files f
+               where f.space_id = @space_id and f.id = any (@ids::uuid[]) and f.status = 'uploading'
+               order by f.id
+               for update skip locked);

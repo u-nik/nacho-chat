@@ -35,6 +35,7 @@ func (s *Service) react(ctx context.Context, who tenant.Principal, spaceID, conv
 	}
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.Message{}
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return refusedAs(openapi.ScheduledMessageFailureNoAccess, err)
@@ -176,7 +177,7 @@ type reactionCursor struct {
 
 // ListReactions returns a page of who reacted to a message and how, in the order they did.
 func (s *Service) ListReactions(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, cursor *string, limit *int) (openapi.ReactionList, error) {
-	list := openapi.ReactionList{Items: []openapi.MemberReaction{}}
+	var list openapi.ReactionList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -191,6 +192,7 @@ func (s *Service) ListReactions(ctx context.Context, who tenant.Principal, space
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ReactionList{Items: []openapi.MemberReaction{}}
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}

@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 )
@@ -112,28 +113,24 @@ func (m *Manager) startProvider(ctx context.Context, queries *dbgen.Queries, acc
 // sessions of its sign-in, or every one of the person's, and then also the applications they connected in a sign-in
 // through it (docs/specification.md 3.30).
 func (m *Manager) EndByIdentityProvider(ctx context.Context, provider string, token LogoutToken) error {
-	tx, err := m.pool.Begin(ctx)
-	if err != nil {
-		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	queries := m.queries.WithTx(tx)
 	var ended []uuid.UUID
-	if sid := claimedIdentifier(token.SessionID); sid != "" {
-		name := provider + ":" + sid
-		if _, err = queries.LockSessionsOfProviderSession(ctx, name); err == nil {
-			ended, err = queries.DeleteSessionsOfProviderSession(ctx, name)
+	err := db.InTx(ctx, m.pool, func(tx pgx.Tx) error {
+		var err error
+		sid := claimedIdentifier(token.SessionID)
+		if sid == "" {
+			ended, err = m.endIdentityTx(ctx, tx, provider, token.Subject)
+			return err
 		}
-	} else {
-		ended, err = endIdentityTx(ctx, tx, provider, token.Subject)
-	}
-	if err == nil {
-		err = chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ended)
-	}
+		queries, name := m.queries.WithTx(tx), provider+":"+sid
+		if _, err := queries.LockSessionsOfProviderSession(ctx, name); err != nil {
+			return err
+		}
+		if ended, err = queries.DeleteSessionsOfProviderSession(ctx, name); err != nil {
+			return err
+		}
+		return chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ended)
+	})
 	if err != nil {
-		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("delete sessions ended at identity provider: %w", err)
 	}
 	for _, sessionID := range ended {
@@ -142,10 +139,10 @@ func (m *Manager) EndByIdentityProvider(ctx context.Context, provider string, to
 	return nil
 }
 
-// endIdentityTx ends everything a person has through an identity of provider: the sessions and the connected
-// applications of its account.
-func endIdentityTx(ctx context.Context, tx pgx.Tx, provider, subject string) ([]uuid.UUID, error) {
-	queries := dbgen.New(tx)
+// endIdentityTx ends everything a person has through an identity of provider: the sessions, with the calls joined in
+// them, and the connected applications of its account.
+func (m *Manager) endIdentityTx(ctx context.Context, tx pgx.Tx, provider, subject string) ([]uuid.UUID, error) {
+	queries := m.queries.WithTx(tx)
 	account, err := queries.GetIdentityAccount(ctx, dbgen.GetIdentityAccountParams{Provider: provider, Subject: subject})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
@@ -163,6 +160,9 @@ func endIdentityTx(ctx context.Context, tx pgx.Tx, provider, subject string) ([]
 	}
 	ended, err := queries.DeleteSessionsOfIdentity(ctx, dbgen.DeleteSessionsOfIdentityParams(params))
 	if err != nil {
+		return nil, err
+	}
+	if err := chat.LeaveCallsOfSessions(ctx, tx, m.jobs, ended); err != nil {
 		return nil, err
 	}
 	return ended, endConnectionsTx(ctx, tx, account.ID, &provider, false)

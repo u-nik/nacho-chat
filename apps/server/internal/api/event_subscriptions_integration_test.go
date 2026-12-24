@@ -72,6 +72,8 @@ type eventReceiver struct {
 	arrived  chan openapi.EventCall
 	hold     chan struct{}
 	released chan struct{}
+	// underWay is how many calls are held at the moment, most how many were at once.
+	underWay, most int
 }
 
 func (a *app) eventReceiver(t *testing.T) *eventReceiver {
@@ -88,6 +90,15 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 		r.mu.Lock()
 		r.calls = append(r.calls, eventReceived{header: req.Header.Clone(), body: body, call: call})
 		status, answer, challenge, heard, arrived, hold := r.status, r.body, r.challenge, r.heard, r.arrived, r.hold
+		if hold != nil && call.Type != openapi.CallChallenge {
+			r.underWay++
+			r.most = max(r.most, r.underWay)
+			defer func() {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				r.underWay--
+			}()
+		}
 		r.mu.Unlock()
 		if call.Type == openapi.CallChallenge && call.Challenge != nil {
 			w.Header().Set("Content-Type", "application/json")
@@ -151,6 +162,28 @@ func (r *eventReceiver) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.calls)
+}
+
+// held returns how many calls it holds at the moment and how many it held at once at most.
+func (r *eventReceiver) held() (underWay, most int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.underWay, r.most
+}
+
+// neverAnswers lets it hold every call other than a challenge from now on, until answerAll.
+func (r *eventReceiver) neverAnswers() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hold = make(chan struct{})
+}
+
+// answerAll lets it answer the calls it holds and all that come.
+func (r *eventReceiver) answerAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	close(r.hold)
+	r.hold = nil
 }
 
 // awaitOne waits for the first call of a type and returns it.

@@ -625,6 +625,57 @@ func (q *Queries) LockCall(ctx context.Context, arg LockCallParams) (Call, error
 	return i, err
 }
 
+const lockCallsOfChannels = `-- name: LockCallsOfChannels :exec
+select l.id
+from calls l
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where l.space_id = $1
+  and l.conversation_id = any ($2::uuid[])
+  and l.ended_at is null
+  and (not $3::boolean or c.kind = 'private')
+order by l.id
+for no key update of l
+`
+
+type LockCallsOfChannelsParams struct {
+	SpaceID     uuid.UUID
+	ChannelIds  []uuid.UUID
+	PrivateOnly bool
+}
+
+// The calls that run in channels which may be deleted, with private_only only those of private channels: they end with
+// the channel, and come before its members in the order of locks.
+func (q *Queries) LockCallsOfChannels(ctx context.Context, arg LockCallsOfChannelsParams) error {
+	_, err := q.db.Exec(ctx, lockCallsOfChannels, arg.SpaceID, arg.ChannelIds, arg.PrivateOnly)
+	return err
+}
+
+const lockJoinsOfChannels = `-- name: LockJoinsOfChannels :exec
+select j.call_id, j.session_id
+from call_joins j
+join calls l on l.space_id = j.space_id and l.id = j.call_id
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where j.space_id = $1
+  and l.conversation_id = any ($2::uuid[])
+  and l.ended_at is null
+  and (not $3::boolean or c.kind = 'private')
+order by j.call_id, j.session_id
+for update of j
+`
+
+type LockJoinsOfChannelsParams struct {
+	SpaceID     uuid.UUID
+	ChannelIds  []uuid.UUID
+	PrivateOnly bool
+}
+
+// Which sessions joined these calls (LockCallsOfChannels), in the order in which nacho_end_call_joins locks them: they are
+// forgotten with the call, and whoever ends a session holds its joins before what else the person is signed in with.
+func (q *Queries) LockJoinsOfChannels(ctx context.Context, arg LockJoinsOfChannelsParams) error {
+	_, err := q.db.Exec(ctx, lockJoinsOfChannels, arg.SpaceID, arg.ChannelIds, arg.PrivateOnly)
+	return err
+}
+
 const noteCallJoin = `-- name: NoteCallJoin :one
 insert into call_joins (space_id, call_id, session_id, member_id)
 select $1, $2, s.id, $3

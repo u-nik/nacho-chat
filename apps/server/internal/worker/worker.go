@@ -4,6 +4,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -24,6 +25,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -35,18 +37,21 @@ import (
 const (
 	sessionCleanupInterval = time.Hour
 	sessionCleanupTimeout  = time.Minute
-	stopTimeout            = 30 * time.Second
 	// connectionCleanupBatch is how many connected applications one run removes at most.
 	connectionCleanupBatch = 1000
 )
 
 // SessionCleanupArgs removes sessions that have run out, the codes of an app's sign-in that have run out, the links in
-// emails that have, and the connected applications nobody used or that reached their latest end. Nothing accepts them
-// any more; the job keeps the tables small. Whoever joined a call with such a session is out of it with this at the
-// latest (docs/specification.md 3.29).
+// emails that have, the browsers known to an account for longer than 90 days, and the connected applications nobody used
+// or that reached their latest end. Nothing accepts them any more; the job keeps the tables small. Whoever joined a call
+// with such a session is out of it with this at the latest (docs/specification.md 3.29).
 type SessionCleanupArgs struct{}
 
 func (SessionCleanupArgs) Kind() string { return "session_cleanup" }
+
+func (SessionCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type sessionCleanupWorker struct {
 	river.WorkerDefaults[SessionCleanupArgs]
@@ -61,7 +66,7 @@ func (w *sessionCleanupWorker) Timeout(*river.Job[SessionCleanupArgs]) time.Dura
 
 func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCleanupArgs]) error {
 	var removed []uuid.UUID
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, w.pool, func(tx pgx.Tx) error {
 		var err error
 		if removed, err = w.queries.WithTx(tx).DeleteExpiredSessions(ctx); err != nil {
 			return err
@@ -93,6 +98,9 @@ func (w *sessionCleanupWorker) Work(ctx context.Context, _ *river.Job[SessionCle
 	}
 	if err := w.queries.DeleteExpiredSignInBrakes(ctx); err != nil {
 		return fmt.Errorf("delete expired brakes of the sign-in: %w", err)
+	}
+	if err := w.queries.DeleteExpiredAccountBrowsers(ctx); err != nil {
+		return fmt.Errorf("delete expired browsers of accounts: %w", err)
 	}
 	if err := w.queries.DeleteStaleEmailNotices(ctx); err != nil {
 		return fmt.Errorf("delete stale notices to old addresses: %w", err)
@@ -152,8 +160,22 @@ type Dependencies struct {
 }
 
 const (
+	// stopWait is how long a stopping pod lets its jobs run on before it cancels them, and cancelWait how long they then
+	// have to end: enough to hear from the mail server what became of an email and to note it (mail.SMTP.Send,
+	// queue.Lasting). River puts a cancelled job back, and another pod works it at once.
+	stopWait   = 20 * time.Second
+	cancelWait = 12 * time.Second
+	// StopTime is how long Run takes to stop at most. A test holds the chart to it: the pod gets that long, and more
+	// for closing its connections.
+	StopTime = stopWait + cancelWait
+)
+
+const (
 	// defaultWorkers is how many jobs of the queue for everything else a pod works at once.
-	defaultWorkers = 10
+	defaultWorkers = 8
+	// maintenanceWorkers is how many jobs a pod works at once that clean up, purge and sweep (queue.Maintenance):
+	// however long they take, the other jobs keep their slots.
+	maintenanceWorkers = 2
 	// imageWorkers is how many images a pod decodes at once (chat.QueueImages); of those whose header does
 	// not bound the decoding, one at a time, in a process of its own (sandbox.Sandbox).
 	imageWorkers = 2
@@ -177,8 +199,10 @@ const (
 	// transaction.
 	buttonWorkers = 4
 	// webhookWorkers is how many calls of event subscriptions a pod makes at once (spaces.QueueWebhooks): each
-	// waits at most five seconds for an address outside, and holds little memory.
-	webhookWorkers = 20
+	// waits at most five seconds for an address outside, and holds little memory. webhookWorkersPerSpace is how many of
+	// them may be calls of one space: one whose addresses never answer leaves the others the rest.
+	webhookWorkers         = 20
+	webhookWorkersPerSpace = webhookWorkers / 4
 	// requestWorkers is how many web request steps of workflows a pod calls at once (workflows.QueueRequests):
 	// each waits at most five seconds for an address outside and holds little memory, as a call of an event
 	// subscription does. A space makes at most 60 calls in its minute; since that minute is a fixed window, up to 120
@@ -196,6 +220,7 @@ const (
 func queues() map[string]river.QueueConfig {
 	return map[string]river.QueueConfig{
 		river.QueueDefault:      {MaxWorkers: defaultWorkers},
+		queue.Maintenance:       {MaxWorkers: maintenanceWorkers},
 		chat.QueueImages:        {MaxWorkers: imageWorkers},
 		chat.QueueScans:         {MaxWorkers: scanWorkers},
 		chat.QueueDigests:       {MaxWorkers: digestWorkers},
@@ -233,12 +258,12 @@ const (
 // connection it listens on is not in it: the queue takes that out of the pool for good (docs/specification.md 5.9).
 func PoolSize() int32 {
 	size, outside := queueConnections, waitingOutside()
-	for name, queue := range queues() {
+	for name, config := range queues() {
 		if slices.Contains(outside, name) {
-			size += (queue.MaxWorkers + outsideShare - 1) / outsideShare
+			size += (config.MaxWorkers + outsideShare - 1) / outsideShare
 			continue
 		}
-		size += queue.MaxWorkers
+		size += config.MaxWorkers
 	}
 	return int32(size)
 }
@@ -255,8 +280,59 @@ func periodic(interval time.Duration, args river.JobArgs) *river.PeriodicJob {
 	)
 }
 
+// Client works the jobs of the worker role.
+type Client struct {
+	river   *river.Client[pgx.Tx]
+	watched *watchJobs
+	// stopTime is how long Run waits for the jobs to end.
+	stopTime time.Duration
+}
+
 // NewClient builds the job client of the worker role.
-func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], error) {
+func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
+	set, err := jobsOf(pool, deps)
+	if err != nil {
+		return nil, err
+	}
+	return newClient(pool, set, stopWait, cancelWait, []*river.PeriodicJob{
+		periodic(sessionCleanupInterval, SessionCleanupArgs{}),
+		periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
+		periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
+		periodic(spaces.EmojiCleanupInterval, spaces.EmojiCleanupArgs{}),
+		periodic(spaces.GuestExpiryInterval, spaces.GuestExpiryArgs{}),
+		periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
+		periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
+		periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
+		periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
+		periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
+		periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
+		periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
+		periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
+	})
+}
+
+// newClient builds a client that works the jobs of set. Once it stops, they run on for wait; whatever runs then is
+// cancelled and has another cancelled to end.
+func newClient(pool *pgxpool.Pool, set *jobSet, wait, cancelled time.Duration, schedule []*river.PeriodicJob) (*Client, error) {
+	watched := &watchJobs{}
+	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Schema:               db.JobSchema,
+		Logger:               slog.Default(),
+		Middleware:           []rivertype.Middleware{&traceJobs{}, watched},
+		Queues:               queues(),
+		Workers:              set.workers,
+		PeriodicJobs:         schedule,
+		SoftStopTimeout:      wait,
+		RescueStuckJobsAfter: rescueAfter,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &Client{river: client, watched: watched, stopTime: wait + cancelled}, nil
+}
+
+// jobsOf returns every kind of job of the worker role with what works it.
+func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	tenants := tenant.New(pool, deps.Events)
 	// What a job queues in turn goes through a client that only inserts, as in api.
 	jobs, err := NewInserter(pool)
@@ -285,204 +361,192 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*river.Client[pgx.Tx], er
 		requests = deps.Integrations
 	}
 	workflowService.WebRequests(requests, deps.Box, deps.Integrations != nil)
-	calls := spaces.NewEventDeliveryMetric()
+	calls, callWaits := spaces.NewEventDeliveryMetric(), spaces.NewEventDeliveryWaitMetric()
 	if deps.Metrics != nil {
-		deps.Metrics.MustRegister(workflowService, calls)
+		deps.Metrics.MustRegister(workflowService, calls, callWaits)
 	}
-	workers := river.NewWorkers()
-	if err := river.AddWorkerSafely(workers, &sessionCleanupWorker{pool: pool, queries: dbgen.New(pool), jobs: jobs}); err != nil {
+	set := newJobSet()
+	if err := add(set, &sessionCleanupWorker{pool: pool, queries: dbgen.New(pool), jobs: jobs}); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewProviderLogoutWorker(deps.Box).WithProviders(deps.Providers)); err != nil {
+	if err := add(set, auth.NewProviderLogoutWorker(deps.Box).WithProviders(deps.Providers)); err != nil {
 		return nil, err
 	}
 	// The emails of the built-in sign-in (docs/specification.md 5.3).
-	if err := river.AddWorkerSafely(workers, auth.NewSignInMailWorker(pool, deps.Public, deps.Mail).WithProviderNames(providerNames(deps.Providers))); err != nil {
+	if err := add(set, auth.NewSignInMailWorker(pool, deps.Public, deps.Mail).WithProviderNames(providerNames(deps.Providers))); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewSignInNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
+	if err := add(set, auth.NewSignInNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, auth.NewEmailNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
+	if err := add(set, auth.NewEmailNoticeWorker(pool, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {
+	if err := add(set, spaces.NewInvitationEmailWorker(tenants, deps.Box, deps.Public, deps.Mail, deps.Installation.Registration)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
+	if err := add(set, spaces.NewOwnerNoticeWorker(tenants, deps.Public, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
+	if err := add(set, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
+	if err := add(set, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
+	if err := add(set, spaces.NewEmojiCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
+	if err := add(set, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
+	if err := add(set, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
+	if err := add(set, spaces.NewRestoreNotifyWorker(tenants)); err != nil {
 		return nil, err
 	}
 	// Also where outbound integrations are switched off: a call queued before is dropped.
-	if err := river.AddWorkerSafely(workers, spaces.NewEventDeliveryWorker(spacesService, calls)); err != nil {
+	if err := add(set, spaces.NewEventDeliveryWorker(spacesService, webhookWorkersPerSpace, calls, callWaits)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {
+	if err := add(set, spaces.NewEventSubscriptionNoticeWorker(spacesService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Marks)); err != nil {
+	if err := add(set, spaces.NewAccountDeleteWorker(tenants, spacesService, deps.Marks)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
+	if err := add(set, spaces.NewDeletionRedoWorker(tenants, spacesService, deps.Marks)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewPurgeWorker(tenants)); err != nil {
+	if err := add(set, chat.NewPurgeWorker(tenants)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
+	if err := add(set, chat.NewFileScanWorker(chatService, deps.Scanner)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewFileThumbnailWorker(chatService, deps.Sandbox)); err != nil {
+	if err := add(set, chat.NewFileThumbnailWorker(chatService, deps.Sandbox)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewFileCleanupWorker(chatService)); err != nil {
+	if err := add(set, chat.NewFileCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
 	// Also where previews are switched off: a job queued before marks its links as without a preview.
-	if err := river.AddWorkerSafely(workers, chat.NewLinkPreviewWorker(chatService)); err != nil {
+	if err := add(set, chat.NewLinkPreviewWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
+	if err := add(set, chat.NewSpaceFilesPurgeWorker(deps.Store)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewScheduledSendWorker(chatService)); err != nil {
+	if err := add(set, chat.NewScheduledSendWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewSearchIndexWorker(chatService)); err != nil {
+	if err := add(set, chat.NewSearchIndexWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewSearchSweepWorker(chatService)); err != nil {
+	if err := add(set, chat.NewSearchSweepWorker(chatService)); err != nil {
 		return nil, err
 	}
 	// Shared channels: each job reads one space and writes the other (docs/specification.md 5.14).
-	for _, add := range []func() error{
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedStartWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedEndWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMembersWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMemberShownWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedMessageWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedDirectWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedRelinkWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedLeaveWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedForgetWorker(chatService)) },
-		func() error { return river.AddWorkerSafely(workers, chat.NewSharedReturnWorker(chatService)) },
+	for _, register := range []func() error{
+		func() error { return add(set, chat.NewSharedStartWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedEndWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedMembersWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedMemberShownWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedMessageWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedDirectWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedRelinkWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedLeaveWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedForgetWorker(chatService)) },
+		func() error { return add(set, chat.NewSharedReturnWorker(chatService)) },
 	} {
-		if err := add(); err != nil {
+		if err := register(); err != nil {
 			return nil, err
 		}
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewReactionKeysWorker(chatService)); err != nil {
+	if err := add(set, chat.NewReactionKeysWorker(chatService)); err != nil {
 		return nil, err
 	}
 	// Buttons on messages (docs/specification.md 3.7): they expire at their time, and close when nothing waits.
-	if err := river.AddWorkerSafely(workers, chat.NewActionsExpireWorker(chatService)); err != nil {
+	if err := add(set, chat.NewActionsExpireWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewActionsCloseWorker(chatService)); err != nil {
+	if err := add(set, chat.NewActionsCloseWorker(chatService)); err != nil {
 		return nil, err
 	}
 	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())
-	if err := river.AddWorkerSafely(workers, notify); err != nil {
+	if err := add(set, notify); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewNotifyNamedWorker(notify)); err != nil {
+	if err := add(set, chat.NewNotifyNamedWorker(notify)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
+	if err := add(set, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewNotificationCleanupWorker(chatService)); err != nil {
+	if err := add(set, chat.NewNotificationCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewCallCheckWorker(chatService)); err != nil {
+	if err := add(set, chat.NewCallCheckWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewCallLeaveWorker(chatService)); err != nil {
+	if err := add(set, chat.NewCallLeaveWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewCallCloseWorker(chatService)); err != nil {
+	if err := add(set, chat.NewCallCloseWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, chat.NewLeftChannelCleanupWorker(chatService)); err != nil {
+	if err := add(set, chat.NewLeftChannelCleanupWorker(chatService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
+	if err := add(set, push.NewWakeWorker(dbgen.New(pool), deps.Push)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, web.NewAssetCleanupWorker(deps.WebAssets)); err != nil {
+	if err := add(set, web.NewAssetCleanupWorker(deps.WebAssets)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, workflows.NewRunWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewRunWorker(workflowService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, workflows.NewEventWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewEventWorker(workflowService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, workflows.NewScheduleWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewScheduleWorker(workflowService)); err != nil {
 		return nil, err
 	}
-	if err := river.AddWorkerSafely(workers, workflows.NewRunCleanupWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewRunCleanupWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	// What became of buttons a run waits for; internal/chat queues it and knows nothing of runs.
-	if err := river.AddWorkerSafely(workers, workflows.NewActionsSettledWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewActionsSettledWorker(workflowService)); err != nil {
 		return nil, err
 	}
 	// The calls of web request steps, in a queue of their own.
-	if err := river.AddWorkerSafely(workers, workflows.NewRequestWorker(workflowService)); err != nil {
+	if err := add(set, workflows.NewRequestWorker(workflowService)); err != nil {
 		return nil, err
 	}
-	return river.NewClient(riverpgxv5.New(pool), &river.Config{
-		Schema:     db.JobSchema,
-		Logger:     slog.Default(),
-		Middleware: []rivertype.Middleware{&traceJobs{}},
-		Queues:     queues(),
-		Workers:    workers,
-		PeriodicJobs: []*river.PeriodicJob{
-			periodic(sessionCleanupInterval, SessionCleanupArgs{}),
-			periodic(spaces.PurgeInterval, spaces.PurgeArgs{}),
-			periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
-			periodic(spaces.EmojiCleanupInterval, spaces.EmojiCleanupArgs{}),
-			periodic(spaces.GuestExpiryInterval, spaces.GuestExpiryArgs{}),
-			periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
-			periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
-			periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
-			periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
-			periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
-			periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
-			periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
-			periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
-		},
-	})
+	return set, nil
 }
 
-// Run works jobs until ctx ends, then lets running jobs finish.
-func Run(ctx context.Context, client *river.Client[pgx.Tx]) error {
+// Run works jobs until ctx ends. Then it takes no more, lets the running ones go on for a while and cancels the rest;
+// River puts those back, and another pod works them at once (docs/specification.md 5.9).
+func Run(ctx context.Context, client *Client) error {
 	// The client must outlive ctx: cancelling its start context would cancel running jobs.
-	if err := client.Start(context.WithoutCancel(ctx)); err != nil {
+	if err := client.river.Start(context.WithoutCancel(ctx)); err != nil {
 		return fmt.Errorf("start job client: %w", err)
 	}
 	<-ctx.Done()
-	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stopTimeout)
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), client.stopTime)
 	defer cancel()
-	if err := client.Stop(stopCtx); err != nil {
+	err := client.river.Stop(stopCtx)
+	if errors.Is(err, context.DeadlineExceeded) {
+		// They do not listen to their context. The pod ends all the same; what is left of them stands as running until
+		// the queue takes it up again (jobKind.rescuedAfter).
+		slog.WarnContext(ctx, "the pod ends without the jobs that still run; they are taken up again later",
+			"kinds", client.watched.kinds())
+		return nil
+	}
+	if err != nil {
 		return fmt.Errorf("stop job client: %w", err)
 	}
 	return nil

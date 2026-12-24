@@ -45,8 +45,19 @@ func (a *app) lastOwnerOf(t *testing.T, who *person) []string {
 	return slugs
 }
 
+// holdDeletions keeps worker from the jobs that finish the deletion of an account from now on, for a test that starts
+// worker for other jobs and calls finishDeletion itself.
+func (a *app) holdDeletions(t *testing.T) {
+	t.Helper()
+	a.sql(t, `create function hold_deletions() returns trigger language plpgsql as $$
+		begin new.state := 'scheduled'; new.scheduled_at := now() + interval '1 day'; return new; end $$`)
+	a.sql(t, `create trigger hold_deletions before insert on river.river_job for each row
+		when (new.kind = 'account_delete') execute function hold_deletions()`)
+}
+
 // finishDeletion runs the job that finishes the deletion of the account of who, the way worker does. A test
-// that calls it does not start worker: so it decides when the job runs.
+// that calls it does not start worker, or calls holdDeletions before the deletion: so it decides when the job runs, and
+// no second run takes the account away under it.
 func (a *app) finishDeletion(t *testing.T, who *person) error {
 	t.Helper()
 	jobs, err := worker.NewInserter(a.database.Pool)

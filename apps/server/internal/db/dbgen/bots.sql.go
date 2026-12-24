@@ -396,12 +396,17 @@ func (q *Queries) RevokeBotToken(ctx context.Context, arg RevokeBotTokenParams) 
 }
 
 const revokeTokensOfBot = `-- name: RevokeTokensOfBot :many
-update api_tokens
+update api_tokens d
 set revoked_at = now()
-where space_id = $1
-  and member_id = $2
-  and revoked_at is null
-returning id
+where d.space_id = $1
+  and d.id in (select l.id
+               from api_tokens l
+               where l.space_id = $1
+                 and l.member_id = $2
+                 and l.revoked_at is null
+               order by l.id
+               for no key update)
+returning d.id
 `
 
 type RevokeTokensOfBotParams struct {

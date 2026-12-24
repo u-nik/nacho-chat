@@ -6,10 +6,9 @@
 # Usage: object-store-failover.sh
 set -euo pipefail
 
-# The chart's version (image.objectStore in .infra/values.yaml).
-image=$(awk '/^  objectStore:$/ { found = 1; next } found && /repository:/ { repository = $2 } found && /tag:/ { print repository ":" $2; exit }' \
-  "$(dirname "$0")/../../.infra/values.yaml")
-[[ $image == */rustfs:* ]] || { echo "The RustFS version is not in .infra/values.yaml under image.objectStore." >&2; exit 1; }
+# The chart's version.
+image=$(sed -n '/^objectStore:$/,/^  image:/s/^  image: //p' "$(dirname "$0")/../../.infra/files/image-values.yaml")
+[[ $image == */rustfs:* ]] || { echo "The RustFS version is not in .infra/files/image-values.yaml under objectStore." >&2; exit 1; }
 run=$$
 prefix=nacho-failover-$run
 network=$prefix

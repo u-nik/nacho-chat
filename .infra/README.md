@@ -1,9 +1,9 @@
 # Nacho
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform: Spaces with channels, direct messages,
-threads, files, search and notifications, and a sign-in of its own with passwords, one-time codes and identity
-providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted installation, the
-hosted service and local development.
+threads, files, search and notifications, and a sign-in of its own with passwords, one-time codes, passkeys and
+identity providers over OpenID Connect. This chart runs all of it on Kubernetes, the same way for a self-hosted
+installation, the hosted service and local development.
 
 Source, issues and the full documentation: <https://github.com/u-nik/nacho-chat>. The operations guide
 ([docs/operations.md](https://github.com/u-nik/nacho-chat/blob/main/docs/operations.md)) is the reference for
@@ -88,7 +88,7 @@ environment over the profile is in
 | Area | Values |
 |---|---|
 | Addresses | `hosts`, `publicPort` |
-| Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik |
+| Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik; `api.trustedProxies`, the number of proxies in front of `api` |
 | Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound`, `mcp` |
 | Calls | `calls`: the chart's media server (`calls.enabled`) or an existing one (`calls.external`) |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |
@@ -108,12 +108,20 @@ environment over the profile is in
 - `api`, `realtime` and `worker` also take `extraEnv`, `extraEnvFrom`, `extraVolumes`, `extraVolumeMounts`,
   `extraContainers` and `extraInitContainers`; `api` and `realtime` `serviceAnnotations`.
 - `extraObjects`: further manifests, for example cert-manager certificates, rendered with the chart's names.
-- `imageRegistry` for a mirror, a `digest` per image, `extraCA` for additional certificate authorities.
+- `imageRegistry` for a mirror, which has to hold the images under the digests in `files/image-values.yaml`; a
+  `repository`, `tag` and `digest` per image; `extraCA` for additional certificate authorities.
 
 ## Upgrades
 
 Chart and application share one version. Read the release notes of every release between the installed one and the
 target; the operations guide describes what skipping releases risks.
+
+## Uninstalling
+
+`helm uninstall` leaves the data: the database (the `Cluster` of CloudNativePG, `postgres.keepOnUninstall`), the volumes
+of the file storage and of the backup storage, and the generated Secrets. A new installation with the same release name
+in the same namespace goes on with them. The operations guide describes what stays, how to come back, also under another
+release name, and how to delete everything.
 
 ## License
 

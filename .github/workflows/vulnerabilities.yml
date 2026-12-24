@@ -1,0 +1,53 @@
+# Checks main once a week for known vulnerabilities (docs/specification.md 7.5): they become known without a commit, and
+# ci.yml only runs with one. The same checks as there, the libraries as part of `task check`. Of a scheduled run that
+# fails, GitHub notifies whoever last changed the schedule below, unless they have switched such notifications off.
+# After 60 days without activity in the repository, GitHub disables the schedule, and somebody has to enable it again
+# (Actions → Vulnerabilities).
+name: Vulnerabilities
+
+on:
+  schedule:
+    # Mondays, and not on the hour, when GitHub delays schedules.
+    - cron: "43 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  TASK_VERSION: 3.55.0
+
+jobs:
+  libraries:
+    name: Libraries
+    # A fork checks itself, if it wants to.
+    if: github.repository == 'u-nik/nacho-chat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: apps/server/go.mod
+          cache-dependency-path: apps/server/go.sum
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task vulnerabilities:check
+
+  image:
+    name: Image
+    if: github.repository == 'u-nik/nacho-chat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task vulnerabilities:image

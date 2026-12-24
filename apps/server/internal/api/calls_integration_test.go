@@ -23,7 +23,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
-	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
@@ -497,7 +496,7 @@ func TestTheEndOfASessionEndsTheCallJoinedWithIt(t *testing.T) {
 // with one of them is taken out; the session that changed the password stays in it. So is whoever signs in anew in the
 // same browser, which replaces the session there.
 func TestANewPasswordEndsTheCallsOfTheSessionsItEnds(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const address, first, second, third = "grace@example.com", "correct horse battery", "a new horse battery", "another horse battery"
 	grace := &person{name: "grace", email: address, client: a.registered(t, address, first, 0)}
@@ -959,6 +958,32 @@ func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
 		t.Fatalf("delete space: status %d, body %q", got.status, got.body)
 	}
 	goes("the space was deleted", inGeneral.Id, generalRoom)
+}
+
+// A private channel goes with its last member, and its call with it: whether they leave the channel or the whole space.
+func TestACallEndsWithTheLastMemberOfItsChannel(t *testing.T) {
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	den, attic := a.channel(t, mia, acme, "den", object{"private": true}), a.channel(t, mia, acme, "attic", object{"private": true})
+	inDen, inAttic := a.startCall(t, mia, acme, den.Id), a.startCall(t, mia, acme, attic.Id)
+	running := func() int {
+		return a.count(t, "select count(*) from calls where id = any($1) and ended_at is null", []uuid.UUID{inDen.Id, inAttic.Id})
+	}
+
+	if got := a.call(t, mia, http.MethodDelete, conversationPath(acme, den.Id, "/members/", miaMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave the channel: status %d, body %q", got.status, got.body)
+	}
+	if n := running(); n != 1 {
+		t.Errorf("%d calls run after mia left one of the channels, want the other's", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, miaMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove mia: status %d, body %q", got.status, got.body)
+	}
+	if n := running(); n != 0 {
+		t.Errorf("%d calls run after mia left the space, want none", n)
+	}
 }
 
 // A channel deleted while its call runs ends the call at once and closes its room: the purge of the channel takes the

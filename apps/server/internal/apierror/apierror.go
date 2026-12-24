@@ -49,6 +49,7 @@ const (
 	CodeLastWayIn                Code = "last_way_in"
 	CodeLimitReached             Code = "limit_reached"
 	CodeLinkInvalid              Code = "link_invalid"
+	CodeLinkOtherBrowser         Code = "link_other_browser"
 	CodeMainChannel              Code = "main_channel"
 	CodeMemberDeactivated        Code = "member_deactivated"
 	CodeMemberOfOtherSpace       Code = "member_of_other_space"
@@ -63,6 +64,7 @@ const (
 	CodeReauthenticationRequired Code = "reauthentication_required"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
+	CodeStorageOccupied          Code = "storage_occupied"
 	CodeTemporarilyUnavailable   Code = "temporarily_unavailable"
 	CodeUnauthenticated          Code = "unauthenticated"
 	CodeUnknownCommand           Code = "unknown_command"
@@ -78,9 +80,9 @@ const (
 var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
@@ -93,6 +95,9 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
+	FieldTooCommon = "too_common"
+	FieldTooSimple = "too_simple"
 )
 
 type FieldError struct {
@@ -131,6 +136,12 @@ func SignInExpired() *Error {
 // LinkInvalid answers a link from an email that is unknown, used, expired or meant for something else.
 func LinkInvalid() *Error {
 	return &Error{Status: http.StatusGone, Code: CodeLinkInvalid, Message: "the link is no longer valid"}
+}
+
+// LinkOtherBrowser answers a link of a sign-in through a provider that this browser may not confirm: another one began
+// the sign-in, and nobody is signed in here to the account of the link. The link still holds.
+func LinkOtherBrowser() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeLinkOtherBrowser, Message: "the sign-in began in another browser"}
 }
 
 // CaptchaFailed answers a registration whose captcha is missing, wrong, expired or used.
@@ -330,6 +341,13 @@ func LimitReached(message string) *Error {
 	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
 }
 
+// StorageOccupied answers a file for which the space has room in its quota but not in the object store: files deleted
+// within the retention still lie there. Unlike with LimitReached, deleting more does not help, only waiting until the
+// first of them are removed for good (docs/specification.md 3.11).
+func StorageOccupied() *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeStorageOccupied, Message: "deleted files still occupy the storage of the space"}
+}
+
 // RateLimited answers an action that came too often in a short time; wait is how long until the next one
 // would be allowed. Unlike limit_reached, waiting helps.
 func RateLimited(wait time.Duration) *Error {
@@ -421,4 +439,9 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	if _, writeErr := w.Write(payload); writeErr != nil {
 		slog.DebugContext(r.Context(), "write error response", "requestId", requestID, "error", writeErr)
 	}
+}
+
+// WriteInternal answers a request whose handler panicked (httpx.Wrap). The panic is in the log already.
+func WriteInternal(w http.ResponseWriter, r *http.Request) {
+	Write(w, r, &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"})
 }

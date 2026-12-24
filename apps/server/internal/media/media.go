@@ -66,6 +66,8 @@ type Config struct {
 // Server is the media server, seen from api and worker. It counts its requests and the reports it took as a
 // metric (prometheus.Collector).
 type Server struct {
+	// public is the address the installation names, publicURL the one browsers open the signalling at.
+	public    *url.URL
 	publicURL string
 	apiURL    *url.URL
 	key       string
@@ -98,6 +100,7 @@ func New(cfg Config) *Server {
 	// Browsers open the signalling as a WebSocket at the same host.
 	public.Scheme = "wss"
 	return &Server{
+		public:    cfg.PublicURL,
 		publicURL: public.String(),
 		apiURL:    cfg.APIURL,
 		key:       cfg.Key,
@@ -120,6 +123,9 @@ func (s *Server) WithClock(now func() time.Time) *Server {
 
 // URL is where a browser connects to with its token.
 func (s *Server) URL() string { return s.publicURL }
+
+// PublicURL is the address of the media server as the installation names it: scheme and host.
+func (s *Server) PublicURL() *url.URL { return s.public }
 
 // Grant is who joins which room under which name.
 type Grant struct {

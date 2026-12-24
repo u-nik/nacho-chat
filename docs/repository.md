@@ -68,6 +68,7 @@ run from outside.
   conversation resolution would stop it at every open comment.
 - **The names of the checks** are those of the jobs in `ci.yml`. Whoever renames a job changes the ruleset with it.
   "Browser tests in the cluster" and the desktop client's jobs are not required: neither runs on every pull request.
+  "Known vulnerabilities in the image" runs on every one and is not required either; the maintainer can add it.
 - **A push straight to `main`** is refused, the maintainer's included. In an emergency the maintainer disables the
   ruleset and enables it again.
 
@@ -89,12 +90,36 @@ Every workflow names its actions by commit, with the version as a comment, becau
 workflow. GitHub's own setting, which no pull request changes, is optional here (Actions → General, "Require actions to
 be pinned to a full-length commit SHA"); it leaves out reusable workflows of other repositories.
 
-Dependabot raises no alerts for actions pinned this way, so whoever maintains the workflows looks for new versions by
-hand. The commit of a version:
+Dependabot raises no alerts for actions pinned this way, but proposes new versions of them (below), commit and comment
+together. The commit of a version, for an action added by hand:
 
 ```sh
 gh api repos/actions/checkout/commits/v5.1.0 --jq .sha
 ```
+
+## Updates and known vulnerabilities
+
+Once a week, Dependabot opens pull requests for what `.github/dependabot.yml` lists, for the images on Friday and for
+everything else on Monday, and the workflow "Vulnerabilities" checks `main` every Monday (specification 7.5). Neither
+needs a setting or a secret: Dependabot reads its file from `main`. Its first run comes right after the file reaches
+`main`, with pull requests for everything that is behind by then.
+
+- **A pull request of Dependabot** comes from a branch of this repository, so it runs without the approval of the
+  maintainer, with a `GITHUB_TOKEN` that only reads and without the repository's secrets. A person reads and merges it;
+  its title already is the Conventional Commit that release-please expects.
+- **It starts no agent.** t3aw takes only issues from the board and skips every other item, and nothing puts pull
+  requests on the board: of the 96 opened until 2026-12-23, among them release-please's, none is on it. The agents look
+  for pull requests of their own account only. If the board's workflow "Auto-add to project" ever takes pull requests
+  too, that does not change.
+- **When the check fails**, on a pull request or on a Monday, update what it names. Dependabot may propose it already,
+  but only if the project names it itself: a library that only another one brings along (`go get`, `npm audit fix`,
+  `cargo update --package`) is up to you. If there is no fix yet, or it has to wait, add a line to
+  `.github/vulnerability-exceptions.txt` with a reason and the last day on which it holds.
+- **By hand** remain the versions of the tools in `Taskfile.yml`, `dev/scripts/` and the workflows, Trivy and
+  cargo-audit among them, the images only the local cluster and the test installations use (`dev/manifests/`,
+  `dev/install/`, `dev/kind-config.yaml`), the chart of NATS in `.infra/Chart.yaml`, and Go's in `apps/server/go.mod`,
+  which CI builds and checks with. Dependabot raises only the last number of the Go version in the `Dockerfile`; a new
+  minor version goes into both files at once.
 
 ## The self-hosted runner
 

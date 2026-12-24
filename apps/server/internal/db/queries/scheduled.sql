@@ -79,25 +79,35 @@ where space_id = @space_id
 
 -- name: DeleteScheduledMessagesOfConversation :many
 -- A deleted channel takes what was to be sent there along; the authors are told.
-delete from scheduled_messages
-where space_id = @space_id
-  and conversation_id = @conversation_id
-returning author_id;
+delete from scheduled_messages d
+where d.space_id = @space_id
+  and d.id in (select l.id
+               from scheduled_messages l
+               where l.space_id = @space_id
+                 and l.conversation_id = @conversation_id
+               order by l.id
+               for update)
+returning d.author_id;
 
 -- name: ClaimFilesForScheduledMessage :many
 -- The files of a scheduled message, in the order of file_ids, under the same conditions as AttachFiles: what the
 -- member uploaded and confirmed for this conversation, attached to nothing, and not blocked.
-update files
+update files d
 set scheduled_message_id = @scheduled_message_id,
-    position             = array_position(@file_ids::uuid[], id)
-where space_id = @space_id
-  and id = any (@file_ids::uuid[])
-  and conversation_id = @conversation_id
-  and uploader_id = @uploader_id
-  and message_id is null
-  and scheduled_message_id is null
-  and status in ('scanning', 'released')
-  and deleted_at is null
+    position             = array_position(@file_ids::uuid[], d.id)
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.id = any (@file_ids::uuid[])
+                 and f.conversation_id = @conversation_id
+                 and f.uploader_id = @uploader_id
+                 and f.message_id is null
+                 and f.scheduled_message_id is null
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 returning *;
 
 -- name: ListFilesOfScheduledMessages :many
@@ -109,21 +119,29 @@ where space_id = @space_id
 order by scheduled_message_id, position;
 
 -- name: MarkFilesOfScheduledMessageDeleted :exec
-update files
+update files d
 set deleted_at = now()
-where space_id = @space_id
-  and scheduled_message_id = @scheduled_message_id
-  and deleted_at is null;
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.scheduled_message_id = @scheduled_message_id
+                 and f.deleted_at is null
+               order by f.id
+               for no key update);
 
 -- name: MarkFilesOfMembersScheduledMessagesDeleted :exec
-update files f
+update files d
 set deleted_at = now()
-from scheduled_messages s
-where s.space_id = @space_id
-  and s.author_id = @author_id
-  and f.space_id = s.space_id
-  and f.scheduled_message_id = s.id
-  and f.deleted_at is null;
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               join scheduled_messages s on s.space_id = f.space_id and s.id = f.scheduled_message_id
+               where f.space_id = @space_id
+                 and s.author_id = @author_id
+                 and f.deleted_at is null
+               order by f.id
+               for no key update of f);
 
 -- name: LockScheduledQuota :exec
 -- Puts the scheduling of one member in a row, so that two at once do not exceed the limit together and the same
