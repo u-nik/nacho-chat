@@ -35,11 +35,13 @@ publicPort: ""
 
 # Registry for all images of the chart, for a mirror or a cluster without internet access: it replaces the
 # registry of every image below (ghcr.io, docker.io), for example registry.example.com/mirror. NATS takes
-# its own (nats.global.image.registry), CloudNativePG the one of image.postgres.
+# its own (nats.global.image.registry).
 imageRegistry: ""
 
 # Every image but postgres takes a digest as well (sha256:…): the runtime then pulls exactly that image, and the tag
-# only names it. postgres is one reference, which may end in @sha256:… itself.
+# only names it. postgres is one reference, which may end in @sha256:… itself. What stays empty comes from
+# files/image-values.yaml, which names the chart's images with their digests; the digest there counts only for its own
+# repository and tag, so whoever sets one of the two sets the digest too, or goes without.
 image:
   server:
     repository: ghcr.io/u-nik/nacho-chat/server
@@ -47,32 +49,30 @@ image:
     tag: ""
     digest: ""
     pullPolicy: IfNotPresent
-  postgres: ghcr.io/cloudnative-pg/postgresql:18.4-standard-trixie
+  postgres: ""
   objectStore:
-    repository: docker.io/rustfs/rustfs
-    tag: 1.0.7
+    repository: ""
+    tag: ""
     digest: ""
-  # With the signatures from the day of the build; freshclam fetches newer ones. The Debian image, because the
-  # Alpine one exists only for amd64; the tag with `_base` has no signatures and suffices for
-  # clamav.signatures=test.
+  # The tag with `_base` has no signatures and suffices for clamav.signatures=test.
   clamav:
-    repository: docker.io/clamav/clamav-debian
-    tag: 1.5.5
+    repository: ""
+    tag: ""
     digest: ""
   # Syncs files and backups between S3 storages (backup).
   rclone:
-    repository: docker.io/rclone/rclone
-    tag: 1.71.2
+    repository: ""
+    tag: ""
     digest: ""
   # Only the kubectl program from it, for the rehearsed restore (backup.restoreCheck).
   kubectl:
-    repository: docker.io/alpine/kubectl
-    tag: 1.36.4
+    repository: ""
+    tag: ""
     digest: ""
   # The media server of calls (calls.enabled).
   livekit:
-    repository: docker.io/livekit/livekit-server
-    tag: v1.13.11
+    repository: ""
+    tag: ""
     digest: ""
 
 # For every pod of the chart, including those of CloudNativePG (<prefix>-postgres and the copy of the restore
@@ -132,8 +132,18 @@ api:
   resources:
     requests: { cpu: 100m, memory: 128Mi }
     limits: { memory: 512Mi }
-  # Multiplies the rate limits of the frequent actions per account (burst and refill); 1 in production.
+  # Multiplies the rate limits of the frequent actions per account and of the failures before sign-in per address
+  # (burst and refill); 1 in production.
   rateLimitFactor: 1
+  # How many proxies a request passes on its way from the browser to api, the ingress controller included, each of
+  # which adds the address it was called from to X-Forwarded-For. api refuses an address that fails too often before
+  # sign-in, 30 times at once and then once every ten seconds (docs/specification.md 5.3). 1 is right for an ingress
+  # controller that sees the browsers' addresses; one more for each proxy in front of it that it trusts (with
+  # signInRateLimit.ipDepth: one more than that). With 0 api knows no browser's address and takes the connection's,
+  # which is the controller's and so everybody's: it then refuses nobody and only lets each attempt wait two seconds,
+  # which stops no script that sends many at once. Too high a number leads there too; too low a one takes a proxy for
+  # the browser and can refuse everybody at once (docs/operations.md, The brake per IP address).
+  trustedProxies: 0
   # The connections of a pod to PostgreSQL and how long each may take (docs/specification.md 5.5, 7.1). A request that
   # finds every connection in use waits for one. Every pod needs one connection more than its pool, for the readiness
   # check. The chart checks that postgres.maxConnections is enough for all pods together; for an external PostgreSQL,
@@ -319,7 +329,8 @@ signInRateLimit:
   enabled: false
   average: 20
   burst: 100
-  # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's.
+  # How many proxies in front of Traefik append the address in X-Forwarded-For; 0 takes the connection's. Where there
+  # are some, api.trustedProxies is one more: it counts Traefik too.
   ipDepth: 0
 
 # PostgreSQL through CloudNativePG with the database nacho. When disabled, the chart expects an external server under

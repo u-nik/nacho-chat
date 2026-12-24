@@ -33,7 +33,7 @@ spec:
   # would only block the drain for good.
   enablePDB: false
   {{- end }}
-  imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+  imageName: {{ include "nacho.postgresImage" . | quote }}
   {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-postgres" $fullname)) | nindent 2 }}
   {{- include "nacho.postgresParameters" . | nindent 2 }}
   storage:

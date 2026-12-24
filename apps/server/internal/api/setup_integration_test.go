@@ -168,6 +168,10 @@ func (c *commandCalls) Allowed(address *url.URL) error {
 	return c.current().Allowed(address)
 }
 
+// testProxies is how many proxies the installation of the tests names: a request without X-Forwarded-For has passed none
+// of them, and its address is not certain (httpx.ClientAddress).
+const testProxies = 1
+
 // testLimits are the rate limits of the API in a test: none, or a set the test puts in place.
 type testLimits struct {
 	set atomic.Pointer[ratelimit.Set]
@@ -179,6 +183,12 @@ func (l *testLimits) Allow(class ratelimit.Class, key string) (bool, time.Durati
 		return true, 0
 	}
 	return set.Allow(class, key)
+}
+
+func (l *testLimits) Return(class ratelimit.Class, key string) {
+	if set := l.set.Load(); set != nil {
+		set.Return(class, key)
+	}
 }
 
 func (l *testLimits) AllowToken(class ratelimit.Class, key string) (bool, time.Duration) {
@@ -414,7 +424,7 @@ func newAppOf(t *testing.T, settings installation.Settings, integrations, withPr
 	// Every pod of api puts its routes together like this, from the same database and nothing else they share.
 	pod := func() *http.ServeMux {
 		mux := http.NewServeMux()
-		connected := api.Register(mux, sessions, signInBuiltIn, authorization, box, auth.NewBotTokens(tenants), public, limits, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
+		connected := api.Register(mux, sessions, signInBuiltIn, authorization, box, auth.NewBotTokens(tenants), public, limits, testProxies, accounts.NewService(database.Pool, tenants, pusher, settings.SpaceCreation, jobs), spaceService, chatService, caller, workflowService)
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, public, "Nacho", prometheus.NewRegistry()))
 		return mux
 	}

@@ -79,7 +79,7 @@ spec:
         runAsGroup: 65534
       containers:
         - name: rclone
-          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.rclone) | quote }}
+          image: {{ include "nacho.imageOf" (dict "root" . "name" "rclone") | quote }}
           command: [sh, -c, 'rclone mkdir "backup:$DATABASE_BUCKET" && rclone mkdir "backup:$FILES_BUCKET"']
           env:
             - { name: HOME, value: /tmp }
@@ -262,7 +262,7 @@ data:
         {{- include "nacho.selectorLabels" (dict "root" . "component" "restore-copy") | nindent 8 }}
     spec:
       instances: 1
-      imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+      imageName: {{ include "nacho.postgresImage" . | quote }}
       {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-restore-copy" $fullname)) | nindent 6 }}
       {{- include "nacho.postgresParameters" . | nindent 6 }}
       storage:
@@ -317,7 +317,7 @@ spec:
           initContainers:
             # The PostgreSQL image includes psql, but not kubectl.
             - name: kubectl
-              image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.kubectl) | quote }}
+              image: {{ include "nacho.imageOf" (dict "root" . "name" "kubectl") | quote }}
               command: [cp, /usr/local/bin/kubectl, /tools/kubectl]
               securityContext:
                 {{- include "nacho.containerSecurityContext" . | nindent 16 }}
@@ -327,7 +327,7 @@ spec:
                 - { name: tools, mountPath: /tools }
           containers:
             - name: restore-check
-              image: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+              image: {{ include "nacho.postgresImage" . | quote }}
               command: [bash, /scripts/restore-check.sh]
               env:
                 - { name: HOME, value: /tmp }
@@ -393,7 +393,7 @@ spec:
             runAsGroup: 65534
           containers:
             - name: rclone
-              image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.rclone) | quote }}
+              image: {{ include "nacho.imageOf" (dict "root" $root "name" "rclone") | quote }}
               command: [sh, /scripts/{{ .script }}]
               env:
                 - { name: HOME, value: /tmp }

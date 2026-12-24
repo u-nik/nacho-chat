@@ -177,19 +177,49 @@ is localhost, as Docker reads it.
 {{- end }}
 
 {{- /*
-An image from repository, tag and digest under image: (dict "root" . "image" .Values.image.rclone "tag" <tag if the
-image's is empty>). With a digest, the runtime pulls exactly that image; the tag then only names it.
+The chart's own image of a component, by tag and digest (files/image-values.yaml): (dict "root" . "name" "rclone").
+*/}}
+{{- define "nacho.defaultImage" -}}
+{{- $images := .root.Files.Get "files/image-values.yaml" | fromYaml -}}
+{{- get (get $images .name) "image" | required (printf "files/image-values.yaml names no image for %s" .name) -}}
+{{- end }}
+
+{{- /*
+The image of a component under image, with repository, tag and digest: (dict "root" . "name" "rclone"). What the values
+leave empty comes from the chart's own image. Its digest belongs to its repository and tag: once the values name another
+of either, it would pull the old image under the new name, so then only a digest of the values counts.
 */}}
 {{- define "nacho.imageOf" -}}
-{{- $ref := printf "%s:%s" .image.repository (.image.tag | default .tag) -}}
-{{- with .image.digest -}}
+{{- $image := index .root.Values.image .name -}}
+{{- $default := splitList "@" (include "nacho.defaultImage" .) -}}
+{{- $repository := $image.repository | default (regexReplaceAll ":[^:/]+$" (first $default) "") -}}
+{{- $tag := $image.tag | default (regexFind "[^:/]+$" (first $default)) -}}
+{{- $ref := printf "%s:%s" $repository $tag -}}
+{{- $digest := $image.digest -}}
+{{- if not (or $image.repository $image.tag $image.digest) -}}
+{{- $digest = last $default -}}
+{{- end -}}
+{{- with $digest -}}
 {{- $ref = printf "%s@%s" $ref . -}}
 {{- end -}}
 {{- include "nacho.image" (dict "root" .root "ref" $ref) -}}
 {{- end }}
 
+{{- define "nacho.postgresImage" -}}
+{{- $ref := .Values.image.postgres | default (include "nacho.defaultImage" (dict "root" . "name" "postgres")) -}}
+{{- include "nacho.image" (dict "root" . "ref" $ref) -}}
+{{- end }}
+
+{{- /*
+The tag of the server's image is the version of the chart, unless the values name one.
+*/}}
 {{- define "nacho.serverImage" -}}
-{{- include "nacho.imageOf" (dict "root" . "image" .Values.image.server "tag" .Chart.AppVersion) -}}
+{{- $image := .Values.image.server -}}
+{{- $ref := printf "%s:%s" $image.repository ($image.tag | default .Chart.AppVersion) -}}
+{{- with $image.digest -}}
+{{- $ref = printf "%s@%s" $ref . -}}
+{{- end -}}
+{{- include "nacho.image" (dict "root" . "ref" $ref) -}}
 {{- end }}
 
 {{- /*
@@ -398,7 +428,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: rustfs
-          image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.objectStore) | quote }}
+          image: {{ include "nacho.imageOf" (dict "root" $root "name" "objectStore") | quote }}
           ports:
             - name: s3
               containerPort: 9000
