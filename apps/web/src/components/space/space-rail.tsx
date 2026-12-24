@@ -3,7 +3,6 @@ import { AccountInvitationsButton } from "@/components/account/account-invitatio
 import { AccountMenu } from "@/components/account/account-menu";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { Area } from "@/components/layout/area";
-import { ConnectionStatus } from "@/components/layout/connection-status";
 import { PresenceIcon } from "@/components/members/presence-icon";
 import { Button } from "@/components/ui/button";
 import { showOverlay } from "@/lib/overlays";
@@ -76,8 +75,7 @@ export function SpaceRail() {
         </Button>
       )}
       <AccountInvitationsButton />
-      <div className="mt-auto flex flex-col items-center gap-3 pt-2">
-        <ConnectionStatus compact />
+      <div className="mt-auto flex flex-col items-center pt-2">
         <Area>
           <RailAccount />
         </Area>

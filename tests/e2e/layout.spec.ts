@@ -1,7 +1,8 @@
 import type { Locator } from "@playwright/test";
-import { openProfile, openSpaceMenu } from "./support/app.ts";
+import { controlEvents, openProfile, openSpaceMenu } from "./support/app.ts";
 import {
   conversationLink,
+  expectConversation,
   openDirect,
   openMessageMenu,
   ownMemberId,
@@ -65,6 +66,33 @@ test("rail and sidebar lie on the shell, the conversation floats on it, and in a
   await expect(page.getByTestId("app-shell")).toHaveAttribute("data-layout", "narrow");
   await expect(conversation).toHaveCSS("border-top-left-radius", "0px");
   await expect(conversation).toHaveCSS("box-shadow", "none");
+});
+
+test("the connection shows only while it is missing, as a notice that screen readers hear", async ({
+  page,
+  newSession,
+}) => {
+  const { space, main } = await spaceWithTwo(page, newSession);
+  const line = await controlEvents(page);
+  await page.reload();
+  await expectConversation(page, main.name);
+  // Connected, nothing says so: the rail's foot shows the account with one's presence and no second dot.
+  const connection = page.getByTestId("connection-status");
+  await expect(connection).toBeEmpty();
+  const rail = page.getByTestId("space-rail");
+  await expect(rail.getByRole("status")).toHaveCount(0);
+  await expect(presence(rail, await ownMemberId(page, space))).toHaveAttribute("data-status", "online");
+
+  await line.cut();
+  await expect(page.getByTestId("connection-banner")).toBeVisible();
+  // The region was there before the notice, and the notice is in the accessibility tree: that is what is announced.
+  await expect(page.getByRole("status").filter({ has: page.getByTestId("connection-banner") })).toHaveText(
+    "Keine Verbindung. Nacho versucht es erneut.",
+  );
+
+  line.restore();
+  await expect(connection).toHaveAttribute("data-status", "open", { timeout: 30_000 });
+  await expect(connection).toBeEmpty();
 });
 
 test("the Space menu holds the administration; the current entry floats; a direct message shows its counterpart", async ({

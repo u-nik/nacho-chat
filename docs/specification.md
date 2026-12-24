@@ -2,11 +2,16 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.102, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-24
+Status: v0.103, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-25
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.103** (the connection shows only while it is missing). The rule comes from the maintainer; the detail marked as proposed was decided during implementation.
+
+- The rail's foot no longer shows the connection's state: connected, it was a second green dot right above the one for one's own presence, and nothing said what it stood for. What remains is the notice above the content while the connection is missing. While the page connects for the first time, nothing says so (3.16, `DESIGN.md`).
+- Screen readers hear the notice itself, also on a phone, where the state was in the navigation drawer and silent while that was closed. That the connection is back is no longer announced (proposed) (3.16).
 
 **v0.102** (CI: the browser tests run on hosted runners). The details marked as proposed were decided during implementation.
 
@@ -1462,7 +1467,7 @@ In the web client (proposed, implemented this way in M4):
 - Layout: Space rail on the far left, next to it the sidebar with channels and direct messages, in the middle the history with the composer, on the right a thread, the pinned messages (3.18) or details when needed. The column widths are adjustable. Since v0.39 the rail and the sidebar lie on a shell with a warm glow from the top left, and on the desktop the history, the column on the right and every other view of a Space float on it as panels.
 - The Space's administration is in the Space menu, behind the Space's name at the top of the sidebar (since v0.39; before, a section "Administration" at the end of the sidebar): Members, Groups, and with the matching permission Invitations, Integrations, Workflows (since v0.48), Shared channels (since v0.47, 3.27) and Settings, then one's own colors (proposed). Below the name come the role and one's own status. In a narrow window the drawer's header leaves out the Space's icon, which the rail next to it shows (since v0.41).
 - The sidebar's sections, "Channels" and "Direct messages", have the same heading as a channel group, with a chevron, and their list follows right below it; they collapse like a group (since v0.41, 3.24). An entry shows its unread messages first and then its mentions; the icons that say it is muted, archived, with a bot or with somebody no longer active stand at the right edge, before them. A list that does not load says so and offers to try again; an empty "Channels" offers to create a channel to whoever may.
-- A conversation's header shows the number of members and the topic as "12 members · Topic"; the dot stands only where both are there, and screen readers do not read it (since v0.41). At the foot of the Space rail are the connection's state and the account, whose avatar shows one's own presence in the open Space (since v0.41, proposed: as one has set it there, away or online).
+- A conversation's header shows the number of members and the topic as "12 members · Topic"; the dot stands only where both are there, and screen readers do not read it (since v0.41). At the foot of the Space rail is the account, whose avatar shows one's own presence in the open Space (since v0.41, proposed: as one has set it there, away or online). The connection shows only while it is missing, as a notice above the content that screen readers announce (since v0.103).
 - German and English from the start, texts kept in separate catalogs.
 - Light and dark color scheme, chosen per account, and colors of one's own per Space (since v0.37, below).
 - Fully operable by keyboard, keyboard shortcuts can be viewed and customized; target WCAG 2.1 AA.

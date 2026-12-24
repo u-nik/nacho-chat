@@ -29,7 +29,7 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `accent-foreground`      | Text and icons on `accent`                                         |
 | `danger`, `danger-hover` | Errors and irreversible actions                                    |
 | `danger-foreground`      | Text and icons on `danger`                                         |
-| `success`                | Confirmation, active connection                                    |
+| `success`                | Confirmation, presence, a call that is on                          |
 | `warning`                | Notice of a state that needs attention                             |
 | `focus`                  | Focus ring                                                         |
 | `tint-amber`             | The glow of the shell; a background only, never text or status     |
@@ -305,8 +305,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
-- At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
-  the account's avatar with one's presence in the open Space on its disc.
+- At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
+  connection shows only while it is missing, as a notice in `warning` across the top of the content.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and

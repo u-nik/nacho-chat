@@ -42,11 +42,11 @@ async function openDrawer(page: Page): Promise<Locator> {
   return drawer;
 }
 
-/** The real-time connection is up; on a phone its status is in the drawer. */
+/** The real-time connection is up, for this person; on a phone the account is in the drawer. */
 async function expectConnected(page: Page, person: Person): Promise<void> {
+  await expect(page.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
   const drawer = await openDrawer(page);
   await expect(drawer.getByTestId("account-menu")).toHaveAttribute("data-email", person.email);
-  await expect(drawer.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
   await page.keyboard.press("Escape");
   await expect(drawer).toBeHidden();
   // Its step back in the history must not race the next address.
