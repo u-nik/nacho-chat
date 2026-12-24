@@ -422,11 +422,13 @@ paths:
       description: |
         Checks address and password (specification 5.3). An unknown address, a wrong password and a locked account
         answer alike with `invalid_credentials`. With `next: done` the answer sets the session cookie, replacing any
-        session the browser held; with `next: code` the account has one-time codes, and the answer sets the cookie
-        `__Host-nacho-sign-in`, which carries the sign-in to `createSignInCode` for five minutes. After too many
-        failures from one IP address, `rate_limited`, as for every operation of this tag that takes a password, a
-        code, a link or an address (specification 5.7). Only where people sign in with passwords of Nacho's own
-        (`signIn.password.enabled`); otherwise `not_found`.
+        session the browser held, and the cookie `__Host-nacho-browser`, by which the account is known in this browser
+        for 90 days: attempts that bring it count toward a lockout of their own instead of the account's. With
+        `next: code` the account has one-time codes, and the answer sets the cookie `__Host-nacho-sign-in`, which
+        carries the sign-in to `createSignInCode` for five minutes. After too many failures from one IP address,
+        `rate_limited`, as for every operation of this tag that takes a password, a code, a link or an address
+        (specification 5.7). Only where people sign in with passwords of Nacho's own (`signIn.password.enabled`);
+        otherwise `not_found`.
       x-guest: allowed
       x-error-codes: [origin_rejected, invalid_request, invalid_credentials, rate_limited, forbidden, not_found, internal]
       parameters:
@@ -464,8 +466,9 @@ paths:
         Checks the one-time code of the authenticator app, or a recovery code, of the sign-in that the cookie
         `__Host-nacho-sign-in` carries (specification 5.3). A code counts once. A wrong one is `invalid_credentials`
         and counts toward the lockout like a wrong password; without the cookie, or once its five minutes are over,
-        `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie. Only where people
-        sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+        `sign_in_expired`, and the sign-in starts again. The answer sets the session cookie and
+        `__Host-nacho-browser`, as `createSignIn` does. Only where people sign in with passwords of Nacho's own
+        (`signIn.password.enabled`); otherwise `not_found`.
       x-guest: allowed
       x-error-codes: [origin_rejected, invalid_request, invalid_credentials, sign_in_expired, rate_limited, forbidden, not_found, internal]
       parameters:
@@ -535,12 +538,13 @@ paths:
         Sets the password with the secret of a link from an email (specification 5.3): the first one when
         registering, which creates the account with the confirmed address, or that of an account somebody else
         created, both of which sign in and set the session cookie; or a new one after a reset, which ends every
-        session of the account, sends a notice to the address and signs nobody in. The password is checked before the
-        link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`, `not_allowed` for the
-        address itself, `too_common` for one on the list of common passwords, `too_simple` for one character repeated,
-        a sequence, or the name of the application or the person with digits) leaves the link as it was. `link_invalid`
-        for a link that is unknown, used, expired or meant for something else. Only where people sign in with passwords
-        of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
+        session of the account, sends a notice to the address and signs nobody in. Either way the account is known in
+        this browser from then on, and in no other (`__Host-nacho-browser`, as in `createSignIn`). The password is
+        checked before the link is used up: `invalid_request` on `password` (`too_short`, `too_long`, `invalid`,
+        `not_allowed` for the address itself, `too_common` for one on the list of common passwords, `too_simple` for
+        one character repeated, a sequence, or the name of the application or the person with digits) leaves the link
+        as it was. `link_invalid` for a link that is unknown, used, expired or meant for something else. Only where
+        people sign in with passwords of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
       x-guest: allowed
       x-error-codes: [origin_rejected, invalid_request, link_invalid, rate_limited, forbidden, not_found, internal]
       parameters:
@@ -721,7 +725,8 @@ paths:
       description: |
         Sets a new password after checking the current one, which counts toward the lockout like a sign-in
         (`invalid_credentials`). The other sessions of the account end, this one stays, and a notice goes to the
-        address. An account without a password (one that only a provider signs in) sets one without
+        address. The account stays known in this browser and in no other (`__Host-nacho-browser`, as in
+        `createSignIn`). An account without a password (one that only a provider signs in) sets one without
         `currentPassword` within ten minutes of signing in; later it gets `reauthentication_required`.
         `invalid_request` on `newPassword` as for `createPassword`. Only where people sign in with passwords
         of Nacho's own (`signIn.password.enabled`); otherwise `not_found`.
@@ -1295,7 +1300,8 @@ paths:
       summary: Accept an invitation to the account's address
       description: |
         Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-        existing membership. Without a name in the profile nobody joins (`name_required`).
+        existing membership. Whoever was removed or left comes back only through an invitation made or renewed
+        after that (`membership_ended`). Without a name in the profile nobody joins (`name_required`).
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -1303,6 +1309,7 @@ paths:
         - not_found
         - invitation_gone
         - member_deactivated
+        - membership_ended
         - limit_reached
         - name_required
         - forbidden
@@ -1943,9 +1950,20 @@ paths:
       summary: Remove a member or leave the Space
       description: |
         With their own member ID the person leaves the Space; owners and admins remove others according to the
-        table of permissions. The last owner cannot leave (`last_owner`).
+        table of permissions. The last owner cannot leave (`last_owner`). Whoever goes comes back only through an
+        invitation made or renewed after that (`membership_ended`).
       x-guest: allowed
-      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, last_owner, internal]
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, forbidden, last_owner, internal]
+      parameters:
+        - name: revokeInvitations
+          in: query
+          description: |
+            `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+            `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+            earlier release ignores it: the member goes, the invitations stay.
+          schema:
+            type: boolean
+            default: false
       responses:
         "204":
           description: The membership has ended.
@@ -3566,9 +3584,12 @@ paths:
       summary: The invitation behind a link
       description: |
         Shows where an invitation link leads before someone accepts it. `invitation_gone`: expired, revoked or
-        used up. `invitation_not_for_you`: bound to another email address.
+        used up. `invitation_not_for_you`: bound to another email address. `membership_ended`: the account was
+        removed from the Space or left it after the invitation was made, or renewed; only a newer one brings it
+        back.
       x-guest: allowed
-      x-error-codes: [unauthenticated, not_found, invitation_gone, invitation_not_for_you, forbidden, internal]
+      x-error-codes:
+        [unauthenticated, not_found, invitation_gone, invitation_not_for_you, membership_ended, forbidden, internal]
       responses:
         "200":
           description: The invitation
@@ -3592,10 +3613,10 @@ paths:
         For whoever the invitation is open to, as `getInvitation` shows them the Space before they join:
         every signed-in account for an invitation link, only the account with the invited address for an
         invitation by email, both as long as the invitation is open. Everyone else gets `not_found`, whatever
-        `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up or bound
-        to another address, and for a member behind such a link as well; to members `getInvitation` names
-        `getSpaceIcon`. `not_found` also as long as the Space has no picture; then the emoji in `icon` applies
-        or, without it, the initials of the name.
+        `getInvitation` would say: for an unknown token as for one that is expired, revoked, used up, bound
+        to another address or older than the end of the account's membership, and for a member behind such a
+        link as well; to members `getInvitation` names `getSpaceIcon`. `not_found` also as long as the Space
+        has no picture; then the emoji in `icon` applies or, without it, the initials of the name.
       x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
@@ -3630,8 +3651,9 @@ paths:
       summary: Accept an invitation through its link
       description: |
         Makes the account a member of the inviting Space. Whoever is already a member gets 200 and their
-        existing membership; the invitation then does not count as used. Without a name in the profile nobody
-        joins (`name_required`).
+        existing membership; the invitation then does not count as used. Whoever was removed or left comes back
+        only through an invitation made or renewed after that (`membership_ended`). Without a name in the profile
+        nobody joins (`name_required`).
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -3640,6 +3662,7 @@ paths:
         - invitation_gone
         - invitation_not_for_you
         - member_deactivated
+        - membership_ended
         - limit_reached
         - name_required
         - forbidden
@@ -7823,8 +7846,8 @@ components:
       description: |
         What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
         was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-        are left, the linked identity providers.
-      required: [emailConfirmedAt, passwordChangedAt, oneTimeCodesSince, recoveryCodesLeft, providers]
+        are left, the linked identity providers, the browsers the account is known in.
+      required: [emailConfirmedAt, passwordChangedAt, oneTimeCodesSince, recoveryCodesLeft, providers, knownBrowsers]
       properties:
         emailConfirmedAt:
           type: string
@@ -7845,6 +7868,23 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ExportedSignInProvider"
+        knownBrowsers:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExportedKnownBrowser"
+    ExportedKnownBrowser:
+      type: object
+      description: |
+        A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+        passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+      required: [since, expiresAt]
+      properties:
+        since:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
     ExportedSignInProvider:
       type: object
       description: An identity provider linked to the account, and since when.
@@ -8916,6 +8956,13 @@ components:
             How many private channels have no member but this one who is active in the Space, bots not counted:
             deactivating the member leaves them without an active member, and owners can then delete them
             (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
+        openInvitations:
+          type: integer
+          minimum: 0
+          description: |
+            How many open invitations, by email and as links, the member created or renewed last:
+            `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+            `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
     MemberList:
       type: object
       required: [items, nextCursor]

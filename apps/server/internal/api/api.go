@@ -312,6 +312,8 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 			}
 		}
 		ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+		// A password in the settings counts on the counter of the browser, where the account is known in it.
+		ctx = auth.WithBrowser(ctx, r)
 		// A few operations of a signed-in person set a cookie too, such as the intent to link a provider.
 		jar := &cookieJar{}
 		ctx = context.WithValue(ctx, cookieJarKey{}, jar)
@@ -323,13 +325,14 @@ func (g *guard) middleware(next openapi.StrictHandlerFunc, operationID string) o
 	}
 }
 
-// beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the session the
-// browser holds for a sign-in to replace, and a jar for the cookies it sets, which go out with its answer. Failures count
-// for the IP address (braked).
+// beforeSession runs an operation that needs no session. It hands the operation the language of the browser, the accounts
+// known in it, the session it holds for a sign-in to replace, and a jar for the cookies it sets, which go out with its
+// answer. Failures count for the IP address (braked).
 func (g *guard) beforeSession(ctx context.Context, w http.ResponseWriter, r *http.Request, request any, next openapi.StrictHandlerFunc, operationID string) (any, error) {
 	jar := &cookieJar{}
 	ctx = context.WithValue(ctx, cookieJarKey{}, jar)
 	ctx = context.WithValue(ctx, languageKey{}, locale.FromAcceptLanguage(r.Header.Get("Accept-Language")))
+	ctx = auth.WithBrowser(ctx, r)
 	ctx = context.WithValue(ctx, previousSessionKey{}, func() { g.sessions.EndReplaced(ctx, r) })
 	response, err := g.braked(ctx, r, operationID, func() (any, error) { return next(ctx, w, r, request) })
 	if err != nil {

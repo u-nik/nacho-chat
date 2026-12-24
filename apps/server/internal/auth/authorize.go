@@ -409,7 +409,7 @@ func (a *Authorization) confirm(w http.ResponseWriter, r *http.Request) {
 		RedirectURI: request.RedirectURI, Resource: a.public().MCP(), Challenge: request.Challenge,
 		SpaceIDs: spaceIDs(form["space"]), Write: form.Get("write") == "true",
 	}
-	code, err := a.connections.Allow(ctx, identity, consent, form.Get("password"))
+	code, err := a.connections.Allow(WithBrowser(ctx, r), identity, consent, form.Get("password"))
 	switch {
 	case errors.Is(err, ErrNoSession), errors.Is(err, ErrReauthenticationRequired):
 		ask(problemSignIn)

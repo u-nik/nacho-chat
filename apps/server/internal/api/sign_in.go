@@ -184,6 +184,7 @@ func (s *Server) CreateSignIn(ctx context.Context, request openapi.CreateSignInR
 		return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInCode}, nil
 	}
 	s.replaceSession(ctx, result.SessionToken)
+	setCookie(ctx, auth.NewBrowserCookie(result.Browser))
 	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, result.SessionToken)
 	return openapi.CreateSignIn200JSONResponse{Next: openapi.SignInDone}, nil
 }
@@ -200,13 +201,14 @@ func (s *Server) CreateSignInCode(ctx context.Context, request openapi.CreateSig
 	if request.Params.UnderscoreUnderscoreHostNachoSignIn != nil {
 		sealed = *request.Params.UnderscoreUnderscoreHostNachoSignIn
 	}
-	token, err := builtIn.SecondStep(ctx, sealed, request.Body.Code)
+	result, err := builtIn.SecondStep(ctx, sealed, request.Body.Code)
 	if err != nil {
 		return nil, signInError(err)
 	}
 	setCookie(ctx, hostCookie(secondStepCookie, "", -1))
-	s.replaceSession(ctx, token)
-	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, token)
+	s.replaceSession(ctx, result.SessionToken)
+	setCookie(ctx, auth.NewBrowserCookie(result.Browser))
+	s.linkPending(ctx, builtIn, request.Params.UnderscoreUnderscoreHostNachoPending, result.SessionToken)
 	return openapi.CreateSignInCode200JSONResponse{Next: openapi.SignInDone}, nil
 }
 
@@ -237,6 +239,7 @@ func (s *Server) CreatePassword(ctx context.Context, request openapi.CreatePassw
 	if err != nil {
 		return nil, signInError(err)
 	}
+	setCookie(ctx, auth.NewBrowserCookie(result.Browser))
 	if result.SessionToken == "" {
 		return openapi.CreatePassword200JSONResponse{SignedIn: false}, nil
 	}

@@ -488,14 +488,14 @@ func TestTheSecondStepTakesAOneTimeCodeOrARecoveryCode(t *testing.T) {
 		t.Errorf("a wrong code: %v", err)
 	}
 	code := auth.TOTPNow(key)
-	token, err := f.signIn.SecondStep(ctx, step, code)
-	if err != nil || token == "" {
+	signedIn, err := f.signIn.SecondStep(ctx, step, code)
+	if err != nil || signedIn.SessionToken == "" {
 		t.Fatalf("the right code: %v", err)
 	}
 	if _, err := f.signIn.SecondStep(ctx, firstStep(), code); !errors.Is(err, auth.ErrInvalidCredentials) {
 		t.Errorf("the same code again: %v", err)
 	}
-	if token, err := f.signIn.SecondStep(ctx, firstStep(), "AB3D-EF4G H2"); err != nil || token == "" {
+	if signedIn, err := f.signIn.SecondStep(ctx, firstStep(), "AB3D-EF4G H2"); err != nil || signedIn.SessionToken == "" {
 		t.Errorf("a recovery code: %v", err)
 	}
 	var failures int
@@ -697,8 +697,8 @@ func TestTheRightPasswordDoesNotLockOutItsCode(t *testing.T) {
 			if n := f.failures(t, accountID); n != before {
 				t.Errorf("%d attempts counted after the right password, want %d", n, before)
 			}
-			token, err := f.signIn.SecondStep(ctx, result.SecondStep, auth.TOTPNow(key))
-			if err != nil || token == "" {
+			signedIn, err := f.signIn.SecondStep(ctx, result.SecondStep, auth.TOTPNow(key))
+			if err != nil || signedIn.SessionToken == "" {
 				t.Fatalf("the right code: %v", err)
 			}
 			if n := f.failures(t, accountID); n != 0 {
@@ -902,7 +902,8 @@ func TestNobodySetsACommonOrASimplePassword(t *testing.T) {
 
 	// The settings.
 	refused("newPassword", func(password string) error {
-		return f.signIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, "correct horse battery", password)
+		_, err := f.signIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, "correct horse battery", password)
+		return err
 	}, withName)
 
 	// A reset.
@@ -946,7 +947,7 @@ func TestACommonPasswordFromBeforeTheCheckStillSignsIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, session := f.signedIn(t, "early@example.com", "Password123")
-	if err := f.signIn.ChangePassword(ctx, accountID, session, "Password123", "a new horse battery"); err != nil {
+	if _, err := f.signIn.ChangePassword(ctx, accountID, session, "Password123", "a new horse battery"); err != nil {
 		t.Errorf("changing it: %v", err)
 	}
 }

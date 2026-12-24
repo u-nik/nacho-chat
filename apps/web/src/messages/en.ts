@@ -25,6 +25,11 @@ const deletesPrivateChannels = (count: number) =>
   plural.select(count) === "one"
     ? `This also deletes ${privateChannels(count)} that has no other member.`
     : `This also deletes ${privateChannels(count)} that have no other member.`;
+// What can go with a member who is removed: the open invitations they created, by email and as links.
+const revokesInvitations = (count: number) =>
+  plural.select(count) === "one"
+    ? `Also revoke ${count} open invitation this person created`
+    : `Also revoke ${count} open invitations and links this person created`;
 const hits = (count: number) => (plural.select(count) === "one" ? `${count} hit` : `${count} hits`);
 const entries = (count: number) => (plural.select(count) === "one" ? `${count} entry` : `${count} entries`);
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
@@ -211,6 +216,9 @@ export const en: Messages = {
     submit: "Sign in",
     submitting: "Signing in …",
     forgot: "Forgot your password?",
+    // The server does not say which of the three it was; the text also names what helps against the lockout.
+    refused:
+      "The email address or the password is not right, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or set a new one with “Forgot your password?”.",
     noAccount: "No account yet?",
     register: "Create an account",
     passwordSet: "Your new password is saved. Sign in with it.",
@@ -231,7 +239,8 @@ export const en: Messages = {
       submitting: "Checking …",
       back: "« Back to sign-in",
       // A code that was refused: wrong, used, or the account is locked; the password was right.
-      wrong: "The code is not right, or the account is locked for a few minutes.",
+      wrong:
+        "The code is not right, or the account is locked for a few minutes. If it is locked, you can still sign in with a browser where you have used your password before, or after setting a new one.",
     },
     registration: {
       title: "Create an account",
@@ -349,6 +358,7 @@ export const en: Messages = {
     main_channel:
       "Every member belongs to the main channel, but no guest. Nobody leaves it, and guests are not added to it.",
     member_deactivated: "Your membership in this space is deactivated.",
+    membership_ended: "Your membership in this space ended after this invitation was made. You need a new one.",
     member_of_other_space:
       "This person is a member of the other space as well and takes part in the shared channel there, not here.",
     message_would_be_empty: "A message keeps text or at least one file. Delete the message instead.",
@@ -1418,6 +1428,7 @@ export const en: Messages = {
       title: (name) => `Remove ${name}?`,
       text: "The person loses access to this space immediately. Their messages stay.",
       privateChannels: deletesPrivateChannels,
+      invitations: revokesInvitations,
       confirm: "Remove",
     },
     confirmLeave: {
@@ -3581,6 +3592,10 @@ export const en: Messages = {
       deactivated: {
         title: "Your membership is deactivated",
         text: "An admin has deactivated your membership in this space. Please contact the admins of the space.",
+      },
+      ended: {
+        title: "You need a new invitation",
+        text: "Your membership in this space ended after this invitation was made. Ask the admins of the space for a new one.",
       },
       notFound: {
         title: "Invitation not found",
