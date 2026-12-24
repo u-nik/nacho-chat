@@ -86,7 +86,7 @@ func Wake(ctx context.Context, jobs Inserter, tx pgx.Tx, accountIDs []uuid.UUID)
 	// A job that runs already may have woken the browsers before they could read what is new now. Behind
 	// it goes one for the span that follows.
 	later := &river.InsertOpts{ScheduledAt: time.Now().Add(wakeSpan)}
-	var again []river.InsertManyParams
+	var running []uuid.UUID
 	for _, result := range results {
 		if !result.UniqueSkippedAsDuplicate || result.Job == nil || result.Job.State != rivertype.JobStateRunning {
 			continue
@@ -95,10 +95,16 @@ func Wake(ctx context.Context, jobs Inserter, tx pgx.Tx, accountIDs []uuid.UUID)
 		if err := json.Unmarshal(result.Job.EncodedArgs, &args); err != nil {
 			return fmt.Errorf("read running push: %w", err)
 		}
-		again = append(again, river.InsertManyParams{Args: args, InsertOpts: later})
+		running = append(running, args.AccountID)
 	}
-	if len(again) == 0 {
+	if len(running) == 0 {
 		return nil
+	}
+	// The statement returns the jobs in no promised order.
+	slices.SortFunc(running, func(a, b uuid.UUID) int { return bytes.Compare(a[:], b[:]) })
+	again := make([]river.InsertManyParams, len(running))
+	for i, id := range running {
+		again[i] = river.InsertManyParams{Args: WakeArgs{AccountID: id}, InsertOpts: later}
 	}
 	if _, err := jobs.InsertManyTx(ctx, tx, again); err != nil {
 		return fmt.Errorf("queue push behind a running one: %w", err)

@@ -47,7 +47,7 @@ type auditCursor struct {
 // ListAuditEvents returns a page of the audit log of a space, the newest entry first (docs/specification.md
 // 3.15). Only owners read it, like the export that contains it as well. Reading it is not recorded.
 func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid.UUID, filter AuditFilter, cursor *string, limit *int) (openapi.AuditEventList, error) {
-	list := openapi.AuditEventList{Items: []openapi.AuditEvent{}}
+	var list openapi.AuditEventList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -82,6 +82,7 @@ func (s *Service) ListAuditEvents(ctx context.Context, actor Actor, spaceID uuid
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.AuditEventList{Items: []openapi.AuditEvent{}}
 		if !scope.Member.Can(authz.ReadAuditLog, scope.Settings()) {
 			return apierror.Forbidden()
 		}

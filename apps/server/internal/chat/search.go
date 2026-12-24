@@ -100,7 +100,7 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 // SearchMessages returns a page of the messages of a space that match a query, the latest first. It finds
 // only what the acting member may read: messages of conversations they belong to.
 func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, query string, filter SearchFilter, cursor *string, limit *int) (openapi.SearchResultList, error) {
-	list := openapi.SearchResultList{Items: []openapi.SearchResult{}}
+	var list openapi.SearchResultList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -122,6 +122,7 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 		return list, err
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.SearchResultList{Items: []openapi.SearchResult{}}
 		// Whoever names a conversation hears what reading it would say: that it does not exist, or that
 		// they do not belong to it.
 		if filter.ConversationID != nil {

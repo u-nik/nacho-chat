@@ -93,6 +93,7 @@ func (w *GuestExpiryWorker) Work(ctx context.Context, _ *river.Job[GuestExpiryAr
 func (w *GuestExpiryWorker) expire(ctx context.Context, spaceID, memberID uuid.UUID) (bool, error) {
 	done := false
 	err := w.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		done = false
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}

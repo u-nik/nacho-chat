@@ -357,9 +357,14 @@ func (q *Queries) HoldActiveMembership(ctx context.Context, arg HoldActiveMember
 }
 
 const leaveAppConnections = `-- name: LeaveAppConnections :exec
-delete from app_connection_spaces
-where space_id = $1
-  and account_id = $2
+delete from app_connection_spaces d
+where d.space_id = $1
+  and d.connection_id in (select l.connection_id
+                          from app_connection_spaces l
+                          where l.space_id = $1
+                            and l.account_id = $2
+                          order by l.connection_id
+                          for update)
 `
 
 type LeaveAppConnectionsParams struct {

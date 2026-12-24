@@ -13,22 +13,24 @@ import (
 )
 
 const addNotifications = `-- name: AddNotifications :many
+with addressed as (
+    select m.id
+    from memberships m
+    join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+    where m.space_id = $1
+      and m.id = any ($9::uuid[])
+      and m.status = 'active'
+      and cm.conversation_id = $3
+      and cm.notification_level is distinct from 'muted'
+    order by m.id
+    for share of m
+)
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
                            not_following)
-select $1, cm.member_id, $2, $3, $4, $5, $6, $7,
+select $1, a.id, $2, $3, $4, $5, $6, $7,
        $8
-from conversation_members cm
-where cm.space_id = $1
-  and cm.conversation_id = $3
-  and cm.member_id = any ($9::uuid[])
-  and cm.notification_level is distinct from 'muted'
-  and exists (select 1
-              from memberships m
-              where m.space_id = $1
-                and m.id = cm.member_id
-                and m.status = 'active'
-              for share)
-order by cm.member_id
+from addressed a
+order by a.id
 on conflict do nothing
 returning member_id
 `
@@ -54,7 +56,7 @@ type AddNotificationsParams struct {
 // are leaving. The query holds it with for share: whoever is removing the member right now locks it with
 // for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 // waits and then sees that the member is no longer active; if the query comes first, the removal waits and
-// also deletes what the query created.
+// also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere.
 func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, addNotifications,
 		arg.SpaceID,
@@ -86,15 +88,21 @@ func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsPara
 }
 
 const claimNotificationMails = `-- name: ClaimNotificationMails :exec
-update notifications
+update notifications d
 set mail_claim = $1,
     mail_claimed_at = now()
-where space_id = $2
-  and member_id = $3
-  and mail_pending
-  and (mail_claim is null
-       or mail_claim = $1
-       or mail_claimed_at < now() - make_interval(secs => $4::float8))
+where d.space_id = $2
+  and d.member_id = $3
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $2
+                         and l.member_id = $3
+                         and l.mail_pending
+                         and (l.mail_claim is null
+                              or l.mail_claim = $1
+                              or l.mail_claimed_at < now() - make_interval(secs => $4::float8))
+                       order by l.message_id
+                       for no key update)
 `
 
 type ClaimNotificationMailsParams struct {
@@ -120,13 +128,18 @@ func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificat
 }
 
 const deleteNotificationsLeftIn = `-- name: DeleteNotificationsLeftIn :exec
-delete from notifications n
-where n.space_id = $1
-  and n.conversation_id = $2
-  and not exists (select 1 from conversation_members cm
-                  where cm.space_id = n.space_id
-                    and cm.conversation_id = n.conversation_id
-                    and cm.member_id = n.member_id)
+delete from notifications d
+where d.space_id = $1
+  and (d.member_id, d.message_id) in (select n.member_id, n.message_id
+                                      from notifications n
+                                      where n.space_id = $1
+                                        and n.conversation_id = $2
+                                        and not exists (select 1 from conversation_members cm
+                                                        where cm.space_id = n.space_id
+                                                          and cm.conversation_id = n.conversation_id
+                                                          and cm.member_id = n.member_id)
+                                      order by n.member_id, n.message_id
+                                      for update of n)
 `
 
 type DeleteNotificationsLeftInParams struct {
@@ -142,9 +155,15 @@ func (q *Queries) DeleteNotificationsLeftIn(ctx context.Context, arg DeleteNotif
 }
 
 const deleteNotificationsOfMember = `-- name: DeleteNotificationsOfMember :exec
-delete from notifications
-where space_id = $1
-  and member_id = $2
+delete from notifications d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                       order by l.message_id
+                       for update)
 `
 
 type DeleteNotificationsOfMemberParams struct {
@@ -159,28 +178,40 @@ func (q *Queries) DeleteNotificationsOfMember(ctx context.Context, arg DeleteNot
 }
 
 const deleteNotificationsOfMemberIn = `-- name: DeleteNotificationsOfMemberIn :exec
-delete from notifications
-where space_id = $1
-  and conversation_id = $2
-  and member_id = $3
+delete from notifications d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.conversation_id = $3
+                         and l.member_id = $2
+                       order by l.message_id
+                       for update)
 `
 
 type DeleteNotificationsOfMemberInParams struct {
 	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
 	MemberID       uuid.UUID
+	ConversationID uuid.UUID
 }
 
 // Whoever leaves a channel no longer sees their notifications from it; they go with them.
 func (q *Queries) DeleteNotificationsOfMemberIn(ctx context.Context, arg DeleteNotificationsOfMemberInParams) error {
-	_, err := q.db.Exec(ctx, deleteNotificationsOfMemberIn, arg.SpaceID, arg.ConversationID, arg.MemberID)
+	_, err := q.db.Exec(ctx, deleteNotificationsOfMemberIn, arg.SpaceID, arg.MemberID, arg.ConversationID)
 	return err
 }
 
 const deleteNotificationsOfMessage = `-- name: DeleteNotificationsOfMessage :exec
-delete from notifications
-where space_id = $1
-  and message_id = $2
+delete from notifications d
+where d.space_id = $1
+  and d.message_id = $2
+  and d.member_id in (select l.member_id
+                      from notifications l
+                      where l.space_id = $1
+                        and l.message_id = $2
+                      order by l.member_id
+                      for update)
 `
 
 type DeleteNotificationsOfMessageParams struct {
@@ -204,12 +235,18 @@ func (q *Queries) DeletePushSubscription(ctx context.Context, sessionID uuid.UUI
 }
 
 const deleteThreadNotices = `-- name: DeleteThreadNotices :execrows
-delete from notifications
-where space_id = $1
-  and member_id = $2
-  and thread_root_id = $3
-  and not_following
-  and seq <= $4
+delete from notifications d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.thread_root_id = $3
+                         and l.not_following
+                         and l.seq <= $4
+                       order by l.message_id
+                       for update)
 `
 
 type DeleteThreadNoticesParams struct {
@@ -287,6 +324,8 @@ with left_over as (
       and n.message_id = $2
       and n.kind = 'mention'
       and not (n.member_id = any ($4::uuid[]))
+    order by n.member_id
+    for update of n
 ),
 dropped as (
     delete from notifications n
@@ -1057,14 +1096,20 @@ func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscripti
 }
 
 const settleNotificationMails = `-- name: SettleNotificationMails :exec
-update notifications
+update notifications d
 set mail_pending = false,
     mail_claim = null,
     mail_claimed_at = null
-where space_id = $1
-  and member_id = $2
-  and mail_pending
-  and mail_claim = $3
+where d.space_id = $1
+  and d.member_id = $2
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.mail_pending
+                         and l.mail_claim = $3
+                       order by l.message_id
+                       for no key update)
 `
 
 type SettleNotificationMailsParams struct {

@@ -237,6 +237,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 	var result openapi.ScheduledMessage
 	var created bool
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result, created = openapi.ScheduledMessage{}, false
 		conversation, err := readable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -337,7 +338,7 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 
 // ListScheduledMessages returns a page of the member's own scheduled messages, the next one due first.
 func (s *Service) ListScheduledMessages(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ScheduledMessageList, error) {
-	list := openapi.ScheduledMessageList{Items: []openapi.ScheduledMessage{}}
+	var list openapi.ScheduledMessageList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -352,6 +353,7 @@ func (s *Service) ListScheduledMessages(ctx context.Context, accountID, spaceID 
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ScheduledMessageList{Items: []openapi.ScheduledMessage{}}
 		rows, err := scope.Queries.ListScheduledMessagesOfMember(ctx, dbgen.ListScheduledMessagesOfMemberParams{
 			SpaceID: spaceID, AuthorID: scope.Member.ID, AfterAt: position.At, AfterID: position.ID, MaxRows: int32(size + 1),
 		})

@@ -903,6 +903,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 	named := mentionsIn(text)
 	var result openapi.Message
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.Message{}
 		conversation, err := writable(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -934,10 +935,11 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		changed := message.Body != text
 		before := mentionsIn(message.Body)
 		if changed {
-			if named, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
+			allowed, err := mayMention(ctx, scope, conversation, named, nil)
+			if err != nil {
 				return err
 			}
-			if message, err = s.rewrite(ctx, scope, messageID, text, scope.Via, named, before); err != nil {
+			if message, err = s.rewrite(ctx, scope, messageID, text, scope.Via, allowed, before); err != nil {
 				return err
 			}
 		}
@@ -1044,9 +1046,6 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	if err := scope.Queries.RemoveFromSearch(ctx, dbgen.RemoveFromSearchParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("remove from search index: %w", err)
 	}
-	if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-		return deleted, nil, fmt.Errorf("remove notifications: %w", err)
-	}
 	// So are the previews of its links, which say what the text linked to.
 	if err := scope.Queries.RemovePreviewsOfMessage(ctx, dbgen.RemovePreviewsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("remove previews: %w", err)
@@ -1054,6 +1053,9 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
 	if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("delete files of message: %w", err)
+	}
+	if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("remove notifications: %w", err)
 	}
 	return deleted, pin, nil
 }

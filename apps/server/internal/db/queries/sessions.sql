@@ -66,7 +66,7 @@ select exists (select 1 from sessions where id = @id and expires_at > now());
 
 -- name: DeleteExpiredSessions :many
 delete from sessions
-where expires_at <= now()
+where id in (select l.id from sessions l where l.expires_at <= now() order by l.id for update)
 returning id;
 
 -- name: LockSessionsOfProviderSession :many
@@ -89,7 +89,7 @@ returning id;
 -- name: DeleteSessionsOfAccount :many
 -- All sessions of an account whose deletion begins.
 delete from sessions
-where account_id = @account_id
+where id in (select l.id from sessions l where l.account_id = @account_id order by l.id for update)
 returning id;
 
 -- name: ReplaceAppSignInCode :exec
@@ -132,12 +132,13 @@ returning created.id;
 
 -- name: DeleteExpiredAppSignInCodes :execrows
 delete from app_sign_in_codes
-where expires_at <= now();
+where code_hash in (select l.code_hash from app_sign_in_codes l where l.expires_at <= now() for update skip locked);
 
 -- name: DeleteExpiredEmailLinks :execrows
--- The links in emails that nobody used in time (specification 5.3).
+-- The links in emails that nobody used in time (specification 5.3). One that somebody holds goes the next time: this
+-- way the removal waits for nobody.
 delete from email_links
-where expires_at <= now();
+where id in (select l.id from email_links l where l.expires_at <= now() for update skip locked);
 
 -- name: LockSessionsOfAccount :many
 -- Before DeleteSessionsOfAccountForEnd, in its transaction, as LockSessionsOfProviderSession: waits for a copy for the

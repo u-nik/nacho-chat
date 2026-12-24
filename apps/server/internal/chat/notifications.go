@@ -97,7 +97,7 @@ const notificationKinds = 4
 // latest notification first; with kinds, only those of these kinds. It names messages only; what a
 // notification shows comes from GetNotification, in the space of the message.
 func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cursor *string, limit *int, kinds *[]openapi.NotificationKind) (openapi.NotificationRefList, error) {
-	list := openapi.NotificationRefList{Items: []openapi.NotificationRef{}}
+	var list openapi.NotificationRefList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -126,6 +126,7 @@ func (s *Service) ListNotifications(ctx context.Context, accountID uuid.UUID, cu
 	}
 	query := dbgen.ListOwnNotificationsParams{BeforeAt: position.At, BeforeID: position.ID, Kinds: only, MaxRows: int32(size) + 1}
 	err = s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		list = openapi.NotificationRefList{Items: []openapi.NotificationRef{}}
 		rows, err := work.Queries.ListOwnNotifications(ctx, query)
 		if err != nil {
 			return fmt.Errorf("list notifications: %w", err)

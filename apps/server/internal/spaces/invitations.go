@@ -131,7 +131,7 @@ var firstInvitation = invitationCursor{CreatedAt: time.Date(9999, 12, 31, 0, 0, 
 // out. Links stay in the list while the space has links switched off: they count again once it switches
 // them back on, and whoever manages invitations has to see and be able to revoke them until then.
 func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.InvitationList, error) {
-	list := openapi.InvitationList{Items: []openapi.Invitation{}}
+	var list openapi.InvitationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -141,6 +141,7 @@ func (s *Service) ListInvitations(ctx context.Context, actor Actor, spaceID uuid
 		return list, err
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.InvitationList{Items: []openapi.Invitation{}}
 		if !scope.Member.Can(authz.Invite, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -742,10 +743,7 @@ func (s *Service) join(ctx context.Context, work *tenant.Account, account dbgen.
 	// gives is read only once it is locked, so both are locked here; under the lock of the space neither
 	// changes. An invitation for a member has no channels, one for a guest locks the defaults for nothing.
 	change := chat.Change{Tx: work.Tx, Queries: queries, Outbox: work.Outbox, SpaceID: spaceID}
-	if err := s.channels.MemberJoining(ctx, change); err != nil {
-		return none, false, err
-	}
-	guestChannels, err := s.channels.GuestJoining(ctx, change, invitationID)
+	guestChannels, err := s.channels.InvitedJoining(ctx, change, invitationID)
 	if err != nil {
 		return none, false, err
 	}
@@ -961,7 +959,7 @@ type accountInvitationCursor struct {
 // ListAccountInvitations returns a page of the open invitations to the address of the account, across
 // spaces. It is what the space switcher offers to accept.
 func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.AccountInvitationList, error) {
-	list := openapi.AccountInvitationList{Items: []openapi.AccountInvitation{}}
+	var list openapi.AccountInvitationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -971,6 +969,7 @@ func (s *Service) ListAccountInvitations(ctx context.Context, actor Actor, curso
 		return list, err
 	}
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		list = openapi.AccountInvitationList{Items: []openapi.AccountInvitation{}}
 		queries := work.Queries
 		account, err := queries.GetAccount(ctx, actor.AccountID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -1079,6 +1078,7 @@ func (s *Service) AddressOf(ctx context.Context, token string) (address InvitedA
 		return InvitedAddress{}, false, nil
 	}
 	err = s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		address, ok = InvitedAddress{}, false
 		if err := tenant.PresentInvitationToken(ctx, tx, hash); err != nil {
 			return err
 		}

@@ -302,6 +302,7 @@ func (c *Connections) Exchange(ctx context.Context, code, clientID, redirectURI,
 	refused := ErrInvalidGrant
 	taken := false
 	err = c.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		tokens, refused, taken = ConnectionTokens{}, ErrInvalidGrant, false
 		// The account first, then the code: the order in which a reset of the password locks them.
 		if _, err := work.Queries.HoldAccount(ctx, accountID); errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -356,6 +357,7 @@ func (c *Connections) Exchange(ctx context.Context, code, clientID, redirectURI,
 
 func (c *Connections) accountOfCode(ctx context.Context, hash []byte) (accountID uuid.UUID, found bool, err error) {
 	err = c.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		accountID, found = uuid.Nil, false
 		row, err := queries.PeekAppConnectionCode(ctx, hash)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
@@ -534,8 +536,9 @@ type ConnectedApplication struct {
 
 // List returns the connections of an account that have not ended, the newest first.
 func (c *Connections) List(ctx context.Context, accountID uuid.UUID) ([]ConnectedApplication, error) {
-	applications := []ConnectedApplication{}
+	var applications []ConnectedApplication
 	err := c.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		applications = []ConnectedApplication{}
 		rows, err := work.Queries.ListAppConnections(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("list connections: %w", err)
@@ -595,6 +598,7 @@ func (c *Connections) Refresh(ctx context.Context, value, clientID, resource, en
 	var tokens ConnectionTokens
 	refused := ErrInvalidGrant
 	err = c.tenants.AsAccount(ctx, token.AccountID, func(work *tenant.Account) error {
+		tokens, refused = ConnectionTokens{}, ErrInvalidGrant
 		connection, err := work.Queries.LockAppConnection(ctx, dbgen.LockAppConnectionParams{AccountID: token.AccountID, ID: token.ConnectionID})
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && connection.ClientID != clientID) {
 			return nil

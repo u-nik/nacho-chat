@@ -133,6 +133,18 @@ groups:
           description: >-
             For five minutes more than one request or job at a time has waited in {{ $labels.pod }} for a connection to
             PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+      # Nobody notices one, as its transaction runs once more. Every one is a mistake in the order of locks all the same
+      # (5.5), and under load the second run can fail as well.
+      - alert: NachoDatabaseDeadlocks
+        expr: sum by (namespace, role) (increase(nacho_db_deadlocks_total[1h])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: "Transactions of {{ $labels.role }} waited for each other"
+          description: >-
+            In the past hour PostgreSQL has ended a transaction of {{ $labels.role }} because it and another one waited
+            for each other. It ran once more, so most likely nobody noticed; the two lock their rows in different orders
+            (5.5).
 
   - name: nacho.realtime
     rules:

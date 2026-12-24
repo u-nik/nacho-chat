@@ -194,10 +194,15 @@ values (@signature, @expires_at)
 on conflict do nothing;
 
 -- name: DeleteExpiredSignInBrakes :exec
--- What the captcha and the limit on emails no longer need.
-with solutions as (delete from captcha_solutions where expires_at <= now())
+-- What the captcha and the limit on emails no longer need. What somebody holds goes the next time.
+with solutions as (
+    delete from captcha_solutions
+    where signature in (select l.signature from captcha_solutions l where l.expires_at <= now() for update skip locked))
 delete from email_sends
-where window_started_at <= now() - interval '1 hour';
+where address_hash in (select l.address_hash
+                       from email_sends l
+                       where l.window_started_at <= now() - interval '1 hour'
+                       for update skip locked);
 
 -- name: GetMailAccount :one
 -- Where a notice about the sign-in goes: the account's address and language, unless its deletion has begun.
@@ -273,7 +278,7 @@ for no key update;
 -- name: DeleteAccountLinks :exec
 -- The links an account still has, sent to an address that may no longer be its own.
 delete from email_links
-where account_id = @account_id;
+where id in (select l.id from email_links l where l.account_id = @account_id order by l.id for update);
 
 -- name: QueueEmailNotice :exec
 insert into email_notices (id, account_id, email, kind)
@@ -307,8 +312,13 @@ delete from account_totp
 where account_id = @account_id;
 
 -- name: DeleteRecoveryCodes :exec
-delete from account_recovery_codes
-where account_id = @account_id;
+delete from account_recovery_codes d
+where d.account_id = @account_id
+  and d.code_hash in (select l.code_hash
+                      from account_recovery_codes l
+                      where l.account_id = @account_id
+                      order by l.code_hash
+                      for update);
 
 -- name: AddRecoveryCode :exec
 insert into account_recovery_codes (account_id, code_hash)

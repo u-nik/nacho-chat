@@ -380,6 +380,7 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	// anyway (previewsOf).
 	shown := false
 	err = w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		shown = false
 		width, height := int32(preview.Width), int32(preview.Height)
 		previewWidth, previewHeight := int32(preview.PreviewWidth), int32(preview.PreviewHeight)
 		noted, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
@@ -513,7 +514,9 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 	queued := 0
 	for range maxFileCleanupRounds {
 		var page []dbgen.FilesWaitingForScanRow
+		added := 0
 		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			added = 0
 			var err error
 			page, err = queries.FilesWaitingForScan(ctx, dbgen.FilesWaitingForScanParams{
 				CreatedBefore: before, AfterCreated: afterCreated, AfterID: afterID, MaxRows: fileCleanupBatch,
@@ -534,7 +537,7 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 			results, err := s.jobs.InsertManyTx(ctx, tx, params)
 			for _, result := range results {
 				if !result.UniqueSkippedAsDuplicate {
-					queued++
+					added++
 				}
 			}
 			return err
@@ -542,6 +545,7 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("queue waiting scans: %w", err)
 		}
+		queued += added
 		if len(page) < fileCleanupBatch {
 			break
 		}

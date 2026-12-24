@@ -131,7 +131,7 @@ type MemberFilter struct {
 // it. A conversation in filter that the actor may not see is not_found, as it is everywhere else. A guest
 // gets only whom they see (chat.SeesMember).
 func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUID, filter MemberFilter, cursor *string, limit *int) (openapi.MemberList, error) {
-	list := openapi.MemberList{Items: []openapi.Member{}}
+	var list openapi.MemberList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -167,6 +167,7 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.MemberList{Items: []openapi.Member{}}
 		if filter.Outside != nil {
 			if err := chat.CheckVisible(ctx, scope, *filter.Outside); err != nil {
 				return err

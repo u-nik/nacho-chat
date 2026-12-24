@@ -317,6 +317,7 @@ func (w *SharedStartWorker) Work(ctx context.Context, job *river.Job[SharedStart
 	args := job.Args
 	refused := false
 	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		refused = false
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -433,6 +434,9 @@ func (s *Service) endFromPeer(ctx context.Context, args SharedEndArgs) error {
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
+		if err := lockEnding(ctx, scope.Queries, args.SpaceID, []uuid.UUID{args.ConversationID}, false); err != nil {
+			return err
+		}
 		conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
 		if isNoRows(err) {
 			return nil
@@ -495,6 +499,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 	var sources []memberSource
 	var spaceName string
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		sources, spaceName = nil, ""
 		var err error
 		if link, err = activeLink(ctx, scope.Queries, args.SpaceID, args.ConversationID); err != nil || link == nil {
 			return err
@@ -519,6 +524,7 @@ func (w *SharedMembersWorker) Work(ctx context.Context, job *river.Job[SharedMem
 	}
 	var pictures []pictureCopy
 	err = s.tenants.InSpaceAsSystem(ctx, link.PeerSpaceID, func(scope *tenant.Scope) error {
+		pictures = nil
 		other, err := peerLink(ctx, scope, *link)
 		if err != nil || other == nil {
 			return err
@@ -693,8 +699,9 @@ func (s *Service) copyPictures(ctx context.Context, spaceID, peerSpaceID uuid.UU
 	if len(pictures) == 0 {
 		return nil
 	}
-	images := make(map[uuid.UUID]dbgen.GetMemberAvatarRow, len(pictures))
+	var images map[uuid.UUID]dbgen.GetMemberAvatarRow
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		images = make(map[uuid.UUID]dbgen.GetMemberAvatarRow, len(pictures))
 		for _, picture := range pictures {
 			if picture.avatarID == nil {
 				continue
@@ -912,8 +919,9 @@ const sharedMessageTimeout = 10 * time.Minute
 // longer in a shared conversation, or the copy of a message of a third space.
 func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid.UUID) (sourceMessage, bool, error) {
 	var source sourceMessage
-	found := false
+	var found bool
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		source, found = sourceMessage{}, false
 		message, err := scope.Queries.GetMessageAnywhere(ctx, dbgen.GetMessageAnywhereParams{SpaceID: spaceID, ID: messageID})
 		if isNoRows(err) {
 			return nil
@@ -1518,6 +1526,7 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 	var removed []uuid.UUID
 	present := false
 	err := s.tenants.InSpaceAsSystem(ctx, peerSpaceID, func(scope *tenant.Scope) error {
+		copies, removed, present = nil, nil, false
 		// Two runs for one message record its files one after the other: the second finds what the first recorded.
 		if _, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: peerSpaceID, ID: source.link.PeerConversationID}); err != nil {
 			if isNoRows(err) {
@@ -1765,6 +1774,7 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 	// linked is the conversation here that the job linked, uuid.Nil if it linked none.
 	linked := uuid.Nil
 	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		pictures, linked, refused = nil, uuid.Nil, false
 		// A new external member and a new conversation come under the lock of the space.
 		if err := scope.Lock(ctx); err != nil {
 			return err
@@ -1944,12 +1954,18 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
+		if err := lockEnding(ctx, scope.Queries, args.SpaceID, []uuid.UUID{args.ConversationID}, true); err != nil {
+			return err
+		}
 		conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
 		if isNoRows(err) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("lock shared conversation: %w", err)
+		}
+		if err := forgetChannel(ctx, scope.Queries, args.SpaceID, args.ConversationID, args.MemberID); err != nil {
+			return err
 		}
 		removed, err := scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
 			SpaceID: args.SpaceID, ConversationID: args.ConversationID, MemberID: args.MemberID,
@@ -1959,9 +1975,6 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		}
 		if removed == 0 {
 			return nil
-		}
-		if err := forgetChannel(ctx, scope.Queries, args.SpaceID, args.ConversationID, args.MemberID); err != nil {
-			return err
 		}
 		if err := countMembers(ctx, scope.Queries, &conversation, -1); err != nil {
 			return err

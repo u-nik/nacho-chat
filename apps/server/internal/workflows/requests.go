@@ -242,6 +242,7 @@ func (s *Service) prepareRequest(ctx context.Context, args RequestArgs, jobID in
 	var prepared *preparedRequest
 	gone := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		prepared, gone = nil, false
 		run, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil

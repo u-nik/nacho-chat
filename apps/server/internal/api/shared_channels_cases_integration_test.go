@@ -381,3 +381,60 @@ func TestAChannelInvitationIsAcceptedOnceAndOnlyByAnotherSpace(t *testing.T) {
 		t.Errorf("initech accepts the invitation acme presented: status %d, body %q", got.status, got.body)
 	}
 }
+
+// Whoever is the last of their space in a shared channel takes its connection along when they are removed from the
+// space, and with the last connection end the direct messages shared with the other one. A job that notifies about a
+// message there holds the direct message and then its members: the removal locks the direct messages before the member,
+// so that the two take turns. When it locked the member first, each waited for the other, and PostgreSQL ended one of
+// them (#200).
+func TestARemovalThatEndsSharedDirectMessagesTakesTurnsWithTheirNotifications(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t)
+	s := a.sharing(t)
+	var adaHere openapi.MemberRef
+	eventually(t, "ada in globex's copy", func() bool {
+		var ok bool
+		adaHere, ok = a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
+		return ok
+	})
+	direct := a.direct(t, s.tim, s.globex, adaHere.Id)
+	if direct.Shared == nil {
+		t.Fatalf("the direct message is %+v, want it shared", direct)
+	}
+	if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, s.copy.Id, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave the copy: status %d, body %q", got.status, got.body)
+	}
+
+	// What the job locks first (HoldConversation).
+	owner := a.database.Owner(t)
+	job, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = job.Rollback(ctx) }()
+	if _, err := job.Exec(ctx, "select 1 from conversations where id = $1 for key share", direct.Id); err != nil {
+		t.Fatal(err)
+	}
+	removal := a.requestAsync(s.bob.client, http.MethodDelete, spacePath(s.globex, "/members/", s.timMember.String()), a.writing(), "")
+	eventually(t, "the removal waiting for the direct message", func() bool {
+		select {
+		case got := <-removal:
+			t.Fatalf("the removal did not wait for the direct message: status %d, %v", got.answer.status, got.err)
+		default:
+		}
+		return a.count(t, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", owner.PgConn().PID()) > 0
+	})
+	// And then (AddNotifications). Nobody may keep it waiting: the only one who could waits for the job.
+	if _, err := job.Exec(ctx, "select 1 from memberships where id = $1 for share nowait", s.timMember); err != nil {
+		t.Fatalf("the removal holds the member while it waits for the direct message: %v", err)
+	}
+	if err := job.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := answered(t, "the removal", removal); got.status != http.StatusNoContent {
+		t.Fatalf("remove tim: status %d, body %q", got.status, got.body)
+	}
+	if n := a.activeLinks(t, s.globex); n != 0 {
+		t.Errorf("globex still shares %d conversations, want none", n)
+	}
+}

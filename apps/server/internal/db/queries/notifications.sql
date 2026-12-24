@@ -113,23 +113,25 @@ for key share;
 -- are leaving. The query holds it with for share: whoever is removing the member right now locks it with
 -- for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 -- waits and then sees that the member is no longer active; if the query comes first, the removal waits and
--- also deletes what the query created.
+-- also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere.
+with addressed as (
+    select m.id
+    from memberships m
+    join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
+    where m.space_id = @space_id
+      and m.id = any (@member_ids::uuid[])
+      and m.status = 'active'
+      and cm.conversation_id = @conversation_id
+      and cm.notification_level is distinct from 'muted'
+    order by m.id
+    for share of m
+)
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
                            not_following)
-select @space_id, cm.member_id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending,
+select @space_id, a.id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending,
        @not_following
-from conversation_members cm
-where cm.space_id = @space_id
-  and cm.conversation_id = @conversation_id
-  and cm.member_id = any (@member_ids::uuid[])
-  and cm.notification_level is distinct from 'muted'
-  and exists (select 1
-              from memberships m
-              where m.space_id = @space_id
-                and m.id = cm.member_id
-                and m.status = 'active'
-              for share)
-order by cm.member_id
+from addressed a
+order by a.id
 on conflict do nothing
 returning member_id;
 
@@ -155,17 +157,29 @@ where space_id = @space_id
 -- name: DeleteThreadNotices :execrows
 -- The member has read the thread up to seq without following it: what notified them there through a group is
 -- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
-delete from notifications
-where space_id = @space_id
-  and member_id = @member_id
-  and thread_root_id = @root_id
-  and not_following
-  and seq <= @seq;
+delete from notifications d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.member_id = @member_id
+                         and l.thread_root_id = @root_id
+                         and l.not_following
+                         and l.seq <= @seq
+                       order by l.message_id
+                       for update);
 
 -- name: DeleteNotificationsOfMessage :exec
-delete from notifications
-where space_id = @space_id
-  and message_id = @message_id;
+delete from notifications d
+where d.space_id = @space_id
+  and d.message_id = @message_id
+  and d.member_id in (select l.member_id
+                      from notifications l
+                      where l.space_id = @space_id
+                        and l.message_id = @message_id
+                      order by l.member_id
+                      for update);
 
 -- name: ForgetMentionNotifications :exec
 -- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names): a
@@ -195,6 +209,8 @@ with left_over as (
       and n.message_id = @message_id
       and n.kind = 'mention'
       and not (n.member_id = any (@named_ids::uuid[]))
+    order by n.member_id
+    for update of n
 ),
 dropped as (
     delete from notifications n
@@ -250,15 +266,21 @@ where m.space_id = @space_id
 -- becomes visible later, because its transaction was still running, waits for the next run. What another job
 -- has reserved stays that job's: two jobs for the same member thus never write about the same thing. Only
 -- when the other job has not touched it for stale_seconds, so it is no longer running, does it pass over.
-update notifications
+update notifications d
 set mail_claim = @job_id,
     mail_claimed_at = now()
-where space_id = @space_id
-  and member_id = @member_id
-  and mail_pending
-  and (mail_claim is null
-       or mail_claim = @job_id
-       or mail_claimed_at < now() - make_interval(secs => @stale_seconds::float8));
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.member_id = @member_id
+                         and l.mail_pending
+                         and (l.mail_claim is null
+                              or l.mail_claim = @job_id
+                              or l.mail_claimed_at < now() - make_interval(secs => @stale_seconds::float8))
+                       order by l.message_id
+                       for no key update);
 
 -- name: ListNotificationsToMail :many
 -- What the job has reserved for the email and which of it the member has not read, counted per conversation
@@ -289,14 +311,20 @@ limit @max_rows;
 -- name: SettleNotificationMails :exec
 -- What the job had reserved no longer belongs in any email: the email has been sent, the member is present
 -- or has read it.
-update notifications
+update notifications d
 set mail_pending = false,
     mail_claim = null,
     mail_claimed_at = null
-where space_id = @space_id
-  and member_id = @member_id
-  and mail_pending
-  and mail_claim = @job_id;
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.member_id = @member_id
+                         and l.mail_pending
+                         and l.mail_claim = @job_id
+                       order by l.message_id
+                       for no key update);
 
 -- name: RemoveOldNotifications :one
 -- Across all Spaces; the schema answers this through a function of its own.
@@ -367,27 +395,44 @@ limit @max_rows;
 
 -- name: DeleteNotificationsOfMember :exec
 -- Whoever leaves the Space no longer sees their notifications there; they go with them.
-delete from notifications
-where space_id = @space_id
-  and member_id = @member_id;
+delete from notifications d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.member_id = @member_id
+                       order by l.message_id
+                       for update);
 
 -- name: DeleteNotificationsOfMemberIn :exec
 -- Whoever leaves a channel no longer sees their notifications from it; they go with them.
-delete from notifications
-where space_id = @space_id
-  and conversation_id = @conversation_id
-  and member_id = @member_id;
+delete from notifications d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.conversation_id = @conversation_id
+                         and l.member_id = @member_id
+                       order by l.message_id
+                       for update);
 
 -- name: DeleteNotificationsLeftIn :exec
 -- Like DeleteThreadSubscriptionsLeftIn, for the notifications of members who no longer belong to the
 -- conversation.
-delete from notifications n
-where n.space_id = @space_id
-  and n.conversation_id = @conversation_id
-  and not exists (select 1 from conversation_members cm
-                  where cm.space_id = n.space_id
-                    and cm.conversation_id = n.conversation_id
-                    and cm.member_id = n.member_id);
+delete from notifications d
+where d.space_id = @space_id
+  and (d.member_id, d.message_id) in (select n.member_id, n.message_id
+                                      from notifications n
+                                      where n.space_id = @space_id
+                                        and n.conversation_id = @conversation_id
+                                        and not exists (select 1 from conversation_members cm
+                                                        where cm.space_id = n.space_id
+                                                          and cm.conversation_id = n.conversation_id
+                                                          and cm.member_id = n.member_id)
+                                      order by n.member_id, n.message_id
+                                      for update of n);
 
 -- name: ForgetLeftChannels :one
 -- Across all Spaces; the schema answers this through a function of its own.

@@ -25,7 +25,7 @@ type conversationMemberCursor struct {
 
 // ListConversationMembers returns a page of the members of a conversation, by name.
 func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.ConversationMemberList, error) {
-	list := openapi.ConversationMemberList{Items: []openapi.ConversationMember{}}
+	var list openapi.ConversationMemberList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -39,6 +39,7 @@ func (s *Service) ListConversationMembers(ctx context.Context, who tenant.Princi
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ConversationMemberList{Items: []openapi.ConversationMember{}}
 		if _, _, err := find(ctx, scope, conversationID); err != nil {
 			return err
 		}
@@ -82,6 +83,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 	var result openapi.ConversationMember
 	var added bool
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result, added = openapi.ConversationMember{}, false
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -185,6 +187,9 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
+		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, true); err != nil {
+			return err
+		}
 		conversation, own, err := lock(ctx, scope, conversationID)
 		if err != nil {
 			return err
@@ -227,14 +232,14 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err != nil {
 			return err
 		}
+		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+			return err
+		}
 		_, err = scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
 			SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
 		})
 		if err != nil {
 			return fmt.Errorf("remove member from conversation: %w", err)
-		}
-		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
-			return err
 		}
 		// Whoever leaves a conversation leaves its call (docs/specification.md 3.29).
 		if err := s.leaveCalls(ctx, scope.Tx, scope.Queries, spaceID, &conversationID, memberID); err != nil {

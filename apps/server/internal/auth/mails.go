@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
@@ -179,7 +180,8 @@ func NewSignInMailWorker(pool *pgxpool.Pool, public *urls.Public, sender mail.Se
 // delivery makes a new one, which replaces it.
 func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkArgs]) error {
 	var message *mail.Message
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, w.pool, func(tx pgx.Tx) error {
+		message = nil
 		queries := w.queries.WithTx(tx)
 		link, err := queries.GetEmailLinkToSend(ctx, job.Args.LinkID)
 		if errors.Is(err, pgx.ErrNoRows) {

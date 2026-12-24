@@ -64,6 +64,7 @@ func (s *Service) VerifyHook(ctx context.Context, activationID, presented string
 	found := false
 	if parseErr == nil {
 		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			stored, found = noSecret, false
 			var err error
 			row, err = queries.WorkflowHookOf(ctx, id)
 			if isNoRows(err) {
@@ -115,6 +116,7 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 	var started openapi.WorkflowHookStarted
 	capped := false
 	err = s.tenants.InSpaceAsSystem(ctx, hook.spaceID, func(scope *tenant.Scope) error {
+		started = openapi.WorkflowHookStarted{}
 		capped = false
 		if scope.Space.DeletedAt != nil {
 			return apierror.NotFound()

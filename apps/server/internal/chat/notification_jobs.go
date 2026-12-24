@@ -220,6 +220,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		}
 	}
 	err := w.service.tenants.InSpaceAsSystem(ctx, run.spaceID, func(scope *tenant.Scope) error {
+		read = candidatePage{}
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
@@ -635,6 +636,7 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 	var found digest
 	s := w.service
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		found = digest{}
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}

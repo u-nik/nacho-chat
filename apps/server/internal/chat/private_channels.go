@@ -28,7 +28,7 @@ import (
 // ListPrivateChannels returns a page of the private channels of the space that the owner does not belong
 // to, by name.
 func (s *Service) ListPrivateChannels(ctx context.Context, accountID, spaceID uuid.UUID, cursor *string, limit *int) (openapi.PrivateChannelList, error) {
-	list := openapi.PrivateChannelList{Items: []openapi.PrivateChannel{}}
+	var list openapi.PrivateChannelList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -42,6 +42,7 @@ func (s *Service) ListPrivateChannels(ctx context.Context, accountID, spaceID uu
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.PrivateChannelList{Items: []openapi.PrivateChannel{}}
 		if !scope.Member.Can(authz.CleanUpPrivateChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -91,6 +92,9 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 		// The right comes before the channel is looked for: whoever lacks it learns nothing about it.
 		if !scope.Member.Can(authz.CleanUpPrivateChannels, scope.Settings()) {
 			return apierror.Forbidden()
+		}
+		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
+			return err
 		}
 		channel, err := scope.Queries.LockPrivateChannelOutside(ctx, dbgen.LockPrivateChannelOutsideParams{
 			SpaceID: spaceID, ID: conversationID, MemberID: scope.Member.ID,

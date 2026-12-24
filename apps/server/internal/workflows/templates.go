@@ -126,8 +126,9 @@ func readerLanguage(ctx context.Context, scope *tenant.Scope, who tenant.Princip
 // name, description and trigger in the language of the account, as the list of commands. language is what the
 // browser prefers; it applies unless the account has chosen one.
 func (s *Service) Templates(ctx context.Context, who tenant.Principal, language string, spaceID uuid.UUID) (openapi.WorkflowTemplateList, error) {
-	list := openapi.WorkflowTemplateList{Items: []openapi.WorkflowTemplate{}}
+	var list openapi.WorkflowTemplateList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.WorkflowTemplateList{Items: []openapi.WorkflowTemplate{}}
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}
