@@ -21,6 +21,7 @@ set account_id   = null,
     away         = false,
     guest_until  = null,
     colors       = null,
+    ended_at     = case when status = 'removed' then coalesce(ended_at, updated_at) else clock_timestamp() end,
     updated_at   = now()
 where space_id = $1
   and id = $2
@@ -925,9 +926,14 @@ func (q *Queries) SharesConversation(ctx context.Context, arg SharesConversation
 const updateMembership = `-- name: UpdateMembership :exec
 update memberships
 set role         = $1,
-    status       = $2,
+    status       = $2::text,
     display_name = $3,
     guest_until  = $4,
+    ended_at     = case
+                       when $2::text <> 'removed' then null
+                       when status = 'removed' then ended_at
+                       else clock_timestamp()
+                   end,
     updated_at   = now()
 where space_id = $5
   and id = $6
@@ -942,6 +948,10 @@ type UpdateMembershipParams struct {
 	ID          uuid.UUID
 }
 
+// ended_at follows the status: set when the membership ends, cleared when the member comes back. It is the time of the
+// clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
+// an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
+// order in which members and invitations change.
 func (q *Queries) UpdateMembership(ctx context.Context, arg UpdateMembershipParams) error {
 	_, err := q.db.Exec(ctx, updateMembership,
 		arg.Role,
