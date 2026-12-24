@@ -236,6 +236,7 @@ A text role sets size, line height, weight and letter spacing together. Only the
 | `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
 | `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
 | `text-entry`   | 16 / 24 px                   | Text fields on a touch screen         |
+| `text-emoji`   | 32 / 40 px                   | A message of nothing but a few emoji  |
 
 The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
@@ -369,6 +370,10 @@ time in the avatar's place only while it is hovered, has focus or has its menu o
 accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
 created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
 `surface-raised` above its title and text.
+
+A message of one to three emoji and nothing else shows them in `text-emoji`, an emoji of the Space next to them as a
+picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
+text, and a picture is 20 px.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
