@@ -92,17 +92,22 @@ returning d.author_id;
 -- name: ClaimFilesForScheduledMessage :many
 -- The files of a scheduled message, in the order of file_ids, under the same conditions as AttachFiles: what the
 -- member uploaded and confirmed for this conversation, attached to nothing, and not blocked.
-update files
+update files d
 set scheduled_message_id = @scheduled_message_id,
-    position             = array_position(@file_ids::uuid[], id)
-where space_id = @space_id
-  and id = any (@file_ids::uuid[])
-  and conversation_id = @conversation_id
-  and uploader_id = @uploader_id
-  and message_id is null
-  and scheduled_message_id is null
-  and status in ('scanning', 'released')
-  and deleted_at is null
+    position             = array_position(@file_ids::uuid[], d.id)
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.id = any (@file_ids::uuid[])
+                 and f.conversation_id = @conversation_id
+                 and f.uploader_id = @uploader_id
+                 and f.message_id is null
+                 and f.scheduled_message_id is null
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 returning *;
 
 -- name: ListFilesOfScheduledMessages :many
