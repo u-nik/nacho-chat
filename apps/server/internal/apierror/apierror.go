@@ -62,6 +62,7 @@ const (
 	CodeReauthenticationRequired Code = "reauthentication_required"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
+	CodeStorageOccupied          Code = "storage_occupied"
 	CodeTemporarilyUnavailable   Code = "temporarily_unavailable"
 	CodeUnauthenticated          Code = "unauthenticated"
 	CodeUnknownCommand           Code = "unknown_command"
@@ -79,7 +80,7 @@ var Codes = []Code{
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
 	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
 	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
 }
@@ -327,6 +328,13 @@ func CommandNameTaken() *Error {
 
 func LimitReached(message string) *Error {
 	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
+}
+
+// StorageOccupied answers a file for which the space has room in its quota but not in the object store: files deleted
+// within the retention still lie there. Unlike with LimitReached, deleting more does not help, only waiting until the
+// first of them are removed for good (docs/specification.md 3.11).
+func StorageOccupied() *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeStorageOccupied, Message: "deleted files still occupy the storage of the space"}
 }
 
 // RateLimited answers an action that came too often in a short time; wait is how long until the next one

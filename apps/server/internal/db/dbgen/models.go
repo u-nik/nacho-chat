@@ -391,6 +391,8 @@ type File struct {
 	CreatedAt          time.Time
 	ScheduledMessageID *uuid.UUID
 	OriginalID         *uuid.UUID
+	Arrived            *bool
+	ThumbnailSize      *int64
 }
 
 type IncomingWebhook struct {

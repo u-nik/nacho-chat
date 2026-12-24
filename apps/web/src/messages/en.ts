@@ -359,6 +359,7 @@ export const en: Messages = {
     last_way_in: "Without this link you could not sign in any more. Link another provider first.",
     sign_in_expired: "Signing in took too long. Please start again.",
     slug_taken: "This address is already taken.",
+    storage_occupied: "The storage of this space is full until deleted files are removed for good.",
     temporarily_unavailable: "The server is very busy right now. Please try again in a moment.",
     unauthenticated: "You are no longer signed in.",
     unknown_command: "There is no such command. /help shows them all.",
@@ -876,6 +877,8 @@ export const en: Messages = {
     failed: (reason) => `Not uploaded: ${reason}`,
     refusedByStore: "The storage did not accept the file.",
     quota: "This space has run out of storage.",
+    occupied: (days) =>
+      `Deleted files still fill the storage of this space. Room comes back as they are removed for good, ${days} days after they were deleted.`,
     uploadsPerHour: (perHour) => `You have added ${perHour} files to this space in the last hour. Try again later.`,
     retry: "Try again",
     remove: (name) => `Remove ${name}`,
@@ -1801,6 +1804,17 @@ export const en: Messages = {
       title: "Members and guests",
       members: "Active members",
       guests: "Active guests",
+    },
+    storage: {
+      title: "Storage",
+      description: (days) =>
+        `A deleted file stays in storage for another ${days} days. Once the files in use, or all files together, reach their limit, nobody can upload anything.`,
+      used: "In use",
+      of: (size, limit) => `${size} of ${limit}`,
+      kept: "Kept after deletion",
+      removedOn: (date) => `Removed for good on ${date}`,
+      removedBetween: (first, last) => `Removed for good between ${first} and ${last}`,
+      occupied: "All files together, with thumbnails",
     },
     search: {
       title: "Search",

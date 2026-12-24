@@ -5888,6 +5888,40 @@ type SpaceSettingsUpdate struct {
 	SearchLanguage *SearchLanguage `json:"searchLanguage,omitempty"`
 }
 
+// SpaceStorage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+// database do not count.
+type SpaceStorage struct {
+	// FirstRemovalAt From when the first of the files in `kept` is removed, usually within an hour. Missing if there are none.
+	FirstRemovalAt *time.Time `json:"firstRemovalAt,omitempty"`
+
+	// Kept Deleted files whose content is not removed yet, with their thumbnails, and files that were uploaded but never
+	// confirmed. A file that was registered and never uploaded counts for up to two hours.
+	Kept int64 `json:"kept"`
+
+	// LastRemovalAt From when the last of the files in `kept` as they are now is removed. Very many at once take several hours.
+	// Missing if there are none.
+	LastRemovalAt *time.Time `json:"lastRemovalAt,omitempty"`
+
+	// Limit Up to where `occupied` may grow: twice the quota. Copies in shared channels take it further, and so does
+	// lowering the quota. A Space that deleted a lot before the server had this bound can be beyond it at first.
+	Limit int64 `json:"limit"`
+
+	// Occupied Everything together, with the thumbnails of the files in use. Thumbnails made before the server counted them
+	// are missing.
+	Occupied int64 `json:"occupied"`
+
+	// Quota Up to where `used` may grow. Copies in shared channels take it further, and so does lowering the quota.
+	Quota int64 `json:"quota"`
+
+	// Used Files that are not deleted, blocked ones included. One that is registered but not uploaded counts for one
+	// hour.
+	Used int64 `json:"used"`
+}
+
 // SpaceUpdate defines model for SpaceUpdate.
 type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
@@ -5903,6 +5937,14 @@ type SpaceUsage struct {
 
 	// Members Active members of every role except guest; a bot counts as neither.
 	Members int `json:"members"`
+
+	// Storage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+	// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+	// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+	// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+	// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+	// database do not count.
+	Storage *SpaceStorage `json:"storage,omitempty"`
 }
 
 // ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so

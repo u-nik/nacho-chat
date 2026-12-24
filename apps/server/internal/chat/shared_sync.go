@@ -1574,7 +1574,8 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 			err = scope.Queries.CreatePendingFileCopy(ctx, dbgen.CreatePendingFileCopyParams{
 				SpaceID: peerSpaceID, ID: id, ConversationID: &message.ConversationID, UploaderID: message.AuthorID, Name: file.Name,
 				Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Width: file.Width, Height: file.Height,
-				ThumbnailKey: planned.thumbnail, ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, OriginalID: &file.ID,
+				ThumbnailKey: planned.thumbnail, ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
+				OriginalID: &file.ID,
 			})
 			if err != nil {
 				return fmt.Errorf("record copy of file: %w", err)
@@ -1673,7 +1674,7 @@ func (s *Service) recordFiles(ctx context.Context, scope *tenant.Scope, source s
 		if planned.attached {
 			_, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
 				SpaceID: spaceID, ID: planned.id, Width: file.Width, Height: file.Height, ThumbnailKey: planned.thumbnail,
-				ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight,
+				ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
 			})
 			if err != nil && !isNoRows(err) {
 				return fmt.Errorf("record thumbnail of copied file: %w", err)
