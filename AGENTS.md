@@ -39,8 +39,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
   changelog of the releases.
 - `.claude/skills/nacho-review/`: this repository's review skill.
-- `.github/`: CI, the release workflows, release-please's configuration and the security policy. Workflows name their
-  actions by commit (`task workflows:check`).
+- `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
+  vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
+  `Dockerfile` and `.infra/files/image-values.yaml` their images by digest (`task images:check`).
 
 ## Configuration and secrets
 
@@ -67,6 +68,9 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   bundled installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is
   cut. Whoever changes how `api` serves the web client, when it reports ready, or the names of the client's built files
   runs `task test:rollout`; CI does not run it.
+  Whoever changes the `Dockerfile` or a library of the server runs `task vulnerabilities:image`; CI does so on every
+  change. Where a check names a known vulnerability, the answer is an update; an exception in
+  `.github/vulnerability-exceptions.txt` needs a reason and an end (specification 7.5).
   Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
   and whoever changes how the app and the web client talk to each
   other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed

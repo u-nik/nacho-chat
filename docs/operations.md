@@ -258,13 +258,24 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
         issuerRef: { kind: ClusterIssuer, name: letsencrypt }
   ```
 - A `digest` per image (`image.server.digest` and so on; `image.postgres` takes `@sha256:…` in its reference): the
-  runtime pulls exactly the image whose signature was verified.
+  runtime pulls exactly the image whose signature was verified. For every image but the server's and those of NATS, the
+  chart brings tag and digest itself (`files/image-values.yaml` in the chart). Another `repository` or `tag` goes without
+  the chart's digest, so set the one that belongs to it as well.
 - `serviceAccount`: one account for all pods of the chart, with annotations for example for a cloud identity, its token
   not mounted. The restore check keeps its own, with the right to create its copy, and so does the job that generates
   Secrets, with the right to create them (`secrets.generate`, Secrets).
 - `imageRegistry`: a mirror replaces the registry of every image of the chart (`ghcr.io`, `docker.io`, `quay.io`), for
   example `registry.example.com/mirror` turns `docker.io/rustfs/rustfs` into `registry.example.com/mirror/rustfs/rustfs`.
-  NATS takes its own (`nats.global.image.registry`), CloudNativePG the image in `image.postgres` as written.
+  NATS takes its own (`nats.global.image.registry`). The digests stay, so the mirror has to hold the images unchanged: a
+  registry that fetches them itself does, and so does a copy with every platform (`crane copy`, `skopeo copy --all`,
+  `docker buildx imagetools create`). `docker pull` and `docker push` leave only one platform, with another digest, and
+  the pods then stay at `ImagePullBackOff`. For such a mirror, name the tags (`image.rclone.tag` and so on,
+  `image.postgres` without `@sha256:…`), which drops the digests. What the chart asks for with an installation's values:
+
+  ```sh
+  helm template nacho oci://ghcr.io/u-nik/nacho-chat/nacho --version <version> --set checkAPIs=false \
+    --values values.yaml | grep -oE 'image(Name)?: .*' | sort -u
+  ```
 - Routing through Gateway API instead of Ingress. The Gateway exists beforehand, accepts routes from the namespace
   (`allowedRoutes`) and terminates TLS for the two hostnames, with calls also for `hosts.calls` (TURN under
   `hosts.turn` takes a route of its own, Calls); the NetworkPolicies let its proxy in:
@@ -973,8 +984,8 @@ room at the first join (`room.auto_create: true`), removes it 20 seconds after t
 how browsers reach its media and TURN is up to whoever runs it. Nacho uses its tokens, three calls of its room service
 (`ListParticipants`, `RemoveParticipant`, `DeleteRoom`) and its webhooks. Every key that LiveKit knows can sign tokens
 for Nacho's rooms; the comparison every minute takes out anybody Nacho did not let in, but until then they are in the
-call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The chart brings LiveKit v1.13.11; try another version
-before relying on it.
+call. Give a LiveKit shared with other applications only this installation's keys, or run one of its own. The version
+that the chart brings is in its `files/image-values.yaml`; try another one before relying on it.
 
 ### Sizing of calls
 
@@ -1404,6 +1415,10 @@ before that release keep their state: nothing makes thumbnails for them afterwar
 job an old `worker` pod takes while the rollout runs, and for a job that waits during a rollback: such a pod finishes
 it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
 on thumbnails of such images.
+
+From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
+to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
+before the upgrade. The pods of the data stores restart once, although their images stay the same, PostgreSQL's included.
 
 A new PostgreSQL image can bring a new version of ICU. PostgreSQL then writes a warning to the log for every list sorted
 by name: `collation "name_order" has version mismatch`. No index depends on this collation (specification 5.6); it is

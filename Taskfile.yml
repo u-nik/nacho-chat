@@ -26,6 +26,7 @@ vars:
   OAPI_CODEGEN: go run github.com/oapi-codegen/oapi-codegen/v2/cmd/oapi-codegen@v2.9.0
   SQLC: go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
   GOLANGCI_LINT: go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+  GOVULNCHECK: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0
   # The Prometheus image, for promtool to check the alert rules (chart:rules).
   PROMETHEUS_IMAGE: prom/prometheus:v3.16.0
   # Validates the rendered chart against the Kubernetes API (chart:validate).
@@ -84,6 +85,10 @@ tasks:
     vars:
       SERVER_BUILD:
         sh: dev/scripts/build-id.sh apps/server apps/web .dockerignore
+      # The chart's version of ClamAV without the signatures, which are not needed here (clamav.signatures).
+      CLAMAV_TAG:
+        sh: >-
+          sed -n '/^clamav:$/,/^  image:/s/^  image: .*:\(.*\)@.*$/\1_base/p' .infra/files/image-values.yaml
     cmds:
       - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD={{.SERVER_BUILD}} -t nacho/server:{{.SERVER_BUILD}} .
       - kind load docker-image --name {{.CLUSTER}} nacho/server:{{.SERVER_BUILD}}
@@ -94,7 +99,7 @@ tasks:
         {{.HELM}} upgrade --install nacho .infra --namespace {{.NAMESPACE}}
         {{with .PROFILE}}--values {{.}}{{end}} --values dev/values.local.yaml
         {{with .PROVIDER_VALUES}}--values {{.}}{{end}} {{.VALUES}}
-        --set image.server.tag={{.SERVER_BUILD}}
+        --set image.server.tag={{.SERVER_BUILD}} --set image.clamav.tag={{.CLAMAV_TAG}}
         --wait --timeout 15m
       # The identity provider of the browser tests that PROVIDER_VALUES names, in a namespace of its own. api discovers
       # it at the first sign-in through it, so it may come after the chart.
@@ -182,7 +187,7 @@ tasks:
   # --- Checks -----------------------------------------------------------------------------------------
 
   check:
-    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions"
+    desc: "Everything without a running cluster: formatting, linting, types, unit tests, generated code, chart, alert rules (Docker), the agents' prompts, pinned actions and images, known vulnerabilities"
     cmds:
       - task: server:check
       - task: web:check
@@ -192,6 +197,9 @@ tasks:
       - task: agents:check
       - task: workflows:check
       - task: workflows:test
+      - task: images:check
+      # Last: a vulnerability that became known overnight hides nothing the change itself broke.
+      - task: vulnerabilities:check
 
   server:generate:
     desc: Generate Go code from the API description and the SQL queries
@@ -329,6 +337,57 @@ tasks:
     cmds:
       - node --test .github/scripts/ci-run.test.mjs
 
+  images:check:
+    desc: Check that the base images of the server and the chart's own images are named by digest (part of check)
+    cmds:
+      # That the chart's file names every image is up to chart-images.sh (chart:check).
+      - |
+        images=$(grep -H -n -i -E '^(FROM|  image:) ' apps/server/Dockerfile .infra/files/image-values.yaml)
+        unpinned=$(echo "$images" | grep -v -i -E '@sha256:[0-9a-f]{64}( AS [a-z]+)?$' || true)
+        test -z "$unpinned" || { echo "$unpinned"; echo "Without a digest: name every image as <repository>:<tag>@sha256:<digest>" >&2; exit 1; }
+
+  # --- Known vulnerabilities (docs/specification.md 7.5) ----------------------------------------------
+  # CI runs both on every change and once a week on main (.github/workflows/vulnerabilities.yml). The scanners write
+  # reports; vulnerabilities.mjs judges them and knows the exceptions in .github/vulnerability-exceptions.txt.
+
+  vulnerabilities:check:
+    desc: Check the libraries of server, web client and desktop client for known vulnerabilities (part of check, needs the network)
+    cmds:
+      - node --test dev/scripts/vulnerabilities.test.mjs
+      - task: vulnerabilities:libraries
+
+  # At the same time, because they wait for the network most of the time.
+  vulnerabilities:libraries:
+    internal: true
+    deps: [vulnerabilities:server, vulnerabilities:web, vulnerabilities:desktop]
+
+  vulnerabilities:server:
+    internal: true
+    dir: apps/server
+    cmds:
+      - "{{.GOVULNCHECK}} -format json ./... | node {{.ROOT_DIR}}/dev/scripts/vulnerabilities.mjs server"
+
+  vulnerabilities:web:
+    internal: true
+    dir: apps/web
+    cmds:
+      # From the lock file, without installing. The level only keeps npm's exit code from failing where an exception
+      # applies; the report names everything.
+      - npm audit --package-lock-only --omit=dev --audit-level=none --json | node {{.ROOT_DIR}}/dev/scripts/vulnerabilities.mjs web
+
+  vulnerabilities:desktop:
+    internal: true
+    cmds:
+      - dev/scripts/cargo-audit.sh {{.LOCAL}}/cargo-audit | node dev/scripts/vulnerabilities.mjs desktop
+
+  vulnerabilities:image:
+    desc: Build the server's image and check it for known vulnerabilities with Trivy (needs Docker and the network)
+    vars:
+      IMAGE: nacho/server:vulnerabilities
+    cmds:
+      - docker build --quiet -f apps/server/Dockerfile --build-arg BUILD=vulnerabilities -t {{.IMAGE}} .
+      - dev/scripts/image-vulnerabilities.sh {{.IMAGE}}
+
   chart:check:
     desc: Check the Helm chart (needs Docker and the network for the schemas)
     deps: [chart:deps]
@@ -441,6 +500,8 @@ tasks:
       - dev/scripts/chart-extensions.sh "{{.HELM}}"
       # The database connections of the roles, and that values that need more than PostgreSQL has are refused (7.1).
       - dev/scripts/chart-connections.sh "{{.HELM}}"
+      # The images with their digests, and what an installation's own repository or tag does to them (specification 7.6).
+      - dev/scripts/chart-images.sh "{{.HELM}}"
       # Which Secrets the job of secrets.generate creates, and that the server reads its plan (specification 7.6).
       - dev/scripts/chart-secrets.sh "{{.HELM}}"
       # The chart carries the version in release-please's manifest, both times at the marker by which release-please
@@ -503,8 +564,7 @@ tasks:
     vars:
       RCLONE_IMAGE:
         sh: >-
-          awk '/^  rclone:$/ { found = 1; next } found && /repository:/ { repository = $2 }
-          found && /tag:/ { print repository ":" $2; exit }' .infra/values.yaml
+          sed -n '/^rclone:$/,/^  image:/s/^  image: //p' .infra/files/image-values.yaml
     cmds:
       - >-
         docker run --rm --network none -v "{{.ROOT_DIR}}/.infra/files:/files:ro"
