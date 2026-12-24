@@ -205,7 +205,9 @@ findings:
   (specification 3.29); a new way to end a session does the same.
   Connecting an application (specification 5.3) locks the account (`for no key update`), then its
   password or its code, then the person's memberships in the order of their Spaces (`for share`); whatever ends
-  connections comes after the account and its sessions, and locks the connection before its tokens.
+  connections comes after the account and its sessions, and locks the connection before its tokens. Whatever sets a new
+  password or ends every session of an account also removes the browsers it is known in (`account_browsers`,
+  specification 5.3), after the account and its password.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services

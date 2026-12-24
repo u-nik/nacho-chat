@@ -52,7 +52,7 @@ func TestScaledRulesAllowFactorTimesAsMuch(t *testing.T) {
 // list itself: whoever reads a space of 10 000 members to the end may do so again when it changes.
 func TestEveryClassHasARule(t *testing.T) {
 	defaults := Defaults()
-	for _, class := range []Class{Messages, Commands, Search, Reactions, Members, MemberPages, Pictures, Notifications} {
+	for _, class := range []Class{Messages, Commands, Search, Reactions, Members, MemberPages, Pictures, Notifications, SignInFailures} {
 		rule, ok := defaults[class]
 		if !ok || rule.Burst < 1 || rule.Every <= 0 {
 			t.Errorf("%s: %+v", class, rule)

@@ -355,7 +355,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   is completed after reconnecting or marked as failed.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
-  `src/lib/alertdialog.ts`.
+  `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.
 - Every modal layer is on the layer stack in `src/lib/layers.ts`: Dialog, AlertDialog and Sheet register themselves
   through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
   own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close

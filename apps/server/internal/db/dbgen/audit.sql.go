@@ -61,6 +61,36 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 	return err
 }
 
+const insertAuditEvents = `-- name: InsertAuditEvents :exec
+insert into audit_events (space_id, id, actor_id, action, target_type, target_id, data)
+select $1, unnest($2::uuid[]), $3::uuid, $4::text, $5::text,
+       unnest($6::uuid[]), $7::jsonb
+`
+
+type InsertAuditEventsParams struct {
+	SpaceID    uuid.UUID
+	Ids        []uuid.UUID
+	ActorID    *uuid.UUID
+	Action     string
+	TargetType string
+	TargetIds  []uuid.UUID
+	Data       []byte
+}
+
+// One entry per target for the same action; ids and target_ids go in pairs.
+func (q *Queries) InsertAuditEvents(ctx context.Context, arg InsertAuditEventsParams) error {
+	_, err := q.db.Exec(ctx, insertAuditEvents,
+		arg.SpaceID,
+		arg.Ids,
+		arg.ActorID,
+		arg.Action,
+		arg.TargetType,
+		arg.TargetIds,
+		arg.Data,
+	)
+	return err
+}
+
 const listAuditConversations = `-- name: ListAuditConversations :many
 select c.id, c.kind, c.name, c.deleted_at,
        exists (select 1 from conversation_members cm

@@ -1,5 +1,6 @@
 // The rules of a new password, as the server checks them (apps/server/internal/auth/password.go, CheckPassword):
-// at least so many characters, counted as code points, and at most so many bytes in UTF-8.
+// at least so many characters, counted as code points, and at most so many bytes in UTF-8. What needs the server's list
+// of common passwords, or the names it knows, only the server checks (PasswordErrorCode in src/lib/sign-in.ts).
 export const PASSWORD_MIN_LENGTH = 10;
 export const PASSWORD_MAX_BYTES = 1024;
 

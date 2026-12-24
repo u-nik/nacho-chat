@@ -63,6 +63,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
   member_of_other_space: { tone: "warning", retryable: false },
+  membership_ended: { tone: "warning", retryable: false },
   message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },

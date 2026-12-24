@@ -23,6 +23,24 @@ func (q *Queries) AccountHasOneTimeCodes(ctx context.Context, accountID uuid.UUI
 	return column_1, err
 }
 
+const addAccountBrowser = `-- name: AddAccountBrowser :exec
+insert into account_browsers (id, account_id, expires_at)
+values ($1, $2, $3)
+`
+
+type AddAccountBrowserParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+	ExpiresAt time.Time
+}
+
+// Makes an account known in the browser that signs in with the password or sets it. After ShareAccountForSignIn or
+// LockAccountLinks in the same transaction, so that a reset or the end of every session that comes later finds the row.
+func (q *Queries) AddAccountBrowser(ctx context.Context, arg AddAccountBrowserParams) error {
+	_, err := q.db.Exec(ctx, addAccountBrowser, arg.ID, arg.AccountID, arg.ExpiresAt)
+	return err
+}
+
 const addRecoveryCode = `-- name: AddRecoveryCode :exec
 insert into account_recovery_codes (account_id, code_hash)
 values ($1, $2)
@@ -36,6 +54,30 @@ type AddRecoveryCodeParams struct {
 func (q *Queries) AddRecoveryCode(ctx context.Context, arg AddRecoveryCodeParams) error {
 	_, err := q.db.Exec(ctx, addRecoveryCode, arg.AccountID, arg.CodeHash)
 	return err
+}
+
+const browserIsKnown = `-- name: BrowserIsKnown :one
+select exists (select 1
+               from account_browsers b
+               join account_credentials c on c.account_id = b.account_id
+               where b.id = $1
+                 and b.account_id = $2
+                 and b.expires_at > now()
+                 and c.changed_at <= b.created_at)::boolean
+`
+
+type BrowserIsKnownParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+// Whether an account is still known in a browser. A password changed since voids the browser even where a pod of the
+// previous release changed it, which does not remove the row.
+func (q *Queries) BrowserIsKnown(ctx context.Context, arg BrowserIsKnownParams) (bool, error) {
+	row := q.db.QueryRow(ctx, browserIsKnown, arg.ID, arg.AccountID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }
 
 const changeAccountEmail = `-- name: ChangeAccountEmail :one
@@ -67,6 +109,46 @@ func (q *Queries) ChangeAccountEmail(ctx context.Context, arg ChangeAccountEmail
 	var previous string
 	err := row.Scan(&previous)
 	return previous, err
+}
+
+const claimBrowserAttempt = `-- name: ClaimBrowserAttempt :one
+update account_browsers b
+set failed_attempts = case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1,
+    locked_until    = case
+                          when case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 >= 10
+                              then now() + least(case when b.last_failed_at > now() - interval '12 hours' then b.failed_attempts else 0 end + 1 - 9, 15) * interval '1 minute'
+                          else b.locked_until
+                      end,
+    last_failed_at  = now()
+from account_credentials c
+where b.id = $1
+  and b.account_id = $2
+  and b.expires_at > now()
+  and (b.locked_until is null or b.locked_until <= now())
+  and c.account_id = b.account_id
+  and c.changed_at <= b.created_at
+returning c.password_hash, c.changed_at, b.failed_attempts
+`
+
+type ClaimBrowserAttemptParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+type ClaimBrowserAttemptRow struct {
+	PasswordHash   string
+	ChangedAt      time.Time
+	FailedAttempts int32
+}
+
+// An attempt from a browser the account is known in: it counts on the browser's own counter, by the rules of
+// ClaimSignInAttempt, and neither the account's count nor its lockout matters (specification 5.3). No row while the
+// browser is locked, or if the account is not known in it (BrowserIsKnown tells the two apart).
+func (q *Queries) ClaimBrowserAttempt(ctx context.Context, arg ClaimBrowserAttemptParams) (ClaimBrowserAttemptRow, error) {
+	row := q.db.QueryRow(ctx, claimBrowserAttempt, arg.ID, arg.AccountID)
+	var i ClaimBrowserAttemptRow
+	err := row.Scan(&i.PasswordHash, &i.ChangedAt, &i.FailedAttempts)
+	return i, err
 }
 
 const claimSignInAttempt = `-- name: ClaimSignInAttempt :one
@@ -168,6 +250,33 @@ func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderA
 	return id, err
 }
 
+const deleteAccountBrowser = `-- name: DeleteAccountBrowser :exec
+delete from account_browsers
+where id = $1
+  and account_id = $2
+`
+
+type DeleteAccountBrowserParams struct {
+	ID        uuid.UUID
+	AccountID uuid.UUID
+}
+
+func (q *Queries) DeleteAccountBrowser(ctx context.Context, arg DeleteAccountBrowserParams) error {
+	_, err := q.db.Exec(ctx, deleteAccountBrowser, arg.ID, arg.AccountID)
+	return err
+}
+
+const deleteAccountBrowsers = `-- name: DeleteAccountBrowsers :exec
+delete from account_browsers
+where account_id = $1
+`
+
+// After a new password and with the end of every session, the account is known in no browser any more.
+func (q *Queries) DeleteAccountBrowsers(ctx context.Context, accountID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, deleteAccountBrowsers, accountID)
+	return err
+}
+
 const deleteAccountLinks = `-- name: DeleteAccountLinks :exec
 delete from email_links
 where account_id = $1
@@ -186,6 +295,16 @@ where id = $1
 
 func (q *Queries) DeleteEmailNotice(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteEmailNotice, id)
+	return err
+}
+
+const deleteExpiredAccountBrowsers = `-- name: DeleteExpiredAccountBrowsers :exec
+delete from account_browsers
+where expires_at <= now()
+`
+
+func (q *Queries) DeleteExpiredAccountBrowsers(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredAccountBrowsers)
 	return err
 }
 
@@ -529,6 +648,26 @@ func (q *Queries) GetMailAccountByEmail(ctx context.Context, email string) (GetM
 	return i, err
 }
 
+const getPasswordOwner = `-- name: GetPasswordOwner :one
+select email, name
+from accounts
+where id = $1
+  and deleted_at is null
+`
+
+type GetPasswordOwnerRow struct {
+	Email string
+	Name  string
+}
+
+// What a new password of the account must not be: its address, or its name with digits.
+func (q *Queries) GetPasswordOwner(ctx context.Context, id uuid.UUID) (GetPasswordOwnerRow, error) {
+	row := q.db.QueryRow(ctx, getPasswordOwner, id)
+	var i GetPasswordOwnerRow
+	err := row.Scan(&i.Email, &i.Name)
+	return i, err
+}
+
 const getSessionStart = `-- name: GetSessionStart :one
 select created_at
 from sessions
@@ -607,6 +746,40 @@ func (q *Queries) LinkIdentity(ctx context.Context, arg LinkIdentityParams) (int
 		return 0, err
 	}
 	return result.RowsAffected(), nil
+}
+
+const listAccountBrowsers = `-- name: ListAccountBrowsers :many
+select created_at, expires_at
+from account_browsers
+where account_id = $1
+  and expires_at > now()
+order by created_at, id
+`
+
+type ListAccountBrowsersRow struct {
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// For the access request: since when, and until when, an account is known in browsers.
+func (q *Queries) ListAccountBrowsers(ctx context.Context, accountID uuid.UUID) ([]ListAccountBrowsersRow, error) {
+	rows, err := q.db.Query(ctx, listAccountBrowsers, accountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListAccountBrowsersRow
+	for rows.Next() {
+		var i ListAccountBrowsersRow
+		if err := rows.Scan(&i.CreatedAt, &i.ExpiresAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listAccountIdentities = `-- name: ListAccountIdentities :many
@@ -695,6 +868,21 @@ func (q *Queries) LockSecondFactor(ctx context.Context, accountID uuid.UUID) (Lo
 	var i LockSecondFactorRow
 	err := row.Scan(&i.Secret, &i.LastStep)
 	return i, err
+}
+
+const noteBrowserAttemptSucceeded = `-- name: NoteBrowserAttemptSucceeded :exec
+update account_browsers
+set failed_attempts = 0,
+    locked_until    = null
+where id = $1
+  and (failed_attempts <> 0 or locked_until is not null)
+`
+
+// The right password in the settings, from a browser the account is known in: the browser's count starts over. The
+// account's stays, since it counts what others try.
+func (q *Queries) NoteBrowserAttemptSucceeded(ctx context.Context, id uuid.UUID) error {
+	_, err := q.db.Exec(ctx, noteBrowserAttemptSucceeded, id)
+	return err
 }
 
 const noteOneTimeCodeStep = `-- name: NoteOneTimeCodeStep :exec
@@ -799,6 +987,25 @@ type RehashPasswordParams struct {
 // against: never over a new password.
 func (q *Queries) RehashPassword(ctx context.Context, arg RehashPasswordParams) error {
 	_, err := q.db.Exec(ctx, rehashPassword, arg.PasswordHash, arg.AccountID, arg.CheckedHash)
+	return err
+}
+
+const releaseBrowserAttempt = `-- name: ReleaseBrowserAttempt :exec
+update account_browsers
+set failed_attempts = greatest(failed_attempts - 1, 0),
+    locked_until    = case when failed_attempts = $1 then null else locked_until end
+where id = $2
+  and failed_attempts > 0
+`
+
+type ReleaseBrowserAttemptParams struct {
+	Counted int32
+	ID      uuid.UUID
+}
+
+// ReleaseSignInAttempt for an attempt that ClaimBrowserAttempt counted.
+func (q *Queries) ReleaseBrowserAttempt(ctx context.Context, arg ReleaseBrowserAttemptParams) error {
+	_, err := q.db.Exec(ctx, releaseBrowserAttempt, arg.Counted, arg.ID)
 	return err
 }
 
