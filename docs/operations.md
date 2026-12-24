@@ -1400,8 +1400,10 @@ changes `spaces` and `messages` and then builds four indexes while the previous 
   `postgres.migrationLockTimeoutSeconds`) it gives up.
 - Either way the init container ends with `canceling statement due to lock timeout`, Kubernetes starts it again, and it
   goes on where it was: the rollout goes through by itself once that transaction has ended.
-- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. The new jobs
-  `space_removal` wait for the first new `worker`. Nothing needs to be observed for that.
+- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. From 0.43.0 on, it
+  takes the new jobs `space_removal` as well, fails them as unknown and logs that; the queue tries them again later,
+  until a new `worker` takes them, and `space_purge` queues one that was given up again within the hour. An older one
+  leaves them alone. Nothing needs to be observed for that.
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
