@@ -21,14 +21,15 @@ interface PasskeysRowProps {
 export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: PasskeysRowProps) {
   const texts = useMessages().profile.security.passkeys;
   const [dialog, setDialog] = useState<"add" | "remove" | null>(null);
-  // All as when the dialog opened: it keeps its text while the list changes behind it and while it fades out.
+  // Both as when the dialog opened: it keeps its text while the list changes behind it.
   const [removing, setRemoving] = useState<Passkey | null>(null);
   const [firstFactor, setFirstFactor] = useState(true);
-  const [lastFactor, setLastFactor] = useState(false);
   // The button "Remove" goes with its passkey: focus goes to the row's buttons after the dialog.
   const row = useRef<HTMLLIElement>(null);
   // The app signs in through the browser and has no passkeys of its own.
   const place = inDesktopApp() ? "app" : passkeysSupported() ? "here" : "unsupported";
+  // Nothing else is left without the passkey to remove, also once it is gone from the list behind the dialog.
+  const lastFactor = !hasOneTimeCodes && passkeys.every((passkey) => passkey.id === removing?.id);
   const state = passkeys.length === 0 ? texts.none : texts.some(passkeys.length);
   return (
     <>
@@ -56,7 +57,6 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
               passkeys={passkeys}
               onRemove={(passkey) => {
                 setRemoving(passkey);
-                setLastFactor(passkeys.length === 1 && !hasOneTimeCodes);
                 setDialog("remove");
               }}
             />

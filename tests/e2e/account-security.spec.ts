@@ -230,10 +230,17 @@ test("a passkey next to one-time codes: the person chooses, and without the pass
   await openProfile(page);
   await page.getByTestId("passkey-remove").click();
   const dialog = page.getByTestId("passkey-remove-dialog");
+  // The answer gets lost although the passkey is gone: the settings behind the dialog say so all the same.
+  await page.route(/\/api\/v1\/account\/passkeys\/[^/]+$/, async (route) => {
+    await route.fetch();
+    await route.abort("failed");
+  });
   await dialog.getByTestId("passkey-remove-password").fill(person.password);
   await dialog.getByTestId("passkey-remove-submit").click();
-  await expect(dialog).toBeHidden();
   await expect(page.getByTestId("passkeys-state")).toHaveAttribute("data-state", "off");
+  await page.keyboard.press("Escape");
+  await confirmAlert(page);
+  await expect(dialog).toBeHidden();
   await expect(page.getByTestId("passkey-list")).toBeHidden();
   // The one-time codes and the recovery codes stay.
   await expect(page.getByTestId("one-time-codes-state")).toHaveAttribute("data-state", "on");

@@ -56,18 +56,22 @@ var errPasskeyRefused = errors.New("auth: the answer of the passkey does not hol
 // refusedPasskey is errPasskeyRefused with the check of the library that failed, for the log: the browser learns only
 // that the passkey was refused.
 func refusedPasskey(err error) error {
-	return fmt.Errorf("%w: %v", errPasskeyRefused, err)
+	return fmt.Errorf("%w: %w", errPasskeyRefused, err)
 }
 
-// refusedNewPasskey is the same for a passkey to add, with only the kind of the check: what the library says of an
-// attestation can quote it, down to the names in its certificates.
+// refusedNewPasskey is the same for a passkey to add. What the library says of an attestation can quote it, down to the
+// names in its certificates, so the log gets only the kind of that check; what it says of the page and the challenge
+// that were answered is its own text.
 func refusedNewPasskey(err error) error {
-	kind := "other"
+	reason := "other"
 	var failed *protocol.Error
 	if errors.As(err, &failed) {
-		kind = failed.Type
+		reason = failed.Type
+		if failed.Type == protocol.ErrVerification.Type {
+			reason = failed.Details
+		}
 	}
-	return fmt.Errorf("%w: %s", errPasskeyRefused, kind)
+	return fmt.Errorf("%w: %s", errPasskeyRefused, reason)
 }
 
 // Passkeys checks the answers of authenticators for one installation: a passkey belongs to its host name.
@@ -293,8 +297,8 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 	if err := fields.Err(); err != nil {
 		return Passkey{}, nil, err
 	}
-	// Used up before the answer is checked, whatever comes of it: checking one costs time, and only the password makes
-	// another challenge, within the limit of its requests.
+	// Used up before the answer is checked, whatever comes of it: checking one costs time, and another challenge takes the
+	// password or a fresh sign-in again, within the limit of those requests.
 	unused, err := useChallenge(ctx, b.queries, challenge)
 	if err != nil {
 		return Passkey{}, nil, err
