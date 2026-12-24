@@ -147,6 +147,7 @@ jobs:
       - run: task test:install:minimal
       - run: task up
       - run: task test:network
+      - run: task test:nats
       - run: task test:chart
       - name: Install browser dependencies
         working-directory: tests/e2e

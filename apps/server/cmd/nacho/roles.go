@@ -196,7 +196,7 @@ func runAPI(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-api", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-api", registry)
 	if err != nil {
 		return err
 	}
@@ -370,7 +370,7 @@ func runRealtime(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-realtime", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-realtime", registry)
 	if err != nil {
 		return err
 	}
@@ -460,7 +460,7 @@ func runWorker(ctx context.Context) error {
 		return err
 	}
 	defer closeDatabase()
-	nats, err := events.Connect(cfg.NATSURL, "nacho-worker", registry)
+	nats, err := events.Connect(cfg.NATS, "nacho-worker", registry)
 	if err != nil {
 		return err
 	}

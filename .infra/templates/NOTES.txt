@@ -71,6 +71,11 @@ If browsers get no answer, the selector does not match where the controller runs
 No NetworkPolicies (networkPolicies.enabled): every pod in the cluster reaches the database, NATS and the storage of
 this installation.
 {{- end }}
+{{- if and .Values.nats.enabled (not .Values.nats.credentials.required) }}
+
+NATS lets everybody in who reaches it (nats.credentials.required is false). Once the pods of api, realtime and worker
+run with this release, set it back to true (docs/operations.md, Upgrades).
+{{- end }}
 {{- if $noBackup }}
 {{- $what := ternary (ternary "database and files are" "the database is" .Values.objectStore.enabled) "the files are" .Values.postgres.enabled }}
 

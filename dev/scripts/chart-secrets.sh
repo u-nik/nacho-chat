@@ -48,12 +48,13 @@ expect_no_job() {
   fi
 }
 
-bundled="nacho-app nacho-captcha nacho-db-app nacho-db-migrate nacho-object-store nacho-push"
-with_backup="nacho-app nacho-backup-store nacho-captcha nacho-db-app nacho-db-migrate nacho-object-store nacho-push"
-with_calls="nacho-app nacho-backup-store nacho-calls nacho-captcha nacho-db-app nacho-db-migrate nacho-object-store"
-with_calls="$with_calls nacho-push"
+bundled="nacho-app nacho-captcha nacho-db-app nacho-db-migrate nacho-nats nacho-object-store nacho-push"
+with_backup="nacho-app nacho-backup-store nacho-captcha nacho-db-app nacho-db-migrate nacho-nats nacho-object-store"
+with_backup="$with_backup nacho-push"
+with_calls="nacho-app nacho-backup-store nacho-calls nacho-captcha nacho-db-app nacho-db-migrate nacho-nats"
+with_calls="$with_calls nacho-object-store nacho-push"
 organization="chat-nacho-app chat-nacho-backup-store chat-nacho-captcha chat-nacho-db-app chat-nacho-db-migrate"
-organization="$organization chat-nacho-object-store chat-nacho-push"
+organization="$organization chat-nacho-object-store chat-nacho-push chat-nats"
 
 expect "$bundled" "the defaults: everything bundled, without backup"
 expect "$with_backup" "the production profile: the backup storage as well" --values "$profile"
@@ -66,7 +67,7 @@ expect "$with_backup" "an existing media server: not its key pair" --values "$pr
 release=chat expect "$organization" \
   "an organization's identity provider: every name from the release, not the provider's client secret" \
   --values "$profile" --values tests/chart/organization.yaml --set externalSecrets.enabled=false
-expect "chat-keys nacho-db-app nacho-db-migrate nacho-object-store" \
+expect "chat-keys nacho-db-app nacho-db-migrate nacho-nats nacho-object-store" \
   "the names from secrets, and only what the switches require" \
   --set secrets.app=chat-keys --set push.enabled=false --set signIn.captcha.enabled=false
 # What only whoever runs the installation knows stays out, even where its switch is on.
@@ -74,7 +75,7 @@ expect "$with_backup" "never SMTP, the identity providers or the copy outside th
   --values "$profile" --values docs/values.example.yaml --set externalSecrets.enabled=false --set smtp.auth=true \
   --set signIn.google.enabled=true --set signIn.google.clientId=nacho
 # Several names for one Secret: created once with every field; two that need different values in it cannot share it.
-expect "nacho-db-app nacho-db-migrate nacho-keys nacho-object-store" \
+expect "nacho-db-app nacho-db-migrate nacho-keys nacho-nats nacho-object-store" \
   "one Secret for every random key" --set secrets.app=nacho-keys --set secrets.push=nacho-keys \
   --set secrets.captcha=nacho-keys
 fields=$(plan --set secrets.app=nacho-keys --set secrets.push=nacho-keys --set secrets.captcha=nacho-keys \

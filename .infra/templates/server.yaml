@@ -126,6 +126,19 @@ spec:
             # listens there.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
+            {{- $natsAuth := include "nacho.natsAuth" $ }}
+            {{- if eq $natsAuth "password" }}
+            - name: NACHO_NATS_USER
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: username }
+            - name: NACHO_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: password }
+            {{- else if eq $natsAuth "credentials" }}
+            - name: NACHO_NATS_CREDENTIALS
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: credentials }
+            {{- end }}
             {{- with $.Values.observability.traces }}
             {{- if .endpoint }}
             # Traces via OTLP to the observability stack (docs/specification.md 4.4); pod and namespace are on

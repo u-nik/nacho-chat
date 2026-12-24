@@ -649,11 +649,27 @@ objectStore:
 # NATS (subchart). One node without volumes, or three as a cluster (production); everything on them is ephemeral.
 nats:
   enabled: true
+  # Whom NATS lets in: api, realtime and worker, as one user that may use only the subjects of the events and the store
+  # of presence, and its own nodes among each other (docs/specification.md 5.8).
+  credentials:
+    # Refuses every connection without credentials. false only for the first of two steps, after an upgrade from a
+    # release whose pods connect without any, or to change the password without a break (docs/operations.md, Upgrades
+    # and Rotating keys): the roles then sign in, and NATS lets everybody in.
+    required: true
+    # The Secret (`secrets`, nats). Empty: the name of the NATS resources, for example nacho-nats.
+    secret: ""
   config:
+    # The entries `nacho` hand NATS the credentials and what the user may do, and keep the monitoring port (8222) inside
+    # the pod: it names sessions, Spaces and conversations by their IDs and asks nobody who they are. For Prometheus,
+    # the subchart's exporter reads it there (nats.promExporter). Templates: templates/_nats.tpl.
+    merge:
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsServerConfig" . }}' }
     cluster:
       enabled: false
       # 1, 3 or 5: who is online is also stored on this many nodes.
       replicas: 3
+      merge:
+        nacho: { $tplYamlSpread: '{{ include "nacho.natsClusterConfig" . }}' }
     # JetStream only in memory and only for the members' status (presence, specification 5.8): a key-value
     # store whose entries expire after one minute. If a node restarts, it fetches the state from the others;
     # if all restart, the store is empty and fills up again within seconds. Messages and events are never
@@ -689,6 +705,7 @@ nats:
         whenUnsatisfiable: ScheduleAnyway
   container:
     merge:
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsProbes" . }}' }
       securityContext:
         allowPrivilegeEscalation: false
         readOnlyRootFilesystem: true
@@ -697,6 +714,9 @@ nats:
       - op: add
         path: /volumeMounts/-
         value: { name: tmp, mountPath: /tmp }
+      # Takes the subchart's httpGet out of the probes that merge.nacho gives a command. A list of your own here replaces
+      # this one: repeat both entries in it.
+      - { $tplYamlSpread: '{{ include "nacho.natsProbesPatch" . }}' }
     # The memory for presence (256 MiB) and the connection buffers. GOMEMLIMIT keeps garbage collection below
     # the limit before the kubelet terminates the pod.
     resources:
@@ -704,6 +724,7 @@ nats:
       limits: { memory: 768Mi }
     env:
       GOMEMLIMIT: 640MiB
+      nacho: { $tplYamlSpread: '{{ include "nacho.natsServerEnv" . }}' }
   reloader:
     merge:
       securityContext:
@@ -713,12 +734,29 @@ nats:
       resources:
         requests: { cpu: 10m, memory: 16Mi }
         limits: { memory: 64Mi }
+  # The metrics of NATS for Prometheus, off by default: a container next to NATS that reads its monitoring port.
+  promExporter:
+    enabled: false
+    merge:
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: { drop: [ALL] }
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 128Mi }
   natsBox:
     enabled: false
-# Only with nats.enabled=false: address of a NATS outside the chart, for example nats://nats.example:4222, and
-# the number of its nodes (1, 3 or 5). It needs JetStream with in-memory storage.
+# Only with nats.enabled=false: a NATS outside the chart. It needs JetStream with in-memory storage, and what its user must
+# be allowed to do is in docs/operations.md (External data stores).
 externalNats:
+  # For example tls://nats.example:4222, without credentials. With tls://, the roles connect only over TLS and check the
+  # certificate, against extraCA as well; nats:// only for a NATS in this cluster.
   url: ""
+  # What the roles sign in with, from the Secret secrets.nats: password (username, password), credentials (a credentials
+  # file of NATS, .creds) or none.
+  auth: none
+  # The number of its nodes (1, 3 or 5).
   replicas: 1
 
 # Virus scan (docs/specification.md 5.10): clamd behind a Service for worker. worker
@@ -864,6 +902,10 @@ backup:
 #   calls:         apiKey, apiSecret: the key pair api shares with the media server, letters and digits, apiSecret
 #                  at least 32 of them (only with calls; generated with calls.enabled). With calls.external, those of
 #                  the existing LiveKit.
+#   nats:          username, password and routePassword, letters and digits: what the roles sign in with, and the nodes
+#                  of the bundled NATS to each other (generated with it; its name then stands under
+#                  nats.credentials.secret, because the subchart reads it too). With externalNats.auth, username and
+#                  password, or credentials: the credentials file.
 secrets:
   # Before every installation and upgrade, a job creates the Secrets marked "generated" above that the other
   # switches require and that are missing, with random values (docs/specification.md 7.6). It never reads or
@@ -887,6 +929,7 @@ secrets:
   captcha: ""
   identityProviders: ""
   calls: ""
+  nats: ""
 
 # Creates the Secrets above with External Secrets from OpenBao (specification 7.1): one ExternalSecret per
 # Secret that takes over all fields of the entry <prefix>/<name of the Secret>, for example nacho/nacho-app with

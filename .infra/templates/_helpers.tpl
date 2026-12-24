@@ -251,24 +251,6 @@ https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end
 {{- end -}}
 {{- end }}
 
-{{- /* The name of the NATS subchart's resources, built the way the subchart builds it. */}}
-{{- define "nacho.natsName" -}}
-{{- if .Values.nats.fullnameOverride -}}
-{{ .Values.nats.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else -}}
-{{- $name := default "nats" .Values.nats.nameOverride -}}
-{{ ternary .Release.Name (printf "%s-%s" .Release.Name $name) (contains $name .Release.Name) | trunc 63 | trimSuffix "-" }}
-{{- end -}}
-{{- end }}
-
-{{- define "nacho.natsURL" -}}
-{{- if .Values.nats.enabled -}}
-nats://{{ include "nacho.natsName" . }}:4222
-{{- else -}}
-{{ required "externalNats.url is missing (nats.enabled=false)" .Values.externalNats.url }}
-{{- end -}}
-{{- end }}
-
 {{/* How api and worker reach the object storage. */}}
 {{- define "nacho.objectStoreEndpoint" -}}
 {{- if .Values.objectStore.enabled -}}
@@ -285,20 +267,6 @@ http://{{ include "nacho.fullname" . }}-object-store:9000
 {{- else -}}
 {{ .Values.objectStore.external.publicURL | default (include "nacho.objectStoreEndpoint" .) }}
 {{- end -}}
-{{- end }}
-
-{{/* The number of NATS nodes that store who is online: all nodes of the cluster. */}}
-{{- define "nacho.natsReplicas" -}}
-{{- $replicas := 1 -}}
-{{- if not .Values.nats.enabled -}}
-{{- $replicas = int .Values.externalNats.replicas -}}
-{{- else if .Values.nats.config.cluster.enabled -}}
-{{- $replicas = int .Values.nats.config.cluster.replicas -}}
-{{- end -}}
-{{- if not (has $replicas (list 1 3 5)) -}}
-{{- fail (printf "NATS has %d nodes; JetStream spreads a store across 1, 3 or 5" $replicas) -}}
-{{- end -}}
-{{- $replicas -}}
 {{- end }}
 
 {{/* Connection to the application's database, without the login. */}}
@@ -574,8 +542,8 @@ An rclone remote for S3 storage, from the environment:
 {{- end }}
 
 {{- /*
-The names of the Secrets from `secrets`, as YAML: each the value, or <prefix>-<suffix> if it is empty. Templates
-read them with `$secrets := include "nacho.secrets" . | fromYaml`.
+The names of the Secrets from `secrets`, as YAML: each the value, or <prefix>-<suffix> if it is empty (nats:
+nacho.natsSecret). Templates read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 */}}
 {{- define "nacho.secrets" -}}
 {{- $prefix := include "nacho.fullname" . -}}
@@ -583,6 +551,7 @@ read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 {{- range $key, $suffix := $suffixes }}
 {{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
 {{- end }}
+nats: {{ include "nacho.natsSecret" . | quote }}
 {{- end }}
 
 {{- /* registration.domains in lower case, comma-separated, for api and worker. */}}

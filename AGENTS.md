@@ -65,6 +65,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 - Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
   Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
   changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
+  Whoever changes how NATS lets the roles in or what it allows them runs `task test:nats`, as CI does, and
+  `task test:rollout`.
   Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
   Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
   provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
@@ -263,10 +265,12 @@ findings:
   state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
   member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
   concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
-  subjects. What attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last
-  event of a change when someone joins and the first when someone leaves: whoever joins is already listening when
-  their browser reloads; whoever leaves no longer hears anything of what their departure triggers. Who hears an event
-  is stated in the API description at the event's schema and in the specification (5.8).
+  subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
+  allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
+  attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change
+  when someone joins and the first when someone leaves: whoever joins is already listening when their browser reloads;
+  whoever leaves no longer hears anything of what their departure triggers. Who hears an event is stated in the API
+  description at the event's schema and in the specification (5.8).
 - Nacho signs people in itself (decision 3, specification 5.3, built in the phases of #155): it holds email address,
   password hash and second factors in PostgreSQL. Identity providers connect over OpenID Connect next to the password
   or in its place (`signIn`), Google, Microsoft and an organization's own Keycloak among them. What the application
