@@ -87,7 +87,9 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
   // Whether a workflow switched on there can start depends on the channel (archived) and who belongs to it (its bot):
   // `workflows.changed` does not say that (specification 5.8).
-  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, spread);
+  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, (reload) =>
+    spreadIn(queryClient, spaceId, reload),
+  );
   const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
@@ -109,7 +111,7 @@ function callChanged(queryClient: QueryClient, spaceId: string, conversationId: 
   const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
   const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
   if (listed || viewed) {
-    spread(() => {
+    spreadIn(queryClient, spaceId, () => {
       reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
     });
   }
@@ -246,10 +248,7 @@ function membershipsChanged(queryClient: QueryClient): void {
 // A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
 // anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
-  spread(() => {
-    if (!isMemberOf(queryClient, spaceId)) {
-      return;
-    }
+  spreadIn(queryClient, spaceId, () => {
     if (cachesMember(queryClient, spaceId, memberId)) {
       void reloadMember(queryClient, spaceId, memberId);
     } else {
@@ -314,12 +313,10 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   if (!shown) {
     reloadThreadsOf(queryClient, spaceId, conversationId);
   }
-  spread(() => {
-    reloadUnread(queryClient);
-    if (shown) {
-      reloadThreadsOf(queryClient, spaceId, conversationId);
-    }
-  });
+  spread(() => reloadUnread(queryClient));
+  if (shown) {
+    spreadIn(queryClient, spaceId, () => reloadThreadsOf(queryClient, spaceId, conversationId));
+  }
 }
 
 // A thread as the person sees it reloads if it is shown; otherwise its state is dropped.

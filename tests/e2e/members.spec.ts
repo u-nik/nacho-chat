@@ -22,7 +22,7 @@ import {
   signUp,
   type SpaceSeed,
 } from "./support/app.ts";
-import { addToChannel, call, createChannel, mainChannel, ownMemberId } from "./support/chat.ts";
+import { addToChannel, call, createChannel, mainChannel, openConversation, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/sign-in.ts";
 import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
@@ -396,23 +396,27 @@ test("a tab asks for nothing more in a Space its person is removed from, even fo
   page,
   newSession,
 }) => {
-  const { ben, space, bensPage } = await spaceWithMember(page, newSession);
-  const { spaceId } = await mainChannel(page, space);
+  const { space, bensPage } = await spaceWithMember(page, newSession);
+  const { spaceId, name } = await mainChannel(page, space);
+  // The composer of a channel shows the most of what reloads this way: groups, commands and workflows.
+  await openConversation(bensPage, name);
+  await expect(bensPage.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
   const member = `/api/v1/spaces/${spaceId}/members/${await ownMemberId(bensPage, space)}`;
   // What Ben's tab reloads spread out waits the whole second, and his new list of Spaces takes longer than that.
   await bensPage.evaluate(() => {
     Math.random = () => 0.999;
   });
   const asked = bensPage.waitForRequest((request) => SPACE_LIST_PATH.test(new URL(request.url()).pathname));
-  const reloaded = bensPage.waitForResponse((response) => MEMBER_LIST_PATH.test(new URL(response.url()).pathname));
   const release = await holdReads(bensPage, SPACE_LIST_PATH);
   await call(page, "PATCH", member, { role: "admin" });
-  await Promise.all([asked, reloaded]);
+  await asked;
+  // What reloads without a delay is through.
+  await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
   await call(page, "DELETE", member);
 
   // The reloads are due while the tab still shows the Space. The answer to one would be a 404, which fails the test.
   await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
-  await expect(memberRow(bensPage, ben)).toBeVisible();
+  await expect(bensPage.getByTestId("composer")).toBeVisible();
   await release();
   await expect(railItem(bensPage, space.slug)).toHaveCount(0);
 });
