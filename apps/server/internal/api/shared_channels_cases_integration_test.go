@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 // heldScanner hands a file to the scanner of the test run only once the test closes release: until then every
@@ -135,6 +136,37 @@ func TestAFileRemovedFromASharedMessageGoesFromTheCopy(t *testing.T) {
 	}
 	if got := a.file(t, s.tim, s.globex, planCopy.Id); got.Status != openapi.Released {
 		t.Errorf("the other file of the copy is %s", got.Status)
+	}
+}
+
+// Several files of a copy change at once, whatever order the message has them in: two get the thumbnails that came after
+// they were copied, and one goes.
+func TestTheFilesOfACopyChangeTogether(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	first := a.upload(t, s.ada, s.acme, s.launch.Id, "first.png", pngOf(t, 40, 30))
+	second := a.upload(t, s.ada, s.acme, s.launch.Id, "second.png", pngOf(t, 30, 40))
+	notes := a.upload(t, s.ada, s.acme, s.launch.Id, "notes.txt", []byte("notes on both"))
+	said := a.sayWith(t, s.ada, s.acme, s.launch.Id, "two pictures with notes", first.Id, second.Id, notes.Id)
+	thumbnails := func() int {
+		return a.count(t, "select count(*) from files where space_id = $1 and original_id = any($2) and message_id is not null and thumbnail_key is not null",
+			s.globex.Id, []uuid.UUID{first.Id, second.Id})
+	}
+	eventually(t, "both thumbnails in globex", func() bool { return thumbnails() == 2 })
+	a.copiesWorked(t, said.Id)
+
+	// What a job finds that reads the message as it was copied before the thumbnails were made, with the last picture
+	// first and the notes removed.
+	a.sql(t, "update files set thumbnail_key = null, thumbnail_width = null, thumbnail_height = null where space_id = $1 and original_id = any($2)",
+		s.globex.Id, []uuid.UUID{first.Id, second.Id})
+	a.sql(t, "update files set position = 5 - position where space_id = $1 and message_id = $2", s.acme.Id, said.Id)
+	a.sql(t, "update files set deleted_at = now() where space_id = $1 and id = $2", s.acme.Id, notes.Id)
+	a.copyAgain(t, s.acme, said.Id)
+	if n := thumbnails(); n != 2 {
+		t.Errorf("%d pictures of the copy have their thumbnail, want both", n)
+	}
+	if n := a.count(t, "select count(*) from files where space_id = $1 and original_id = $2 and deleted_at is not null", s.globex.Id, notes.Id); n != 1 {
+		t.Error("the copy keeps the notes that its original lost")
 	}
 }
 
@@ -566,5 +598,143 @@ func TestEveryStandInOfADeletedAccountIsForgotten(t *testing.T) {
 		return a.count(t, `select count(*) from external_members e join memberships m on m.space_id = e.space_id and m.id = e.member_id
 			where e.space_id = $1 and e.peer_member_id = any($2) and e.forgotten and e.peer_account_id is null and m.display_name = ''`,
 			s.acme.Id, []uuid.UUID{s.timMember, timInInitech}) == 2
+	})
+}
+
+// A space that is deleted ends every channel it shares in one transaction, with one other space or several, and the
+// direct messages it shares with their people.
+func TestDeletingASpaceEndsEveryChannelItShares(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	eve := a.person(t, "eve")
+	initech := a.space(t, eve, "initech")
+	a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
+	stock, _ := a.shareAnother(t, s, "stock", eve, initech)
+	a.shareAnother(t, s, "audit", eve, initech)
+	var timHere, eveHere openapi.MemberRef
+	eventually(t, "the others in acme's channels", func() bool {
+		var tim, eve bool
+		timHere, tim = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		eveHere, eve = a.standIn(t, s.ada, s.acme, stock.Id, "Eve")
+		return tim && eve
+	})
+	for _, other := range []openapi.MemberRef{timHere, eveHere} {
+		if direct := a.direct(t, s.ada, s.acme, other.Id); direct.Shared == nil {
+			t.Fatalf("the direct message with %s is %+v, want it shared", other.Name, direct)
+		}
+	}
+	if n := a.activeLinks(t, s.acme); n != 6 {
+		t.Fatalf("acme shares %d conversations, want 4 channels and 2 direct messages", n)
+	}
+
+	if got := a.call(t, s.ada, http.MethodPut, spacePath(s.acme, "/deletion"), object{"slug": s.acme.Slug}); got.status != http.StatusCreated {
+		t.Fatalf("delete acme: status %d, body %q", got.status, got.body)
+	}
+	if n := a.activeLinks(t, s.acme); n != 0 {
+		t.Errorf("acme still shares %d conversations", n)
+	}
+	eventually(t, "the other sides end", func() bool { return a.activeLinks(t, s.globex)+a.activeLinks(t, initech) == 0 })
+	if n := a.count(t, "select count(*) from memberships where space_id = $1 and kind = 'external' and status = 'active'", s.acme.Id); n != 0 {
+		t.Errorf("%d people of the other spaces are still active in acme", n)
+	}
+}
+
+// Whoever is the last in several private channels takes all of them along when they are removed from the space, with
+// what was to be sent there and what they share.
+func TestEveryPrivateChannelGoesWithItsLastMember(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	_, plans := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
+	copies := []uuid.UUID{s.copy.Id, plans.Id}
+	for _, copy := range copies {
+		if got := a.call(t, s.bob, http.MethodDelete, conversationPath(s.globex, copy, "/members/", s.bobMember.String()), nil); got.status != http.StatusNoContent {
+			t.Fatalf("bob leaves a copy: status %d, body %q", got.status, got.body)
+		}
+	}
+	channels := slices.Concat(copies, []uuid.UUID{
+		a.channel(t, s.tim, s.globex, "den", object{"private": true}).Id, a.channel(t, s.tim, s.globex, "attic", object{"private": true}).Id,
+	})
+	for _, channel := range channels {
+		a.schedule(t, s.tim, s.globex, channel, object{"body": "later"})
+	}
+
+	if got := a.call(t, s.bob, http.MethodDelete, memberPath(s.globex, s.timMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove tim: status %d, body %q", got.status, got.body)
+	}
+	// Deleted, or purged by the job already.
+	if n := a.count(t, "select count(*) from conversations where id = any($1) and deleted_at is null", channels); n != 0 {
+		t.Errorf("%d of tim's private channels are left, want none", n)
+	}
+	if n := a.count(t, "select count(*) from scheduled_messages where conversation_id = any($1)", channels); n != 0 {
+		t.Errorf("%d messages are still to be sent there", n)
+	}
+	if n := a.activeLinks(t, s.globex); n != 0 {
+		t.Errorf("globex still shares %d conversations", n)
+	}
+	eventually(t, "acme's side ends", func() bool { return a.activeLinks(t, s.acme) == 0 })
+}
+
+// A copy that waits for its conversation while its author gets another name does not write the old one back: it changes
+// no stand-in without the lock of the space, and reads the author again instead.
+func TestACopyThatWaitedDoesNotBringAnOldNameBack(t *testing.T) {
+	ctx := context.Background()
+	a := newApp(t)
+	s := a.sharing(t)
+	var adaHere openapi.MemberRef
+	eventually(t, "ada in globex's copy", func() bool {
+		var ok bool
+		adaHere, ok = a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
+		return ok
+	})
+	owner := a.database.Owner(t)
+	holder, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, "select 1 from conversations where id = $1 for update", s.copy.Id); err != nil {
+		t.Fatal(err)
+	}
+	a.say(t, s.ada, s.acme, s.launch.Id, "who am I?")
+	eventually(t, "the copy waiting for the conversation", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'shared_message' and state = 'running'") == 1 &&
+			a.count(t, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", owner.PgConn().PID()) > 0
+	})
+	// As the copy of another channel's members leaves it.
+	a.sql(t, "update memberships set display_name = 'Augusta' where id = any($1)", []uuid.UUID{s.adaMember, adaHere.Id})
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	message := a.copied(t, s.tim, s.globex, s.copy.Id, "the message in globex", saying("who am I?"))
+	if message.Author.Id != adaHere.Id || message.Author.Name != "Augusta" {
+		t.Errorf("the message is by %+v, want ada's stand-in as Augusta", message.Author)
+	}
+}
+
+// A stand-in whose last channel its person took over is marked as gone, also when that person left the space again
+// before the job was done.
+func TestAStandInWithoutAChannelIsGoneAlsoWhenItsPersonLeftAgain(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	var timHere openapi.MemberRef
+	eventually(t, "tim in acme's channel", func() bool {
+		var ok bool
+		timHere, ok = a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		return ok
+	})
+	if got := a.call(t, s.ada, http.MethodDelete, memberPath(s.acme, s.miaMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove mia: status %d, body %q", got.status, got.body)
+	}
+	// What the job finds in its last step: the channel is taken over, and the member it did it for is gone.
+	a.sql(t, "delete from conversation_members where conversation_id = $1 and member_id = $2", s.launch.Id, timHere.Id)
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Insert(context.Background(), chat.SharedReturnArgs{SpaceID: s.acme.Id, StandInID: timHere.Id, MemberID: s.miaMember}, nil); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the stand-in gone from the space", func() bool {
+		return a.count(t, "select count(*) from memberships where id = $1 and status = 'removed'", timHere.Id) == 1
 	})
 }

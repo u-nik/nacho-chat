@@ -94,6 +94,10 @@ func TestATransactionLocksInTheOrder(t *testing.T) {
 			steps: []step{{"S", shareChannel, []any{"s", "1"}}, {"B", oneChannel, []any{"s", "1"}}},
 			want:  "B locks a row of channels for update that the transaction holds only for share",
 		},
+		"several in the order of their key, twice": {
+			steps: []step{{"D", channelsOf, []any{"s", "public"}}, {"D", channelsOf, []any{"s", "private"}}},
+			want:  "D locks more rows of channels after D",
+		},
 		"several in the order of their key": {
 			steps: []step{{"D", channelsOf, []any{"s", "public"}}},
 		},
@@ -134,6 +138,13 @@ func TestATransactionLocksInTheOrder(t *testing.T) {
 		},
 		"under another row": {
 			steps: []step{{"B", oneChannel, []any{"s", "1"}}, {"L", linksOf, []any{"s", "2"}}},
+			want:  "L locks links without its row of channels",
+		},
+		"under a row of its own": {
+			steps: []step{{"N", "insert into channels (space_id, id) values ($1, $2)", []any{"s", "1"}}, {"L", linksOf, []any{"s", "1"}}},
+		},
+		"under another row than its own": {
+			steps: []step{{"N", "insert into channels (space_id, id) values ($1, $2)", []any{"s", "1"}}, {"L", linksOf, []any{"s", "2"}}},
 			want:  "L locks links without its row of channels",
 		},
 		"under a row that is only shared": {

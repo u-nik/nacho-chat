@@ -252,7 +252,7 @@ func (t *Transaction) under(kind Kind, lock Lock, args []any) bool {
 		}) {
 			return true
 		}
-		if parent != nil && !parent.some {
+		if parent == nil || !parent.some {
 			return false
 		}
 	}
