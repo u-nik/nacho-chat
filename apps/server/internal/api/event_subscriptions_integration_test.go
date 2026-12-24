@@ -193,7 +193,8 @@ func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) event
 	return r.of(kind)[0]
 }
 
-// receiveWait is how long receive waits, as long as eventually waits at most; a request of tryRequest gives up then too.
+// receiveWait is how long receive waits, and a tab for an event: as long as eventually waits at most, because on a busy
+// machine making the preview of a picture alone takes seconds. A request of tryRequest gives up then too.
 const receiveWait = 20 * time.Second
 
 // receive waits for what a channel brings, up to receiveWait.

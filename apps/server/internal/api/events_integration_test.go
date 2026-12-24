@@ -104,7 +104,7 @@ func (l *live) open(t *testing.T, who *person) *tab {
 	for _, cookie := range who.client.Jar.Cookies(origin) {
 		cookies = append(cookies, cookie.Name+"="+cookie.Value)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, l.url, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {l.app.origin}, "Cookie": {strings.Join(cookies, "; ")}},
@@ -125,7 +125,7 @@ func (l *live) open(t *testing.T, who *person) *tab {
 
 func (b *tab) next(t *testing.T) event {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	_, payload, err := b.conn.Read(ctx)
 	if err != nil {

@@ -94,7 +94,7 @@ func (a *app) botSays(t *testing.T, secret string, space openapi.Space, conversa
 // and without an origin. It reads the greeting.
 func (l *live) openBot(t *testing.T, secret string) *tab {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, l.url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + secret}}})
 	if err != nil {
@@ -889,7 +889,7 @@ func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
 	botTab := l.openBot(t, token)
 	// A token that may only post does not hear what is said either.
 	writer := a.token(t, ada, acme, bot.Id, "messages:write").Secret
-	dialCtx, cancelDial := context.WithTimeout(context.Background(), 5*time.Second)
+	dialCtx, cancelDial := context.WithTimeout(context.Background(), receiveWait)
 	_, refused, err := websocket.Dial(dialCtx, l.url, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": {"Bearer " + writer}}})
 	cancelDial()
 	if err == nil || refused == nil || refused.StatusCode != http.StatusForbidden {
@@ -929,7 +929,7 @@ func TestABotSendsReactsReadsAndHearsEvents(t *testing.T) {
 	if got := a.call(t, ada, http.MethodDelete, botPath(acme, bot.Id, "/tokens/", created.Token.Id.String()), nil); got.status != http.StatusNoContent {
 		t.Fatalf("revoke: status %d", got.status)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	_, _, err = botTab.conn.Read(ctx)
 	if status := websocket.CloseStatus(err); status != realtime.CloseSessionEnded {

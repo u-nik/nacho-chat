@@ -1185,7 +1185,7 @@ func TestAJobThatRunsTwiceTellsOnce(t *testing.T) {
 
 	named := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" once")
 	// Both pushes below fall into one span of time: only then is the second one a job that exists already.
-	earlyIn(5*time.Second, 2*time.Second)
+	earlyIn(5*time.Second, 4*time.Second)
 	for range 2 {
 		a.notify(t, acme, named.Id, 500)
 		a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{named.Id: openapi.NotificationKindMention})

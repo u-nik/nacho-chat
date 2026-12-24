@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -22,7 +21,7 @@ func (b *tab) says(t *testing.T, signal object) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	if err := b.conn.Write(ctx, websocket.MessageText, payload); err != nil {
 		t.Fatalf("%s sends a signal: %v", b.who.name, err)
