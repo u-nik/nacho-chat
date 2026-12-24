@@ -211,11 +211,11 @@ type Server struct {
 
 var _ openapi.StrictServerInterface = (*Server)(nil)
 
-// Register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
+// register mounts the API on mux, everything under /api/, and the calls of incoming webhooks, the answers of custom
 // commands and the calls of the addresses of workflows under /hooks/. Paths there that no operation claims answer in the uniform error format instead of
 // falling through to the web client. tokens finds the bots behind tokens; limits brakes the frequent actions, nil
 // leaves them free; trustedProxies is how many proxies the installation names in front of api (sign_in_brake.go); caller calls the systems of custom commands, nil where the installation runs none.
-func Register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
+func register(mux *http.ServeMux, sessions *auth.Manager, builtIn *auth.BuiltIn, authorization *auth.Authorization, box *secret.Box, tokens Tokens, public *urls.Public, limits Limits, trustedProxies int, accountService *accounts.Service, spaceService *spaces.Service, chatService *chat.Service, caller commands.Caller, workflowService *workflows.Service) *Connected {
 	server := &Server{
 		sessions: sessions, builtIn: builtIn, authorization: authorization, box: box, accounts: accountService, spaces: spaceService, chat: chatService,
 		commands: commands.NewService(accountService, spaceService, chatService, caller), workflows: workflowService,

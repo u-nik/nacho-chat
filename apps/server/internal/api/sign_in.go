@@ -19,7 +19,7 @@ import (
 // answered (setCookie). Where only identity providers sign people in, what needs a password does not exist: not_found
 // (passwordSignIn).
 
-// SignInPaths are the routes of the operations of the tag sign-in; Register mounts them next to /api/.
+// SignInPaths are the routes of the operations of the tag sign-in; register mounts them next to /api/.
 var SignInPaths = []string{
 	"GET /auth/captcha",
 	"POST /auth/registrations",

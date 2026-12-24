@@ -59,7 +59,7 @@ func cookieNamed(answer answer, name string) *http.Cookie {
 }
 
 func TestTheBuiltInSignInThroughHTTP(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	browser := a.browser(t)
 
@@ -153,7 +153,7 @@ func TestTheBuiltInSignInThroughHTTP(t *testing.T) {
 // password in its settings (docs/specification.md 5.3, #195), and its refusals say nothing an outsider could read: a
 // locked account, a wrong password and an unknown address answer alike, whatever cookie comes along.
 func TestALockedAccountIsUsedFromABrowserItKnows(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
 	signIn := func(client *http.Client, address, password string) answer {
@@ -237,7 +237,7 @@ func TestAResetMakesTheBrowserKnown(t *testing.T) {
 
 // /auth/login and /auth/register lead to the pages of the client, with an invitation's address filled in.
 func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
-	a := newBuiltInApp(t, installation.Settings{})
+	a := newBuiltInApp(t, everybody)
 	browser := a.browser(t)
 	for path, want := range map[string]string{
 		"/auth/login":                                        "/sign-in",
@@ -258,7 +258,10 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 		t.Errorf("the desktop app's sign-in: %d to %q", app.status, app.header.Get("Location"))
 	}
 
-	off := newBuiltInApp(t, installation.Settings{Registration: installation.Registration{Mode: installation.RegistrationOff}})
+	off := newBuiltInApp(t, installation.Settings{
+		Registration:  installation.Registration{Mode: installation.RegistrationOff},
+		SpaceCreation: installation.SpaceCreationEveryone,
+	})
 	if answer := off.do(t, off.browser(t), http.MethodGet, "/auth/register", nil); answer.header.Get("Location") != "/sign-in" {
 		t.Errorf("registration off: to %q", answer.header.Get("Location"))
 	}
