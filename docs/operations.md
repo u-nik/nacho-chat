@@ -976,17 +976,20 @@ four times as long. An unchanged run, measured on a laptop with the limits of th
 
 | Files | Duration | Memory of the job |
 |---|---|---|
-| 150,000 in 300 Spaces | 44 s | 110 MiB |
-| 50,000 in one Space | 12 s | 120 MiB |
-| 200,000 in one Space | 2 min | 340 MiB |
+| 150,000 in 300 Spaces | 11 s | 100 MiB |
+| 400,000 in 8 Spaces | 47 s, with a higher limit | 650 MiB |
+| 50,000 in one Space | 14 s | 100 MiB |
+| 200,000 in one Space | 2 to 2.5 min | 340 MiB |
 | 300,000 in one Space | not measured | 490 MiB |
 | 400,000 in one Space | killed for its memory | more than 512 MiB |
 
-So memory runs out before the hour does. It goes to the files of the Spaces listed at the moment, up to eight at a time,
-and to the names of all files, about 130 bytes each. Raise the limit of 512 MiB (`backup.jobResources`) from about
-200,000 files in one Space or two million in total, at the latest when a run ends with `OOMKilled`. With enough memory,
-a run takes longer than the hour from about one million files in one Space on (extrapolated, not measured). Files are
-then lost for as long as a run takes, and `NachoBackupOverdue` fires once none has succeeded for three hours.
+So memory runs out before the hour does. What the job needs at most: about 50 MiB, 1.5 KB for every file in the eight
+largest Spaces together, which are listed at the same time, and 0.35 KB for every file there is. Its limit of 512 MiB
+(`backup.jobResources`) is enough for 200,000 files in the eight largest Spaces, or for a million in small ones, but not
+for both; raise it before that, at the latest when a run ends with `OOMKilled`. With enough memory, a run takes longer
+than an hour from about one million files in one Space on (extrapolated, not measured). Losing the file storage then
+costs more than an hour of files, everything since the start of the last run that succeeded, and `NachoBackupOverdue`
+fires once none has succeeded for three hours.
 
 ## Secrets
 
@@ -1732,8 +1735,12 @@ If the StorageClass cannot expand, a new, larger volume takes over:
   message shows it as unavailable.
 - *Backup storage:* one outside the chart (`backup.store.enabled: false`, External data stores), whose buckets have to
   exist already. The old volume stays, and its content can be copied over. Or a larger one in the cluster, filled from
-  the copy outside it; without such a copy, the earlier backups are gone with the volume. The app keeps running. What
-  has to have succeeded here before anything is deleted is the copy:
+  the copy outside it; without such a copy, the earlier backups are gone with the volume. The app keeps running. In
+  every case, make a full backup right away (First installation, step 5): until then, no restore from the new storage is
+  possible.
+
+  For a larger one in the cluster, the copy has to have succeeded before anything is deleted. Without
+  `backup.offsite.enabled`, there is none, and the steps begin with the StatefulSet:
 
   ```sh
   kubectl patch cronjob nacho-backup-offsite -p '{"spec":{"suspend":true}}'
@@ -1747,7 +1754,8 @@ If the StorageClass cannot expand, a new, larger volume takes over:
   ```
 
   Then fill it from the target (The backup storage was emptied, step 2), whose last steps let the copy run again and
-  make a full backup. Until that one, no restore to a point in time after the last copy is possible.
+  make the full backup. What PostgreSQL archived after the last copy is gone with the volume: no restore reaches a point
+  in time between that copy and the new full backup.
 
 **What may be deleted, and what never.**
 
