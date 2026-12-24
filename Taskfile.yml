@@ -465,6 +465,20 @@ tasks:
       - >-
         test "$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
         --set mcp.enabled=false | grep -c -F -e 'NACHO_MCP')" = 0
+      # api.trustedProxies counts Traefik too, signInRateLimit.ipDepth only what stands in front of it (7.1).
+      - >-
+        {{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example
+        --set signInRateLimit.enabled=true --set signInRateLimit.ipDepth=1 --set api.trustedProxies=2 > /dev/null
+      - |
+        if refusal=$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example \
+          --set signInRateLimit.enabled=true --set signInRateLimit.ipDepth=1 --set api.trustedProxies=1 2>&1 >/dev/null); then
+          echo "The chart takes api.trustedProxies=1 with signInRateLimit.ipDepth=1, which names a proxy more" >&2
+          exit 1
+        fi
+        case "$refusal" in
+          *"api.trustedProxies is 2, or 0"*) ;;
+          *) echo "api.trustedProxies=1 with signInRateLimit.ipDepth=1: refused for another reason: $refusal" >&2; exit 1 ;;
+        esac
       # The minimal defaults need no API of the cluster but CloudNativePG's (specification 7.6).
       - >-
         {{.HELM}} template nacho .infra --set smtp.host=smtp.nacho.example

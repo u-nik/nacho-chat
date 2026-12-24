@@ -42,6 +42,9 @@ const (
 	// Credentials: the changes of the sign-in in the account's settings and the proposal of a secret for one-time
 	// codes. Each change checks the password with a hash that costs memory and time, and a new address gets an email.
 	Credentials Class = "credentials"
+	// SignInFailures: what fails before there is a session, a wrong password, code, link or captcha, counted per IP
+	// address instead of per account. What succeeds is given back (Return).
+	SignInFailures Class = "sign_in_failures"
 )
 
 // Rules says what each class allows.
@@ -63,6 +66,8 @@ func Defaults() Rules {
 		Workflows:     {Burst: 5, Every: 2 * time.Second},
 		WorkflowHooks: {Burst: 10, Every: time.Second},
 		Credentials:   {Burst: 10, Every: time.Minute},
+		// Many people can be behind one address; whoever goes on failing gets thirty more in five minutes.
+		SignInFailures: {Burst: 30, Every: 10 * time.Second},
 	}
 }
 
@@ -101,7 +106,7 @@ type Set struct {
 func NewSet(rules Rules, now func() time.Time) *Set {
 	refused := prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "nacho_rate_limited_total",
-		Help: "Requests this pod refused because their account or bot's token acted too often, by class of action.",
+		Help: "Requests this pod refused, or before sign-in held up, because their account, bot's token or IP address acted too often, by class of action.",
 	}, []string{"class"})
 	limiters := make(map[Class]*Limiter, len(rules))
 	for class, rule := range rules {
@@ -123,6 +128,13 @@ func (s *Set) Collect(ch chan<- prometheus.Metric) { s.refused.Collect(ch) }
 // Allow takes one action of class for key, an account. A class without a rule is not limited.
 func (s *Set) Allow(class Class, key string) (bool, time.Duration) {
 	return s.allow(s.limiters, class, key)
+}
+
+// Return gives back an action of class that Allow took for key and that does not count after all.
+func (s *Set) Return(class Class, key string) {
+	if limiter, ok := s.limiters[class]; ok {
+		limiter.Return(key)
+	}
 }
 
 // AllowToken takes one action of class for key, a bot's token, in the buckets with half the burst.

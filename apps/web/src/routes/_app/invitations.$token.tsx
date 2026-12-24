@@ -31,6 +31,7 @@ const PROBLEMS: Partial<Record<KnownErrorCode, InvitationProblemKind>> = {
   invitation_gone: "gone",
   invitation_not_for_you: "notForYou",
   member_deactivated: "deactivated",
+  membership_ended: "ended",
   not_found: "notFound",
   invalid_request: "notFound",
   limit_reached: "limit",

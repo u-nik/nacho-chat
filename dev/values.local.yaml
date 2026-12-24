@@ -22,6 +22,8 @@ api:
   replicas: 1
   # The browser tests fill long histories within seconds.
   rateLimitFactor: 20
+  # Only Traefik.
+  trustedProxies: 1
 realtime:
   replicas: 1
 worker:

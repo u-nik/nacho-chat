@@ -174,7 +174,7 @@ func (s *Server) DeleteMember(ctx context.Context, request openapi.DeleteMemberR
 	if err != nil {
 		return nil, err
 	}
-	if err := s.spaces.RemoveMember(ctx, who, request.SpaceId, request.MemberId); err != nil {
+	if err := s.spaces.RemoveMember(ctx, who, request.SpaceId, request.MemberId, request.Params.RevokeInvitations != nil && *request.Params.RevokeInvitations); err != nil {
 		return nil, err
 	}
 	return openapi.DeleteMember204Response{}, nil
