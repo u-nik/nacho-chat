@@ -77,7 +77,7 @@ func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
 	// The Location leads to what was created. Reading it, the owner also gets the numbers of the space.
 	read := a.call(t, ada, http.MethodGet, created.header.Get("Location"), nil)
 	got := into[openapi.Space](t, read, http.StatusOK)
-	if got.Usage == nil || *got.Usage != (openapi.SpaceUsage{Members: 1, Guests: 0}) {
+	if got.Usage == nil || got.Usage.Members != 1 || got.Usage.Guests != 0 {
 		t.Errorf("numbers of a new space = %+v, want one member and no guests", got.Usage)
 	}
 	got.Usage = nil

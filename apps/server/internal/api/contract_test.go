@@ -218,6 +218,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"searchQueryLength":              chat.MaxSearchQueryLength,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
+		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),
 		"channelsPerSpace":               chat.MaxChannelsPerSpace,
 		"scheduledMessagesPerMember":     chat.MaxScheduledMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,

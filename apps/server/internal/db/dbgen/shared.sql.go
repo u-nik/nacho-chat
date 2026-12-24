@@ -443,10 +443,10 @@ func (q *Queries) CreateMessageTombstone(ctx context.Context, arg CreateMessageT
 
 const createPendingFileCopy = `-- name: CreatePendingFileCopy :exec
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, width, height,
-                   thumbnail_key, thumbnail_width, thumbnail_height, original_id)
+                   thumbnail_key, thumbnail_width, thumbnail_height, thumbnail_size, original_id)
 values ($1, $2, $3, $4, $5, $6, $7, $8, 'uploading', $9,
         $10, $11, $12, $13,
-        $14)
+        $14, $15)
 `
 
 type CreatePendingFileCopyParams struct {
@@ -463,6 +463,7 @@ type CreatePendingFileCopyParams struct {
 	ThumbnailKey    *string
 	ThumbnailWidth  *int32
 	ThumbnailHeight *int32
+	ThumbnailSize   *int64
 	OriginalID      *uuid.UUID
 }
 
@@ -483,6 +484,7 @@ func (q *Queries) CreatePendingFileCopy(ctx context.Context, arg CreatePendingFi
 		arg.ThumbnailKey,
 		arg.ThumbnailWidth,
 		arg.ThumbnailHeight,
+		arg.ThumbnailSize,
 		arg.OriginalID,
 	)
 	return err

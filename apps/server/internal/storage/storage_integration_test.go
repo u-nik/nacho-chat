@@ -246,6 +246,64 @@ func TestCreateKeepsWhatIsThereAndAListingGoesOnAfterAKey(t *testing.T) {
 	}
 }
 
+// An empty object closes a key: neither an upload that starts later nor one that was under way takes its place. The
+// store looks at the condition of an upload once all of it has arrived, not only when it starts. The bound on what a
+// space occupies rests on this (docs/specification.md 5.10).
+func TestAnEmptyObjectKeepsOutAnUploadThatWasUnderWay(t *testing.T) {
+	store := testenv.ObjectStore(t, origin)
+	ctx := testContext(t)
+	key := randomKey(t, "spaces/test/")
+	content := bytes.Repeat([]byte("slow"), 256<<10)
+	target := store.UploadURL(key, int64(len(content)))
+
+	reader, writer := io.Pipe()
+	request, err := http.NewRequestWithContext(ctx, http.MethodPut, target.URL, reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.ContentLength = int64(len(content))
+	for name, value := range target.Headers {
+		request.Header.Set(name, value)
+	}
+	type outcome struct {
+		status int
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		response, err := http.DefaultClient.Do(request)
+		if err != nil {
+			done <- outcome{err: err}
+			return
+		}
+		_ = response.Body.Close()
+		done <- outcome{status: response.StatusCode}
+	}()
+	if _, err := writer.Write(content[:len(content)/2]); err != nil {
+		t.Fatalf("first half of the upload: %v", err)
+	}
+
+	if err := store.Create(ctx, key, storage.UploadContentType, nil); err != nil {
+		t.Fatalf("Create while an upload is under way: %v", err)
+	}
+	// A store that refuses at once closes the connection: the rest then has nowhere to go.
+	if _, err := writer.Write(content[len(content)/2:]); err == nil {
+		_ = writer.Close()
+	}
+	if got := <-done; got.err == nil && got.status < 400 {
+		t.Errorf("the upload under way was taken: status %d", got.status)
+	}
+	if response := upload(t, store.UploadURL(key, int64(len(content))), content); response.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("an upload to the closed key: status %d, want 412", response.StatusCode)
+	}
+	if size, err := store.Size(ctx, key); err != nil || size != 0 {
+		t.Errorf("the closed key holds %d bytes, %v; want none", size, err)
+	}
+	if err := store.Delete(ctx, key); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
 	store := testenv.ObjectStore(t, origin)
 	target := strings.SplitN(store.UploadURL("spaces/test/cors", 1).URL, "?", 2)[0]

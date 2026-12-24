@@ -441,6 +441,7 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    storage_occupied: "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
     temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
     unknown_command: "Diesen Command gibt es nicht. /help zeigt alle.",
@@ -972,6 +973,8 @@ export const de = {
     // Der Objektspeicher nennt keinen Grund, den die Person lesen könnte.
     refusedByStore: "Der Speicher hat die Datei nicht angenommen.",
     quota: "Der Speicherplatz dieses Space ist voll.",
+    occupied: (days: number) =>
+      `Gelöschte Dateien belegen noch den Speicher dieses Space. Platz wird frei, sobald sie endgültig entfernt werden, ${days} Tage nach dem Löschen.`,
     uploadsPerHour: (perHour: number) =>
       `Du hast in diesem Space in der letzten Stunde ${perHour} Dateien angemeldet. Versuche es später noch einmal.`,
     retry: "Erneut versuchen",
@@ -1931,6 +1934,17 @@ export const de = {
       title: "Mitglieder und Gäste",
       members: "Aktive Mitglieder",
       guests: "Aktive Gäste",
+    },
+    storage: {
+      title: "Speicher",
+      description: (days: number) =>
+        `Eine gelöschte Datei bleibt noch ${days} Tage im Speicher. Sobald die Dateien in Benutzung oder alle Dateien zusammen ihre Grenze erreichen, kann niemand mehr etwas hochladen.`,
+      used: "In Benutzung",
+      of: (size: string, limit: string) => `${size} von ${limit}`,
+      kept: "Nach dem Löschen aufbewahrt",
+      removedOn: (date: string) => `Wird am ${date} endgültig entfernt`,
+      removedBetween: (first: string, last: string) => `Wird zwischen dem ${first} und dem ${last} endgültig entfernt`,
+      occupied: "Alle Dateien zusammen, mit Vorschaubildern",
     },
     search: {
       title: "Suche",

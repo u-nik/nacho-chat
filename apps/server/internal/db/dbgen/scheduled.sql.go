@@ -29,7 +29,7 @@ where d.space_id = $3
                  and f.deleted_at is null
                order by f.id
                for no key update)
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
 type ClaimFilesForScheduledMessageParams struct {
@@ -79,6 +79,8 @@ func (q *Queries) ClaimFilesForScheduledMessage(ctx context.Context, arg ClaimFi
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
 			&i.OriginalID,
+			&i.Arrived,
+			&i.ThumbnailSize,
 		); err != nil {
 			return nil, err
 		}
@@ -364,7 +366,7 @@ func (q *Queries) IsAccountLive(ctx context.Context, id uuid.UUID) (bool, error)
 }
 
 const listFilesOfScheduledMessages = `-- name: ListFilesOfScheduledMessages :many
-select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id
+select space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 from files
 where space_id = $1
   and scheduled_message_id = any ($2::uuid[])
@@ -408,6 +410,8 @@ func (q *Queries) ListFilesOfScheduledMessages(ctx context.Context, arg ListFile
 			&i.CreatedAt,
 			&i.ScheduledMessageID,
 			&i.OriginalID,
+			&i.Arrived,
+			&i.ThumbnailSize,
 		); err != nil {
 			return nil, err
 		}

@@ -3358,7 +3358,8 @@ export interface paths {
         /**
          * Register a file for a conversation
          * @description The first step of an upload: the client gives the name and size, the server checks the limit and the
-         *     quota of the Space (`limit_reached`) and how many files the member registered in the last hour
+         *     quota of the Space (`limit_reached`), what the Space occupies together with the files it has deleted
+         *     (`storage_occupied`, see `SpaceStorage`) and how many files the member registered in the last hour
          *     (`uploadsPerMemberAndHour`; beyond that `rate_limited` with `Retry-After`, until the oldest of them is
          *     an hour old), and answers with the file in status `uploading` and a signed address in the object
          *     storage. The browser sends the content there itself, with `PUT`, exactly the headers from
@@ -3403,7 +3404,8 @@ export interface paths {
          *     blocked file is removed the same way. Not in an archived channel (`conversation_archived`), not on a
          *     deleted message (`not_found`). A message keeps text or at least one file: the last file of a message
          *     without text stays (`message_would_be_empty`); deleting the message is what is left. The file is
-         *     retrievable by nobody from then on; it no longer counts toward the quota.
+         *     retrievable by nobody from then on; it no longer counts toward the quota, and occupies the storage of the
+         *     Space for another `deletedFileDays` days.
          */
         delete: operations["deleteFile"];
         options?: never;
@@ -5210,6 +5212,57 @@ export interface components {
             members: number;
             /** @description Active guests. */
             guests: number;
+            storage?: components["schemas"]["SpaceStorage"];
+        };
+        /**
+         * @description What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+         *     it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+         *     `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+         *     `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+         *     files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+         *     database do not count.
+         */
+        SpaceStorage: {
+            /**
+             * Format: int64
+             * @description Files that are not deleted, blocked ones included. One that is registered but not uploaded counts for one
+             *     hour.
+             */
+            used: number;
+            /**
+             * Format: int64
+             * @description Up to where `used` may grow. Copies in shared channels take it further, and so does lowering the quota.
+             */
+            quota: number;
+            /**
+             * Format: int64
+             * @description Deleted files whose content is not removed yet, with their thumbnails, and files that were uploaded but never
+             *     confirmed. A file that was registered and never uploaded counts for up to two hours.
+             */
+            kept: number;
+            /**
+             * Format: int64
+             * @description Everything together, with the thumbnails of the files in use. Thumbnails made before the server counted them
+             *     are missing.
+             */
+            occupied: number;
+            /**
+             * Format: int64
+             * @description Up to where `occupied` may grow: twice the quota. Copies in shared channels take it further, and so does
+             *     lowering the quota. A Space that deleted a lot before the server had this bound can be beyond it at first.
+             */
+            limit: number;
+            /**
+             * Format: date-time
+             * @description From when the first of the files in `kept` is removed, usually within an hour. Missing if there are none.
+             */
+            firstRemovalAt?: string;
+            /**
+             * Format: date-time
+             * @description From when the last of the files in `kept` as they are now is removed. Very many at once take several hours.
+             *     Missing if there are none.
+             */
+            lastRemovalAt?: string;
         };
         SpaceList: {
             items: components["schemas"]["Space"][];

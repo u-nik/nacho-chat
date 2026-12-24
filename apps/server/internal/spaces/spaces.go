@@ -185,7 +185,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
 // be restored; that is where they take the deletion back. Owners and admins also get its numbers, in which
-// guests count apart from members.
+// guests count apart from members, and what its files take up.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
@@ -197,7 +197,11 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 		if err != nil {
 			return fmt.Errorf("count members: %w", err)
 		}
-		view.Usage = &openapi.SpaceUsage{Members: int(counts.Members), Guests: int(counts.Guests)}
+		taken, err := chat.StorageOf(ctx, scope, s.now())
+		if err != nil {
+			return err
+		}
+		view.Usage = &openapi.SpaceUsage{Members: int(counts.Members), Guests: int(counts.Guests), Storage: &taken}
 		return nil
 	})
 	return view, err

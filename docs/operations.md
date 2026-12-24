@@ -340,6 +340,13 @@ backs it up there; the chart's backup covers only what it runs itself.
   its key to Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
   same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
   accepts `http`, for a service in the cluster.
+
+  Watch how full it gets: no metric of Nacho or of the cluster shows it. Set an alert at the service on the size of the
+  bucket (AWS S3: `BucketSizeBytes` in CloudWatch, once a day), on the quota of the bucket if it has one, and on the free
+  space of the disks if you run the service yourself; 80% leaves time to act. How much the Spaces can need at most is
+  under "Sizing". When nothing more fits, uploads fail in the browser ("The storage did not accept the file") and
+  thumbnails are missing, while everything that is there stays readable. Room comes from more storage, not from deleting
+  files: their objects stay for another 30 days, and removing them by hand breaks the restore (specification 7.4).
 - Backup storage (`backup.store.enabled: false`, `backup.store.external`): create the two buckets `backup.store`
   names there. A restore of the files brings `web/` back with them, so the same holds for its key: Nacho's alone.
 - NATS (`nats.enabled: false`, `externalNats`): with JetStream in memory, and its number of nodes in
@@ -1070,7 +1077,20 @@ defaults, with one pod each and without `clamd` and the backup storage, about 0.
 | Media server of calls, only with `calls.enabled` | 1 / none | 500m, 512 MiB | 2 GiB; what it needs grows with the calls (Calls) |
 
 Volumes: 20 GiB per PostgreSQL instance, 20 GiB per pod of the object storage and 100 GiB for the backup; `clamd` uses up
-to 5 GiB of ephemeral storage per pod. The roles scale by CPU and, with prometheus-adapter, by connections and backlog
+to 5 GiB of ephemeral storage per pod. The files of a Space occupy at most twice its quota, deleted ones and thumbnails
+included: 10 GiB with the quota of 5 GiB (specification 3.11). Two Spaces that use all of it fill the 20 GiB of the object
+storage, so size it by the number of Spaces you expect to do so. The pictures of link previews, the copies of files in
+shared channels and the files of the web client come on top.
+
+A Space at the second bound takes no more uploads until files deleted 30 days ago are removed; its owners see that in
+the settings and cannot speed it up. If it needs room before that, give it a higher quota, which holds from the next
+upload on; the second bound follows, and so does what the object storage has to hold:
+
+```sql
+update spaces set file_quota = 10 * 1024::bigint ^ 3 where slug = '…';   -- 10 GiB in use, 20 GiB in all
+```
+
+The roles scale by CPU and, with prometheus-adapter, by connections and backlog
 (above); a `realtime` pod holds at most 5000 connections. The load tests (specification 4.1) measured the roles up to
 10,000 connections; where the limits of an installation lie depends on its activity more than on its number of accounts.
 
@@ -1521,6 +1541,23 @@ before that release keep their state: nothing makes thumbnails for them afterwar
 job an old `worker` pod takes while the rollout runs, and for a job that waits during a rollback: such a pod finishes
 it without a thumbnail. Let the rollout of `worker` finish (`kubectl rollout status deployment/<name>`) before relying
 on thumbnails of such images.
+
+The release that bounds what a Space occupies (its release notes say "deleted files included"; specification 3.11) counts the
+files deleted in the last 30 days from the first moment on. A Space that has deleted much in that time can be beyond the
+bound at once: nobody uploads anything there until enough of it has been removed for good, and the settings of the Space
+show when that is, or give it more room ("Sizing"). Nothing is lost, and nothing needs to be done for the others. Which
+Spaces that can concern, asked in the primary before the upgrade (`kubectl exec -it <pod> -c postgres -- psql nacho`); no
+rows, no Space:
+
+```sql
+select s.slug, pg_size_pretty(sum(f.size)) as occupied, pg_size_pretty(2 * s.file_quota::numeric) as bound
+from files f join spaces s on s.id = f.space_id
+group by s.id
+having sum(f.size) > 2 * s.file_quota::numeric;
+```
+
+The sum includes files that were announced and never uploaded; those stop counting within about an hour of the upgrade.
+While the rollout runs, a pod of the release before still takes uploads beyond the bound.
 
 From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
 in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:

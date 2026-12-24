@@ -340,7 +340,7 @@ func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
 		t.Errorf("the shared channel shows %d guests, want 1", got)
 	}
 	space := into[openapi.Space](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space), nil), http.StatusOK)
-	if space.Usage == nil || *space.Usage != (openapi.SpaceUsage{Members: 3, Guests: 1}) {
+	if space.Usage == nil || space.Usage.Members != 3 || space.Usage.Guests != 1 {
 		t.Errorf("the numbers of the space are %+v, want 3 members and 1 guest", space.Usage)
 	}
 	if own := into[openapi.Space](t, a.call(t, gil, http.MethodGet, spacePath(g.space), nil), http.StatusOK); own.Usage != nil || own.Membership.Role != openapi.RoleGuest {
