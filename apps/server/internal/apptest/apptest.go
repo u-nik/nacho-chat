@@ -43,6 +43,9 @@ const (
 	Provider = "test"
 	// CallPeople is how many people may be in one call in a test: few, so that a test fills a call.
 	CallPeople = 3
+	// PasskeyHost is the host name the passkeys of a test belong to: the server of a test listens on an IP address, which
+	// passkeys do not work with.
+	PasskeyHost = "chat.example"
 	// proxies is how many proxies the installation of the tests names: a request without X-Forwarded-For has passed none
 	// of them, and its address is not certain (httpx.ClientAddress).
 	proxies = 1
@@ -115,6 +118,10 @@ func New(t *testing.T, origin string, database *testenv.DB, change func(*api.Dep
 	if err != nil {
 		t.Fatal(err)
 	}
+	passkeys, err := auth.NewPasskeys(urls.New(&url.URL{Scheme: "https", Host: PasskeyHost}))
+	if err != nil {
+		t.Fatal(err)
+	}
 	a := &App{
 		Database: database, IDP: &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"},
 		Outbox: &mailtest.Outbox{}, Pushes: newPushService(t), Presence: &Presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
@@ -150,6 +157,7 @@ func New(t *testing.T, origin string, database *testenv.DB, change func(*api.Dep
 			ID: Provider, Name: "Test", EmailTrusted: true, Accounts: "all", FollowSession: true, IDP: a.IDP,
 		}}),
 		PasswordSignIn:       true,
+		Passkeys:             passkeys,
 		LinkPreviews:         true,
 		OutboundIntegrations: true,
 		TrustedProxies:       proxies,

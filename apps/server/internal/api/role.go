@@ -98,6 +98,9 @@ type Dependencies struct {
 	TrustedProxies int
 	// PasswordSignIn lets people sign in with a password of Nacho's own; false, and only Providers do.
 	PasswordSignIn bool
+	// Passkeys checks passkeys, the second factor next to one-time codes; nil where Public has no host name that they
+	// could belong to, and nobody adds or uses one.
+	Passkeys *auth.Passkeys
 	// Providers are the identity providers of the built-in sign-in; nil for none.
 	Providers *auth.Providers
 	// Captcha guards the registration; nil, and there is none.
@@ -249,7 +252,7 @@ func New(deps Dependencies) (*Role, error) {
 	// 5.3).
 	sessions := auth.NewManager(deps.Pool, deps.Box, deps.Bus, services.Jobs).WithPlatformAdmins(deps.Installation.PlatformAdmins).WithProviders(deps.Providers)
 	builtIn := auth.NewBuiltIn(deps.Pool, sessions, deps.Passwords, deps.Captcha, deps.Box, services.Jobs, deps.Installation.Registration).
-		WithProviders(deps.Providers, deps.PasswordSignIn).WithAppName(deps.AppName)
+		WithProviders(deps.Providers, deps.PasswordSignIn).WithPasskeys(deps.Passkeys).WithAppName(deps.AppName)
 	// The count of refused sign-ins, for the alert on failed sign-ins (docs/specification.md 4.4).
 	deps.Metrics.MustRegister(builtIn)
 	// Pods of other builds find the files of this one in the object store, and this one theirs, during a

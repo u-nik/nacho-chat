@@ -22,9 +22,9 @@ import (
 // Signing in through identity providers of the built-in sign-in (docs/specification.md 5.3, phase 4). An identity
 // (provider and subject) links to one account. A new address gets an account at once where the provider is trusted
 // and has confirmed it, otherwise after the link sent to it; an address that has an account links the identity only
-// after the link sent to it, or after signing in with the account's password in the same browser. An account with
-// one-time codes gets no such link: its email alone must not pass over the second factor. Who may confirm the link is
-// in identity_links.go.
+// after the link sent to it, or after signing in with the account's password in the same browser. An account with a
+// second factor gets no such link: its email alone must not pass over it. Who may confirm the link is in
+// identity_links.go.
 
 const (
 	// LinkIdentity is the purpose of the link that links an identity of a provider to an account, or creates the
@@ -76,7 +76,7 @@ type ProviderSignIn struct {
 	Existing bool
 	Pending  string
 	// LinkSent: a link went to the address, to link the identity or to confirm the address of a new account. An account
-	// with one-time codes gets none: only its password sign-in links the identity. The answer to the browser does not
+	// with a second factor gets none: only its password sign-in links the identity. The answer to the browser does not
 	// say which (review of #164).
 	LinkSent bool
 	// Email is the address the provider reported.
@@ -155,15 +155,15 @@ func (b *BuiltIn) SignInThrough(ctx context.Context, provider *Provider, tokens 
 }
 
 // pendOnAccount answers an identity whose address has an account: it waits for the account's password sign-in in this
-// browser, and a link goes to the address unless the account has one-time codes.
+// browser, and a link goes to the address unless the account has a second factor.
 func (b *BuiltIn) pendOnAccount(ctx context.Context, provider *Provider, tokens Tokens, account dbgen.GetSignInAccountRow, email, browser string) (ProviderSignIn, error) {
 	payload, err := json.Marshal(pendingIdentity{Provider: provider.ID, Subject: tokens.Subject, Account: account.ID, Expires: b.now().Add(PendingIdentityLifetime).Unix()})
 	if err != nil {
 		return ProviderSignIn{}, err
 	}
 	result := ProviderSignIn{Existing: true, Pending: encodeSealed(b.box.Seal(purposePendingIdentity, payload)), Email: email}
-	// Where people sign in with no password, no one-time codes guard anything a link could pass over.
-	if account.HasTotp && b.PasswordSignIn() {
+	// Where people sign in with no password, no second factor guards anything a link could pass over.
+	if (account.HasTotp || account.HasPasskeys) && b.PasswordSignIn() {
 		return result, nil
 	}
 	err = db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
@@ -350,7 +350,7 @@ func (b *BuiltIn) ConfirmIdentity(ctx context.Context, token string, visitor Lin
 		var accountID uuid.UUID
 		if link.AccountID != nil {
 			accountID = *link.AccountID
-			// One-time codes turned on since the link went: its email alone must not pass over them.
+			// A second factor set up since the link went: its email alone must not pass over it.
 			if passes, err := b.passesOver(ctx, queries, accountID); err != nil {
 				return err
 			} else if passes {

@@ -311,7 +311,11 @@ func TestAnEmptyObjectKeepsOutAnUploadThatWasUnderWay(t *testing.T) {
 
 func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
 	t.Parallel()
-	store := testenv.ObjectStore(t, origin)
+	// In a bucket of its own: every test that prepares the shared one puts its own origin in place.
+	store := storage.New(testenv.NewBucket(t))
+	if err := store.Prepare(testContext(t), []string{origin}); err != nil {
+		t.Fatalf("prepare bucket: %v", err)
+	}
 	target := strings.SplitN(store.UploadURL("spaces/test/cors", 1).URL, "?", 2)[0]
 	preflight := func(from string) *http.Response {
 		request, err := http.NewRequestWithContext(testContext(t), http.MethodOptions, target, nil)

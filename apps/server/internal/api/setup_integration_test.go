@@ -110,6 +110,9 @@ func newBuiltInApp(t *testing.T, settings installation.Settings) *app {
 // testProvider is the ID of the stand-in provider of newApp, which person and signIn sign in through.
 const testProvider = apptest.Provider
 
+// passkeyHost is the host name the passkeys of a test belong to.
+const passkeyHost = apptest.PasskeyHost
+
 // newLimitedApp runs api, and what a test starts of worker, with a pool and timeouts of their own.
 func newLimitedApp(t *testing.T, poolSize int32, timeouts config.DatabaseTimeouts) *app {
 	t.Helper()

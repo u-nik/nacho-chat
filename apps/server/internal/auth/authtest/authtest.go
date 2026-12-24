@@ -1,5 +1,5 @@
-// Package authtest provides an identity provider for tests: it answers what the test tells it to and
-// records what the application asked for. Only tests import it.
+// Package authtest provides an identity provider for tests, which answers what the test tells it to and
+// records what the application asked for, and a software authenticator for passkeys. Only tests import it.
 package authtest
 
 import (

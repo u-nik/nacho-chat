@@ -109,6 +109,9 @@ func (a *app) world(t *testing.T) world {
 	}
 }
 
+// passkeyAnswer has the parts of an answer of an authenticator, for making a passkey and for using one.
+var passkeyAnswer = object{"id": "AA", "clientDataJSON": "e30", "attestationObject": "oA", "authenticatorData": "AA", "signature": "AA"}
+
 // bodies are requests the owner of the space could send with success, one for every operation of the
 // description that takes a body. Whoever is refused is refused for who they are, not for what they sent.
 func (w world) bodies() map[string]struct {
@@ -128,6 +131,7 @@ func (w world) bodies() map[string]struct {
 		"createRegistration":         {body: object{"email": "nobody@example.com", "captcha": ""}},
 		"createSignIn":               {body: object{"email": "nobody@example.com", "password": "not a password"}},
 		"createSignInCode":           {body: object{"code": "123456"}},
+		"createSignInPasskey":        {body: object{"challengeToken": "not a challenge", "credential": passkeyAnswer}},
 		"createPasswordReset":        {body: object{"email": "nobody@example.com"}},
 		"createPassword":             {body: object{"token": "not a link", "password": "not a password"}},
 		"createEmailConfirmation":    {body: object{"token": "not a link"}},
@@ -142,6 +146,9 @@ func (w world) bodies() map[string]struct {
 		"putOneTimeCodes":     {body: object{"setupToken": "not a proposal", "code": "123456", "password": "not a password"}},
 		"deleteOneTimeCodes":  {body: object{"password": "not a password"}},
 		"createRecoveryCodes": {body: object{"password": "not a password"}},
+		"createPasskeySetup":  {body: object{"password": "not a password"}},
+		"createPasskey":       {body: object{"setupToken": "not a challenge", "name": "Laptop", "credential": passkeyAnswer}},
+		"deletePasskey":       {body: object{"password": "not a password"}},
 		"putAccountDeletion":  {body: object{"email": "somebody@example.com"}},
 		"createSpace":         {body: object{"name": "Another", "slug": "another"}},
 		"updateSpace":         {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
@@ -237,6 +244,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{emojiId}", w.emoji.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
+		"{passkeyId}", uuid.NewString(),
 	).Replace(pattern)
 }
 

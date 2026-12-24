@@ -325,7 +325,8 @@ func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
 			deadline := time.Now().Add(20 * time.Second)
 			for {
 				var waiting int
-				if err := conn.QueryRowContext(ctx, "select count(*) from pg_locks where relation = $1::text::regclass and not granted", test.held).Scan(&waiting); err != nil {
+				if err := conn.QueryRowContext(ctx, `select count(*) from pg_locks where relation = $1::text::regclass and not granted
+					and database = (select oid from pg_database where datname = current_database())`, test.held).Scan(&waiting); err != nil {
 					t.Fatal(err)
 				}
 				if waiting > 0 {

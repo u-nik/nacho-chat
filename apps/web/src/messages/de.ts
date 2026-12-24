@@ -282,6 +282,29 @@ export const de = {
       back: "« Zurück zur Anmeldung",
       wrong:
         "Der Code stimmt nicht, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      usePasskey: "Stattdessen einen Passkey nutzen",
+      recovery: {
+        title: "Wiederherstellungscode eingeben",
+        help: "Ohne deinen Passkey meldest du dich mit einem deiner Wiederherstellungscodes an.",
+        label: "Wiederherstellungscode",
+      },
+    },
+    passkey: {
+      title: "Mit deinem Passkey bestätigen",
+      help: "Dein Browser fragt dich nach Fingerabdruck, Gesicht, PIN oder deinem Sicherheitsschlüssel.",
+      submit: "Passkey nutzen",
+      submitting: "Wartet auf deinen Passkey …",
+      useCode: "Stattdessen einen Einmalcode nutzen",
+      useRecoveryCode: "Stattdessen einen Wiederherstellungscode nutzen",
+      back: "« Zurück zur Anmeldung",
+      wrong:
+        "Der Passkey wurde nicht angenommen, oder der Account ist für einige Minuten gesperrt. Ist er gesperrt, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort schon benutzt hast, oder nachdem du ein neues gesetzt hast.",
+      gone: "Dein Account hat hier keinen Passkey mehr. Geh zurück und melde dich neu an.",
+      problems: {
+        cancelled:
+          "Der Browser hat keinen Passkey geschickt: Es wurde abgebrochen, hat zu lange gedauert, oder auf diesem Gerät liegt keiner.",
+        failed: "Der Browser konnte den Passkey nicht nutzen.",
+      },
     },
     registration: {
       title: "Account anlegen",
@@ -330,7 +353,7 @@ export const de = {
       continueWith: (name: string) => `Weiter mit ${name}`,
       linking: {
         account: (name: string, email: string) =>
-          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode, falls du einen nutzt. Ohne Einmalcodes verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.`,
+          `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, melde dich hier mit deinem Passwort an, und mit deinem Einmalcode oder Passkey, falls du so etwas nutzt. Falls nicht, verbindet ihn auch der Link, den wir an diese Adresse geschickt haben, wenn du ihn in diesem Browser öffnest.`,
         accountLinkOnly: (name: string, email: string) =>
           `Zu ${email} gibt es schon einen Account. Um ${name} damit zu verbinden, öffne in diesem Browser den Link, den wir an diese Adresse geschickt haben.`,
         confirm: (name: string, email: string) =>
@@ -3930,7 +3953,7 @@ export const de = {
     },
     security: {
       title: "Anmeldung und Sicherheit",
-      text: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes, die deine Anmeldung zusätzlich schützen.",
+      text: "Deine E-Mail-Adresse, dein Passwort und die Einmalcodes und Passkeys, die deine Anmeldung zusätzlich schützen.",
       email: "E-Mail-Adresse",
       loading: "Wird geladen …",
       password: "Passwort",
@@ -3938,8 +3961,8 @@ export const de = {
       noPassword: "Kein Passwort: Du meldest dich über einen Anbieter an.",
       oneTimeCodes: "Einmalcodes",
       codesOff: "Aus: Die Anmeldung fragt nur nach deinem Passwort.",
-      codesOn: (date: string, left: number) =>
-        `An seit ${date}. ${left === 1 ? "1 Wiederherstellungscode" : `${left} Wiederherstellungscodes`} übrig.`,
+      codesOffWithPasskeys: "Aus: Nach dem Passwort fragt die Anmeldung nach einem Passkey.",
+      codesOn: (date: string) => `An seit ${date}.`,
       currentPassword: "Aktuelles Passwort",
       wrongPassword: "Das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt.",
       changeEmail: {
@@ -3969,6 +3992,8 @@ export const de = {
         button: "Einrichten",
         title: "Einmalcodes einrichten",
         text: "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, nach dem die Anmeldung nach deinem Passwort fragt.",
+        textWithPasskeys:
+          "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, den du bei der Anmeldung auch statt eines Passkeys nutzen kannst. Du bekommst auch neue Wiederherstellungscodes; die alten gelten danach nicht mehr.",
         scan: "Scanne den QR-Code mit deiner Authenticator-App, oder gib den Schlüssel von Hand ein.",
         qr: "QR-Code für die Authenticator-App",
         qrFailed: "Der QR-Code ließ sich nicht laden. Gib den Schlüssel von Hand ein.",
@@ -3983,19 +4008,64 @@ export const de = {
       },
       recovery: {
         title: "Deine Wiederherstellungscodes",
-        text: "Ohne deine Authenticator-App meldest du dich mit einem dieser Codes an, jeden nur einmal. Bewahre sie an einem sicheren Ort auf: Nacho zeigt sie nur jetzt.",
+        text: "Ohne deine Authenticator-App oder deinen Passkey meldest du dich mit einem dieser Codes an, jeden nur einmal. Bewahre sie an einem sicheren Ort auf: Nacho zeigt sie nur jetzt.",
         list: "Wiederherstellungscodes",
+        left: (count: number) => (count === 1 ? "Noch 1 Code übrig." : `Noch ${count} Codes übrig.`),
         copy: "Kopieren",
         copied: "Die Codes sind kopiert.",
         copyFailed: "Kopieren ging nicht. Markiere die Codes und kopiere sie von Hand.",
         download: "Herunterladen",
         fileName: "nacho-wiederherstellungscodes.txt",
         done: "Fertig",
-        renew: "Neue Wiederherstellungscodes",
+        renew: "Neue Codes",
         renewTitle: "Neue Wiederherstellungscodes",
         renewText: "Die neuen Codes ersetzen die alten; die alten gelten danach nicht mehr.",
         renewSubmit: "Neue Codes erzeugen",
         renewing: "Wird erzeugt …",
+      },
+      passkeys: {
+        title: "Passkeys",
+        none: "Keiner. Mit einem Passkey meldest du dich nach deinem Passwort mit Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel an.",
+        some: (count: number): string =>
+          count === 1
+            ? "Bei der Anmeldung nutzt du ihn nach deinem Passwort."
+            : "Bei der Anmeldung nutzt du einen davon nach deinem Passwort.",
+        addInBrowser: "Hinzufügen geht im Browser, nicht in der App.",
+        unsupported: "Dieser Browser kann hier keine Passkeys nutzen.",
+        addedOn: (date: string) => `Hinzugefügt am ${date}`,
+        add: {
+          button: "Passkey hinzufügen",
+          title: "Passkey hinzufügen",
+          text: "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich nach deinem Passwort auch mit diesem Passkey an.",
+          textFirst:
+            "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich mit deinem Passwort und diesem Passkey an.",
+          name: "Name",
+          nameHint: "Damit du ihn später wiedererkennst, zum Beispiel das Gerät, auf dem er liegt.",
+          nameTooLong: (max: number) => `Der Name darf höchstens ${max} Zeichen haben.`,
+          submit: "Weiter",
+          submitting: "Wartet auf deinen Passkey …",
+          done: (name: string) => `Der Passkey „${name}“ ist hinzugefügt.`,
+          limit: (max: number) => `Ein Account hat höchstens ${max} Passkeys. Entferne zuerst einen.`,
+          notOffered: "Passkeys sind hier gerade nicht verfügbar.",
+          problems: {
+            cancelled: "Der Browser hat keinen Passkey erstellt: Es wurde abgebrochen oder hat zu lange gedauert.",
+            exists: "Auf diesem Gerät oder Sicherheitsschlüssel liegt schon ein Passkey für deinen Account.",
+            failed:
+              "Der Passkey ließ sich nicht hinzufügen. Versuch es noch einmal, oder nimm ein anderes Gerät oder einen anderen Sicherheitsschlüssel.",
+            expired: "Das Hinzufügen hat zu lange gedauert. Bitte versuch es noch einmal.",
+          },
+        },
+        remove: {
+          button: "Entfernen",
+          label: (name: string) => `Passkey „${name}“ entfernen`,
+          title: (name: string) => `Passkey „${name}“ entfernen`,
+          text: "Danach meldest du dich nicht mehr damit an. Auf deinem Gerät bleibt er, bis du ihn dort löschst.",
+          textLast:
+            "Danach fragt die Anmeldung nur noch nach deinem Passwort, und deine Wiederherstellungscodes gelten nicht mehr. Auf deinem Gerät bleibt der Passkey, bis du ihn dort löschst.",
+          submit: "Entfernen",
+          submitting: "Wird entfernt …",
+          done: (name: string) => `Der Passkey „${name}“ ist entfernt.`,
+        },
       },
       providers: {
         linkedSince: (date: string) => `Verbunden seit ${date}.`,
@@ -4026,6 +4096,8 @@ export const de = {
         button: "Ausschalten",
         title: "Einmalcodes ausschalten",
         text: "Danach fragt die Anmeldung nur noch nach deinem Passwort, und deine Wiederherstellungscodes gelten nicht mehr.",
+        textWithPasskeys:
+          "Nach dem Passwort fragt die Anmeldung dann nach einem Passkey. Deine Wiederherstellungscodes bleiben, wie sie sind.",
         submit: "Ausschalten",
         submitting: "Wird ausgeschaltet …",
         done: "Die Einmalcodes sind ausgeschaltet.",

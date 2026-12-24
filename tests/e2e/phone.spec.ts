@@ -750,6 +750,30 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   await expect(outcome).toContainText("Release");
 });
 
+test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
+  guard.allowSignedOut();
+  for (const step of ["passkey", "code"]) {
+    await page.goto(`/sign-in/${step}?factors=both`);
+    const form = page.getByTestId(`sign-in-${step}-form`);
+    await expect(form).toBeVisible();
+    await expectTouchTargets(form);
+    await expectNoSidewaysScroll(page);
+    // The links lie close together: each takes a finger over the whole 44 px, not covered by the next one's area.
+    for (const link of await form.getByRole("link").all()) {
+      const reachable = await link.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        let hits = 0;
+        for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
+          hits += document.elementFromPoint(x, y)?.closest("a") === element ? 0.5 : 0;
+        }
+        return hits;
+      });
+      expect(reachable).toBeGreaterThanOrEqual(43.5);
+    }
+  }
+});
+
 test("on a phone, the dialog of a form fits the window, takes a finger and sends by touch", async ({ page }) => {
   const anna = newPerson();
   await signUpOnPhone(page, anna);

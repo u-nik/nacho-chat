@@ -224,6 +224,11 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 	if cfg.TrustedProxies == 0 {
 		slog.Info("no trusted proxies named: too many failures before sign-in from one address only hold it up")
 	}
+	passkeys, err := auth.NewPasskeys(public)
+	if err != nil {
+		// Such as an IP address: a passkey belongs to a host name (docs/specification.md 5.3).
+		slog.Warn("no passkeys under the installation's address", "error", err)
+	}
 	return api.Dependencies{
 		Pool:                  pool,
 		Bus:                   bus,
@@ -240,6 +245,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		AppName:               cfg.AppName,
 		TrustedProxies:        cfg.TrustedProxies,
 		PasswordSignIn:        cfg.SignIn.Password,
+		Passkeys:              passkeys,
 		Providers:             signInProviders(cfg.SignIn, public),
 		Captcha:               captcha,
 		LinkPreviews:          cfg.LinkPreviews,

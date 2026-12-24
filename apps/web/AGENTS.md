@@ -282,6 +282,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
   `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
   the page checks for before it uses it.
+- Only `src/lib/passkeys.ts` talks to `navigator.credentials` (`docs/specification.md` 5.3): it turns the server's options
+  into the browser's and the answer into JSON, and says why there is no passkey (`PasskeyProblem`). The browser asks for
+  one only on a click by the person, and whoever leaves the page or the dialog calls it off (`AbortSignal`).
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's
