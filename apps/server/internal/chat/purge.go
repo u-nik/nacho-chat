@@ -175,10 +175,15 @@ func (p MessagePurge) step(ctx context.Context, from *purgePosition) (bool, erro
 				done = !held
 				return err
 			}
-		} else if scope.Space.PurgeStartedAt == nil {
-			// In a space whose removal has begun nobody writes any more, and the jobs that still may lock messages
-			// without their conversation as well.
-			return errors.New("the removal of the space has not begun")
+		} else {
+			// The space, then its messages. Nobody writes there any more, but the deletion of an account still takes its
+			// member out, whose notifications and followed threads go with the messages as well, in another order.
+			if err := scope.Lock(ctx); err != nil {
+				return err
+			}
+			if scope.Space.PurgeStartedAt == nil {
+				return errors.New("the removal of the space has not begun")
+			}
 		}
 		roots, err := scope.Queries.ListMessagesToPurge(ctx, dbgen.ListMessagesToPurgeParams{
 			SpaceID: p.SpaceID, AfterConversation: from.conversation, AfterSeq: from.seq, LastConversation: from.last, MaxRows: p.Batch,

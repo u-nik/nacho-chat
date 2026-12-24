@@ -283,6 +283,56 @@ func TestARestoreInTheLastMomentStopsTheRemoval(t *testing.T) {
 	}
 }
 
+// The deletion of an account takes its member out of a deleted space as well, and removes what goes with the messages in
+// another order than a batch does. Both hold the space first, so neither waits for the other halfway.
+func TestABatchOfARemovalWaitsForWhoeverHoldsTheSpace(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	a.bulk(t, acme, a.mainChannel(t, ada, acme).Id, acme.Membership.MemberId, 9)
+	a.pastRestoring(t, acme)
+	one := a.removal(t, acme, 4, 0)
+	if err := one(t.Context()); !lineUp(err) {
+		t.Fatalf("the first batch: %v", err)
+	}
+	left := a.messagesIn(t, acme)
+
+	tx, err := a.database.Owner(t).Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "update spaces set updated_at = now() where id = $1", acme.Id); err != nil {
+		t.Fatal(err)
+	}
+	var xid string
+	if err := tx.QueryRow(t.Context(), "select pg_current_xact_id()::xid::text").Scan(&xid); err != nil {
+		t.Fatal(err)
+	}
+	purge := chat.MessagePurge{Tenants: a.tenants(), SpaceID: acme.Id, Batch: 4}
+	done := make(chan error, 1)
+	go func() {
+		_, err := purge.Run(context.Background())
+		done <- err
+	}()
+	eventually(t, "the batch to wait for the space", func() bool {
+		return a.count(t, "select count(*) from pg_locks where locktype = 'transactionid' and transactionid::text = $1 and not granted", xid) > 0
+	})
+	// It holds none of the messages meanwhile.
+	if _, err := tx.Exec(t.Context(), "select 1 from messages where space_id = $1 for update nowait", acme.Id); err != nil {
+		t.Errorf("the batch waits for the space and holds its messages: %v", err)
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("the batch: %v", err)
+	}
+	if got := a.messagesIn(t, acme); got >= left {
+		t.Errorf("%d messages are left after the batch, want fewer than %d", got, left)
+	}
+}
+
 // The last step of a removal goes on where a statement of its role would have been broken off, as the batches do
 // (docs/specification.md 5.5).
 func TestTheLastStepOfARemovalHasALimitOfItsOwn(t *testing.T) {

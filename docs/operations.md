@@ -1400,9 +1400,8 @@ changes `spaces` and `messages` and then builds four indexes while the previous 
   `postgres.migrationLockTimeoutSeconds`) it gives up.
 - Either way the init container ends with `canceling statement due to lock timeout`, Kubernetes starts it again, and it
   goes on where it was: the rollout goes through by itself once that transaction has ended.
-- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. It takes a job of the
-  new kind `space_removal` as well, fails it as unknown and logs that; the queue tries it again later, until a new
-  `worker` takes it. Nothing needs to be observed for that.
+- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. The new jobs
+  `space_removal` wait for the first new `worker`. Nothing needs to be observed for that.
 
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
@@ -1585,7 +1584,8 @@ in the queue `maintenance`. The upgrade needs nothing. After a rollback to a rel
 the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
 deleted Space wait until the next upgrade. To have them done before that, move them as the owner of the database, once
 the rollout of the older `worker` has finished:
-`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
+`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND kind <> 'space_removal' AND state IN ('available', 'scheduled', 'retryable');`
+(the older `worker` does not know `space_removal` and removes such a Space by its own `space_purge`).
 
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
