@@ -1930,7 +1930,8 @@ the backup then no longer takes effect, because it applies only at creation.
 ### The file storage is lost
 
 The sync has every file in `nacho-files/current` and whatever disappeared since then in `nacho-files/deleted/<day>`. It
-runs every hour; what was uploaded since its last run is lost, at most the files of an hour.
+runs every hour; what was uploaded since its last run is lost, at most the files of an hour, as long as a run takes
+less than that (Sizing).
 Suspend the sync first and wait until no run of it is under way: it would move whatever is not back yet to
 `deleted/<day>`, and what it moves after that day was copied would be missing without an error. With rclone, from a pod
 that reaches both storages, copy everything back into the bucket of the files, first the deleted objects, then the
@@ -2072,7 +2073,9 @@ it like that.
    Without `targetTime`, CloudNativePG replays all the WAL that the copy has: at most the last hour is missing.
 3. Fetch the files from `nacho-files` into the new file storage as above (The file storage is lost), and suspend their
    sync first, as described there: it runs every hour and finds the new storage empty. If it has already moved
-   `current` to `deleted/<day>`, that day holds them. At most the last hour and a half of the files is missing.
+   `current` to `deleted/<day>`, that day holds them. The files uploaded since the start of the last sync that was
+   through when the last complete copy began are missing: at most the last hour and a half, as long as a sync takes less
+   than half an hour (Sizing) and a copy less than an hour.
 4. Run a full backup, `nacho-backup-files` and `nacho-backup-offsite` right away, as during the first installation. The
    storage from step 1 stays the backup storage. To go back to the one in the cluster, set `backup.store.enabled: true`
    again: it starts empty, so fill it from the target (The backup storage was emptied, step 2).
