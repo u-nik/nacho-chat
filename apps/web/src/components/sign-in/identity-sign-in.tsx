@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { FormField } from "@/components/form/form-field";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -72,14 +73,28 @@ function PasswordForm({ email, onSignedIn, refreshing }: PasswordFormProps) {
           />
         )}
       </FormField>
-      {form.error !== null && <ErrorNote error={form.error} testId="confirm-identity-password-error" />}
-      <div>
+      {form.error !== null && (
+        <ErrorNote
+          error={form.error}
+          testId="confirm-identity-password-error"
+          overrides={{ invalid_credentials: texts.refused }}
+        />
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <SubmitButton
           busy={form.busy || refreshing}
           label={texts.submit}
           busyLabel={texts.submitting}
           data-testid="confirm-identity-password-submit"
         />
+        <Link
+          to="/forgot-password"
+          search={{ email }}
+          className="rounded-control underline underline-offset-2 hover:text-muted"
+          data-testid="confirm-identity-forgot"
+        >
+          {texts.forgot}
+        </Link>
       </div>
     </form>
   );
