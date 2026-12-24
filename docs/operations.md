@@ -1316,7 +1316,7 @@ takes the new daily job `emoji_cleanup` fails it as unknown and logs that; the q
 takes it, and nothing waits for it (specification, section 9).
 
 The release that backs up the files every hour (its release notes say "back up files every hour"; specification 7.4,
-v0.94) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
+v0.98) raises `NachoBackupOverdue` once, if it is rolled out more than about two hours after the last nightly sync: the
 alert measures by the new schedule at once, and the first run comes only at minute 45. The alert ends with that run, or
 right away with one by hand after the upgrade
 (`kubectl create job --from=cronjob/nacho-backup-files nacho-backup-files-manual`).
@@ -2094,6 +2094,6 @@ Rehearsed locally: the restore into a copy every week (`nacho-restore-check`, `t
   kept every object, and it was filled again from there.
 - Once the way back from earlier versions at the target (v0.86), between two storages without a cluster: an overwritten
   object and deleted ones were there again as before the damage.
-- Once "The database is wrong or lost" in the running cluster (v0.94), with a point in time shortly before the error:
+- Once "The database is wrong or lost" in the running cluster (v0.98), with a point in time shortly before the error:
   `nacho-postgres` was removed and created anew from the backup, ready after a minute. What had been written before the
   point in time was there, and WAL and a full backup went to the new folder.

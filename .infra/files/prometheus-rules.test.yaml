@@ -629,7 +629,7 @@ tests:
                 nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
                 not be backed up (7.4).
 
-  # An environment keeps the files daily, as the default was until v0.94: 26 hours.
+  # An environment keeps the files daily, as the default was until v0.98: 26 hours.
   - name: Daily schedule
     interval: 10m
     input_series:
