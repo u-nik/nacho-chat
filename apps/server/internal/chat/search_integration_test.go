@@ -1,0 +1,296 @@
+//go:build integration
+
+package chat
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
+)
+
+// archive is a space with enough messages that reading all of them is not how PostgreSQL finds a few: number i of
+// 1 to archiveSize says "message", every second one "common", every 10,000th "rare". A smaller space next to it says
+// the same. The conversations and members carry fixed names, of which id makes their IDs.
+//
+//	everywhere: a member of both conversations, the hall and the attic room
+//	attic:      a member of the attic room alone, in which two messages of 1,000 are
+const archiveSize = 50_000
+
+func newArchive(t *testing.T) *testenv.DB {
+	t.Helper()
+	database := testenv.Database(t)
+	owner := database.Owner(t)
+	for _, statement := range []string{
+		`insert into accounts (id, email, name) select md5(n)::uuid, n || '@example.com', n from unnest('{everywhere,attic}'::text[]) n`,
+		`insert into spaces (id, slug, name, search_language) select md5(n)::uuid, n, n, 'en' from unnest('{archive,other}'::text[]) n`,
+		`insert into memberships (space_id, id, account_id, role, status)
+		 select md5(s)::uuid, md5(s || a)::uuid, md5(a)::uuid, 'member', 'active'
+		 from unnest('{archive,other}'::text[]) s, unnest('{everywhere,attic}'::text[]) a`,
+		`insert into conversations (space_id, id, kind, name)
+		 select md5(s)::uuid, md5(s || c)::uuid, 'private', c from unnest('{archive,other}'::text[]) s, unnest('{hall,attic-room}'::text[]) c`,
+		`insert into conversation_members (space_id, conversation_id, member_id)
+		 select md5(s)::uuid, md5(s || c)::uuid, md5(s || a)::uuid
+		 from unnest('{archive,other}'::text[]) s, (values ('hall', 'everywhere'), ('attic-room', 'everywhere'), ('attic-room', 'attic')) v (c, a)`,
+		// The ID grows with the number, as it does with the time in the application.
+		fmt.Sprintf(`insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, search_indexed)
+		 select md5(s)::uuid, (lpad(to_hex(i), 12, '0') || substr(md5(s || i), 13))::uuid,
+		        md5(s || case when i %% 1000 < 2 then 'attic-room' else 'hall' end)::uuid, i,
+		        md5(s || case when i %% 4 = 0 then 'attic' else 'everywhere' end)::uuid, gen_random_uuid(),
+		        'message ' || i || case when i %% 2 = 0 then ' common' else '' end || case when i %% 10000 = 0 then ' rare' else '' end, true
+		 from (values ('archive', %d), ('other', 10000)) v (s, size), generate_series(1, size) i`, archiveSize),
+		`insert into message_search (space_id, message_id, search) select space_id, id, to_tsvector('english', body) from messages`,
+		// What PostgreSQL chooses a plan by; autovacuum gathers it in a real installation.
+		"analyze",
+	} {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	return database
+}
+
+// named is the ID newArchive gives what has this name.
+func named(t *testing.T, conn *pgx.Conn, name string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := conn.QueryRow(t.Context(), "select md5($1)::uuid", name).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// inSpace runs work in a transaction on conn that is bound to a space, the way internal/tenant binds one.
+func inSpace(t *testing.T, conn *pgx.Conn, spaceID uuid.UUID, work func(tx pgx.Tx)) {
+	t.Helper()
+	tx, err := conn.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "select set_config('nacho.space_id', $1, true)", spaceID.String()); err != nil {
+		t.Fatal(err)
+	}
+	work(tx)
+}
+
+// planNode is a step of a plan as PostgreSQL explains it.
+type planNode struct {
+	NodeType      string     `json:"Node Type"`
+	Table         string     `json:"Relation Name"`
+	Index         string     `json:"Index Name"`
+	Rows          float64    `json:"Actual Rows"`
+	Loops         float64    `json:"Actual Loops"`
+	RemovedFilter float64    `json:"Rows Removed by Filter"`
+	RemovedCheck  float64    `json:"Rows Removed by Index Recheck"`
+	Plans         []planNode `json:"Plans"`
+}
+
+// each calls visit for the node and everything below it.
+func (n planNode) each(visit func(planNode)) {
+	visit(n)
+	for _, below := range n.Plans {
+		below.each(visit)
+	}
+}
+
+// explained is what a search did: how often it read the index of the words, how many rows of the search index it
+// looked at, and the plans to show when a test fails.
+type explained struct {
+	byWords int
+	read    int
+	plans   []string
+}
+
+func (e *explained) note(t *testing.T, notice *pgconn.Notice) {
+	_, plan, found := strings.Cut(notice.Message, "plan:")
+	if !found {
+		return
+	}
+	var statement struct {
+		Plan planNode `json:"Plan"`
+	}
+	if err := json.Unmarshal([]byte(plan), &statement); err != nil {
+		t.Errorf("a plan that cannot be read: %v\n%s", err, plan)
+		return
+	}
+	e.plans = append(e.plans, plan)
+	statement.Plan.each(func(node planNode) {
+		if node.Index == "message_search_idx" {
+			e.byWords++
+		}
+		if node.Table == "message_search" {
+			e.read += int((node.Rows + node.RemovedFilter + node.RemovedCheck) * node.Loops)
+		}
+	})
+}
+
+// A search uses the index of the words although row-level security applies to the application: before, it read every
+// message of the space. The plans come from auto_explain, because explain itself does not look into a function.
+func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
+	database := newArchive(t)
+	// auto_explain takes a superuser to load; everything after that runs as the application.
+	admin := testenv.Admin(t)
+	admin.Name = database.App.Name
+	cfg, err := pgx.ParseConfig(db.DSN(admin, "nacho-test-explain"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var seen explained
+	cfg.OnNotice = func(_ *pgconn.PgConn, notice *pgconn.Notice) { seen.note(t, notice) }
+	conn, err := pgx.ConnectConfig(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	space, member := named(t, conn, "archive"), named(t, conn, "archiveeverywhere")
+	for _, statement := range []string{
+		"load 'auto_explain'",
+		"set auto_explain.log_nested_statements = on",
+		"set auto_explain.log_analyze = on",
+		"set auto_explain.log_timing = off",
+		"set auto_explain.log_format = json",
+		"set auto_explain.log_level = notice",
+		"set auto_explain.log_min_duration = 0",
+		"set session authorization " + db.AppRole,
+	} {
+		if _, err := conn.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	var visible int
+	if err := conn.QueryRow(t.Context(), "select count(*) from message_search").Scan(&visible); err != nil || visible != 0 {
+		t.Fatalf("without a space the connection sees %d rows of the search index (%v): row-level security does not apply to it", visible, err)
+	}
+
+	const page = 21
+	// More rounds than PostgreSQL plans with the words of a search before it may settle for one plan for all words.
+	for round := range 8 {
+		for _, tc := range []struct {
+			words   string
+			hits    int
+			byWords bool
+			// most is how many rows of the search index the search may look at.
+			most int
+		}{
+			{"rare", archiveSize / 10_000, true, 100},
+			{"rare common", archiveSize / 10_000, true, 100},
+			{"unheard", 0, true, 0},
+			// Every second message says it: the latest candidates are found from the newest message on, without the
+			// 25,000 others.
+			{"common", page, false, 4 * searchCandidates},
+		} {
+			seen = explained{}
+			var hits []dbgen.SearchMessagesRow
+			inSpace(t, conn, space, func(tx pgx.Tx) {
+				hits, err = searchPage(t.Context(), dbgen.New(tx), dbgen.SearchMessagesParams{
+					SearchLanguage: "en", Query: tc.words, MarkStart: markStart, MarkEnd: markEnd,
+					MemberID: member, SpaceID: space, BeforeID: uuid.Max, MaxRows: page,
+				})
+			})
+			if err != nil {
+				t.Fatalf("round %d, %q: %v", round, tc.words, err)
+			}
+			if len(hits) != tc.hits {
+				t.Errorf("round %d, %q: %d hits, want %d", round, tc.words, len(hits), tc.hits)
+			}
+			if (seen.byWords > 0) != tc.byWords || seen.read > tc.most {
+				t.Fatalf("round %d, %q: read the index of the words %d times and looked at %d messages, want at most %d\n%s",
+					round, tc.words, seen.byWords, seen.read, tc.most, strings.Join(seen.plans, "\n"))
+			}
+		}
+	}
+}
+
+// Whatever the candidates of the index leave open, the search finds the same as somebody who reads every message of
+// the space, page by page, in the same order: for a member who may read hardly any of them, and with every filter.
+func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
+	database := newArchive(t)
+	owner := database.Owner(t)
+	app, err := pgx.Connect(t.Context(), db.DSN(database.App, "nacho-test"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	space := named(t, owner, "archive")
+	attic, hall := named(t, owner, "archiveattic-room"), named(t, owner, "archivehall")
+	author := named(t, owner, "archiveattic")
+	// The time of a message follows its number here, a minute apart.
+	begin := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	since, until := begin.Add(10_000*time.Minute), begin.Add(12_000*time.Minute)
+	for _, statement := range []string{
+		"update messages set created_at = '2026-01-01T00:00:00Z'::timestamptz + seq * interval '1 minute'",
+		`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, message_id, position)
+		 select space_id, gen_random_uuid(), conversation_id, author_id, 'notes.txt', 5, 'spaces/' || id, 'released', id, 1
+		 from messages where seq % 5000 = 0`,
+		"update messages set deleted_at = now(), body = '' where seq % 3500 = 0",
+	} {
+		if _, err := owner.Exec(t.Context(), statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	for name, tc := range map[string]struct {
+		member, words string
+		filter        dbgen.SearchMessagesParams
+		where         string
+		// least makes sure that the case has something to find.
+		least int
+	}{
+		"hardly anything to read": {"attic", "common", dbgen.SearchMessagesParams{}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 2 = 0", 40},
+		"a rare word":             {"attic", "rare", dbgen.SearchMessagesParams{}, "m.seq % 10000 = 0", 4},
+		"a small conversation":    {"everywhere", "common", dbgen.SearchMessagesParams{ConversationID: &attic}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 2 = 0", 40},
+		"none in a conversation":  {"everywhere", "rare", dbgen.SearchMessagesParams{ConversationID: &hall}, "false", 0},
+		"an author in the attic":  {"attic", "message", dbgen.SearchMessagesParams{AuthorID: &author}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq % 4 = 0", 40},
+		"long ago":                {"attic", "message", dbgen.SearchMessagesParams{Since: &since, Until: &until}, "m.conversation_id = md5('archiveattic-room')::uuid and m.seq >= 10000 and m.seq < 12000", 3},
+		"with a file":             {"everywhere", "common", dbgen.SearchMessagesParams{HasFile: true}, "m.seq % 5000 = 0", 6},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows, err := owner.Query(t.Context(), "select m.id from messages m where m.space_id = $1 and m.deleted_at is null and "+tc.where+" order by m.id desc", space)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(want) < tc.least {
+				t.Fatalf("only %d messages to find, want at least %d", len(want), tc.least)
+			}
+			search := tc.filter
+			search.SearchLanguage, search.Query, search.MarkStart, search.MarkEnd = "en", tc.words, markStart, markEnd
+			search.SpaceID, search.MemberID, search.BeforeID, search.MaxRows = space, named(t, owner, "archive"+tc.member), uuid.Max, 7
+			var got []uuid.UUID
+			for {
+				var hits []dbgen.SearchMessagesRow
+				inSpace(t, app, space, func(tx pgx.Tx) { hits, err = searchPage(t.Context(), dbgen.New(tx), search) })
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(hits) > int(search.MaxRows) {
+					t.Fatalf("a page of %d messages, want at most %d", len(hits), search.MaxRows)
+				}
+				for _, hit := range hits {
+					got = append(got, hit.Message.ID)
+				}
+				if len(hits) < int(search.MaxRows) {
+					break
+				}
+				search.BeforeID = got[len(got)-1]
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("found %d messages, want %d\n got %v\nwant %v", len(got), len(want), got, want)
+			}
+		})
+	}
+}

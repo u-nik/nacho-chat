@@ -30,6 +30,10 @@ const (
 	// characters are refused when it is stored (validate.Text).
 	markStart = "\x01"
 	markEnd   = "\x02"
+	// searchCandidates is how many messages the index of the words names for a page of a search, before anybody asks
+	// which of them the member may read (searchPage). They fill the page of whoever reads more than a small part of
+	// the space, and a word that occurs less often is answered from the index alone.
+	searchCandidates = 500
 
 	// SearchSweepInterval is how often worker looks for messages that are not in the search index yet.
 	SearchSweepInterval = 15 * time.Minute
@@ -97,6 +101,55 @@ func SearchQuery(fields *validate.Fields, field, query string) string {
 	return fields.Line(field, validate.WithoutUnseen(query), 1, MaxSearchQueryLength)
 }
 
+// searchPage finds the messages of a page of a search. The latest messages of the space with its words come from their
+// index, as candidates, and a query under row-level security picks those the member finds: in such a query itself,
+// PostgreSQL cannot use the index (docs/specification.md 5.11). Fewer candidates than asked for are all there are. If
+// there are more and the page is not full, because the member or a filter leaves out most of them, SearchMessages goes
+// on behind the last candidate: it can start from the conversations, and is the faster one then.
+func searchPage(ctx context.Context, queries *dbgen.Queries, search dbgen.SearchMessagesParams) ([]dbgen.SearchMessagesRow, error) {
+	candidates, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{
+		SearchLanguage: search.SearchLanguage,
+		Query:          search.Query,
+		BeforeID:       search.BeforeID,
+		MaxRows:        searchCandidates,
+	})
+	if err != nil || len(candidates) == 0 {
+		return nil, err
+	}
+	found, err := queries.SearchAmongCandidates(ctx, dbgen.SearchAmongCandidatesParams{
+		SearchLanguage: search.SearchLanguage,
+		Query:          search.Query,
+		MarkStart:      search.MarkStart,
+		MarkEnd:        search.MarkEnd,
+		MemberID:       search.MemberID,
+		SpaceID:        search.SpaceID,
+		Candidates:     candidates,
+		ConversationID: search.ConversationID,
+		AuthorID:       search.AuthorID,
+		Since:          search.Since,
+		Until:          search.Until,
+		HasFile:        search.HasFile,
+		MaxRows:        search.MaxRows,
+	})
+	if err != nil {
+		return nil, err
+	}
+	hits := make([]dbgen.SearchMessagesRow, 0, len(found))
+	for _, hit := range found {
+		hits = append(hits, dbgen.SearchMessagesRow(hit))
+	}
+	missing := search.MaxRows - int32(len(hits))
+	if missing == 0 || len(candidates) < searchCandidates {
+		return hits, nil
+	}
+	search.BeforeID, search.MaxRows = candidates[len(candidates)-1], missing
+	rest, err := queries.SearchMessages(ctx, search)
+	if err != nil {
+		return nil, err
+	}
+	return append(hits, rest...), nil
+}
+
 // SearchMessages returns a page of the messages of a space that match a query, the latest first. It finds
 // only what the acting member may read: messages of conversations they belong to.
 func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, query string, filter SearchFilter, cursor *string, limit *int) (openapi.SearchResultList, error) {
@@ -129,7 +182,7 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 				return err
 			}
 		}
-		rows, err := scope.Queries.SearchMessages(ctx, dbgen.SearchMessagesParams{
+		rows, err := searchPage(ctx, scope.Queries, dbgen.SearchMessagesParams{
 			SearchLanguage: scope.Space.SearchLanguage,
 			Query:          text,
 			MarkStart:      markStart,

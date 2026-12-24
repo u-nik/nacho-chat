@@ -188,6 +188,11 @@ var glimpses = map[string][]string{
 	"CountPrivateChannelsLeftBehind": {
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
 	},
+	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
+	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
+	"SearchCandidates": {
+		"internal/chat/search.go: searchPage",
+	},
 }
 
 // openings are the kinds of access that let a member into a deleted space without the role of owner. Their
