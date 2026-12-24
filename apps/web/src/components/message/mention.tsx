@@ -197,7 +197,11 @@ export function Mention({ children, "data-mention": kind, "data-id": id }: Menti
   if (kind === "emoji") {
     // A token without an emoji of the Space behind it stays text (3.28).
     const emoji = scope.customEmoji.find((entry) => entry.id === id);
-    return emoji === undefined ? <span>{children}</span> : <CustomEmojiImage emoji={emoji} />;
+    return emoji === undefined ? (
+      <span>{children}</span>
+    ) : (
+      <CustomEmojiImage emoji={emoji} size={scope.largeEmoji ? "message" : "inline"} />
+    );
   }
   if (kind === "group") {
     const group = scope.groupMentions.find((entry) => entry.id === id);

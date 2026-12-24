@@ -8,6 +8,8 @@ const SIZES = {
   reaction: "size-4",
   picker: "size-6",
   large: "size-8",
+  // In a message of nothing but a few emoji, next to Unicode emoji in `text-emoji`.
+  message: "size-10 align-text-bottom",
 } as const;
 
 interface CustomEmojiImageProps {
@@ -25,7 +27,14 @@ export function CustomEmojiImage({ emoji, size = "inline", decorative = false, c
   const label = `:${emoji.name}:`;
   if (failed === emoji.imageUrl) {
     return (
-      <span aria-hidden={decorative || undefined} data-testid="custom-emoji" data-emoji-id={emoji.id} data-failed="">
+      <span
+        aria-hidden={decorative || undefined}
+        // The name is text, not an emoji: it keeps the size of text.
+        className={size === "message" ? "text-body" : undefined}
+        data-testid="custom-emoji"
+        data-emoji-id={emoji.id}
+        data-failed=""
+      >
         {label}
       </span>
     );
