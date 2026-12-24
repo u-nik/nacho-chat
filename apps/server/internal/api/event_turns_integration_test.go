@@ -3,6 +3,7 @@
 package api_test
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"testing"
@@ -190,6 +191,40 @@ func TestAnAddressThatKeepsTimingOutLosesItsPlace(t *testing.T) {
 	eventually(t, "the others to have waited for it", func() bool { return a.callJobs(t, acme, "running") == 0 })
 	a.callsDue(t, acme)
 	eventually(t, "every call delivered", func() bool { return a.callJobs(t, acme, "completed") == 7 })
+}
+
+// A call that comes to try an address while an answer ends the hold is not kept waiting as if another call tried it: it
+// comes back at once.
+func TestACallWhoseHoldEndsMeanwhileComesBackAtOnce(t *testing.T) {
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.watched(t, ada, "acme", 1)
+	subscription := acme.subscriptions[0]
+	a.messages(t, ada, acme, 1)
+	a.sql(t, "update event_subscriptions set timeouts = 5, held_until = now() where id = $1", subscription)
+
+	// Whoever notes the answer has the subscription locked; the call that is to try the address waits behind it.
+	noting := a.database.Owner(t)
+	answered, err := noting.Begin(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := answered.Exec(context.Background(), "update event_subscriptions set timeouts = 0, held_until = null where id = $1", subscription); err != nil {
+		t.Fatal(err)
+	}
+	a.startWorker(t)
+	eventually(t, "the call waiting for the subscription", func() bool {
+		return a.count(t, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", noting.PgConn().PID()) > 0
+	})
+	if err := answered.Commit(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ended := time.Now()
+	eventually(t, "the call delivered", func() bool { return a.callJobs(t, acme, "completed") == 1 })
+	// Behind a call that tries the address, it would have waited ten seconds.
+	if took := time.Since(ended); took > 6*time.Second {
+		t.Errorf("the call came %s after the hold had ended, want at once", took)
+	}
 }
 
 // A call whose day is over is given up also while its address is left alone after timeouts, and counts toward

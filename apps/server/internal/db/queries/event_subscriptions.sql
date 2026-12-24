@@ -310,6 +310,13 @@ where space_id = @space_id
   and id = @id
   and held_until <= sqlc.arg(now)::timestamptz;
 
+-- name: GetEventSubscriptionHold :one
+-- Until when no call of a subscription is made, as it is now; null where its calls go again.
+select held_until
+from event_subscriptions
+where space_id = @space_id
+  and id = @id;
+
 -- name: SpendEventDeliveryBudget :one
 -- Counts one call against the minute of the Space and returns the minute with what it has used, this call included. A
 -- new minute starts once the last one is over (window_start before minute_ago).

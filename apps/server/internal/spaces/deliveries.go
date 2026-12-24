@@ -640,8 +640,7 @@ func (s *Service) fillCall(ctx context.Context, scope *tenant.Scope, args EventD
 // rejects. A call that was delivered ends the run of failures of its subscription, and a resync that was delivered
 // tells the gap it names; one that failed starts the run, one that timed out counts toward its hold (noteTimeouts), and a
 // call given up after EventDeliveryRetry while all calls failed disables the subscription, and whoever it concerns is
-// told. The subscription is locked before its calls, as
-// for every change of it.
+// told. The subscription is locked before its calls, as for every change of it.
 func (s *Service) noteCall(ctx context.Context, args EventDeliveryArgs, prepared *preparedCall, outcome callOutcome, givingUp bool) (bool, error) {
 	noted := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {

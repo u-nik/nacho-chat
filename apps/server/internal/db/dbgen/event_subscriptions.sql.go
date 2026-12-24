@@ -494,6 +494,26 @@ func (q *Queries) GetEventSubscriptionForDelivery(ctx context.Context, arg GetEv
 	return i, err
 }
 
+const getEventSubscriptionHold = `-- name: GetEventSubscriptionHold :one
+select held_until
+from event_subscriptions
+where space_id = $1
+  and id = $2
+`
+
+type GetEventSubscriptionHoldParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// Until when no call of a subscription is made, as it is now; null where its calls go again.
+func (q *Queries) GetEventSubscriptionHold(ctx context.Context, arg GetEventSubscriptionHoldParams) (*time.Time, error) {
+	row := q.db.QueryRow(ctx, getEventSubscriptionHold, arg.SpaceID, arg.ID)
+	var held_until *time.Time
+	err := row.Scan(&held_until)
+	return held_until, err
+}
+
 const insertEventDeliveries = `-- name: InsertEventDeliveries :exec
 insert into event_deliveries (space_id, id, subscription_id, event_type)
 select $1, unnest($2::uuid[]), unnest($3::uuid[]),

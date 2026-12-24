@@ -2,12 +2,14 @@ package spaces
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
@@ -242,15 +244,23 @@ func (g *callGate) turn(waits *errCallWaits) time.Duration {
 func (s *Service) admit(ctx context.Context, scope *tenant.Scope, args EventDeliveryArgs, heldUntil *time.Time) error {
 	now := s.now()
 	if heldUntil != nil {
-		until := now.Add(eventTryTimeout)
 		tries, err := scope.Queries.TryHeldEventSubscription(ctx, dbgen.TryHeldEventSubscriptionParams{
-			SpaceID: args.SpaceID, ID: args.SubscriptionID, Now: now, TryingUntil: until,
+			SpaceID: args.SpaceID, ID: args.SubscriptionID, Now: now, TryingUntil: now.Add(eventTryTimeout),
 		})
 		if err != nil {
 			return fmt.Errorf("try held subscription: %w", err)
 		}
 		if tries == 0 {
-			return waitsForEndOfHold(args, until)
+			// Another call tries the address, and this one waits for it. Or the hold ended meanwhile, by an answer or a
+			// change of the subscription: then this one comes back at once and reads the subscription anew.
+			until, err := scope.Queries.GetEventSubscriptionHold(ctx, dbgen.GetEventSubscriptionHoldParams{SpaceID: args.SpaceID, ID: args.SubscriptionID})
+			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				return fmt.Errorf("read hold of subscription: %w", err)
+			}
+			if until == nil {
+				until = &now
+			}
+			return waitsForEndOfHold(args, *until)
 		}
 	}
 	budget, err := scope.Queries.SpendEventDeliveryBudget(ctx, dbgen.SpendEventDeliveryBudgetParams{
