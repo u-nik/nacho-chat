@@ -1,5 +1,13 @@
 import type { Page } from "@playwright/test";
-import { cancelAlert, confirmAlert, expectShell, openProfile, signOut, signUp } from "./support/app.ts";
+import {
+  cancelAlert,
+  confirmAlert,
+  expectLayersClosed,
+  expectShell,
+  openProfile,
+  signOut,
+  signUp,
+} from "./support/app.ts";
 import { call } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./support/mailbox.ts";
@@ -299,6 +307,7 @@ test("focus stays with the passkeys when one goes, also where the browser adds n
   await added.getByTestId("recovery-codes-done").click();
   await expect(added).toBeHidden();
   await page.addInitScript(() => Reflect.deleteProperty(window, "PublicKeyCredential"));
+  await expectLayersClosed(page);
   await page.reload();
   await page.getByTestId("passkey-remove").click();
   const removed = page.getByTestId("passkey-remove-dialog");
