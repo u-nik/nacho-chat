@@ -231,6 +231,7 @@ test("a passkey next to one-time codes: the person chooses, and without the pass
   await page.getByTestId("passkey-remove").click();
   const dialog = page.getByTestId("passkey-remove-dialog");
   // The answer gets lost although the passkey is gone: the settings behind the dialog say so all the same.
+  guard.allowConsole(/net::ERR_FAILED/);
   await page.route(/\/api\/v1\/account\/passkeys\/[^/]+$/, async (route) => {
     await route.fetch();
     await route.abort("failed");
