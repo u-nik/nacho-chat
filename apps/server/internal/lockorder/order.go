@@ -183,7 +183,7 @@ var ofOurs = []Exception{
 	},
 	{
 		Query: "DeleteAccountLinks", Table: "email_links", After: []string{"TakeEmailLink"}, Behind: account,
-		Reason: "the links of one account, whose row the transaction holds, as whoever takes one of them does; the removal of expired links waits for nobody",
+		Reason: "the links of one account, whose row the transaction holds, as whoever takes or replaces one of them does; sending one locks nothing after it, and the removal of expired links waits for nobody",
 	},
 	{
 		Query: "SetPassword", Table: "account_credentials", After: []string{"email_links"}, Behind: account,

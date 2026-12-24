@@ -169,11 +169,13 @@ func (q *Queries) CreateProviderAccount(ctx context.Context, arg CreateProviderA
 }
 
 const deleteAccountLinks = `-- name: DeleteAccountLinks :exec
-delete from email_links
-where id in (select l.id from email_links l where l.account_id = $1 order by l.id for update)
+delete from email_links d
+where d.account_id = $1
+  and d.purpose in (select l.purpose from email_links l where l.account_id = $1 order by l.id for update)
 `
 
-// The links an account still has, sent to an address that may no longer be its own.
+// The links an account still has, sent to an address that may no longer be its own. They are named by their purpose, of
+// which an account has one link each: a link that is replaced at this moment gets another ID, and must go all the same.
 func (q *Queries) DeleteAccountLinks(ctx context.Context, accountID *uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deleteAccountLinks, accountID)
 	return err

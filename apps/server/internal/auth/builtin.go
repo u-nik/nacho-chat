@@ -459,16 +459,16 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 	}
 	return db.InTx(ctx, b.pool, func(tx pgx.Tx) error {
 		queries := b.queries.WithTx(tx)
+		account, err := lockMailAccount(ctx, queries, email)
+		if err != nil {
+			return err
+		}
 		allowed, err := queries.CountEmailSend(ctx, addressHash(email))
 		if err != nil {
 			return fmt.Errorf("count email: %w", err)
 		}
-		account, err := queries.GetMailAccountByEmail(ctx, email)
-		if errors.Is(err, pgx.ErrNoRows) || (err == nil && !allowed) {
+		if account == nil || !allowed {
 			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("look up account: %w", err)
 		}
 		id, err := uuid.NewV7()
 		if err != nil {
@@ -483,6 +483,29 @@ func (b *BuiltIn) RequestReset(ctx context.Context, email, language string) erro
 		}
 		return b.queue(ctx, tx, SignInLinkArgs{LinkID: id})
 	})
+}
+
+// lockMailAccount returns the account that carries an address, locked before its links, or nil. The address counts as it
+// is under the lock: an account that got another one while this waited has removed its links, and none may follow to
+// the old address. Nor does one follow for an account that took the address in that moment, which this has not locked;
+// whoever asks again gets it.
+func lockMailAccount(ctx context.Context, queries *dbgen.Queries, email string) (*dbgen.GetMailAccountByEmailRow, error) {
+	// An address without an account goes the same way with no ID, which locks nothing: the round trips an account costs.
+	found, err := queries.GetMailAccountByEmail(ctx, email)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("look up account: %w", err)
+	}
+	if err := queries.LockAccountLinks(ctx, found.ID); err != nil {
+		return nil, fmt.Errorf("lock links: %w", err)
+	}
+	account, err := queries.GetMailAccountByEmail(ctx, email)
+	if errors.Is(err, pgx.ErrNoRows) || (err == nil && account.ID != found.ID) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up account again: %w", err)
+	}
+	return &account, nil
 }
 
 // PasswordResult is what setting a password through a link did.

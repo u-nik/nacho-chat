@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
@@ -469,6 +470,81 @@ func TestAResetVoidsAPendingAddress(t *testing.T) {
 	if err := f.signIn.ConfirmEmailChange(ctx, pending); !errors.Is(err, auth.ErrLinkInvalid) {
 		t.Errorf("a new address asked for before the new password: %v", err)
 	}
+}
+
+// A link that somebody asks for at the moment the account's links go does not stay behind: neither one that replaces a
+// link the change is about to remove, nor one to the address the account is just giving up.
+func TestNoLinkOutlivesAChangeAtTheSameMoment(t *testing.T) {
+	f := newBuiltIn(t, installation.Registration{}, nil)
+	ctx := context.Background()
+	hold := func(t *testing.T) (pgx.Tx, int) {
+		t.Helper()
+		tx, err := f.db.Pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = tx.Rollback(ctx) })
+		var holder int
+		if err := tx.QueryRow(ctx, "select pg_backend_pid()").Scan(&holder); err != nil {
+			t.Fatal(err)
+		}
+		return tx, holder
+	}
+	links := func(t *testing.T, accountID uuid.UUID) (n int) {
+		t.Helper()
+		if err := f.db.Pool.QueryRow(ctx, "select count(*) from email_links where account_id = $1", accountID).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+
+	t.Run("replaced", func(t *testing.T) {
+		accountID, session := f.register(t, "replaced@example.com", "correct horse battery")
+		sessionID := f.sessionOf(t, session)
+		if err := f.signIn.RequestReset(ctx, "replaced@example.com", "en"); err != nil {
+			t.Fatal(err)
+		}
+		// The way a pod of the previous release replaces it: without the lock of the account.
+		tx, holder := hold(t)
+		tag, err := tx.Exec(ctx, "update email_links set id = gen_random_uuid(), token_hash = null where account_id = $1", accountID)
+		if err != nil || tag.RowsAffected() != 1 {
+			t.Fatalf("replace the link: %d, %v", tag.RowsAffected(), err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			done <- f.signIn.ChangePassword(ctx, accountID, sessionID, "correct horse battery", "a new horse battery")
+		}()
+		f.waitFor(t, holder)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("ChangePassword: %v", err)
+		}
+		if n := links(t, accountID); n != 0 {
+			t.Errorf("%d links are left after the new password, want 0", n)
+		}
+	})
+
+	t.Run("to the address before", func(t *testing.T) {
+		accountID, _ := f.register(t, "before@example.com", "correct horse battery")
+		tx, holder := hold(t)
+		if _, err := tx.Exec(ctx, "update accounts set email = 'after@example.com' where id = $1", accountID); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() { done <- f.signIn.RequestReset(ctx, "before@example.com", "en") }()
+		f.waitFor(t, holder)
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("RequestReset: %v", err)
+		}
+		if n := links(t, accountID); n != 0 {
+			t.Errorf("%d links to the address before, want 0", n)
+		}
+	})
 }
 
 // A locked account changes nothing in its settings, not even with the right password: the lockout holds as at the

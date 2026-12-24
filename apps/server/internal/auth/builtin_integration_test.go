@@ -735,6 +735,25 @@ func TestFailuresAreForgottenTwelveHoursAfterTheLast(t *testing.T) {
 	}
 }
 
+// waitFor returns once somebody waits for a lock that the session holder of the database has.
+func (f *builtInFixture) waitFor(t *testing.T, holder int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := f.db.Pool.QueryRow(context.Background(), "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting > 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("nobody waited for the lock")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // A sign-in that ends locks the account before its password and its one-time codes, as a reset and the settings do
 // (AGENTS.md): one that comes while a reset holds the account waits for it instead of deadlocking with it, and then
 // finds the password changed (review of #164).
@@ -780,20 +799,7 @@ func TestASignInLocksTheAccountBeforeItsPassword(t *testing.T) {
 				_, err := f.signIn.SecondStep(ctx, second, auth.TOTPNow(key))
 				done <- err
 			}()
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				var waiting int
-				if err := f.db.Pool.QueryRow(ctx, "select count(*) from pg_stat_activity where $1 = any(pg_blocking_pids(pid))", holder).Scan(&waiting); err != nil {
-					t.Fatal(err)
-				}
-				if waiting > 0 {
-					break
-				}
-				if time.Now().After(deadline) {
-					t.Fatal("the sign-in did not wait for the account")
-				}
-				time.Sleep(20 * time.Millisecond)
-			}
+			f.waitFor(t, holder)
 			// The reset goes on to the codes and the password; the sign-in holds neither.
 			_, err = reset.Exec(ctx, `update account_credentials set changed_at = now() + interval '1 second',
 				password_hash = '$argon2id$v=19$m=64,t=1,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNo' where account_id = $1`, accountID)

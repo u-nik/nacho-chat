@@ -2141,8 +2141,8 @@ func (w *SharedReturnWorker) move(ctx context.Context, args SharedReturnArgs, ch
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
-		// Whoever took the stand-in out of the channel since it was listed took the person out of it: there is no place left
-		// to take.
+		// The stand-in left the channel since it was listed: the person was taken out of it, or is in it as the member
+		// already. There is no place left to take.
 		if there, err := membershipOf(ctx, scope.Queries, args.SpaceID, *channelID, standIn.MemberID); err != nil || there == nil {
 			return err
 		}

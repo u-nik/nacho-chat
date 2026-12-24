@@ -276,9 +276,11 @@ where id = @account_id
 for no key update;
 
 -- name: DeleteAccountLinks :exec
--- The links an account still has, sent to an address that may no longer be its own.
-delete from email_links
-where id in (select l.id from email_links l where l.account_id = @account_id order by l.id for update);
+-- The links an account still has, sent to an address that may no longer be its own. They are named by their purpose, of
+-- which an account has one link each: a link that is replaced at this moment gets another ID, and must go all the same.
+delete from email_links d
+where d.account_id = @account_id
+  and d.purpose in (select l.purpose from email_links l where l.account_id = @account_id order by l.id for update);
 
 -- name: QueueEmailNotice :exec
 insert into email_notices (id, account_id, email, kind)
