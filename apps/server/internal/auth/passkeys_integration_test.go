@@ -466,8 +466,7 @@ func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
 		t.Fatalf("something was stored all the same: %+v, %v", security, err)
 	}
 
-	// A challenge adds one passkey, and a passkey is there once in the installation, also after it was removed and
-	// whoever sends it.
+	// A challenge adds one passkey, and a passkey is there once in the installation, whoever sends it.
 	authenticator, setup := authtest.NewAuthenticator(passkeyOrigin), prepare(t, who)
 	if err := add(who, setup.Token, "Laptop", make(authenticator, setup, who)); err != nil {
 		t.Fatal(err)
@@ -594,23 +593,39 @@ func TestAnAccountHasAtMostTwentyPasskeys(t *testing.T) {
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "collector@example.com")
-	early, err := f.signIn.PreparePasskey(ctx, who.accountID, who.session, passkeyPassword)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for i := range auth.MaxPasskeysPerAccount {
+	for i := range auth.MaxPasskeysPerAccount - 1 {
 		f.addPasskey(t, who, fmt.Sprintf("Key %d", i+1))
 	}
 	limit := func(err error) bool {
 		var apiErr *apierror.Error
 		return errors.As(err, &apiErr) && apiErr.Code == apierror.LimitReached("").Code
 	}
+	// Three challenges for the one place that is left.
+	answers := make(chan error, 3)
+	for range cap(answers) {
+		setup, err := f.signIn.PreparePasskey(ctx, who.accountID, who.session, passkeyPassword)
+		if err != nil {
+			t.Fatal(err)
+		}
+		made := authtest.NewAuthenticator(passkeyOrigin).Make(setup.Options.Challenge.String(), handleOf(who))
+		go func() {
+			_, _, err := f.signIn.AddPasskey(ctx, who.accountID, who.session, setup.Token, "One more", made)
+			answers <- err
+		}()
+	}
+	added := 0
+	for range cap(answers) {
+		if err := <-answers; err == nil {
+			added++
+		} else if !limit(err) {
+			t.Errorf("one more than there is place for: %v", err)
+		}
+	}
+	if security, err := f.signIn.Security(ctx, who.accountID); err != nil || added != 1 || len(security.Passkeys) != auth.MaxPasskeysPerAccount {
+		t.Errorf("%d added at once, %d there, %v; want 1 and %d", added, len(security.Passkeys), err, auth.MaxPasskeysPerAccount)
+	}
 	if _, err := f.signIn.PreparePasskey(ctx, who.accountID, who.session, passkeyPassword); !limit(err) {
 		t.Errorf("a challenge for one more: %v", err)
-	}
-	authenticator := authtest.NewAuthenticator(passkeyOrigin)
-	if _, _, err := f.signIn.AddPasskey(ctx, who.accountID, who.session, early.Token, "One more", authenticator.Make(early.Options.Challenge.String(), handleOf(who))); !limit(err) {
-		t.Errorf("one more with a challenge from before: %v", err)
 	}
 }
 

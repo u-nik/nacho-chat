@@ -2415,7 +2415,7 @@ type AccountSecurity struct {
 	Providers []LinkedProvider `json:"providers"`
 
 	// RecoveryCodesLeft How many recovery codes of the account's second factors are left, 0 without one-time codes and passkeys. The
-	// same number as in `oneTimeCodes`.
+	// same number as in `oneTimeCodes`, which clients from before passkeys read.
 	RecoveryCodesLeft int `json:"recoveryCodesLeft"`
 }
 

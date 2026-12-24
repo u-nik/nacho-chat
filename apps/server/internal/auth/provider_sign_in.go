@@ -74,7 +74,7 @@ type ProviderSignIn struct {
 	Existing bool
 	Pending  string
 	// LinkSent: a link went to the address, to link the identity or to confirm the address of a new account. An account
-	// with one-time codes gets none: only its password sign-in links the identity. The answer to the browser does not
+	// with a second factor gets none: only its password sign-in links the identity. The answer to the browser does not
 	// say which (review of #164).
 	LinkSent bool
 	// Email is the address the provider reported.

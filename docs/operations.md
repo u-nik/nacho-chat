@@ -1325,6 +1325,12 @@ Meanwhile a `worker` of the release before sends what an application scheduled, 
 channel, without the mark "via …" and with link previews (specification, section 9). An application that was allowed to
 write in a release before this one does so as soon as a new `api` pod answers it.
 
+The release that brings passkeys (its release notes say "passkeys"; specification 5.3, v0.95) needs no change of the
+values. Unless it is the same one that brings the built-in sign-in, let the rollout of `api` finish before you tell
+people about passkeys: a pod of the release before knows none, asks an account whose only second factor is a passkey for
+its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
+(specification, section 9). The same holds for as long as you go back to the release before.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so

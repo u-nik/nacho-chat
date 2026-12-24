@@ -9,7 +9,6 @@ import { accountQueries } from "@/lib/queries/account";
 import { trimSpace } from "@/lib/text";
 import { nameProblem } from "@/lib/validation";
 import { useMessages } from "@/messages";
-import { useStalePasswordState } from "./use-stale-password-state";
 
 export interface PasskeyAddForm {
   name: string;
@@ -18,6 +17,8 @@ export interface PasskeyAddForm {
   setPassword: (password: string) => void;
   submit: (event: FormEvent) => void;
   busy: boolean;
+  // The browser asks the person for the passkey: closing the dialog now calls that off.
+  asking: boolean;
   nameError: FieldErrorCode | null;
   passwordError: "required" | "wrong" | null;
   // `expired`: the browser's dialog stood open for too long; the next attempt starts anew.
@@ -44,8 +45,9 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
   const [password, setPassword] = useState("");
   const [checked, setChecked] = useState(false);
   const [saved, setSaved] = useState(false);
-  const onError = useStalePasswordState(hasPassword);
-  // Closes the browser's dialog when the page goes.
+  const [asking, setAsking] = useState(false);
+  const key = accountQueries.security().queryKey;
+  // Closes the browser's dialog with this one.
   const attempt = useRef<AbortController | null>(null);
   useEffect(() => () => attempt.current?.abort(), []);
   const mutation = useMutation({
@@ -60,7 +62,10 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       if (setup === undefined) {
         throw clientError("unknown", "Empty response");
       }
-      const credential = await makePasskey(setup.options, signal);
+      setAsking(true);
+      const credential = await makePasskey(setup.options, signal).finally(() => setAsking(false));
+      // Closed just as the passkey was made: the person called it off, and nothing would show the recovery codes.
+      signal.throwIfAborted();
       const { data } = await api.POST("/api/v1/account/passkeys", {
         body: { setupToken: setup.setupToken, name: draft.name, credential },
       });
@@ -69,9 +74,10 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       }
       return data;
     },
-    onError,
+    // The settings behind the dialog load again: the passkey may be stored although its answer was lost, another tab may
+    // have added one, or the account got a password meanwhile, which the form then asks for.
+    onError: () => void queryClient.invalidateQueries({ queryKey: key }),
     onSuccess: ({ passkey, recoveryCodes }) => {
-      const key = accountQueries.security().queryKey;
       queryClient.setQueryData(key, (security) =>
         security?.passkeys === undefined
           ? security
@@ -91,7 +97,10 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
   const recoveryCodes = mutation.data?.recoveryCodes ?? null;
   // Without recovery codes the dialog closes once the passkey is there.
   const busy = mutation.isPending || (mutation.isSuccess && recoveryCodes === null);
-  useFormDialogGuard({ dirty: recoveryCodes === null ? name !== "" || password !== "" : !saved, busy });
+  useFormDialogGuard({
+    dirty: recoveryCodes === null ? name !== "" || password !== "" : !saved,
+    busy: busy && !asking,
+  });
   const local = {
     name: nameProblem(trimSpace(name)),
     password: hasPassword && password === "" ? ("required" as const) : null,
@@ -124,6 +133,7 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       mutation.mutate({ name: trimSpace(name), password: hasPassword ? password : undefined });
     },
     busy,
+    asking,
     nameError: checked ? (local.name ?? nameError) : null,
     passwordError: wrong ? "wrong" : checked ? local.password : null,
     problem,

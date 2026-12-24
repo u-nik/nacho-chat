@@ -199,7 +199,7 @@ func (s *Server) CreateSignInCode(ctx context.Context, request openapi.CreateSig
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	token, err := builtIn.SecondStep(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.Code)
+	token, err := builtIn.SecondStep(ctx, optional(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.Code)
 	if err != nil {
 		return nil, signInError(err)
 	}
@@ -224,7 +224,7 @@ func (s *Server) CreatePasskeyChallenge(ctx context.Context, request openapi.Cre
 	if err != nil {
 		return nil, err
 	}
-	challenge, err := builtIn.ChallengePasskeys(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn))
+	challenge, err := builtIn.ChallengePasskeys(ctx, optional(request.Params.UnderscoreUnderscoreHostNachoSignIn))
 	if err != nil {
 		return nil, signInError(err)
 	}
@@ -253,7 +253,7 @@ func (s *Server) CreateSignInPasskey(ctx context.Context, request openapi.Create
 	if request.Body.Credential.UserHandle != nil {
 		answer.UserHandle = *request.Body.Credential.UserHandle
 	}
-	token, err := builtIn.SignInWithPasskey(ctx, cookieValue(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.ChallengeToken, answer)
+	token, err := builtIn.SignInWithPasskey(ctx, optional(request.Params.UnderscoreUnderscoreHostNachoSignIn), request.Body.ChallengeToken, answer)
 	if err != nil {
 		return nil, signInError(err)
 	}
@@ -266,13 +266,6 @@ func (s *Server) finishSecondStep(ctx context.Context, builtIn *auth.BuiltIn, pe
 	setCookie(ctx, hostCookie(secondStepCookie, "", -1))
 	s.replaceSession(ctx, token)
 	s.linkPending(ctx, builtIn, pending, token)
-}
-
-func cookieValue(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }
 
 func (s *Server) CreatePasswordReset(ctx context.Context, request openapi.CreatePasswordResetRequestObject) (openapi.CreatePasswordResetResponseObject, error) {

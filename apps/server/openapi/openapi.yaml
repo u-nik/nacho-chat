@@ -542,7 +542,8 @@ paths:
       summary: The second step of a sign-in with a passkey
       description: |
         Checks the answer of a passkey to the challenge of `createPasskeyChallenge`, for the sign-in that the cookie
-        `__Host-nacho-sign-in` carries (specification 5.3). A challenge counts once, whatever came of it.
+        `__Host-nacho-sign-in` carries (specification 5.3). An answer that is checked uses its challenge up, whatever came of
+        it.
         `invalid_credentials`, counted toward the lockout like a wrong password, for a challenge that ran out, was
         answered before or belongs to another account, for a passkey the account does not have, an answer for another
         address than this installation's, a signature that does not fit, and a counter that did not go up. Without the
@@ -976,7 +977,7 @@ paths:
         that does not fit it, comes from another address than this installation's, or is a passkey that is there already.
         `limit_reached` and `not_found` as for `createPasskeySetup`.
       x-guest: allowed
-      x-error-codes: [unauthenticated, origin_rejected, invalid_request, limit_reached, rate_limited, forbidden, not_found, internal]
+      x-error-codes: [unauthenticated, origin_rejected, invalid_request, limit_reached, forbidden, not_found, internal]
       requestBody:
         required: true
         content:
@@ -7434,7 +7435,7 @@ components:
           type: integer
           description: |
             How many recovery codes of the account's second factors are left, 0 without one-time codes and passkeys. The
-            same number as in `oneTimeCodes`.
+            same number as in `oneTimeCodes`, which clients from before passkeys read.
         providers:
           type: array
           description: The identity providers linked to the account (phase 4 of the built-in sign-in).

@@ -75,7 +75,7 @@ export function PasskeyAddForm({ hasPassword, onDone }: PasskeyAddFormProps) {
       )}
       <DialogFooter>
         <DialogClose asChild>
-          <Button variant="secondary" disabled={form.busy}>
+          <Button variant="secondary" disabled={form.busy && !form.asking} data-testid="passkey-add-cancel">
             {messages.common.cancel}
           </Button>
         </DialogClose>

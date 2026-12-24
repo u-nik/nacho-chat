@@ -202,7 +202,7 @@ order by created_at, id;
 
 -- name: LockPasskeys :many
 -- What an answer of a passkey is checked against, locked until the counter it reports is stored.
-select id, credential_id, public_key, sign_count, backup_eligible, transports
+select id, credential_id, public_key, sign_count, backup_eligible
 from account_passkeys
 where account_id = @account_id
 order by id

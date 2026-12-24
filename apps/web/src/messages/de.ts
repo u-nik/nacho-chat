@@ -3901,7 +3901,7 @@ export const de = {
       noPassword: "Kein Passwort: Du meldest dich über einen Anbieter an.",
       oneTimeCodes: "Einmalcodes",
       codesOff: "Aus: Die Anmeldung fragt nur nach deinem Passwort.",
-      codesOffWithPasskeys: "Aus: Die Anmeldung fragt nach deinem Passwort nach einem Passkey.",
+      codesOffWithPasskeys: "Aus: Nach dem Passwort fragt die Anmeldung nach einem Passkey.",
       codesOn: (date: string) => `An seit ${date}.`,
       currentPassword: "Aktuelles Passwort",
       wrongPassword: "Das Passwort stimmt nicht, oder der Account ist für ein paar Minuten gesperrt.",
@@ -3933,7 +3933,7 @@ export const de = {
         title: "Einmalcodes einrichten",
         text: "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, nach dem die Anmeldung nach deinem Passwort fragt.",
         textWithPasskeys:
-          "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, mit dem du dich statt mit einem Passkey anmeldest. Du bekommst auch neue Wiederherstellungscodes; die alten gelten danach nicht mehr.",
+          "Eine Authenticator-App erzeugt alle 30 Sekunden einen Code, den du bei der Anmeldung auch statt eines Passkeys nutzen kannst. Du bekommst auch neue Wiederherstellungscodes; die alten gelten danach nicht mehr.",
         scan: "Scanne den QR-Code mit deiner Authenticator-App, oder gib den Schlüssel von Hand ein.",
         qr: "QR-Code für die Authenticator-App",
         qrFailed: "Der QR-Code ließ sich nicht laden. Gib den Schlüssel von Hand ein.",
@@ -3957,7 +3957,7 @@ export const de = {
         download: "Herunterladen",
         fileName: "nacho-wiederherstellungscodes.txt",
         done: "Fertig",
-        renew: "Neue Wiederherstellungscodes",
+        renew: "Neue Codes",
         renewTitle: "Neue Wiederherstellungscodes",
         renewText: "Die neuen Codes ersetzen die alten; die alten gelten danach nicht mehr.",
         renewSubmit: "Neue Codes erzeugen",
@@ -3976,7 +3976,9 @@ export const de = {
         add: {
           button: "Passkey hinzufügen",
           title: "Passkey hinzufügen",
-          text: "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach verlangt die Anmeldung nach deinem Passwort einen zweiten Schritt, den der Passkey übernimmt.",
+          text: "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich nach deinem Passwort auch mit diesem Passkey an.",
+          textFirst:
+            "Dein Browser fragt dich gleich nach Fingerabdruck, Gesicht, PIN oder Sicherheitsschlüssel. Danach meldest du dich mit deinem Passwort und diesem Passkey an.",
           name: "Name",
           nameHint: "Damit du ihn später wiedererkennst, zum Beispiel das Gerät, auf dem er liegt.",
           nameTooLong: (max: number) => `Der Name darf höchstens ${max} Zeichen haben.`,
@@ -3984,7 +3986,7 @@ export const de = {
           submitting: "Wartet auf deinen Passkey …",
           done: (name: string) => `Der Passkey „${name}“ ist hinzugefügt.`,
           limit: (max: number) => `Ein Account hat höchstens ${max} Passkeys. Entferne zuerst einen.`,
-          notOffered: "Diese Installation bietet keine Passkeys an.",
+          notOffered: "Passkeys sind hier gerade nicht verfügbar.",
           problems: {
             cancelled: "Der Browser hat keinen Passkey erstellt: Es wurde abgebrochen oder hat zu lange gedauert.",
             exists: "Auf diesem Gerät oder Sicherheitsschlüssel liegt schon ein Passkey für deinen Account.",
@@ -4035,7 +4037,7 @@ export const de = {
         title: "Einmalcodes ausschalten",
         text: "Danach fragt die Anmeldung nur noch nach deinem Passwort, und deine Wiederherstellungscodes gelten nicht mehr.",
         textWithPasskeys:
-          "Danach fragt die Anmeldung nach deinem Passwort nach einem Passkey. Deine Wiederherstellungscodes bleiben, wie sie sind.",
+          "Nach dem Passwort fragt die Anmeldung dann nach einem Passkey. Deine Wiederherstellungscodes bleiben, wie sie sind.",
         submit: "Ausschalten",
         submitting: "Wird ausgeschaltet …",
         done: "Die Einmalcodes sind ausgeschaltet.",

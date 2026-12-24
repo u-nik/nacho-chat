@@ -17,6 +17,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -44,6 +45,12 @@ const (
 
 // errPasskeyRefused means the answer of an authenticator does not fit its challenge, this installation or the account.
 var errPasskeyRefused = errors.New("auth: the answer of the passkey does not hold")
+
+// refusedPasskey is errPasskeyRefused with the check of the library that failed, for the log: the browser learns only
+// that the passkey was refused.
+func refusedPasskey(err error) error {
+	return fmt.Errorf("%w: %v", errPasskeyRefused, err)
+}
 
 // Passkeys checks the answers of authenticators for one installation: a passkey belongs to its host name.
 type Passkeys struct{ web *webauthn.WebAuthn }
@@ -270,6 +277,7 @@ func (b *BuiltIn) AddPasskey(ctx context.Context, accountID, sessionID uuid.UUID
 	}
 	made, err := b.passkeys.made(accountID, challenge.Challenge, answer)
 	if err != nil {
+		slog.InfoContext(ctx, "new passkey refused", "requestId", httpx.RequestID(ctx), "error", err)
 		return Passkey{}, nil, invalidField("credential")
 	}
 	id, err := uuid.NewV7()
@@ -447,6 +455,7 @@ func (b *BuiltIn) SignInWithPasskey(ctx context.Context, sealed, token string, a
 			}
 			row, counter, err := b.passkeys.answered(accountID, challenge.Challenge, rows, answer)
 			if err != nil {
+				slog.InfoContext(ctx, "passkey refused at the sign-in", "requestId", httpx.RequestID(ctx), "error", err)
 				return ErrInvalidCredentials
 			}
 			if counter.CloneWarning {
@@ -473,7 +482,7 @@ func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAtt
 	response.AttestationResponse.AttestationObject = values[2]
 	parsed, err := response.Parse()
 	if err != nil {
-		return nil, errPasskeyRefused
+		return nil, refusedPasskey(err)
 	}
 	user := passkeyUser{id: accountID}
 	credential, err := p.web.CreateCredential(user, webauthn.SessionData{
@@ -481,7 +490,7 @@ func (p *Passkeys) made(accountID uuid.UUID, challenge string, answer PasskeyAtt
 		CredParams: webauthn.CredentialParametersRecommendedL3(),
 	}, parsed)
 	if err != nil {
-		return nil, errPasskeyRefused
+		return nil, refusedPasskey(err)
 	}
 	return credential, nil
 }
@@ -500,7 +509,7 @@ func (p *Passkeys) answered(accountID uuid.UUID, challenge string, rows []dbgen.
 	response.AssertionResponse.UserHandle = values[4]
 	parsed, err := response.Parse()
 	if err != nil {
-		return dbgen.LockPasskeysRow{}, webauthn.Authenticator{}, errPasskeyRefused
+		return dbgen.LockPasskeysRow{}, webauthn.Authenticator{}, refusedPasskey(err)
 	}
 	user := passkeyUser{id: accountID, credentials: make([]webauthn.Credential, 0, len(rows))}
 	for _, row := range rows {
@@ -513,7 +522,7 @@ func (p *Passkeys) answered(accountID uuid.UUID, challenge string, rows []dbgen.
 		Challenge: challenge, UserID: user.WebAuthnID(), UserVerification: p.web.Config.AuthenticatorSelection.UserVerification,
 	}, parsed)
 	if err != nil {
-		return dbgen.LockPasskeysRow{}, webauthn.Authenticator{}, errPasskeyRefused
+		return dbgen.LockPasskeysRow{}, webauthn.Authenticator{}, refusedPasskey(err)
 	}
 	for _, row := range rows {
 		if string(row.CredentialID) == string(credential.ID) {

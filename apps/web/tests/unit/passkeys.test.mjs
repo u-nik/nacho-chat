@@ -8,7 +8,6 @@ import {
   PasskeyError,
   passkeyProblem,
   requestOptions,
-  toBase64Url,
 } from "../../src/lib/passkeys.ts";
 
 const CREATION = {
@@ -47,12 +46,6 @@ async function withCredentials(credentials, run) {
     }
   }
 }
-
-test("binary values go out in base64url without padding", () => {
-  assert.equal(toBase64Url(buffer()), "");
-  assert.equal(toBase64Url(buffer(0xfb, 0xff, 0xfe)), "-__-");
-  assert.equal(toBase64Url(buffer(4, 5)), "BAU");
-});
 
 test("the options for the browser carry bytes where the server's carry base64url", () => {
   const creation = creationOptions(CREATION);

@@ -3758,7 +3758,7 @@ export const en: Messages = {
       noPassword: "No password: you sign in through a provider.",
       oneTimeCodes: "One-time codes",
       codesOff: "Off: signing in asks only for your password.",
-      codesOffWithPasskeys: "Off: signing in asks for a passkey after your password.",
+      codesOffWithPasskeys: "Off: after your password, signing in asks for a passkey.",
       codesOn: (date: string) => `On since ${date}.`,
       currentPassword: "Current password",
       wrongPassword: "The password is not right, or the account is locked for a few minutes.",
@@ -3790,7 +3790,7 @@ export const en: Messages = {
         title: "Set up one-time codes",
         text: "An authenticator app makes a new code every 30 seconds, which signing in asks for after your password.",
         textWithPasskeys:
-          "An authenticator app makes a new code every 30 seconds, which takes the place of a passkey when you sign in. You also get new recovery codes; the old ones hold no more.",
+          "An authenticator app makes a new code every 30 seconds, which you can use instead of a passkey when you sign in. You also get new recovery codes; the old ones hold no more.",
         scan: "Scan the QR code with your authenticator app, or type in the key.",
         qr: "QR code for the authenticator app",
         qrFailed: "The QR code could not be loaded. Type in the key instead.",
@@ -3814,7 +3814,7 @@ export const en: Messages = {
         download: "Download",
         fileName: "nacho-recovery-codes.txt",
         done: "Done",
-        renew: "New recovery codes",
+        renew: "New codes",
         renewTitle: "New recovery codes",
         renewText: "The new codes replace the old ones; the old ones hold no more.",
         renewSubmit: "Make new codes",
@@ -3825,24 +3825,28 @@ export const en: Messages = {
         none: "None. A passkey signs you in after your password with your fingerprint, your face, a PIN or a security key.",
         some: (count: number): string =>
           count === 1
-            ? "Signing in takes it after your password."
-            : "Signing in takes any of them after your password.",
+            ? "You use it after your password when you sign in."
+            : "You use any of them after your password when you sign in.",
         addInBrowser: "You add one in the browser, not in the app.",
         unsupported: "This browser cannot use passkeys here.",
         addedOn: (date: string) => `Added on ${date}`,
         add: {
           button: "Add a passkey",
           title: "Add a passkey",
-          text: "Your browser asks you for your fingerprint, your face, a PIN or a security key next. From then on, signing in asks for a second step after your password, which the passkey takes.",
+          text: "Your browser asks you next for your fingerprint, your face, a PIN or a security key. After your password, this passkey then signs you in as well.",
+          // For the first second factor of the account.
+          textFirst:
+            "Your browser asks you next for your fingerprint, your face, a PIN or a security key. From then on, you sign in with your password and this passkey.",
           name: "Name",
-          nameHint: "So that you recognise it later, for example the device it is on.",
+          nameHint: "So that you recognize it later, for example the device it is on.",
           nameTooLong: (max: number) => `The name may have at most ${max} characters.`,
           submit: "Continue",
           submitting: "Waiting for your passkey …",
           done: (name: string) => `The passkey “${name}” is added.`,
           limit: (max: number) => `An account has at most ${max} passkeys. Remove one first.`,
-          // The server offers none: it is reached under an IP address, or people no longer sign in with passwords.
-          notOffered: "This installation offers no passkeys.",
+          // The server offers none: people no longer sign in with passwords, or it is of a release before passkeys, during
+          // the rollout.
+          notOffered: "Passkeys are not available here at the moment.",
           problems: {
             cancelled: "The browser did not make a passkey: it was cancelled, or it took too long.",
             exists: "This device or security key already has a passkey for your account.",
@@ -3891,7 +3895,7 @@ export const en: Messages = {
         title: "Turn off one-time codes",
         text: "Signing in then asks only for your password, and your recovery codes hold no more.",
         textWithPasskeys:
-          "Signing in then asks for a passkey after your password. Your recovery codes stay as they are.",
+          "After your password, signing in then asks for a passkey. Your recovery codes stay as they are.",
         submit: "Turn off",
         submitting: "Turning off …",
         done: "One-time codes are off.",

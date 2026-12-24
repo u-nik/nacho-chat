@@ -24,6 +24,11 @@ export async function addAuthenticator(page: Page): Promise<VirtualAuthenticator
   return { session, id: authenticatorId };
 }
 
+/** Whether the person answers the device at once, or leaves it waiting. */
+export async function answerAtOnce({ session, id }: VirtualAuthenticator, enabled: boolean): Promise<void> {
+  await session.send("WebAuthn.setAutomaticPresenceSimulation", { authenticatorId: id, enabled });
+}
+
 /** Sets the counter of the device's only passkey back, as a copy of the passkey would have it. */
 export async function resetCounter({ session, id }: VirtualAuthenticator): Promise<void> {
   const { credentials } = await session.send("WebAuthn.getCredentials", { authenticatorId: id });

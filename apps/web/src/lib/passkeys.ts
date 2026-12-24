@@ -4,7 +4,7 @@ import type {
   PasskeyCreationOptions,
   PasskeyRequestOptions,
 } from "../types/index.ts";
-import { keyBytes } from "./notifications.ts";
+import { fromBase64Url, toBase64Url } from "./base64url.ts";
 
 // Passkeys in the browser (docs/specification.md 5.3): the only place that talks to `navigator.credentials`. The
 // options come from the server and the answers go to it as JSON, with binary values in base64url.
@@ -37,16 +37,8 @@ export function passkeysSupported(): boolean {
   return "PublicKeyCredential" in window && "credentials" in navigator && mayHoldPasskeys(window.location.hostname);
 }
 
-export function toBase64Url(buffer: ArrayBuffer): string {
-  let binary = "";
-  for (const byte of new Uint8Array(buffer)) {
-    binary += String.fromCharCode(byte);
-  }
-  return btoa(binary).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
-}
-
 function bytesOf(value: string): Uint8Array<ArrayBuffer> {
-  const bytes = keyBytes(value);
+  const bytes = fromBase64Url(value);
   if (bytes === null) {
     throw new PasskeyError("failed");
   }

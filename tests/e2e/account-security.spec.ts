@@ -3,7 +3,7 @@ import { cancelAlert, confirmAlert, expectShell, openProfile, signOut, signUp } 
 import { expect, test } from "./support/fixtures.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./support/mailbox.ts";
 import { CONFIRM_EMAIL_LINK } from "./support/nacho-sign-in.ts";
-import { addAuthenticator, resetCounter, submitPasskey } from "./support/passkeys.ts";
+import { addAuthenticator, answerAtOnce, resetCounter, submitPasskey } from "./support/passkeys.ts";
 import { expectSignInPage, expectSignInRefused, newPerson, type Person, signIn } from "./support/sign-in.ts";
 import { type Authenticator, currentPeriod, nextOneTimeCode, oneTimeCode, wrongOneTimeCode } from "./support/totp.ts";
 
@@ -137,13 +137,22 @@ test("a passkey: added with the password, asked for at the sign-in, a recovery c
   await expect(state).toHaveAttribute("data-state", "off");
   await expect(page.getByTestId("security-recovery-codes")).toBeHidden();
 
-  // The password confirms it before the device is asked; the name and the password stay for the next attempt.
+  // The password confirms it before the device is asked.
   guard.allowStatus(401, "/api/v1/account/passkey-setups");
   await submitPasskey(page, { ...person, password: `${person.password}-falsch` }, "Laptop");
   const dialog = page.getByTestId("passkey-add-dialog");
   await expect(dialog.getByTestId("passkey-add-password-error")).toHaveAttribute("data-code", "wrong");
+  // While the device waits for the person, closing the dialog calls it off, and nothing is stored.
+  await answerAtOnce(device, false);
   await dialog.getByTestId("passkey-add-password").fill(person.password);
+  const prepared = page.waitForResponse((response) => response.url().endsWith("/api/v1/account/passkey-setups"));
   await dialog.getByTestId("passkey-add-submit").click();
+  expect((await prepared).status()).toBe(200);
+  await dialog.getByTestId("passkey-add-cancel").click();
+  await confirmAlert(page);
+  await expect(dialog).toBeHidden();
+  await answerAtOnce(device, true);
+  await submitPasskey(page, person, "Laptop");
   // The first second factor of the account comes with recovery codes, shown this once.
   await expect(dialog.getByTestId("recovery-code")).toHaveCount(10);
   const recovery = (await dialog.getByTestId("recovery-code").allInnerTexts())[0] ?? "";

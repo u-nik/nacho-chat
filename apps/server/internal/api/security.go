@@ -47,7 +47,8 @@ func securityError(err error) error {
 	return signInError(err)
 }
 
-func password(value *string) string {
+// optional is a value the request may leave out, such as the password or a cookie; empty without it.
+func optional(value *string) string {
 	if value == nil {
 		return ""
 	}
@@ -92,7 +93,7 @@ func (s *Server) PutAccountPassword(ctx context.Context, request openapi.PutAcco
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	err = builtIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, password(request.Body.CurrentPassword), request.Body.NewPassword)
+	err = builtIn.ChangePassword(ctx, identity.AccountID, identity.SessionID, optional(request.Body.CurrentPassword), request.Body.NewPassword)
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -108,7 +109,7 @@ func (s *Server) CreateEmailChange(ctx context.Context, request openapi.CreateEm
 		return nil, missingBody()
 	}
 	language, _ := ctx.Value(languageKey{}).(string)
-	err = builtIn.RequestEmailChange(ctx, identity.AccountID, identity.SessionID, request.Body.Email, password(request.Body.Password), language)
+	err = builtIn.RequestEmailChange(ctx, identity.AccountID, identity.SessionID, request.Body.Email, optional(request.Body.Password), language)
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -135,7 +136,7 @@ func (s *Server) PutOneTimeCodes(ctx context.Context, request openapi.PutOneTime
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	codes, err := builtIn.EnableOneTimeCodes(ctx, identity.AccountID, identity.SessionID, request.Body.SetupToken, request.Body.Code, password(request.Body.Password))
+	codes, err := builtIn.EnableOneTimeCodes(ctx, identity.AccountID, identity.SessionID, request.Body.SetupToken, request.Body.Code, optional(request.Body.Password))
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -150,7 +151,7 @@ func (s *Server) DeleteOneTimeCodes(ctx context.Context, request openapi.DeleteO
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	if err := builtIn.DisableOneTimeCodes(ctx, identity.AccountID, identity.SessionID, password(request.Body.Password)); err != nil {
+	if err := builtIn.DisableOneTimeCodes(ctx, identity.AccountID, identity.SessionID, optional(request.Body.Password)); err != nil {
 		return nil, securityError(err)
 	}
 	return openapi.DeleteOneTimeCodes204Response{}, nil
@@ -164,7 +165,7 @@ func (s *Server) CreateRecoveryCodes(ctx context.Context, request openapi.Create
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	codes, err := builtIn.RenewRecoveryCodes(ctx, identity.AccountID, identity.SessionID, password(request.Body.Password))
+	codes, err := builtIn.RenewRecoveryCodes(ctx, identity.AccountID, identity.SessionID, optional(request.Body.Password))
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -198,7 +199,7 @@ func (s *Server) CreatePasskeySetup(ctx context.Context, request openapi.CreateP
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	setup, err := builtIn.PreparePasskey(ctx, identity.AccountID, identity.SessionID, password(request.Body.Password))
+	setup, err := builtIn.PreparePasskey(ctx, identity.AccountID, identity.SessionID, optional(request.Body.Password))
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -267,7 +268,7 @@ func (s *Server) DeletePasskey(ctx context.Context, request openapi.DeletePasske
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	if err := builtIn.RemovePasskey(ctx, identity.AccountID, identity.SessionID, request.PasskeyId, password(request.Body.Password)); err != nil {
+	if err := builtIn.RemovePasskey(ctx, identity.AccountID, identity.SessionID, request.PasskeyId, optional(request.Body.Password)); err != nil {
 		return nil, securityError(err)
 	}
 	return openapi.DeletePasskey204Response{}, nil
@@ -281,7 +282,7 @@ func (s *Server) CreateIdentityLink(ctx context.Context, request openapi.CreateI
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	intent, err := builtIn.RequestIdentityLink(ctx, identity.AccountID, identity.SessionID, request.Body.Provider, password(request.Body.Password))
+	intent, err := builtIn.RequestIdentityLink(ctx, identity.AccountID, identity.SessionID, request.Body.Provider, optional(request.Body.Password))
 	if err != nil {
 		return nil, securityError(err)
 	}
@@ -297,7 +298,7 @@ func (s *Server) DeleteAccountIdentity(ctx context.Context, request openapi.Dele
 	if request.Body == nil {
 		return nil, missingBody()
 	}
-	if err := builtIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, request.Provider, password(request.Body.Password)); err != nil {
+	if err := builtIn.UnlinkIdentity(ctx, identity.AccountID, identity.SessionID, request.Provider, optional(request.Body.Password)); err != nil {
 		return nil, securityError(err)
 	}
 	return openapi.DeleteAccountIdentity204Response{}, nil

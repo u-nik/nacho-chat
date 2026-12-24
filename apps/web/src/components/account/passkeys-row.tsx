@@ -21,8 +21,9 @@ interface PasskeysRowProps {
 export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: PasskeysRowProps) {
   const texts = useMessages().profile.security.passkeys;
   const [dialog, setDialog] = useState<"add" | "remove" | null>(null);
-  // Stays after its dialog, which fades out with the name in it.
+  // Both as when the dialog opened: it keeps its text while the list changes behind it and while it fades out.
   const [removing, setRemoving] = useState<Passkey | null>(null);
+  const [firstFactor, setFirstFactor] = useState(true);
   // The button "Remove" goes with its passkey: focus goes to the row's buttons after the dialog.
   const row = useRef<HTMLLIElement>(null);
   // The app signs in through the browser and has no passkeys of its own.
@@ -37,7 +38,14 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
         testId="security-passkeys"
         actions={
           place === "here" && (
-            <Button variant="secondary" onClick={() => setDialog("add")} data-testid="passkey-add">
+            <Button
+              variant="secondary"
+              onClick={() => {
+                setFirstFactor(passkeys.length === 0 && !hasOneTimeCodes);
+                setDialog("add");
+              }}
+              data-testid="passkey-add"
+            >
               {texts.add.button}
             </Button>
           )
@@ -62,7 +70,7 @@ export function PasskeysRow({ passkeys, hasOneTimeCodes, hasPassword }: Passkeys
         open={dialog === "add"}
         onOpenChange={(open) => setDialog(open ? "add" : null)}
         title={texts.add.title}
-        description={texts.add.text}
+        description={firstFactor ? texts.add.textFirst : texts.add.text}
         testId="passkey-add-dialog"
       >
         <PasskeyAddForm hasPassword={hasPassword} onDone={() => setDialog(null)} />

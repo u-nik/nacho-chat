@@ -757,7 +757,7 @@ func (q *Queries) LockCredentials(ctx context.Context, accountID uuid.UUID) (Loc
 }
 
 const lockPasskeys = `-- name: LockPasskeys :many
-select id, credential_id, public_key, sign_count, backup_eligible, transports
+select id, credential_id, public_key, sign_count, backup_eligible
 from account_passkeys
 where account_id = $1
 order by id
@@ -770,7 +770,6 @@ type LockPasskeysRow struct {
 	PublicKey      []byte
 	SignCount      int64
 	BackupEligible bool
-	Transports     []string
 }
 
 // What an answer of a passkey is checked against, locked until the counter it reports is stored.
@@ -789,7 +788,6 @@ func (q *Queries) LockPasskeys(ctx context.Context, accountID uuid.UUID) ([]Lock
 			&i.PublicKey,
 			&i.SignCount,
 			&i.BackupEligible,
-			&i.Transports,
 		); err != nil {
 			return nil, err
 		}
