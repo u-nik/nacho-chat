@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { inflateSync } from "node:zlib";
@@ -17,12 +18,17 @@ function pngSize(file) {
   return `${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`;
 }
 
-// The pixels of a PNG as app-manifest.mjs writes it: RGBA in one IDAT chunk right after the header, no row filtered.
-function pixels(file) {
+// The rows of a PNG as app-manifest.mjs writes it: in one IDAT chunk right after the header.
+function rows(file) {
   const bytes = readFileSync(file);
   assert.equal(bytes.toString("latin1", 37, 41), "IDAT", `${file.pathname} was not written by the script`);
-  const raw = inflateSync(bytes.subarray(41, 41 + bytes.readUInt32BE(33)));
-  const size = bytes.readUInt32BE(16);
+  return inflateSync(bytes.subarray(41, 41 + bytes.readUInt32BE(33)));
+}
+
+// Its pixels: RGBA, no row filtered.
+function pixels(file) {
+  const raw = rows(file);
+  const size = readFileSync(file).readUInt32BE(16);
   return Array.from({ length: size * size }, (_, index) => {
     const x = index % size;
     const y = Math.floor(index / size);
@@ -32,8 +38,9 @@ function pixels(file) {
 }
 
 function inPublic(path) {
-  assert.match(path, /^\/[a-z0-9-]+\.[a-z]+$/, `${path} is not a file at the root of the app`);
-  return new URL(path.slice(1), PUBLIC);
+  const [, file] = path.match(/^\/([a-z0-9-]+\.[a-z]+)(?:\?v=[0-9a-f]{8})?$/) ?? [];
+  assert.ok(file !== undefined, `${path} is not a file at the root of the app`);
+  return new URL(file, PUBLIC);
 }
 
 test("the manifest names the app and opens it in a window of its own at the start", () => {
@@ -59,6 +66,15 @@ test("the manifest's icons exist in the build, in 192 and 512 px and once maskab
   const regular = manifest.icons.filter((icon) => icon.purpose === undefined || icon.purpose === "any");
   assert.deepEqual(regular.map((icon) => icon.sizes).sort(), ["192x192", "512x512"]);
   assert.ok(manifest.icons.some((icon) => icon.purpose === "maskable" && icon.sizes === "512x512"));
+});
+
+test("another picture gives an icon another address: Chrome fetches it for an installed app only then", () => {
+  for (const icon of manifest.icons) {
+    const digest = createHash("sha256")
+      .update(rows(inPublic(icon.src)))
+      .digest("hex");
+    assert.equal(icon.src.split("?v=")[1], digest.slice(0, 8), icon.src);
+  }
 });
 
 test("no icon cuts the logo off: the edge stays clear, and a maskable one shows it within the circle every mask leaves", () => {

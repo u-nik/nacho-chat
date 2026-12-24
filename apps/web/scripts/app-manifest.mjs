@@ -6,6 +6,7 @@
 // The logo is drawn here, without a library: it is pixel art, filled paths whose edges run along whole units of the view
 // box, and the script reads exactly the part of SVG that it needs. Anything else in the file stops it, instead of drawing
 // something wrong.
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -313,7 +314,13 @@ function holds(png, size, raw) {
 
 // --- What is written -------------------------------------------------------------------------------------------------
 
-function manifest(colors) {
+// Chrome fetches the icon of an installed app again only when its address in the manifest is another one, so the address
+// carries a digest of the pixels.
+function address({ file, raw }) {
+  return `/${file.replace(/^public\//, "")}?v=${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+}
+
+function manifest(colors, icons) {
   return `${JSON.stringify(
     {
       id: "/",
@@ -324,12 +331,14 @@ function manifest(colors) {
       display: "standalone",
       background_color: colors.light,
       theme_color: colors.light,
-      icons: ICONS.filter((icon) => icon.manifest !== false).map((icon) => ({
-        src: `/${icon.file.replace(/^public\//, "")}`,
-        sizes: `${icon.size}x${icon.size}`,
-        type: "image/png",
-        ...(icon.purpose === undefined ? {} : { purpose: icon.purpose }),
-      })),
+      icons: icons
+        .filter((icon) => icon.manifest !== false)
+        .map((icon) => ({
+          src: address(icon),
+          sizes: `${icon.size}x${icon.size}`,
+          type: "image/png",
+          ...(icon.purpose === undefined ? {} : { purpose: icon.purpose }),
+        })),
     },
     null,
     2,
@@ -355,9 +364,13 @@ function main() {
   const check = process.argv.includes("--check");
   const colors = token(read(TOKENS), "background");
   const cells = logo(read(LOGO));
+  const icons = ICONS.map((icon) => ({
+    ...icon,
+    raw: draw(icon.mark === undefined ? cells : marked(cells, icon.mark), icon, colors.light),
+  }));
   const stale = [];
   const texts = [
-    [MANIFEST, manifest(colors)],
+    [MANIFEST, manifest(colors, icons)],
     [DOCUMENT, document(read(DOCUMENT), colors)],
   ];
   for (const [file, text] of texts) {
@@ -374,18 +387,17 @@ function main() {
       }
     }
   }
-  for (const icon of ICONS) {
-    const raw = draw(icon.mark === undefined ? cells : marked(cells, icon.mark), icon, colors.light);
+  for (const { file, size, raw } of icons) {
     let current = Buffer.alloc(0);
     try {
-      current = readFileSync(join(root, icon.file));
+      current = readFileSync(join(root, file));
     } catch {
       // Missing counts as out of date.
     }
-    if (!holds(current, icon.size, raw)) {
-      stale.push(icon.file);
+    if (!holds(current, size, raw)) {
+      stale.push(file);
       if (!check) {
-        writeFileSync(join(root, icon.file), encode(icon.size, raw));
+        writeFileSync(join(root, file), encode(size, raw));
       }
     }
   }
