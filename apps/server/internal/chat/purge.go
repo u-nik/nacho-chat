@@ -23,7 +23,7 @@ const (
 	// replies: its locks and what a failure takes back stay small, however large the channel or the space is.
 	PurgeBatch = 1000
 	// PurgeTurn is how long such a job goes on before it lines up again behind the others of its queue. It is shorter
-	// than the time a worker that stops leaves its jobs, so that a rollout interrupts none.
+	// than the time a worker that stops leaves its jobs, so that a rollout interrupts no batch.
 	PurgeTurn = 20 * time.Second
 	// purgeTimeout is what a run may take at most: a turn, and the last step, which removes the channel itself.
 	purgeTimeout = 10 * time.Minute

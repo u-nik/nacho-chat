@@ -301,6 +301,10 @@ func TestTheLastStepOfARemovalHasALimitOfItsOwn(t *testing.T) {
 		t.Fatalf("the removal ended while a table it needs was locked: %v", err)
 	case <-time.After(2 * limit):
 	}
+	// Meanwhile the step holds the space: an owner who wants it back hears why not, instead of waiting for the lock.
+	if got := a.call(t, ada, http.MethodDelete, spacePath(acme, "/deletion"), nil); !got.failed(t, http.StatusConflict, "space_purge_started") {
+		t.Errorf("restore during the last step: status %d, body %q", got.status, got.body)
+	}
 	release()
 	if err := <-done; err != nil {
 		t.Errorf("removal: %v", err)

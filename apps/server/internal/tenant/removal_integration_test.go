@@ -161,13 +161,18 @@ func TestAMessageGoesOnlyWithItsChannelOrItsSpace(t *testing.T) {
 	}
 }
 
-// With every message that goes, the database looks for the rows that refer to it: a key without an index reads all rows
-// of the space each time, and the removal of a large one no longer ends (docs/specification.md 5.6). An index that
-// leaves out rows does only where it leaves out those that refer to nothing.
-func TestEveryKeyToAMessageHasAnIndex(t *testing.T) {
+// With every message and every conversation that goes, the database looks for the rows that refer to it: a key without an
+// index reads all rows of the space each time, and the removal of a large one no longer ends (docs/specification.md
+// 5.6). An index that leaves out rows does only where it leaves out those that refer to nothing.
+func TestEveryKeyToAMessageOrAConversationHasAnIndex(t *testing.T) {
 	w := newWorld(t)
+	// Rows that are gone with their messages by the time the conversations go, or that a space has only a few of.
+	without := map[string]bool{
+		"mentions.conversations": true, "thread_subscriptions.conversations": true, "calls.conversations": true,
+		"command_responses.conversations": true, "channel_invitations.conversations": true,
+	}
 	rows, err := w.owner.Query(context.Background(), `
-		select c.conrelid::regclass || '.' || c.conname,
+		select c.conrelid::regclass || '.' || c.confrelid::regclass,
 		       exists (
 		           select 1 from pg_index i
 		           where i.indrelid = c.conrelid and i.indisvalid
@@ -175,7 +180,7 @@ func TestEveryKeyToAMessageHasAnIndex(t *testing.T) {
 		               = (select array_agg(k order by k) from unnest(c.conkey) k)
 		             and (i.indpred is null or pg_get_expr(i.indpred, i.indrelid) ~ '^\([a-z_]+ IS NOT NULL\)$'))
 		from pg_constraint c
-		where c.contype = 'f' and c.confrelid = 'messages'::regclass`)
+		where c.contype = 'f' and c.confrelid in ('messages'::regclass, 'conversations'::regclass)`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,12 +192,12 @@ func TestEveryKeyToAMessageHasAnIndex(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) < 10 {
+	if len(keys) < 20 {
 		t.Fatalf("found only the keys %v; the look-up is broken", keys)
 	}
 	for _, key := range keys {
-		if !key.Indexed {
-			t.Errorf("%s has no index that finds the rows of a message", key.Name)
+		if key.Indexed == without[key.Name] {
+			t.Errorf("key %s: has an index = %t, want %t", key.Name, key.Indexed, !without[key.Name])
 		}
 	}
 }

@@ -419,6 +419,14 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err
 		}
+		begun := func() bool {
+			return scope.Space.PurgeStartedAt != nil && scope.Member.Can(authz.DeleteSpace, scope.Settings())
+		}
+		// Also before the lock: the last step of the removal holds the space for as long as it takes, and a removal that
+		// has begun is never taken back.
+		if begun() {
+			return apierror.SpacePurgeStarted()
+		}
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -428,7 +436,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if scope.Space.DeletedAt == nil {
 			return apierror.NotFound()
 		}
-		if scope.Space.PurgeStartedAt != nil {
+		if begun() {
 			return apierror.SpacePurgeStarted()
 		}
 		if err := checkMembershipLimit(ctx, scope.Queries); err != nil {

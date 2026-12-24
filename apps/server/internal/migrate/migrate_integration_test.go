@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
 
@@ -227,8 +228,8 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 	if _, err := provider.DownTo(ctx, 61); err != nil {
 		t.Fatalf("down to 61: %v", err)
 	}
-	const indexes = `from pg_index where indexrelid::regclass::text in
-		('files_message_reference_idx', 'scheduled_messages_thread_root_idx', 'reactions_member_idx')`
+	const indexes = `from pg_index where indexrelid::regclass::text in ('files_message_reference_idx',
+		'files_conversation_reference_idx', 'scheduled_messages_thread_root_idx', 'reactions_member_idx')`
 	valid := func() (n int) {
 		t.Helper()
 		if err := conn.QueryRowContext(ctx, "select count(*) "+indexes+" and indisvalid").Scan(&n); err != nil {
@@ -237,10 +238,10 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 		return n
 	}
 	if n := valid(); n != 0 {
-		t.Fatalf("%d of the three indexes are left after the way down", n)
+		t.Fatalf("%d of the four indexes are left after the way down", n)
 	}
 
-	// As far as a pod got that died while it built the second index: a build gives up on a lock it does not get in time
+	// As far as a pod got that died while it built one of them: a build gives up on a lock it does not get in time
 	// and leaves the index behind, as a connection that ends does.
 	owner := database.Owner(t)
 	for _, statement := range []string{
@@ -278,8 +279,8 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 			t.Errorf("migration of several pods after an interruption: %v", err)
 		}
 	}
-	if n := valid(); n != 3 {
-		t.Errorf("%d of the three indexes are valid", n)
+	if n := valid(); n != 4 {
+		t.Errorf("%d of the four indexes are valid", n)
 	}
 	// Once more from the top, as if the version had not been written, and down and up again.
 	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 62"); err != nil {
@@ -302,6 +303,77 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 		if public {
 			t.Errorf("everyone may call %s", function)
 		}
+	}
+}
+
+// A pod of the release before 00062 waits for the migration lock in the database. The build of an index waits for it in
+// turn, while the pod that builds holds the lock: that one gives up after a while, the other gets on, and the next
+// attempt goes through.
+func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 61); err != nil {
+		t.Fatalf("down to 61: %v", err)
+	}
+	// The migration gets as far as the builds and stays there, behind a transaction that has written to the table.
+	owner := database.Owner(t)
+	exec := func(conn *pgx.Conn, statement string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	exec(owner, "begin")
+	exec(owner, "lock table files in row exclusive mode")
+	cfg := database.Migrate
+	cfg.Timeouts.Lock = 200 * time.Millisecond
+	first := make(chan error, 1)
+	go func() { first <- migrate.Run(ctx, cfg) }()
+	watcher := database.Owner(t)
+	waitFor := func(what, query string) {
+		t.Helper()
+		for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var there bool
+			if err := watcher.QueryRow(ctx, query).Scan(&there); err != nil {
+				t.Fatal(err)
+			}
+			if there {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("the build", "select count(*) > 0 from pg_locks where not granted and locktype = 'virtualxid'")
+	old := make(chan error, 1)
+	previous := database.Owner(t)
+	go func() {
+		_, err := previous.Exec(ctx, fmt.Sprintf("select pg_advisory_lock(%d)", migrate.Lock))
+		old <- err
+	}()
+	waitFor("the pod of the previous release", "select count(*) > 0 from pg_locks where not granted and locktype = 'advisory'")
+	exec(owner, "rollback")
+
+	var gaveUp *pgconn.PgError
+	if err := <-first; !errors.As(err, &gaveUp) || gaveUp.Code != "55P03" {
+		t.Errorf("the pod that builds: %v, want the end of its wait", err)
+	}
+	if err := <-old; err != nil {
+		t.Fatalf("the pod of the previous release: %v", err)
+	}
+	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
+	if err := migrate.Run(ctx, cfg); err != nil {
+		t.Errorf("the next attempt: %v", err)
 	}
 }
 
