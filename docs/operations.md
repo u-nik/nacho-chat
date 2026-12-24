@@ -1595,6 +1595,16 @@ deleted Space wait until the next upgrade. To have them done before that, move t
 the rollout of the older `worker` has finished:
 `UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
 
+From the release on that keeps stored workflows apart from today's limits (specification v0.104, 3.25), a workflow that
+a later release wrote with a trigger or a step this one does not know shows "Needs a newer version" in its list, during a
+rollout and after going back a release. It starts nothing and stays as it is; its schedule and the runs under way are
+tried again every five minutes and go on by themselves once a pod of the later release takes them. What happened in a
+channel meanwhile starts nothing later. `nacho_workflow_unknown_definitions_total` counts by `by` what met such a
+workflow, and the log names its ID and the kind ("workflow holds what this version does not know"). If the number keeps
+rising after a rollout, a pod of the release before is still running, or the installation went back a release: roll
+forward again, or have whoever manages the workflow remove it. Calls from outside to the address of such a workflow get
+`503` and count for the alert `NachoServerErrors`.
+
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
 before the upgrade. The pods of the data stores restart once, although their images stay the same, PostgreSQL's included.

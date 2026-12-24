@@ -3,6 +3,8 @@ package chat
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,36 +15,58 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
 
-// Buttons are checked as a part of the message, whoever sends them (docs/specification.md 3.7).
+// Buttons are checked as a part of the message, whoever sends them (docs/specification.md 3.7), for what the message
+// needs of them. How many there are and how long their texts are, their maker has checked: what a workflow stored before
+// a release lowered a limit is sent as it stands (3.25).
 func TestTheButtonsOfAMessageAreChecked(t *testing.T) {
 	one := uuid.MustParse("00000000-0000-0000-0000-000000000001")
 	many := make([]uuid.UUID, MaxChoosersPerMessage+1)
 	for i := range many {
 		many[i] = uuid.UUID{15: byte(i + 1)}
 	}
+	buttons := make([]Button, MaxButtonsPerMessage+1)
+	for i := range buttons {
+		buttons[i] = Button{Label: strings.Repeat("x", MaxButtonLabelLength) + strconv.Itoa(i)}
+	}
+	asks := make([]openapi.FormField, MaxFormFields+1)
+	for i := range asks {
+		asks[i] = openapi.FormField{Key: "k" + strconv.Itoa(i), Label: strings.Repeat("x", MaxFormLabelLength+1), Type: openapi.FormFieldText}
+	}
+	form := func(fields ...openapi.FormField) Actions {
+		return Actions{Buttons: []Button{{Label: "Open"}}, Hours: 1, Form: &openapi.Form{Title: "Trip", Fields: fields}}
+	}
 	for name, test := range map[string]struct {
 		actions Actions
 		want    string
 	}{
-		"fine":            {Actions{Buttons: []Button{{Label: "Yes"}, {Label: "No", Style: openapi.ButtonDanger}}, Hours: 1}, ""},
-		"no button":       {Actions{Hours: 1}, "invalid_request actions.buttons: required"},
-		"six buttons":     {Actions{Buttons: []Button{{Label: "1"}, {Label: "2"}, {Label: "3"}, {Label: "4"}, {Label: "5"}, {Label: "6"}}, Hours: 1}, "invalid_request actions.buttons: too_long"},
-		"an empty label":  {Actions{Buttons: []Button{{Label: " "}}, Hours: 1}, "invalid_request actions.buttons[0].label: required"},
-		"the same label":  {Actions{Buttons: []Button{{Label: "Yes"}, {Label: "Yes "}}, Hours: 1}, "invalid_request actions.buttons[1].label: invalid"},
-		"a style":         {Actions{Buttons: []Button{{Label: "Yes", Style: "loud"}}, Hours: 1}, "invalid_request actions.buttons[0].style: invalid"},
-		"no time":         {Actions{Buttons: []Button{{Label: "Yes"}}}, "invalid_request actions.hours: invalid"},
-		"too long a time": {Actions{Buttons: []Button{{Label: "Yes"}}, Hours: ButtonsMaxHours + 1}, "invalid_request actions.hours: invalid"},
-		"nobody":          {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: []uuid.UUID{}, Hours: 1}, "invalid_request actions.choosers: required"},
-		"too many":        {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: many, Hours: 1}, "invalid_request actions.choosers: too_long"},
-		"one twice":       {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: []uuid.UUID{one, one}, Hours: 1}, ""},
+		"fine":                     {Actions{Buttons: []Button{{Label: "Yes"}, {Label: "No", Style: openapi.ButtonDanger}}, Hours: 1}, ""},
+		"no button":                {Actions{Hours: 1}, "invalid_request actions.buttons: required"},
+		"an empty label":           {Actions{Buttons: []Button{{Label: " "}}, Hours: 1}, "invalid_request actions.buttons[0].label: required"},
+		"the same label":           {Actions{Buttons: []Button{{Label: "Yes"}, {Label: "Yes "}}, Hours: 1}, "invalid_request actions.buttons[1].label: invalid"},
+		"a style":                  {Actions{Buttons: []Button{{Label: "Yes", Style: "loud"}}, Hours: 1}, "invalid_request actions.buttons[0].style: invalid"},
+		"no time":                  {Actions{Buttons: []Button{{Label: "Yes"}}}, "invalid_request actions.hours: invalid"},
+		"nobody":                   {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: []uuid.UUID{}, Hours: 1}, "invalid_request actions.choosers: required"},
+		"one twice":                {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: []uuid.UUID{one, one}, Hours: 1}, ""},
+		"beyond every limit":       {Actions{Buttons: buttons, Hours: ButtonsMaxHours + 1}, ""},
+		"many who choose":          {Actions{Buttons: []Button{{Label: "Yes"}}, Choosers: many, Hours: 1}, ""},
+		"a form beyond its limits": {form(asks...), ""},
+		"a form without a field":   {form(), "invalid_request actions.form.fields: required"},
+		"a field without a key":    {form(openapi.FormField{Type: openapi.FormFieldText}), "invalid_request actions.form.fields[0].key: invalid"},
+		"the same key":             {form(asks[0], asks[0]), "invalid_request actions.form.fields[1].key: invalid"},
+		"the key of the filler":    {form(openapi.FormField{Key: FormFiller, Type: openapi.FormFieldText}), "invalid_request actions.form.fields[0].key: invalid"},
+		"a field of no type":       {form(openapi.FormField{Key: "k", Type: "drawing"}), "invalid_request actions.form.fields[0].type: invalid"},
+		"a form with two buttons":  {Actions{Buttons: buttons[:2], Hours: 1, Form: form(asks[0]).Form}, "invalid_request actions.buttons: invalid"},
 	} {
 		fields := &validate.Fields{}
 		checked := prepareActions(fields, &test.actions)
 		if got := refusal(t, fields.Err()); got != test.want {
 			t.Errorf("%s: %q, want %q", name, got, test.want)
 		}
-		if test.want == "" && (checked.Buttons[0].Style != openapi.ButtonPlain || (test.actions.Choosers != nil && len(checked.Choosers) != 1)) {
+		if test.want == "" && (checked.Buttons[0].Style != openapi.ButtonPlain || len(checked.Buttons) != len(test.actions.Buttons) || checked.Form != test.actions.Form) {
 			t.Errorf("%s: checked = %+v", name, checked)
+		}
+		if name == "one twice" && len(checked.Choosers) != 1 || name == "many who choose" && len(checked.Choosers) != len(many) {
+			t.Errorf("%s: %d may choose", name, len(checked.Choosers))
 		}
 	}
 	if prepareActions(&validate.Fields{}, nil) != nil {

@@ -23,9 +23,12 @@ import {
   hasProblemUnder,
   hookCallExample,
   hostsCalled,
+  innerLists,
   insertText,
   isDate,
   isStartForm,
+  knowsWorkflow,
+  locateStep,
   mergeProblems,
   messageSettingsProblem,
   moveItem,
@@ -313,6 +316,7 @@ const TEXTS = {
     channel: (name) => `#${name}`,
     someChannel: "einem Channel",
   },
+  unknownStep: (type) => `Schritt der Art ${type}`,
   variables: { "trigger.member": "wer den Lauf startet", "trigger.channel": "der Channel des Laufs" },
   stepVariables: {
     button: (key) => `der Button aus ${key}`,
@@ -342,12 +346,52 @@ test("a step's summary names its destination in one line, as far as the names ar
   assert.equal(summary({ kind: "variable", variable: "steps.form.who" }), "Direktnachricht an steps.form.who");
 });
 
+test("a kind of trigger or step only a newer version knows breaks nothing and keeps the workflow out of the editor", () => {
+  const loop = { id: STEP_B, type: "loop", steps: [send(STEP_A, undefined, "x")] };
+  const manual = { kind: "manual" };
+  const known = send(STEP_A, { kind: "run_channel" }, "x");
+  const branch = {
+    id: STEP_A,
+    type: "branch",
+    branches: [{ name: "A", conditions: [], steps: [loop] }],
+    otherwise: [],
+  };
+  assert.equal(knowsWorkflow({ trigger: manual, steps: [known] }), true);
+  assert.equal(knowsWorkflow({ trigger: { kind: "form_submitted" }, steps: [known] }), false);
+  assert.equal(knowsWorkflow({ trigger: manual, steps: [known, loop] }), false);
+  assert.equal(knowsWorkflow({ trigger: manual, steps: [branch] }), false);
+  // The list, the channels and the history still show it.
+  assert.deepEqual(innerLists(loop), []);
+  assert.deepEqual(hostsCalled([known, loop]), []);
+  assert.equal(locateStep([known, loop], STEP_B).position, 2);
+  assert.equal(stepSummary(loop, TEXTS, NAMES, manual, [known, loop]), "Schritt der Art loop");
+  // Also the steps behind it, whose variables are looked up among everything before them.
+  const direct = send(STEP_A, { kind: "variable", variable: "trigger.member" }, "x");
+  assert.equal(stepSummary(direct, TEXTS, NAMES, manual, [loop, direct]), "Direktnachricht an wer den Lauf startet");
+  assert.deepEqual(variablesAt(manual, [loop, direct], STEP_A), variablesAt(manual, [direct], STEP_A));
+  assert.equal(proposedKey([loop]), "choice");
+  const elsewhere = send(STEP_A, { kind: "everywhere" }, "x");
+  assert.equal(
+    stepSummary(elsewhere, TEXTS, NAMES, manual, [elsewhere]),
+    stepSummary(send(STEP_A, undefined, "x"), TEXTS, NAMES, manual, []),
+  );
+});
+
 test("the state of a workflow and why it does not run", () => {
   assert.deepEqual(workflowStatus({ state: "draft", inactiveReason: "draft" }), { badge: "draft", reason: null });
   // A draft whose bot is gone could not run even published: it says why.
   assert.deepEqual(workflowStatus({ state: "draft", inactiveReason: "bot_gone" }), {
     badge: "draft",
     reason: "bot_gone",
+  });
+  // So does one a newer version saved: nothing about it can be changed here.
+  assert.deepEqual(workflowStatus({ state: "draft", inactiveReason: "newer_version" }), {
+    badge: "draft",
+    reason: "newer_version",
+  });
+  assert.deepEqual(workflowStatus({ state: "published", inactiveReason: "newer_version" }), {
+    badge: "inactive",
+    reason: "newer_version",
   });
   assert.deepEqual(workflowStatus({ state: "published", inactiveReason: null }), { badge: "published", reason: null });
   assert.deepEqual(workflowStatus({ state: "published", inactiveReason: "bot_gone" }), {
@@ -377,6 +421,7 @@ test("runs: known states, the reason of a failure, and whether one can be cancel
   assert.equal(runFailure("message_gone"), "message_gone");
   assert.equal(runFailure(null), null);
   assert.equal(runFailure("recipient_gone"), "recipient_gone");
+  assert.equal(runFailure("limit_exceeded"), "limit_exceeded");
   assert.equal(runFailure("timeout"), "error");
   assert.equal(runOpen({ endedAt: null }), true);
   // A stop request to a run that ended meanwhile returns it as it ended.

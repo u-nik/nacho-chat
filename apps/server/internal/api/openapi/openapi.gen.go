@@ -1784,6 +1784,7 @@ const (
 	WorkflowInactiveReasonDraft           WorkflowInactiveReason = "draft"
 	WorkflowInactiveReasonFailing         WorkflowInactiveReason = "failing"
 	WorkflowInactiveReasonIntegrationsOff WorkflowInactiveReason = "integrations_off"
+	WorkflowInactiveReasonNewerVersion    WorkflowInactiveReason = "newer_version"
 	WorkflowInactiveReasonNoAccess        WorkflowInactiveReason = "no_access"
 )
 
@@ -1799,6 +1800,8 @@ func (e WorkflowInactiveReason) Valid() bool {
 	case WorkflowInactiveReasonFailing:
 		return true
 	case WorkflowInactiveReasonIntegrationsOff:
+		return true
+	case WorkflowInactiveReasonNewerVersion:
 		return true
 	case WorkflowInactiveReasonNoAccess:
 		return true
@@ -1832,6 +1835,7 @@ const (
 	WorkflowRunFailureError             WorkflowRunFailure = "error"
 	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
 	WorkflowRunFailureInvalidInput      WorkflowRunFailure = "invalid_input"
+	WorkflowRunFailureLimitExceeded     WorkflowRunFailure = "limit_exceeded"
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureMessageGone       WorkflowRunFailure = "message_gone"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
@@ -1852,6 +1856,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureInvalid:
 		return true
 	case WorkflowRunFailureInvalidInput:
+		return true
+	case WorkflowRunFailureLimitExceeded:
 		return true
 	case WorkflowRunFailureMentionNotAllowed:
 		return true
@@ -2884,8 +2890,8 @@ type ChannelWorkflow struct {
 	SendsMessageText bool `json:"sendsMessageText"`
 
 	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-	// its bot is in the channel, the channel is not archived, and it has no web request step where the
-	// installation switched outbound integrations off.
+	// its bot is in the channel, the channel is not archived, it has no web request step where the
+	// installation switched outbound integrations off, and this version of the server knows all of it.
 	Startable bool `json:"startable"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
@@ -3316,8 +3322,9 @@ type CreatedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -3332,8 +3339,9 @@ type CreatedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -5023,7 +5031,9 @@ type Message struct {
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
 // (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
-// Choosing, expiring and closing count as a change of the message (`revision`).
+// Choosing, expiring and closing count as a change of the message (`revision`). How many there are of something
+// and how long it is was checked when the workflow was saved: a message of a workflow from before a release
+// that lowered a limit can be above it.
 type MessageActions struct {
 	Buttons []MessageButton `json:"buttons"`
 
@@ -5703,8 +5713,9 @@ type SavedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -5719,8 +5730,9 @@ type SavedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -6419,8 +6431,9 @@ type Workflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -6435,8 +6448,9 @@ type Workflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
@@ -6684,8 +6698,11 @@ type WorkflowHookStarted struct {
 }
 
 // WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
-// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space),
+// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off)
+// and `newer_version` (a later release of the server saved it with a trigger or a step this one does not know,
+// as during an update or after going back to an older release; also for a draft and one that was switched
+// off, in the place of that reason). It stays as it is until the server is updated.
 // In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
 // archived). A client that does not know a value shows the workflow as inactive.
 type WorkflowInactiveReason string
@@ -6842,8 +6859,10 @@ type WorkflowRunDetail struct {
 // leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
 // and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
 // it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
-// be executed as it stands, for example a text that is empty or longer than `messageLength` once its
-// placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+// be executed as it stands, for example a text that is empty once its placeholders are filled.
+// `limit_exceeded`: a limit of the server stopped it: a text longer than `messageLength` once its placeholders
+// are filled, or a workflow with more steps, more web requests or deeper branches than one run may have, which
+// fails before its step acts. `request_failed`: the call of a step `web_request` got no usable answer: a status
 // other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
 // after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
 // server could not execute the step for another reason, after several attempts. A client that does not know a

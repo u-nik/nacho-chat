@@ -219,7 +219,7 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	for _, name := range []string{
 		"nacho_events_failed_total", "nacho_http_requests_total", "nacho_mcp_calls_total", "nacho_media_requests_total",
 		"nacho_outbound_requests_total", "nacho_rate_limited_total", "nacho_sign_in_failures_total",
-		"nacho_web_assets_fallback_total", "nacho_workflow_runs_total",
+		"nacho_web_assets_fallback_total", "nacho_workflow_runs_total", "nacho_workflow_unknown_definitions_total",
 	} {
 		if !counted[name] {
 			t.Errorf("the metrics of the role lack %s", name)

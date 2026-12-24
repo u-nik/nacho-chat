@@ -73,6 +73,7 @@ const (
 	CodeWorkflowBotGone          Code = "workflow_bot_gone"
 	CodeWorkflowDraft            Code = "workflow_draft"
 	CodeWorkflowFailing          Code = "workflow_failing"
+	CodeWorkflowNewerVersion     Code = "workflow_newer_version"
 	CodeWorkflowNoAccess         Code = "workflow_no_access"
 )
 
@@ -84,7 +85,7 @@ var Codes = []Code{
 	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
 	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
-	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
+	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -272,10 +273,16 @@ func WebhookRevoked() *Error {
 }
 
 // WorkflowInactive answers a workflow that does not run, with the reason as its code (docs/specification.md 3.25):
-// a draft, switched off after failing, its bot removed from the space or no longer in the channel. The start of a
-// run answers with each; publishing, saving a published workflow and switching one on answer a removed bot.
+// a draft, switched off after failing, written by a later release, its bot removed from the space or no longer in the
+// channel. The start of a run answers with each; publishing, saving a published workflow and switching one on answer a
+// removed bot.
 func WorkflowInactive(code Code) *Error {
 	return &Error{Status: http.StatusConflict, Code: code, Message: "the workflow does not run"}
+}
+
+// TemporarilyUnavailable answers what this pod cannot do and another one may, after a while: the caller tries again.
+func TemporarilyUnavailable(message string, after time.Duration) *Error {
+	return &Error{Status: http.StatusServiceUnavailable, Code: CodeTemporarilyUnavailable, Message: message, RetryAfter: after}
 }
 
 // LastWayIn: unlinking the provider would leave the account no way to sign in (docs/specification.md 5.3).
@@ -411,10 +418,7 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &apiErr):
 	case ranIntoLimit(err):
 		slog.WarnContext(r.Context(), "request ran into a limit of the database", "requestId", requestID, "error", err)
-		apiErr = &Error{
-			Status: http.StatusServiceUnavailable, Code: CodeTemporarilyUnavailable,
-			Message: "this takes too long at the moment, try again shortly", RetryAfter: databaseRetryAfter,
-		}
+		apiErr = TemporarilyUnavailable("this takes too long at the moment, try again shortly", databaseRetryAfter)
 	default:
 		slog.ErrorContext(r.Context(), "request failed", "requestId", requestID, "error", err)
 		apiErr = &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"}

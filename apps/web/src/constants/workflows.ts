@@ -89,6 +89,7 @@ export const RUN_FAILURES: readonly Schema<"WorkflowRunFailure">[] = [
   "message_gone",
   "invalid_input",
   "invalid",
+  "limit_exceeded",
   "request_failed",
   "error",
 ];
@@ -98,6 +99,7 @@ export const INACTIVE_REASONS: readonly Schema<"WorkflowInactiveReason">[] = [
   "draft",
   "failing",
   "bot_gone",
+  "newer_version",
   "integrations_off",
   "no_access",
   "archived",

@@ -1,0 +1,112 @@
+{
+  "steps": [
+    {
+      "buttonLabel": "Open form",
+      "choosers": {
+        "kind": "everyone"
+      },
+      "expiresInHours": 168,
+      "fields": [
+        {
+          "hint": "A city",
+          "key": "where",
+          "label": "Where",
+          "required": true,
+          "type": "text"
+        },
+        {
+          "hint": "",
+          "key": "why",
+          "label": "Why",
+          "required": false,
+          "type": "long_text"
+        },
+        {
+          "hint": "",
+          "key": "class",
+          "label": "Class",
+          "options": [
+            "First",
+            "Second"
+          ],
+          "required": false,
+          "type": "select"
+        },
+        {
+          "hint": "",
+          "key": "hotel",
+          "label": "With a hotel",
+          "required": false,
+          "type": "checkbox"
+        },
+        {
+          "hint": "",
+          "key": "day",
+          "label": "Day",
+          "required": false,
+          "type": "date"
+        },
+        {
+          "hint": "",
+          "key": "with",
+          "label": "With whom",
+          "required": false,
+          "type": "member"
+        },
+        {
+          "hint": "",
+          "key": "room",
+          "label": "Channel",
+          "required": true,
+          "type": "channel"
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000001",
+      "intro": "Where to, and when?",
+      "key": "trip",
+      "title": "Trip",
+      "type": "form"
+    },
+    {
+      "buttonLabel": "Decide",
+      "choosers": {
+        "kind": "members",
+        "memberIds": [],
+        "variables": [
+          "steps.trip.with"
+        ]
+      },
+      "expiresInHours": 72,
+      "fields": [
+        {
+          "hint": "",
+          "key": "note",
+          "label": "Note",
+          "required": false,
+          "type": "text"
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000002",
+      "intro": "",
+      "key": "review",
+      "title": "Approve the trip",
+      "to": {
+        "kind": "variable",
+        "variable": "steps.trip.room"
+      },
+      "type": "form"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000003",
+      "text": "{{steps.trip.where}}, {{steps.trip.class}}, {{steps.trip.day}}: {{steps.review.note}}",
+      "to": {
+        "kind": "variable",
+        "variable": "steps.trip.member"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "kind": "manual"
+  }
+}

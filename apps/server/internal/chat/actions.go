@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,7 +23,7 @@ import (
 )
 
 // Buttons on a message (docs/specification.md 3.7) are a part of the message, like its files or its reactions: a
-// message of a bot carries 1 to 5 of them, says who may choose, and the first choice decides. Choosing locks the
+// message of a bot carries some of them, says who may choose, and the first choice decides. Choosing locks the
 // message alone, as a reaction does, and reads membership and archive without a lock. What waits for the choice (a
 // run of a workflow, 3.25) hears of it through a job queued in the same transaction, ActionsSettledArgs, whose worker
 // belongs to internal/workflows: this package knows nothing of runs. The buttons expire by a job at their time, which
@@ -79,23 +80,27 @@ type Actions struct {
 	Form     *openapi.Form
 }
 
-// prepareActions checks the buttons of a post as far as that goes without the database and returns them the way
-// they are stored, each button with an ID of its own.
+// prepareActions checks what a message needs of its buttons, as far as that goes without the database, and returns them
+// the way they are stored: at least one, each with a label of its own and a look this version knows, somebody who may
+// choose, a time to expire, and for a form one button and fields with a key of their own and a type this version knows.
+// How many there are and how long their texts are, whoever makes the buttons checks against the limits when it takes
+// them, a workflow when it is saved: what was taken before a release lowered a limit is still sent
+// (docs/specification.md 3.25).
 func prepareActions(fields *validate.Fields, actions *Actions) *Actions {
 	if actions == nil {
 		return nil
 	}
-	checked := &Actions{Hours: actions.Hours}
-	switch {
-	case len(actions.Buttons) == 0:
+	checked := &Actions{Hours: actions.Hours, Form: actions.Form}
+	if len(actions.Buttons) == 0 {
 		fields.Add("actions.buttons", apierror.FieldRequired)
-	case len(actions.Buttons) > MaxButtonsPerMessage:
-		fields.Add("actions.buttons", apierror.FieldTooLong)
 	}
 	for i, button := range actions.Buttons {
 		path := "actions.buttons[" + strconv.Itoa(i) + "]"
-		label := fields.Line(path+".label", button.Label, 1, MaxButtonLabelLength)
-		if label != "" && slices.ContainsFunc(checked.Buttons, func(other Button) bool { return other.Label == label }) {
+		label := strings.TrimSpace(button.Label)
+		switch {
+		case label == "":
+			fields.Add(path+".label", apierror.FieldRequired)
+		case slices.ContainsFunc(checked.Buttons, func(other Button) bool { return other.Label == label }):
 			fields.Add(path+".label", apierror.FieldInvalid)
 		}
 		style := button.Style
@@ -116,14 +121,11 @@ func prepareActions(fields *validate.Fields, actions *Actions) *Actions {
 				checked.Choosers = append(checked.Choosers, id)
 			}
 		}
-		switch {
-		case len(checked.Choosers) == 0:
+		if len(checked.Choosers) == 0 {
 			fields.Add("actions.choosers", apierror.FieldRequired)
-		case len(checked.Choosers) > MaxChoosersPerMessage:
-			fields.Add("actions.choosers", apierror.FieldTooLong)
 		}
 	}
-	if actions.Hours < ButtonsMinHours || actions.Hours > ButtonsMaxHours {
+	if actions.Hours < 1 {
 		fields.Add("actions.hours", apierror.FieldInvalid)
 	}
 	if actions.Form != nil {
@@ -131,8 +133,21 @@ func prepareActions(fields *validate.Fields, actions *Actions) *Actions {
 		if len(actions.Buttons) != 1 {
 			fields.Add("actions.buttons", apierror.FieldInvalid)
 		}
-		form := ReadForm(fields, "actions.form", actions.Form.Title, actions.Form.Intro, actions.Form.Fields, true)
-		checked.Form = &form
+		if len(actions.Form.Fields) == 0 {
+			fields.Add("actions.form.fields", apierror.FieldRequired)
+		}
+		// An answer is found by its key and read by its type.
+		keys := map[string]bool{FormFiller: true}
+		for j, field := range actions.Form.Fields {
+			path := "actions.form.fields[" + strconv.Itoa(j) + "]"
+			if field.Key == "" || keys[field.Key] {
+				fields.Add(path+".key", apierror.FieldInvalid)
+			}
+			keys[field.Key] = true
+			if !field.Type.Valid() {
+				fields.Add(path+".type", apierror.FieldInvalid)
+			}
+		}
 	}
 	return checked
 }

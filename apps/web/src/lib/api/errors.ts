@@ -88,6 +88,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   workflow_bot_gone: { tone: "warning", retryable: false },
   workflow_draft: { tone: "warning", retryable: false },
   workflow_failing: { tone: "warning", retryable: false },
+  workflow_newer_version: { tone: "warning", retryable: false },
   workflow_no_access: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },

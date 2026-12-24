@@ -473,6 +473,8 @@ export const de = {
     workflow_bot_gone: "Der Bot dieses Workflows wurde entfernt. Der Workflow läuft nicht mehr.",
     workflow_draft: "Dieser Workflow ist ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
     workflow_failing: "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
+    workflow_newer_version:
+      "Dieser Workflow stammt aus einer neueren Version von Nacho. Er läuft, sobald der Server aktualisiert ist.",
     workflow_no_access: "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
@@ -2765,6 +2767,8 @@ export const de = {
       bot_gone: "Sein Bot wurde aus dem Space entfernt. Der Workflow läuft nirgends mehr; entferne ihn.",
       no_access: "Sein Bot ist nicht mehr in diesem Channel. Füge den Bot wieder hinzu, dann läuft er wieder.",
       archived: "Der Channel ist archiviert.",
+      newer_version:
+        "Braucht eine neuere Version von Nacho: Er enthält einen Auslöser oder einen Schritt, den diese Version nicht kennt. Er bleibt, wie er ist, bis der Server aktualisiert ist.",
       integrations_off:
         "Er sendet Web-Requests, und diese Installation hat ausgehende Integrationen abgeschaltet. Er läuft erst wieder, wenn sie eingeschaltet sind.",
       unknown: "Er läuft gerade nicht.",
@@ -3485,6 +3489,8 @@ export const de = {
       unpublish: "Zum Entwurf machen",
       published: "Workflow veröffentlicht",
       unpublished: "Der Workflow ist wieder ein Entwurf",
+      notEditable:
+        "Er lässt sich hier nicht bearbeiten, weil diese Version nicht alles kennt, was er enthält. Wurde der Server gerade aktualisiert, lade die Seite neu.",
       publishInvalid: "Nicht veröffentlicht: Vervollständige, was unten markiert ist.",
       publishFailed: "Nicht veröffentlicht",
       unpublishFailed: "Der Workflow wurde nicht zum Entwurf gemacht",
@@ -3634,7 +3640,9 @@ export const de = {
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
         message_gone: "Die Nachricht, auf die reagiert werden sollte, war gelöscht.",
         invalid:
-          "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+          "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen leer war.",
+        limit_exceeded:
+          "Eine Grenze war überschritten: Der Text war mit den eingesetzten Variablen länger als eine Nachricht, oder der Workflow hat mehr Schritte, Web-Requests oder verschachtelte Zweige, als ein Lauf haben darf.",
         invalid_input:
           "Ein Mitglied oder ein Channel aus dem Aufruf führte ins Leere: Es gibt ihn hier nicht, er ist nicht aktiv oder fehlte.",
         request_failed:
