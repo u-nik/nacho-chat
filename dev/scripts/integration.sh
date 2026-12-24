@@ -102,7 +102,7 @@ done
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
 # internal/api takes about four minutes with -race on the CI runner; go test's own limit of ten per package leaves room for
-# a slow one. With few tests at once it needs more: -timeout 20m. Arguments given to this script come later and win.
+# a slow one. With few tests at once it needs more: `-timeout 20m ./...`. Arguments given to this script come later and win.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
