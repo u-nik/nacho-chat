@@ -2,13 +2,13 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.102, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-24
+Status: v0.107, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-24
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
 
-**v0.102** (integration tests in parallel, and in the package whose rule they test). The rules come from issue #207.
+**v0.107** (integration tests in parallel, and in the package whose rule they test). The rules come from issue #207.
 
 - The integration tests run in parallel and take less than half the time in CI. How many run at once can be set, for CI and a laptop each on its own (7.5).
 - The rules of a domain package are tested in that package, without HTTP; the counting of unread messages (3.13) is the first set of rules whose tests moved there (7.5).
