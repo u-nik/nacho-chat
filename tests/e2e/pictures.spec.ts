@@ -314,7 +314,8 @@ test("a picture of one's own in a Space shows only there, for others without rel
   await expect(page.getByTestId("member-picture-remove")).toHaveCount(0);
 
   await page.getByTestId("member-picture-input").setInputFiles(pngFile("anna-hier.png", SPACE_SIDE, SPACE_SIDE));
-  await expect(page.getByTestId("toast-picture-saved")).toBeVisible();
+  // The toast of the picture in the profile may still be shown.
+  await expect(page.getByTestId("toast-picture-saved").last()).toBeVisible();
   await expect(field).toHaveAttribute("data-picture", "");
   await expect.poll(() => shownWidth(field.getByTestId("avatar"))).toBe(SPACE_SIDE);
   await page.keyboard.press("Escape");

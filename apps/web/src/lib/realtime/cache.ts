@@ -71,6 +71,31 @@ function isMemberOf(queryClient: QueryClient, spaceId: string): boolean {
   return spaces?.items.some((space) => space.id === spaceId) ?? false;
 }
 
+// Whether the person has a conversation in their list or is looking at it right now.
+function isConcerned(queryClient: QueryClient, spaceId: string, conversationId: string): boolean {
+  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
+  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
+  return viewed || (list?.items.some((entry) => entry.id === conversationId) ?? false);
+}
+
+// Reloads a conversation that has changed, for whoever it concerns. A list that is loading right now may bring the
+// conversation as it was before the change: whether it does shows only once the list is there.
+function reloadIfConcerned(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  const reload = () => {
+    // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
+    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
+  };
+  if (isConcerned(queryClient, spaceId, conversationId)) {
+    reload();
+    return;
+  }
+  void fetchSettled(queryClient, conversationQueries.list(spaceId).queryKey).then(() => {
+    if (isMemberOf(queryClient, spaceId) && isConcerned(queryClient, spaceId, conversationId)) {
+      reload();
+    }
+  });
+}
+
 // A conversation is new, changed or deleted. Only whoever has it in their list or is looking at it right now is
 // affected.
 function conversationChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
@@ -87,14 +112,11 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   void queryClient.invalidateQueries({ queryKey: sharedChannelKeys.channelInvitationsOf(spaceId) });
   // Whether a workflow switched on there can start depends on the channel (archived) and who belongs to it (its bot):
   // `workflows.changed` does not say that (specification 5.8).
-  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, spread);
-  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
-  const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
-  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
-  if (listed || viewed) {
-    // If the fetch fails, the list reloads (reloadConversation); there is nothing more to do here.
-    reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
-  } else if (!showsList(queryClient, spaceId)) {
+  workflowsChanged(queryClient, workflowQueries.inChannel(spaceId, conversationId).queryKey, (reload) =>
+    spreadIn(queryClient, spaceId, reload),
+  );
+  reloadIfConcerned(queryClient, spaceId, conversationId);
+  if (!isConcerned(queryClient, spaceId, conversationId) && !showsList(queryClient, spaceId)) {
     // Without the Space's list, nobody knows whether the conversation was one of the person's own: if it was deleted,
     // its unread messages drop out of the Space's counter. A public channel changes for the whole Space at the same
     // moment; the requests are therefore spread out.
@@ -105,20 +127,26 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
 // Somebody joined or left a call, or it started or ended (3.29). All members of the conversation hear it at the same
 // moment: the reloads are spread out. Whoever is in the call learns the rest from the media server.
 function callChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
-  const list = queryClient.getQueryData(conversationQueries.list(spaceId).queryKey);
-  const listed = list?.items.some((entry) => entry.id === conversationId) ?? false;
-  const viewed = queryClient.getQueryState(conversationQueries.detail(spaceId, conversationId).queryKey) !== undefined;
-  if (listed || viewed) {
-    spread(() => {
-      reloadConversation(queryClient, spaceId, conversationId).catch(() => {});
-    });
-  }
+  spreadIn(queryClient, spaceId, () => reloadIfConcerned(queryClient, spaceId, conversationId));
 }
 
 // What every browser of a Space hears at the same moment, each one answers after its own random delay: otherwise all
 // would ask at once.
 function spread(reload: () => void): void {
   setTimeout(reload, Math.random() * SPACE_RELOAD_SPREAD_MS);
+}
+
+// The same for what belongs to a Space. By the time the delay is over, the person may have lost the Space themselves:
+// asking for something in it would only bring an error. If their list of Spaces is loading right now, the new one counts.
+function spreadIn(queryClient: QueryClient, spaceId: string, reload: () => void): void {
+  spread(() => {
+    void (async () => {
+      await fetchSettled(queryClient, spaceQueries.list().queryKey);
+      if (isMemberOf(queryClient, spaceId)) {
+        reload();
+      }
+    })();
+  });
 }
 
 // The person belongs to different conversations than before. The event arrives as soon as the connection follows the
@@ -182,23 +210,17 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // removed can start nowhere any more: what the channels offer reloads, where it is shown after its own delay.
   void queryClient.invalidateQueries({ queryKey: botKeys.ofSpace(spaceId) });
   void queryClient.invalidateQueries({ queryKey: workflowKeys.inChannels(spaceId), refetchType: "none" });
-  spread(() => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }));
+  spreadIn(
+    queryClient,
+    spaceId,
+    () => void queryClient.refetchQueries({ queryKey: workflowKeys.inChannels(spaceId), type: "active" }),
+  );
   // A channel's members carry names and status; whatever of them is open reloads.
   void queryClient.invalidateQueries({ queryKey: conversationKeys.memberLists() });
   const lookups = memberKeys.detailsOf(spaceId);
   // A member who was loaded, or is being loaded right now, may have left: the creator at the start of a channel then
   // goes unnamed (specification 3.16). What is shown loads again after its own delay, the rest when it is shown next.
-  reloadLaterUnder(queryClient, lookups, (reload) =>
-    spread(() => {
-      void (async () => {
-        // The person may have lost the Space themselves (below).
-        await fetchSettled(queryClient, spaceQueries.list().queryKey);
-        if (isMemberOf(queryClient, spaceId)) {
-          reload();
-        }
-      })();
-    }),
-  );
+  reloadLaterUnder(queryClient, lookups, (reload) => spreadIn(queryClient, spaceId, reload));
   // A mention whose member could not be loaded may be one the person sees now (a guest who shares a channel anew).
   void queryClient.invalidateQueries({ queryKey: lookups, predicate: (query) => query.state.status === "error" });
   // The numbers of the Space count its members and guests: the settings reload them if they are open.
@@ -206,18 +228,10 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
   // So do a group's members, and a group counts only its active ones. Every browser of the Space keeps its groups
   // loaded: they reload spread out, like the conversations.
   groupsChanged(queryClient, spaceId);
-  spread(() => {
-    void (async () => {
-      // By the time the delay is over, the person may have lost the Space themselves: the event then applied to them as
-      // well. If their list of Spaces is loading right now, the new one counts.
-      await fetchSettled(queryClient, spaceQueries.list().queryKey);
-      if (!isMemberOf(queryClient, spaceId)) {
-        return;
-      }
-      void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
-      // A public channel someone is looking at without belonging to it is in no list.
-      void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
-    })();
+  spreadIn(queryClient, spaceId, () => {
+    void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+    // A public channel someone is looking at without belonging to it is in no list.
+    void queryClient.invalidateQueries({ queryKey: conversationKeys.details() });
   });
 }
 
@@ -247,10 +261,7 @@ function membershipsChanged(queryClient: QueryClient): void {
 // A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
 // anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
-  spread(() => {
-    if (!isMemberOf(queryClient, spaceId)) {
-      return;
-    }
+  spreadIn(queryClient, spaceId, () => {
     if (cachesMember(queryClient, spaceId, memberId)) {
       void reloadMember(queryClient, spaceId, memberId);
     } else {
@@ -280,7 +291,7 @@ function groupsChanged(queryClient: QueryClient, spaceId: string): void {
   // A fetch already under way read the groups before this change; its end would remove the mark that counting a new
   // message relies on (applyMessage).
   reloadAfterFetch(queryClient, list.queryKey);
-  spread(() => {
+  spreadIn(queryClient, spaceId, () => {
     void queryClient.refetchQueries({ ...list, type: "active" });
     void queryClient.refetchQueries({ ...members, type: "active" });
   });
@@ -292,7 +303,7 @@ function commandsChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: commandQueries.list(spaceId).queryKey, exact: true };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
   void queryClient.invalidateQueries({ queryKey: customCommandQueries.list(spaceId).queryKey, exact: true });
-  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
 // An emoji of the Space came or went (3.28): the picker, the list after `:` and the settings read the list. Everybody in
@@ -300,7 +311,7 @@ function commandsChanged(queryClient: QueryClient, spaceId: string): void {
 function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: customEmojiQueries.list(spaceId).queryKey, exact: true };
   void queryClient.invalidateQueries({ ...list, refetchType: "none" });
-  spread(() => void queryClient.refetchQueries({ ...list, type: "active" }));
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
@@ -315,12 +326,10 @@ function threadsChanged(queryClient: QueryClient, spaceId: string, conversationI
   if (!shown) {
     reloadThreadsOf(queryClient, spaceId, conversationId);
   }
-  spread(() => {
-    reloadUnread(queryClient);
-    if (shown) {
-      reloadThreadsOf(queryClient, spaceId, conversationId);
-    }
-  });
+  spread(() => reloadUnread(queryClient));
+  if (shown) {
+    spreadIn(queryClient, spaceId, () => reloadThreadsOf(queryClient, spaceId, conversationId));
+  }
 }
 
 // A thread as the person sees it reloads if it is shown; otherwise its state is dropped.
@@ -440,7 +449,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       }
       return;
     case "workflows.changed":
-      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, spread);
+      workflowsChanged(queryClient, workflowQueries.inChannel(event.spaceId, event.conversationId).queryKey, (reload) =>
+        spreadIn(queryClient, event.spaceId, reload),
+      );
       return;
     case "call.changed":
       callChanged(queryClient, event.spaceId, event.conversationId);

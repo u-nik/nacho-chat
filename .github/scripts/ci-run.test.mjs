@@ -133,7 +133,7 @@ test("gap: passes with a run of the last three days", async () => {
 test("gap: refuses once the last passed run is older and main has moved on", async () => {
   await assert.rejects(
     checking([run({ created_at: at(0) }), run({ conclusion: "success", created_at: at(3 * day + minute) })]),
-    refusal(/2026-12-20T03:59:00/, new RegExp(other), /self-hosted runner/),
+    refusal(/2026-12-20T03:59:00/, new RegExp(other), /what the last runs say/),
   );
 });
 
