@@ -21,28 +21,129 @@ var repeated = []string{"InSpace", "InSpaceAsSystem", "AsAccount", "Unbound", "I
 // A transaction that sets such a variable sets it on every way that ends well, or right at its beginning. One that only
 // reads is no exception: a migration, which locks whole tables, can end in a deadlock with it.
 func TestARepeatedTransactionKeepsNothingOfItsFirstRun(t *testing.T) {
-	const root = "../.."
 	seen := 0
-	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
-			return nil
-		}
-		transactions, left, err := leftovers(path, nil)
+	for _, files := range server(t) {
+		transactions, left := leftovers(files, ways(files))
 		seen += transactions
 		for _, found := range left {
 			t.Error(found)
 		}
+	}
+	if seen < 100 {
+		t.Errorf("found %d transactions, want those of the whole server: have the ways into one got other names?", seen)
+	}
+}
+
+// A transaction that begins in another way does not run once more after a deadlock.
+func TestATransactionBeginsOnlyWhereItIsRepeated(t *testing.T) {
+	var begins []string
+	for _, files := range server(t) {
+		for _, file := range files {
+			ast.Inspect(file, func(node ast.Node) bool {
+				if selector, ok := node.(*ast.SelectorExpr); ok && slices.Contains([]string{"Begin", "BeginTx", "BeginFunc", "BeginTxFunc"}, selector.Sel.Name) {
+					begins = append(begins, filepath.ToSlash(positions.Position(file.Pos()).Filename)+": "+selector.Sel.Name)
+				}
+				return true
+			})
+		}
+	}
+	slices.Sort(begins)
+	want := []string{"../../internal/db/tx.go: BeginFunc", "../../internal/tenant/tenant.go: BeginTx"}
+	if !slices.Equal(begins, want) {
+		t.Errorf("transactions begin in\n  %s\nwant\n  %s\nUse db.InTx, or one of the ways into a space (InSpace …): they run the transaction once more after a deadlock.",
+			strings.Join(begins, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+var positions = token.NewFileSet()
+
+// server returns the files of the server without the tests, by package.
+func server(t *testing.T) map[string][]*ast.File {
+	t.Helper()
+	packages := map[string][]*ast.File{}
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return err
+		}
+		file, err := parser.ParseFile(positions, path, nil, 0)
+		packages[filepath.Dir(path)] = append(packages[filepath.Dir(path)], file)
 		return err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seen < 100 {
-		t.Errorf("found %d transactions, want those of the whole server: have the ways into one got other names?", seen)
+	return packages
+}
+
+// ways are the names of the functions through which a package runs what they are given in a transaction: repeated, and
+// those of its own that pass on what they are given to one of them.
+func ways(files []*ast.File) []string {
+	names := slices.Clone(repeated)
+	for before := 0; before < len(names); {
+		before = len(names)
+		for _, file := range files {
+			ast.Inspect(file, func(node ast.Node) bool {
+				switch typed := node.(type) {
+				case *ast.FuncDecl:
+					if typed.Body != nil && !slices.Contains(names, typed.Name.Name) && passesOn(typed.Type, typed.Body, names) {
+						names = append(names, typed.Name.Name)
+					}
+				case *ast.AssignStmt:
+					for i, right := range typed.Rhs {
+						literal, ok := right.(*ast.FuncLit)
+						if !ok || i >= len(typed.Lhs) {
+							continue
+						}
+						if name, ok := typed.Lhs[i].(*ast.Ident); ok && !slices.Contains(names, name.Name) && passesOn(literal.Type, literal.Body, names) {
+							names = append(names, name.Name)
+						}
+					}
+				}
+				return true
+			})
+		}
 	}
+	return names
+}
+
+// passesOn reports whether a function runs one that it is given in a transaction.
+func passesOn(function *ast.FuncType, body *ast.BlockStmt, names []string) bool {
+	given := map[token.Pos]bool{}
+	for _, field := range function.Params.List {
+		if _, ok := field.Type.(*ast.FuncType); ok {
+			for _, name := range field.Names {
+				given[name.Pos()] = true
+			}
+		}
+	}
+	found := false
+	ast.Inspect(body, func(node ast.Node) bool {
+		call, ok := node.(*ast.CallExpr)
+		if !ok || !slices.Contains(names, calledName(call)) {
+			return true
+		}
+		for _, argument := range call.Args {
+			ast.Inspect(argument, func(node ast.Node) bool {
+				if name, ok := node.(*ast.Ident); ok && name.Obj != nil && given[name.Obj.Pos()] {
+					found = true
+				}
+				return true
+			})
+		}
+		return true
+	})
+	return found
+}
+
+// calledName is the name of the function or method that is called.
+func calledName(call *ast.CallExpr) string {
+	switch typed := call.Fun.(type) {
+	case *ast.Ident:
+		return typed.Name
+	case *ast.SelectorExpr:
+		return typed.Sel.Name
+	}
+	return ""
 }
 
 func TestLeftoversAreFound(t *testing.T) {
@@ -67,14 +168,18 @@ func TestLeftoversAreFound(t *testing.T) {
 		"a field":                    {`if gone() { result.name = "x" }`, "result.name"},
 		"a field begun anew":         {`result.name = ""; if gone() { result.name = "x" }`, ""},
 		"a field of a new one":       {`result = load(); if gone() { result.name = "x" }`, ""},
+		"through one that passes on": {`return nil }); _ = part(func() error { list = append(list, 1)`, "list"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			source := "package p\nfunc f() { var list []int; count := 0; seen := map[int]bool{}; var result row; var err error\n" +
+				"part := func(fn func() error) error { return tenants.InSpace(ctx, func() error { return fn() }) }\n" +
 				"_ = tenants.InSpace(ctx, func() error { " + test.body + "\nreturn nil }) }"
-			_, left, err := leftovers("p.go", source)
+			file, err := parser.ParseFile(positions, "p.go", source, 0)
 			if err != nil {
 				t.Fatal(err)
 			}
+			files := []*ast.File{file}
+			_, left := leftovers(files, ways(files))
 			if test.want == "" && len(left) > 0 || test.want != "" && (len(left) != 1 || !strings.Contains(left[0], " "+test.want+" ")) {
 				t.Errorf("found %q, want %q", left, test.want)
 			}
@@ -82,41 +187,34 @@ func TestLeftoversAreFound(t *testing.T) {
 	}
 }
 
-// leftovers returns how many transactions a file runs and what their second run could find of the first.
-func leftovers(path string, source any) (transactions int, found []string, err error) {
-	files := token.NewFileSet()
-	file, err := parser.ParseFile(files, path, source, 0)
-	if err != nil {
-		return 0, nil, err
+// leftovers returns how many transactions run in the files of a package and what their second run could find of the first.
+func leftovers(files []*ast.File, names []string) (transactions int, found []string) {
+	for _, file := range files {
+		ast.Inspect(file, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || !slices.Contains(names, calledName(call)) {
+				return true
+			}
+			for _, argument := range call.Args {
+				body, ok := argument.(*ast.FuncLit)
+				if !ok {
+					continue
+				}
+				transactions++
+				run := &secondRun{body: body, all: map[place]bool{}, stale: map[place]token.Pos{}}
+				run.collect()
+				if after, ends := run.block(body.Body.List, map[place]bool{}); !ends {
+					run.succeed(after, body.End())
+				}
+				for _, left := range slices.SortedFunc(maps.Keys(run.stale), func(a, b place) int { return strings.Compare(a.String(), b.String()) }) {
+					found = append(found, fmt.Sprintf("%s: a second run of the transaction may find %s as the first left it: set it at the beginning",
+						positions.Position(run.stale[left]), left))
+				}
+			}
+			return true
+		})
 	}
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		selector, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !slices.Contains(repeated, selector.Sel.Name) {
-			return true
-		}
-		for _, argument := range call.Args {
-			body, ok := argument.(*ast.FuncLit)
-			if !ok {
-				continue
-			}
-			transactions++
-			run := &secondRun{body: body, all: map[place]bool{}, stale: map[place]token.Pos{}}
-			run.collect()
-			if after, ends := run.block(body.Body.List, map[place]bool{}); !ends {
-				run.succeed(after, body.End())
-			}
-			for _, left := range slices.SortedFunc(maps.Keys(run.stale), func(a, b place) int { return strings.Compare(a.String(), b.String()) }) {
-				found = append(found, fmt.Sprintf("%s: a second run of the transaction may find %s as the first left it: set it at the beginning",
-					files.Position(run.stale[left]), left))
-			}
-		}
-		return true
-	})
-	return transactions, found, nil
+	return transactions, found
 }
 
 // place is a variable of the function around a transaction, or a field of one. The variable is told by where it is

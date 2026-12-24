@@ -65,7 +65,7 @@ func TestTwoTransactionsInACircleBothGoThrough(t *testing.T) {
 		t.Errorf("the transactions ran %v times, want one of them twice", runs)
 	}
 	const want = `
-# HELP nacho_db_deadlocks_total Transactions that PostgreSQL ended because they and others waited for each other. Each runs once more.
+# HELP nacho_db_deadlocks_total Transactions that PostgreSQL ended because they and others waited for each other. The server runs its own once more.
 # TYPE nacho_db_deadlocks_total counter
 nacho_db_deadlocks_total{role="api"} 1
 `

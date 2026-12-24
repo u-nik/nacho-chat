@@ -19,6 +19,7 @@ var (
 		Exceptions: []Exception{
 			{Query: "Passed", Reason: "of a library"},
 			{Query: "FixChannel", Table: "channels", After: []string{"members"}, Reason: "nobody waits for it"},
+			{Query: "FixHeld", Table: "channels", After: []string{"members"}, Behind: Hold{Table: "spaces", Strength: NoKeyUpdate}, Reason: "one at a time in a space"},
 			{Query: "SweepMembers", Table: "members", Reason: "nobody else locks two"},
 			{Query: "MainChannel", Table: "channels", Held: "LockChannels", Reason: "one of those"},
 		},
@@ -60,6 +61,20 @@ func TestATransactionLocksInTheOrder(t *testing.T) {
 		},
 		"an exception": {
 			steps: []step{{"C", oneMember, []any{"s", "1"}}, {"FixChannel", oneChannel, []any{"s", "1"}}},
+		},
+		"an exception behind another lock": {
+			steps: []step{{"A", oneSpace, []any{"s"}}, {"C", oneMember, []any{"s", "1"}}, {"FixHeld", oneChannel, []any{"s", "1"}}},
+		},
+		"an exception without the lock it stands behind": {
+			steps: []step{{"C", oneMember, []any{"s", "1"}}, {"FixHeld", oneChannel, []any{"s", "1"}}},
+			want:  "FixHeld locks channels after C locked members",
+		},
+		"an exception with that lock too weak": {
+			steps: []step{
+				{"A", "select 1 from spaces where id = $1 for share", []any{"s"}}, {"C", oneMember, []any{"s", "1"}},
+				{"FixHeld", oneChannel, []any{"s", "1"}},
+			},
+			want: "FixHeld locks channels after C locked members",
 		},
 		"another transaction has no part in the exception": {
 			steps: []step{{"C", oneMember, []any{"s", "1"}}, {"FixSpace", oneSpace, []any{"s"}}},
@@ -134,6 +149,21 @@ func TestATransactionLocksInTheOrder(t *testing.T) {
 				{"C", oneMember, []any{"s", "1"}},
 				{"U", "update channels set kind = '' where space_id = $1 and id = $2", []any{"s", "1"}},
 			},
+		},
+		"a row of its own, unless its name is taken": {
+			steps: []step{
+				{"N", "insert into channels (space_id, id, name) values ($1, $2, $3) on conflict (space_id, lower(name)) do nothing", []any{"s", "1", "x"}},
+				{"C", oneMember, []any{"s", "1"}},
+				{"U", "update channels set kind = '' where space_id = $1 and id = $2", []any{"s", "1"}},
+			},
+		},
+		"a row that may have been there": {
+			steps: []step{
+				{"N", "insert into channels (space_id, id) values ($1, $2) on conflict (space_id, id) do nothing", []any{"s", "1"}},
+				{"C", oneMember, []any{"s", "1"}},
+				{"U", "update channels set kind = '' where space_id = $1 and id = $2", []any{"s", "1"}},
+			},
+			want: "U locks channels after C locked members",
 		},
 		"a table without a place": {
 			steps: []step{{"X", "delete from extras where id = $1", []any{"1"}}},

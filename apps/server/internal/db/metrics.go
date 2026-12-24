@@ -100,7 +100,7 @@ func PoolMetrics(pool *pgxpool.Pool, role string) prometheus.Collector {
 			"Time spent waiting for a connection of the pool, added up over everyone who waits. Its rate is how many wait at a time.",
 			nil, labels),
 		deadlocks: prometheus.NewDesc("nacho_db_deadlocks_total",
-			"Transactions that PostgreSQL ended because they and others waited for each other. Each runs once more.", nil, labels),
+			"Transactions that PostgreSQL ended because they and others waited for each other. The server runs its own once more.", nil, labels),
 	}
 	collector.tracer, _ = pool.Config().ConnConfig.Tracer.(*poolTracer)
 	return collector

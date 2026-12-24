@@ -20,6 +20,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -387,6 +388,11 @@ func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
 	// a member at somebody else's message, where both are refused).
 	if got := a.call(t, gil, http.MethodPatch, messagePath(g.space, g.shared.Id, written.Id), object{"body": "is anybody here?"}); got.status != http.StatusOK {
 		t.Errorf("the guest edits their own message: status %d, body %q", got.status, got.body)
+	}
+	// An edit names only whom they see as well: nobody is even looked for because of anybody else's token.
+	a.edit(t, gil, g.space, g.shared.Id, written.Id, "is <@"+g.member.String()+"> here?")
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", chat.NotifyNamedArgs{}.Kind()); n != 0 {
+		t.Errorf("the edit queued %d jobs for a mention of somebody the guest does not see", n)
 	}
 	if got := a.call(t, gil, http.MethodPatch, messagePath(g.space, g.shared.Id, g.said.Id), object{"body": "mine now"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("the guest edits a message of ada: status %d, body %q", got.status, got.body)

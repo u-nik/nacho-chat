@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -437,4 +438,133 @@ func TestARemovalThatEndsSharedDirectMessagesTakesTurnsWithTheirNotifications(t 
 	if n := a.activeLinks(t, s.globex); n != 0 {
 		t.Errorf("globex still shares %d conversations, want none", n)
 	}
+}
+
+// shareAnother has globex or another space take in a second channel of acme, and returns it on both sides.
+func (a *app) shareAnother(t *testing.T, s sharing, name string, who *person, space openapi.Space, members ...uuid.UUID) (there, here openapi.Conversation) {
+	t.Helper()
+	there = a.channel(t, s.ada, s.acme, name, nil)
+	_, token := a.channelInvitation(t, s.ada, s.acme, there.Id)
+	here = into[openapi.SharedChannelCreated](t, a.call(t, who, http.MethodPost, spacePath(space, "/shared-channels"),
+		object{"token": token, "name": "acme-" + name, "memberIds": members}), http.StatusCreated).Conversation
+	eventually(t, name+" linked in acme", func() bool { return a.conversation(t, s.ada, s.acme, there.Id).Shared != nil })
+	return there, here
+}
+
+// Two who had a direct message while their spaces shared a channel go on in the same one when the spaces share again:
+// the side that did not open it links the one it has.
+func TestASharedDirectMessageIsTakenUpAgain(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	var adaHere openapi.MemberRef
+	eventually(t, "ada in globex's copy", func() bool {
+		var ok bool
+		adaHere, ok = a.standIn(t, s.tim, s.globex, s.copy.Id, "Ada")
+		return ok
+	})
+	direct := a.direct(t, s.tim, s.globex, adaHere.Id)
+	inAcme := func(shared bool) (ids []uuid.UUID) {
+		for _, conversation := range a.conversations(t, s.ada, s.acme) {
+			if conversation.Kind == openapi.Dm && (conversation.Shared != nil) == shared {
+				ids = append(ids, conversation.Id)
+			}
+		}
+		return ids
+	}
+	eventually(t, "the direct message in acme", func() bool { return len(inAcme(true)) == 1 })
+	copied := inAcme(true)[0]
+	if got := a.call(t, s.ada, http.MethodDelete, spacePath(s.acme, "/shared-channels/", s.launch.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("end: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "the end on both sides", func() bool {
+		return len(inAcme(false)) == 1 && a.conversation(t, s.tim, s.globex, direct.Id).Shared == nil && a.activeLinks(t, s.globex) == 0
+	})
+
+	_, here := a.shareAnother(t, s, "again", s.bob, s.globex, s.timMember)
+	eventually(t, "ada in globex's new copy", func() bool {
+		_, ok := a.standIn(t, s.tim, s.globex, here.Id, "Ada")
+		return ok
+	})
+	if again := a.direct(t, s.tim, s.globex, adaHere.Id); again.Id != direct.Id || again.Shared == nil {
+		t.Fatalf("the direct message opened again is %+v, want %s shared", again, direct.Id)
+	}
+	eventually(t, "acme's side of the direct message linked again", func() bool { return slices.Equal(inAcme(true), []uuid.UUID{copied}) })
+	a.say(t, s.tim, s.globex, direct.Id, "where were we?")
+	a.copied(t, s.ada, s.acme, copied, "the message in acme's direct message", saying("where were we?"))
+}
+
+// Who comes back takes their stand-in's place in every channel the spaces share.
+func TestAMemberWhoComesBackTakesTheStandInsPlaceInEveryChannel(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	plans, plansHere := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
+	channels, copies := []uuid.UUID{s.launch.Id, plans.Id}, []uuid.UUID{s.copy.Id, plansHere.Id}
+	standsIn := func(present bool) func() bool {
+		return func() bool {
+			return !slices.ContainsFunc(channels, func(channel uuid.UUID) bool {
+				_, ok := a.standIn(t, s.ada, s.acme, channel, "Tim")
+				return ok != present
+			})
+		}
+	}
+	isIn := func(who *person, space openapi.Space, conversations []uuid.UUID, member uuid.UUID, present bool) func() bool {
+		return func() bool {
+			return !slices.ContainsFunc(conversations, func(conversation uuid.UUID) bool {
+				return present != slices.ContainsFunc(a.channelMembers(t, who, space, conversation), func(m openapi.ConversationMember) bool { return m.Member.Id == member })
+			})
+		}
+	}
+	eventually(t, "tim's stand-in in both channels", standsIn(true))
+	timInAcme := a.join(t, s.ada, s.acme, s.tim, "member").Id
+	eventually(t, "tim leaves globex's copies", isIn(s.bob, s.globex, copies, s.timMember, false))
+	if got := a.call(t, s.ada, http.MethodDelete, memberPath(s.acme, timInAcme), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove tim from acme: status %d, body %q", got.status, got.body)
+	}
+	for _, copy := range copies {
+		a.addTo(t, s.bob, s.globex, copy, s.timMember)
+	}
+	eventually(t, "tim's new stand-in in both channels", standsIn(true))
+	// What he follows and what he was told of in each channel goes with the stand-in, before he is in the next one.
+	for i, copy := range copies {
+		root := a.say(t, s.bob, s.globex, copy, fmt.Sprintf("question %d", i))
+		a.reply(t, s.tim, s.globex, copy, root.Id, fmt.Sprintf("answer %d", i))
+		a.copied(t, s.ada, s.acme, channels[i], "the question in acme", saying(fmt.Sprintf("question %d", i)))
+	}
+
+	if back := a.join(t, s.ada, s.acme, s.tim, "member"); back.Id != timInAcme {
+		t.Fatalf("tim comes back as %s, want %s", back.Id, timInAcme)
+	}
+	eventually(t, "tim in both channels as acme's member", isIn(s.ada, s.acme, channels, timInAcme, true))
+	eventually(t, "his stand-in in neither", standsIn(false))
+	eventually(t, "tim leaves globex's copies again", isIn(s.bob, s.globex, copies, s.timMember, false))
+	eventually(t, "his stand-in gone from the space", func() bool {
+		return a.count(t, `select count(*) from external_members e join memberships m on m.space_id = e.space_id and m.id = e.member_id
+			where e.space_id = $1 and e.peer_member_id = $2 and m.status = 'active'`, s.acme.Id, s.timMember) == 0
+	})
+}
+
+// Who took part from two spaces has two stand-ins in the space that shared its channels, and is forgotten as both.
+func TestEveryStandInOfADeletedAccountIsForgotten(t *testing.T) {
+	a := newApp(t)
+	s := a.sharing(t)
+	eve := a.person(t, "eve")
+	initech := a.space(t, eve, "initech")
+	timInInitech := a.join(t, eve, initech, s.tim, "member").Id
+	plans, _ := a.shareAnother(t, s, "plans", eve, initech, timInInitech)
+	eventually(t, "tim's stand-ins in both channels", func() bool {
+		_, first := a.standIn(t, s.ada, s.acme, s.launch.Id, "Tim")
+		_, second := a.standIn(t, s.ada, s.acme, plans.Id, "Tim")
+		return first && second
+	})
+	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	if err := a.finishDeletion(t, s.tim); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	eventually(t, "acme forgets both of tim's stand-ins", func() bool {
+		return a.count(t, `select count(*) from external_members e join memberships m on m.space_id = e.space_id and m.id = e.member_id
+			where e.space_id = $1 and e.peer_member_id = any($2) and e.forgotten and e.peer_account_id is null and m.display_name = ''`,
+			s.acme.Id, []uuid.UUID{s.timMember, timInInitech}) == 2
+	})
 }

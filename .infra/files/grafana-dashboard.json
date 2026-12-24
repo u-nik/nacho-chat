@@ -1289,7 +1289,7 @@
       "type": "timeseries",
       "id": 28,
       "title": "Deadlocks",
-      "description": "Transactions that PostgreSQL ended because they and others waited for each other, per role. Each runs once more; the alert is at the first one.",
+      "description": "Transactions that PostgreSQL ended because they and others waited for each other, per role. Nacho runs its own once more; the alert is at the first one.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"

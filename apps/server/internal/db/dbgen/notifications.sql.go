@@ -18,7 +18,7 @@ with addressed as (
     from memberships m
     join conversation_members cm on cm.space_id = m.space_id and cm.member_id = m.id
     where m.space_id = $1
-      and m.id = any ($9::uuid[])
+      and m.id = any ($6::uuid[])
       and m.status = 'active'
       and cm.conversation_id = $3
       and cm.notification_level is distinct from 'muted'
@@ -27,9 +27,12 @@ with addressed as (
 )
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
                            not_following)
-select $1, a.id, $2, $3, $4, $5, $6, $7,
-       $8
+select $1, a.id, $2, $3, t.kind, $4, $5, t.mail_pending,
+       t.not_following
 from addressed a
+join (select unnest($6::uuid[]) as member_id, unnest($7::text[]) as kind,
+             unnest($8::boolean[]) as mail_pending, unnest($9::boolean[]) as not_following) t
+     on t.member_id = a.id
 order by a.id
 on conflict do nothing
 returning member_id
@@ -39,16 +42,16 @@ type AddNotificationsParams struct {
 	SpaceID        uuid.UUID
 	MessageID      uuid.UUID
 	ConversationID uuid.UUID
-	Kind           string
 	ThreadRootID   *uuid.UUID
 	Seq            int64
-	MailPending    bool
-	NotFollowing   bool
 	MemberIds      []uuid.UUID
+	Kinds          []string
+	MailPending    []bool
+	NotFollowing   []bool
 }
 
-// One row per member for the message, all for the same reason; not_following marks a reply's notification for
-// members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
+// One row per member for the message, each with the reason at the same place of the lists; not_following marks a reply's
+// notification for members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
 // query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 // conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 // for each other.
@@ -56,18 +59,19 @@ type AddNotificationsParams struct {
 // are leaving. The query holds it with for share: whoever is removing the member right now locks it with
 // for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 // waits and then sees that the member is no longer active; if the query comes first, the removal waits and
-// also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere.
+// also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere,
+// and therefore all of them by one statement.
 func (q *Queries) AddNotifications(ctx context.Context, arg AddNotificationsParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, addNotifications,
 		arg.SpaceID,
 		arg.MessageID,
 		arg.ConversationID,
-		arg.Kind,
 		arg.ThreadRootID,
 		arg.Seq,
+		arg.MemberIds,
+		arg.Kinds,
 		arg.MailPending,
 		arg.NotFollowing,
-		arg.MemberIds,
 	)
 	if err != nil {
 		return nil, err

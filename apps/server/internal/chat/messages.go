@@ -934,9 +934,9 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		// Saving the text as it stands is no edit: the message keeps looking untouched and nobody hears of it.
 		changed := message.Body != text
 		before := mentionsIn(message.Body)
+		var allowed mentioned
 		if changed {
-			allowed, err := mayMention(ctx, scope, conversation, named, nil)
-			if err != nil {
+			if allowed, err = mayMention(ctx, scope, conversation, named, nil); err != nil {
 				return err
 			}
 			if message, err = s.rewrite(ctx, scope, messageID, text, scope.Via, allowed, before); err != nil {
@@ -949,7 +949,7 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 		if !changed {
 			return nil
 		}
-		return s.announceRewrite(ctx, scope, message, result, named, before, uuid.Nil)
+		return s.announceRewrite(ctx, scope, message, result, allowed, before, uuid.Nil)
 	})
 	return result, err
 }

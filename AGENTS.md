@@ -154,22 +154,24 @@ findings:
 
   | Place | Rows |
   |---|---|
-  | 1 | the account, then what it signs in with |
-  | 2 | the Space, with its groups |
-  | 3 | slash commands and their answer addresses |
-  | 4 | conversations, with their links to other Spaces; then calls and invitations |
-  | 5 | sessions, then connected applications |
-  | 6 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
-  | 7 | workflows, then their runs |
-  | 8 | members, then bots and what belongs to them |
-  | 9 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |
-  | 10 | event subscriptions, then jobs |
+  | 1 | advisory locks, under which a limit is counted |
+  | 2 | the account, then what it signs in with |
+  | 3 | the Space, with its groups |
+  | 4 | slash commands and their answer addresses |
+  | 5 | conversations, with their links to other Spaces; then calls and invitations |
+  | 6 | sessions, then connected applications |
+  | 7 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
+  | 8 | workflows, then their runs |
+  | 9 | members, then bots and what belongs to them |
+  | 10 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |
+  | 11 | event subscriptions, then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
   when a statement locks several rows of a kind in no order, and when a query locks a table that has no place yet. An
-  exception needs a reason that holds for every other transaction, not only for the one it is for; more often the fix is
-  to lock earlier. The check does not see what a foreign key locks when a row is inserted, and what goes with a deleted
-  row (`on delete cascade`).
+  exception needs a reason that holds for every other transaction, not only for the one it is for, and names the lock it
+  rests on (`Behind`); more often the fix is to lock earlier. The check sees only what a test runs: a change that locks
+  rows brings a test for each path that does. It does not see what a foreign key locks when a row is inserted, and what
+  goes with a deleted row (`on delete cascade`).
 - Several rows of one kind are locked in the order of their primary key: by single calls, or in one statement that locks
   before it writes (`… where id in (select id … order by id for update)`). That needs the right to change the table and
   a policy for it, also for a delete. Unique jobs (`UniqueOpts`) are rows as well: a transaction enqueues them sorted by
@@ -184,14 +186,15 @@ findings:
 - A transaction that ends in a deadlock all the same runs once more (`db.Repeat`), so what is given to `InSpace`,
   `AsAccount`, `Unbound` or `db.InTx` may run twice: it sets every variable of the function around it at its beginning,
   and does nothing in there that a rollback does not take back. A test looks for such variables
-  (`internal/tenant/repeat_test.go`). A transaction of the server starts through one of these, not with `pool.Begin`.
+  (`internal/tenant/repeat_test.go`), another one for transactions that begin in any other way.
 - Reactions are compared by their key (`validate.EmojiKey`, the emoji without variation selectors), never by the stored
   emoji, in every query that shows, counts or exports them, and a new one takes the spelling its message already carries
   for the key (specification 3.9, 5.6).
 - Whatever ends a session deletes it first and then calls `chat.LeaveCallsOfSessions` in the same transaction, so that
   the person leaves the calls joined with it (specification 3.29); a new way to end a session does the same.
 - Whatever may end the sharing of a channel with another Space locks the channel with `lockEnding` first
-  (`internal/chat/shared.go`), before any member: the direct messages shared along may end with it.
+  (`internal/chat/shared.go`), before any member: the direct messages shared along may end with it. Whatever may delete a
+  channel uses `lockDiscarding`, which locks its running call as well.
 - Whatever calls an address that a member wrote (the link of a message, a custom slash command, an event
   subscription, the web request step of a workflow) or an application names (the document about itself) goes through `internal/outbound` and nothing else: it refuses everything inside the cluster and private networks when it
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services

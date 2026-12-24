@@ -649,8 +649,8 @@ func (c *Connections) Revoke(ctx context.Context, value string) error {
 }
 
 func endConnection(ctx context.Context, queries *dbgen.Queries, accountID, connectionID uuid.UUID, reason string, byPerson bool) error {
-	_, err := queries.EndAppConnections(ctx, dbgen.EndAppConnectionsParams{
-		AccountID: accountID, ConnectionID: &connectionID, Reason: reason, ByPerson: byPerson,
+	_, err := queries.EndAppConnection(ctx, dbgen.EndAppConnectionParams{
+		AccountID: accountID, ConnectionID: connectionID, Reason: reason, ByPerson: byPerson,
 	})
 	if err != nil {
 		return fmt.Errorf("end connection: %w", err)

@@ -729,7 +729,8 @@ func (s *Service) copyPictures(ctx context.Context, spaceID, peerSpaceID uuid.UU
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		for _, picture := range pictures {
+		// In the order of the external members' IDs, in which every transaction locks their rows.
+		for _, picture := range slices.SortedFunc(slices.Values(pictures), func(a, b pictureCopy) int { return compareIDs(a.shadow, b.shadow) }) {
 			forgotten, err := scope.Queries.StandInForgotten(ctx, dbgen.StandInForgottenParams{SpaceID: peerSpaceID, MemberID: picture.shadow})
 			if isNoRows(err) || (err == nil && forgotten) {
 				continue
@@ -738,12 +739,16 @@ func (s *Service) copyPictures(ctx context.Context, spaceID, peerSpaceID uuid.UU
 				return fmt.Errorf("look up stand-in: %w", err)
 			}
 			image, found := images[picture.source]
+			noted := dbgen.NoteMemberAvatarParams{SpaceID: peerSpaceID, ID: picture.shadow}
+			if found {
+				noted.AvatarID = &image.ID
+			}
+			if err := scope.Queries.NoteMemberAvatar(ctx, noted); err != nil {
+				return fmt.Errorf("note picture of external member: %w", err)
+			}
 			if !found {
 				if err := scope.Queries.DeleteMemberAvatar(ctx, dbgen.DeleteMemberAvatarParams{SpaceID: peerSpaceID, MemberID: picture.shadow}); err != nil {
 					return fmt.Errorf("remove picture of external member: %w", err)
-				}
-				if err := scope.Queries.NoteMemberAvatar(ctx, dbgen.NoteMemberAvatarParams{SpaceID: peerSpaceID, ID: picture.shadow}); err != nil {
-					return fmt.Errorf("note picture of external member: %w", err)
 				}
 			} else {
 				err := scope.Queries.SetMemberAvatar(ctx, dbgen.SetMemberAvatarParams{
@@ -751,9 +756,6 @@ func (s *Service) copyPictures(ctx context.Context, spaceID, peerSpaceID uuid.UU
 				})
 				if err != nil {
 					return fmt.Errorf("store picture of external member: %w", err)
-				}
-				if err := scope.Queries.NoteMemberAvatar(ctx, dbgen.NoteMemberAvatarParams{SpaceID: peerSpaceID, ID: picture.shadow, AvatarID: &image.ID}); err != nil {
-					return fmt.Errorf("note picture of external member: %w", err)
 				}
 			}
 			if err := memberShown(ctx, scope, picture.shadow); err != nil {
@@ -1787,6 +1789,12 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if err != nil {
 			return fmt.Errorf("load member: %w", err)
 		}
+		// The two may have a direct message already. It comes before the stand-in in the order of locks (AGENTS.md); under
+		// the lock of the space nobody opens one meanwhile.
+		existing, err := lockDirectWith(ctx, scope, args.MemberID, args.PeerSpaceID, args.PeerMemberID)
+		if err != nil {
+			return err
+		}
 		openers := []memberSource{opener}
 		if err := markGone(ctx, scope.Queries, openers); err != nil {
 			return err
@@ -1798,10 +1806,9 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		if !standIn.forgotten && !sameID(standIn.avatarID, opener.avatarID) {
 			pictures = append(pictures, pictureCopy{source: opener.id, shadow: standIn.id, avatarID: opener.avatarID})
 		}
-		key := directKey([]uuid.UUID{args.MemberID, standIn.id})
-		conversation, err := scope.Queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: args.SpaceID, DmKey: &key})
-		switch {
-		case isNoRows(err):
+		var conversation dbgen.Conversation
+		if existing == nil {
+			key := directKey([]uuid.UUID{args.MemberID, standIn.id})
 			conversation, err = scope.Queries.CreateConversation(ctx, dbgen.CreateConversationParams{
 				SpaceID: args.SpaceID, ID: args.ConversationID, Kind: kindDM, DmKey: &key, CreatedBy: &standIn.id,
 			})
@@ -1816,12 +1823,8 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 			// A bot that is written to is added (3.26), as when somebody here opens a direct message with it.
 			membersMoved(scope.Outbox, args.SpaceID, conversation.ID, standIn.id, tenant.MemberJoined, args.MemberID)
 			conversationsChanged(scope.Outbox, args.SpaceID, args.MemberID)
-		case err != nil:
-			return fmt.Errorf("look up direct conversation: %w", err)
-		default:
-			if _, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: args.SpaceID, ID: conversation.ID}); err != nil {
-				return fmt.Errorf("lock direct conversation: %w", err)
-			}
+		} else {
+			conversation = *existing
 			link, err := activeLink(ctx, scope.Queries, args.SpaceID, conversation.ID)
 			if err != nil {
 				return err
@@ -1881,6 +1884,28 @@ func (w *SharedDirectWorker) Work(ctx context.Context, job *river.Job[SharedDire
 		}
 	}
 	return s.copyPictures(ctx, args.PeerSpaceID, args.SpaceID, pictures)
+}
+
+// lockDirectWith locks the direct message of a member with the stand-in of somebody from the other space, nil if the two
+// have none. The caller holds the lock of the space.
+func lockDirectWith(ctx context.Context, scope *tenant.Scope, memberID, peerSpaceID, peerMemberID uuid.UUID) (*dbgen.Conversation, error) {
+	standIn, err := findShadow(ctx, scope.Queries, scope.Space.ID, peerSpaceID, peerMemberID)
+	if err != nil || standIn == nil {
+		return nil, err
+	}
+	key := directKey([]uuid.UUID{memberID, standIn.id})
+	found, err := scope.Queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: scope.Space.ID, DmKey: &key})
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("look up direct conversation: %w", err)
+	}
+	conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: scope.Space.ID, ID: found.ID})
+	if err != nil {
+		return nil, fmt.Errorf("lock direct conversation: %w", err)
+	}
+	return &conversation, nil
 }
 
 // SharedRelinkArgs has the side of a direct conversation that opened it follow the copy the other space already had.
@@ -1954,7 +1979,7 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if err := lockEnding(ctx, scope.Queries, args.SpaceID, []uuid.UUID{args.ConversationID}, true); err != nil {
+		if err := lockDiscarding(ctx, scope.Queries, args.SpaceID, []uuid.UUID{args.ConversationID}, true); err != nil {
 			return err
 		}
 		conversation, err := scope.Queries.LockConversation(ctx, dbgen.LockConversationParams{SpaceID: args.SpaceID, ID: args.ConversationID})
@@ -2022,12 +2047,43 @@ func NewSharedReturnWorker(service *Service) *SharedReturnWorker {
 	return &SharedReturnWorker{service: service}
 }
 
+// Work moves the member into one channel after the other, each in a transaction of its own, as a channel comes before its
+// members in the order of locks (AGENTS.md). A run that starts anew finds the stand-in only where it still is.
 func (w *SharedReturnWorker) Work(ctx context.Context, job *river.Job[SharedReturnArgs]) error {
-	args := job.Args
+	err := w.work(ctx, job.Args)
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return nil
+	}
+	return err
+}
+
+func (w *SharedReturnWorker) work(ctx context.Context, args SharedReturnArgs) error {
+	var channels []uuid.UUID
+	err := w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		var err error
+		channels, err = scope.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: args.SpaceID, MemberID: args.StandInID})
+		if err != nil {
+			return fmt.Errorf("list shared conversations of the stand-in: %w", err)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	for _, channelID := range channels {
+		if err := w.move(ctx, args, &channelID); err != nil {
+			return err
+		}
+	}
+	return w.move(ctx, args, nil)
+}
+
+// move has the member take the stand-in's place in a channel; without one, it marks the stand-in as gone where it is in
+// no channel any more.
+func (w *SharedReturnWorker) move(ctx context.Context, args SharedReturnArgs, channelID *uuid.UUID) error {
 	s := w.service
-	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		// Who belongs to a conversation changes under the lock of the space; then come the conversations, in the order
-		// of their IDs, and then the members.
+	return s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		// Who belongs to a conversation changes under the lock of the space.
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -2047,31 +2103,18 @@ func (w *SharedReturnWorker) Work(ctx context.Context, job *river.Job[SharedRetu
 			return nil
 		}
 		standIn := standIns[0]
-		conversations, err := scope.Queries.ListSharedConversationsOfMember(ctx, dbgen.ListSharedConversationsOfMemberParams{SpaceID: args.SpaceID, MemberID: standIn.MemberID})
-		if err != nil {
-			return fmt.Errorf("list shared conversations of the stand-in: %w", err)
-		}
-		for _, conversationID := range conversations {
-			link, err := activeLink(ctx, scope.Queries, args.SpaceID, conversationID)
-			if err != nil {
-				return err
+		if channelID == nil {
+			if err := scope.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: args.SpaceID, PeerSpaceID: standIn.PeerSpaceID}); err != nil {
+				return fmt.Errorf("mark the other space's people as gone: %w", err)
 			}
-			if link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {
-				continue
-			}
-			if err := s.takeStandInsPlace(ctx, scope.Tx, scope.Queries, scope.Outbox, *link, standIn.MemberID, member.ID, standIn.PeerMemberID); err != nil {
-				return err
-			}
+			return nil
 		}
-		if err := scope.Queries.RemoveUnsharedExternalMembers(ctx, dbgen.RemoveUnsharedExternalMembersParams{SpaceID: args.SpaceID, PeerSpaceID: standIn.PeerSpaceID}); err != nil {
-			return fmt.Errorf("mark the other space's people as gone: %w", err)
+		link, err := activeLink(ctx, scope.Queries, args.SpaceID, *channelID)
+		if err != nil || link == nil || link.PeerSpaceID != standIn.PeerSpaceID || !link.Origin {
+			return err
 		}
-		return nil
+		return s.takeStandInsPlace(ctx, scope.Tx, scope.Queries, scope.Outbox, *link, standIn.MemberID, member.ID, standIn.PeerMemberID)
 	})
-	if errors.Is(err, tenant.ErrSpaceGone) {
-		return nil
-	}
-	return err
 }
 
 // SharedForgetArgs has a space forget the stand-ins of an account that is being deleted (ForgetAccount).
@@ -2098,6 +2141,7 @@ func (w *SharedForgetWorker) Work(ctx context.Context, job *river.Job[SharedForg
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
+		// They come in the order of their IDs, in which their rows are locked.
 		standIns, err := scope.Queries.ListStandInsOfAccount(ctx, dbgen.ListStandInsOfAccountParams{SpaceID: args.SpaceID, AccountID: &args.AccountID})
 		if err != nil {
 			return fmt.Errorf("list stand-ins of account: %w", err)

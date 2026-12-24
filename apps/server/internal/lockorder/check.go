@@ -123,6 +123,11 @@ func (t *Transaction) Run(name, sql string, locks []Lock, args []any) []Violatio
 func (t *Transaction) take(name string, lock Lock, args []any, here []string) []Violation {
 	rows, single := t.rows(lock, args)
 	if lock.Creates {
+		// In the way of its own key, there is a row of somebody else with that key.
+		keys := t.schema.Keys[lock.Table]
+		if len(lock.Conflict) > 0 && (len(keys) == 0 || !slices.ContainsFunc(keys[0], func(column string) bool { return !slices.Contains(lock.Conflict, column) })) {
+			return nil
+		}
 		if t.own[lock.Table] == nil {
 			t.own[lock.Table] = map[string]bool{}
 		}
@@ -149,7 +154,7 @@ func (t *Transaction) check(name string, lock Lock, args []any, rows []string, s
 
 	var found []Violation
 	violate := func(after, format string, values ...any) {
-		if !t.rules.excepts(name, lock.Table, after) {
+		if !t.rules.excepts(name, lock.Table, after, t.holds) {
 			found = append(found, Violation{Query: name, Table: lock.Table, After: after, Message: fmt.Sprintf(format, values...)})
 		}
 	}
@@ -201,6 +206,12 @@ func (t *Transaction) check(name string, lock Lock, args []any, rows []string, s
 		violate("", "%s locks several rows of %s without the order of their key", name, lock.Table)
 	}
 	return found
+}
+
+// holds reports whether the transaction has locked, or created, a row of a kind.
+func (t *Transaction) holds(lock Hold) bool {
+	now := t.held[lock.Table]
+	return len(t.own[lock.Table]) > 0 || (now != nil && now.strength >= lock.Strength)
 }
 
 // covered reports whether the transaction holds the rows of a lock already. An update or a delete after a statement

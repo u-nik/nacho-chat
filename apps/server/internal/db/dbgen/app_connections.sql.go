@@ -181,22 +181,44 @@ func (q *Queries) DeleteAppConnectionToken(ctx context.Context, arg DeleteAppCon
 	return err
 }
 
+const endAppConnection = `-- name: EndAppConnection :one
+select nacho_end_connections($1, $2::uuid, null, $3::text, $4)::integer
+`
+
+type EndAppConnectionParams struct {
+	AccountID    uuid.UUID
+	ConnectionID uuid.UUID
+	Reason       string
+	ByPerson     bool
+}
+
+// One connection of an account. The codes nobody exchanged yet stay.
+func (q *Queries) EndAppConnection(ctx context.Context, arg EndAppConnectionParams) (int32, error) {
+	row := q.db.QueryRow(ctx, endAppConnection,
+		arg.AccountID,
+		arg.ConnectionID,
+		arg.Reason,
+		arg.ByPerson,
+	)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const endAppConnections = `-- name: EndAppConnections :one
-select nacho_end_connections($1, $2, $3, $4::text, $5)::integer
+select nacho_end_connections($1, null, $2, $3::text, $4)::integer
 `
 
 type EndAppConnectionsParams struct {
-	AccountID    uuid.UUID
-	ConnectionID *uuid.UUID
-	Provider     *string
-	Reason       string
-	ByPerson     bool
+	AccountID uuid.UUID
+	Provider  *string
+	Reason    string
+	ByPerson  bool
 }
 
 func (q *Queries) EndAppConnections(ctx context.Context, arg EndAppConnectionsParams) (int32, error) {
 	row := q.db.QueryRow(ctx, endAppConnections,
 		arg.AccountID,
-		arg.ConnectionID,
 		arg.Provider,
 		arg.Reason,
 		arg.ByPerson,

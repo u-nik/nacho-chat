@@ -713,7 +713,7 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
 // together with what was said in it. What was to be sent there later goes at once; its authors hear of it. The caller
-// has locked it with lockEnding.
+// has locked it with lockDiscarding.
 func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	// A channel shared with another space ends its connection as it goes; the other space keeps its copy (3.27).
 	if err := s.endSharingOf(ctx, tx, queries, outbox, spaceID, conversationID); err != nil {
@@ -741,7 +741,7 @@ func (s *Service) DeleteConversation(ctx context.Context, who tenant.Principal, 
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
+		if err := lockDiscarding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
 			return err
 		}
 		conversation, _, err := lock(ctx, scope, conversationID)

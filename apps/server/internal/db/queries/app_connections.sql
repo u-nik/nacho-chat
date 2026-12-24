@@ -183,7 +183,11 @@ where token_hash = @token_hash
   and account_id = @account_id;
 
 -- name: EndAppConnections :one
-select nacho_end_connections(@account_id, sqlc.narg(connection_id), sqlc.narg(provider), @reason::text, @by_person)::integer;
+select nacho_end_connections(@account_id, null, sqlc.narg(provider), @reason::text, @by_person)::integer;
+
+-- name: EndAppConnection :one
+-- One connection of an account. The codes nobody exchanged yet stay.
+select nacho_end_connections(@account_id, @connection_id::uuid, null, @reason::text, @by_person)::integer;
 
 -- name: RemoveExpiredAppConnections :one
 select nacho_remove_expired_connections(@max_rows)::integer;

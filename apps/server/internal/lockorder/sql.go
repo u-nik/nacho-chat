@@ -46,6 +46,8 @@ type Lock struct {
 	Skips bool
 	// Creates is an insert: nobody else sees the row yet, so it is the transaction's own and nobody waits for it.
 	Creates bool
+	// Conflict are the columns by which an insert finds another row in its way and does nothing.
+	Conflict []string
 	// Single is a row the statement brings along itself, in the values of an insert that updates it if it exists.
 	Single bool
 	// By are the columns that have to equal a parameter, or a value the whole statement shares.
@@ -53,6 +55,10 @@ type Lock struct {
 	// Order are the columns of the table that the rows are sorted by before they are locked.
 	Order []string
 }
+
+// Advisory is the kind of the advisory locks of a transaction. They are no rows, but whoever waits for one waits as for a
+// row.
+const Advisory = "advisory locks"
 
 // token is a word, a number, a sign or a group in parentheses, in lower case; a string is a token of its own, without
 // its text.
@@ -128,6 +134,9 @@ func (r reader) part(tokens []token) ([]Lock, error) {
 	for i, t := range tokens {
 		if t.group == nil {
 			continue
+		}
+		if i > 0 && tokens[i-1].is("pg_advisory_xact_lock") {
+			locks = append(locks, Lock{Table: Advisory, Strength: Update, Single: true})
 		}
 		if i > 0 && tokens[i-1].group == nil {
 			if body, ok := r.bodies[tokens[i-1].text]; ok {
@@ -205,8 +214,14 @@ func (r reader) own(tokens []token) ([]Lock, error) {
 		}
 		// Where a row may be there already (on conflict), it may be another transaction's.
 		conflict := slices.IndexFunc(rest, func(t token) bool { return t.is("conflict") })
-		if values >= 0 && values+1 < len(rest) && conflict < 0 {
-			locks = append(locks, Lock{Table: table, Strength: Update, Creates: true, Single: true, By: given(rest, rest[values+1].group)})
+		if values >= 0 && values+1 < len(rest) {
+			lock := Lock{Table: table, Strength: Update, Creates: true, Single: true, By: given(rest, rest[values+1].group)}
+			if conflict >= 0 && conflict+1 < len(rest) && slices.ContainsFunc(rest, func(t token) bool { return t.is("nothing") }) {
+				lock.Conflict = names(rest[conflict+1].group)
+			}
+			if conflict < 0 || len(lock.Conflict) > 0 {
+				locks = append(locks, lock)
+			}
 		}
 		for i := range rest {
 			if rest[i].is("do") && i+1 < len(rest) && rest[i+1].is("update") {
@@ -294,6 +309,18 @@ func given(rest, values []token) map[string]Parameter {
 		}
 	}
 	return by
+}
+
+// names returns the words in a group and in the groups within.
+func names(group []token) []string {
+	var all []string
+	for _, t := range group {
+		if t.group == nil && word(t.text) {
+			all = append(all, t.text)
+		}
+		all = append(all, names(t.group)...)
+	}
+	return all
 }
 
 func split(tokens []token) [][]token {

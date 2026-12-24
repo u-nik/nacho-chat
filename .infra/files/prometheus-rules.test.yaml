@@ -90,8 +90,8 @@ tests:
               summary: Transactions of api waited for each other
               description: >-
                 In the past hour PostgreSQL has ended a transaction of api because it and another one waited for each
-                other. It ran once more, so most likely nobody noticed; the two lock their rows in different orders
-                (5.5).
+                other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their rows
+                in different orders (5.5).
       - eval_time: 90m
         alertname: NachoDatabaseDeadlocks
 

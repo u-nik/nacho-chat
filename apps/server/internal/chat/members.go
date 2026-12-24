@@ -187,7 +187,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
-		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, true); err != nil {
+		if err := lockDiscarding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, true); err != nil {
 			return err
 		}
 		conversation, own, err := lock(ctx, scope, conversationID)

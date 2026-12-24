@@ -104,8 +104,8 @@ where space_id = @space_id
 for key share;
 
 -- name: AddNotifications :many
--- One row per member for the message, all for the same reason; not_following marks a reply's notification for
--- members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
+-- One row per member for the message, each with the reason at the same place of the lists; not_following marks a reply's
+-- notification for members who do not follow its thread (ListThreadNotificationCandidates). Whoever already has one is skipped by the
 -- query and not returned: this way a repeated job triggers nothing twice. Whoever has left or muted the
 -- conversation in the meantime gets none. In a fixed order, so that two runs for the same message do not wait
 -- for each other.
@@ -113,7 +113,8 @@ for key share;
 -- are leaving. The query holds it with for share: whoever is removing the member right now locks it with
 -- for no key update and deletes their notifications (ForgetMember). If the removal comes first, the query
 -- waits and then sees that the member is no longer active; if the query comes first, the removal waits and
--- also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere.
+-- also deletes what the query created. Several memberships are held in the order of their IDs, as everywhere,
+-- and therefore all of them by one statement.
 with addressed as (
     select m.id
     from memberships m
@@ -128,9 +129,12 @@ with addressed as (
 )
 insert into notifications (space_id, member_id, message_id, conversation_id, kind, thread_root_id, seq, mail_pending,
                            not_following)
-select @space_id, a.id, @message_id, @conversation_id, @kind, sqlc.narg('thread_root_id'), @seq, @mail_pending,
-       @not_following
+select @space_id, a.id, @message_id, @conversation_id, t.kind, sqlc.narg('thread_root_id'), @seq, t.mail_pending,
+       t.not_following
 from addressed a
+join (select unnest(@member_ids::uuid[]) as member_id, unnest(@kinds::text[]) as kind,
+             unnest(@mail_pending::boolean[]) as mail_pending, unnest(@not_following::boolean[]) as not_following) t
+     on t.member_id = a.id
 order by a.id
 on conflict do nothing
 returning member_id;

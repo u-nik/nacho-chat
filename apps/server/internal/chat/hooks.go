@@ -187,13 +187,13 @@ func (s *Service) BecameMember(ctx context.Context, change Change, memberID uuid
 // before the member is locked: conversations come before members (AGENTS.md). Whoever writes in one of
 // them right now is done first, instead of the two waiting for each other. A private channel that goes with
 // its last member may end what is shared with another space, so the direct messages that end with it are
-// locked as well (lockEnding).
+// locked as well, and the call that runs in it (lockDiscarding).
 func (s *Service) MemberLeaving(ctx context.Context, change Change, memberID uuid.UUID) error {
 	channelIDs, err := change.Queries.ListChannelsOfMember(ctx, dbgen.ListChannelsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {
 		return fmt.Errorf("list channels of member: %w", err)
 	}
-	return lockEnding(ctx, change.Queries, change.SpaceID, channelIDs, true)
+	return lockDiscarding(ctx, change.Queries, change.SpaceID, channelIDs, true)
 }
 
 // MemberLeft takes somebody who leaves the space or is removed from it out of its channels; MemberLeaving

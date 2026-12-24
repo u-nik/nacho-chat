@@ -93,7 +93,7 @@ func (s *Service) DeletePrivateChannel(ctx context.Context, accountID, spaceID, 
 		if !scope.Member.Can(authz.CleanUpPrivateChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
-		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
+		if err := lockDiscarding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
 			return err
 		}
 		channel, err := scope.Queries.LockPrivateChannelOutside(ctx, dbgen.LockPrivateChannelOutsideParams{

@@ -78,6 +78,10 @@ func TestLocksAreReadFromTheStatement(t *testing.T) {
 			"insert into files (id, name) values ($1, $2) on conflict (id) do update set name = excluded.name",
 			"files for no key update id=$1",
 		},
+		"an insert that does nothing where another column is taken": {
+			"insert into files (id, name) values ($1, $2) on conflict (lower(name)) where size > 0 do nothing returning id",
+			"files new id=$1 name=$2",
+		},
 		"an insert that may do nothing": {
 			"insert into files (id) values ($1) on conflict do nothing",
 			"",
@@ -87,6 +91,7 @@ func TestLocksAreReadFromTheStatement(t *testing.T) {
 			"files for update id=$1",
 		},
 		"a function of the schema": {"select nacho_end($1)", "calls for update"},
+		"an advisory lock":         {"select pg_advisory_xact_lock(hashtextextended('starts:' || $1::text, 0))", "advisory locks for update"},
 		"words in a text":          {"select 'x for update of y' from files -- for update\nwhere id = $1", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

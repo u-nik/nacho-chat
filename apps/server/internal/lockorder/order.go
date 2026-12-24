@@ -25,9 +25,17 @@ type Exception struct {
 	After []string
 	// Held is a statement that has locked the same rows before, where the check cannot tell that they are the same.
 	Held string
+	// Behind is what the transaction has to hold for the reason to be true. Without it, the exception does not count.
+	Behind Hold
 	// Reason says why no circle can close. An exception without After and Held is for what the statement does by itself:
 	// it locks several rows in no order, one row that the check takes for several, or a row without the one it is under.
 	Reason string
+}
+
+// Hold is a lock on a row of a kind, and how strong it is at the least.
+type Hold struct {
+	Table    string
+	Strength Strength
 }
 
 // Rules are the order of locks and its exceptions.
@@ -40,6 +48,9 @@ type Rules struct {
 // one kind in the order of their primary key. AGENTS.md tells what it means for a change.
 var Order = Rules{
 	Kinds: []Kind{
+		// What lines up behind a limit does so before it locks any row.
+		{Table: Advisory},
+
 		// Who acts, and how they sign in.
 		{Table: "accounts"},
 		{Table: "account_avatars", Under: "accounts", By: "account_id"},
@@ -99,6 +110,7 @@ var Order = Rules{
 		// Who belongs to a Space, and what they have there.
 		{Table: "memberships"},
 		{Table: "member_avatars", Under: "memberships", By: "member_id"},
+		{Table: "external_members", Under: "memberships", By: "member_id"},
 		{Table: "channel_groups", Under: "memberships", By: "member_id"},
 		{Table: "channel_group_entries", Under: "memberships", By: "member_id"},
 		{Table: "sidebar_sections", Under: "memberships", By: "member_id"},
@@ -113,7 +125,6 @@ var Order = Rules{
 		{Table: "notifications"},
 		{Table: "conversation_members"},
 		{Table: "channel_invitations"},
-		{Table: "external_members"},
 
 		// What goes out.
 		{Table: "event_subscriptions"},
@@ -150,7 +161,14 @@ var ofRiver = []Exception{
 
 const (
 	heldForUpdate = "the conversation is held for update, and whoever locks a message of it and such a row holds the conversation first"
+	oneConnection = "takes no codes: the function does so only where it ends all connections of an account"
 	oneOpen       = "one row: a channel has one open invitation at the most"
+)
+
+var (
+	account      = Hold{Table: "accounts", Strength: NoKeyUpdate}
+	space        = Hold{Table: "spaces", Strength: NoKeyUpdate}
+	conversation = Hold{Table: "conversations", Strength: Update}
 )
 
 var ofOurs = []Exception{
@@ -164,15 +182,15 @@ var ofOurs = []Exception{
 		Reason: "one row: the account that nacho_delete_account is given",
 	},
 	{
-		Query: "DeleteAccountLinks", Table: "email_links", After: []string{"TakeEmailLink"},
+		Query: "DeleteAccountLinks", Table: "email_links", After: []string{"TakeEmailLink"}, Behind: account,
 		Reason: "the links of one account, whose row the transaction holds, as whoever takes one of them does; the removal of expired links waits for nobody",
 	},
 	{
-		Query: "SetPassword", Table: "account_credentials", After: []string{"email_links"},
+		Query: "SetPassword", Table: "account_credentials", After: []string{"email_links"}, Behind: account,
 		Reason: "the password of an account whose row the transaction holds or has created, as whoever takes a link and a password of it does",
 	},
 	{
-		Query: "CreateOwnSession", Table: "accounts", After: []string{"email_links"},
+		Query: "CreateOwnSession", Table: "accounts", After: []string{"email_links"}, Behind: account,
 		Reason: "the account the transaction has created with the link: nobody else knows it yet",
 	},
 	{
@@ -180,16 +198,18 @@ var ofOurs = []Exception{
 		Reason: "every other transaction locks one notice and then nothing more",
 	},
 	{
-		Query: "EndAppConnections", Table: "app_connections", Held: "LockAppConnection",
+		Query: "EndAppConnection", Table: "app_connections", Held: "LockAppConnection",
 		Reason: "ends the connection whose refresh token somebody used twice",
 	},
 	{
-		Query: "EndAppConnections", Table: "app_connection_codes",
+		Query: "EndAppConnections", Table: "app_connection_codes", Behind: account,
 		Reason: "the codes of one account, whose row the transaction holds",
 	},
 	{
-		Query: "EndAppConnections", Table: "app_connection_codes", After: []string{"app_connections", "app_connection_tokens"},
-		Reason: "with one connection to end, which is when there is something before it, it takes no codes",
+		Query: "EndAppConnection", Table: "app_connection_codes", Reason: oneConnection,
+	},
+	{
+		Query: "EndAppConnection", Table: "app_connection_codes", After: []string{"app_connections", "app_connection_tokens"}, Reason: oneConnection,
 	},
 	{
 		Query: "RemoveExpiredAppConnections", Table: "app_connections", Held: "RemoveExpiredAppConnections",
@@ -214,7 +234,7 @@ var ofOurs = []Exception{
 		Reason: "the channel that becomes the main one is locked together with the one before",
 	},
 	{
-		Query: "CountMembersChange", Table: "shared_conversations",
+		Query: "CountMembersChange", Table: "shared_conversations", Behind: space,
 		Reason: "counts for the copies that a member has changed, under the lock of the Space: whoever else holds such a link waits only for external members then",
 	},
 	{
@@ -222,24 +242,34 @@ var ofOurs = []Exception{
 		Reason: "the default channels are locked before somebody joins, and none becomes one without the lock of the Space",
 	},
 	{
+		Query: "ForgetCallJoins", Table: "call_joins", Held: "LockJoinsOfChannels",
+		Reason: "the joins of the call that ends with its channel, locked together with it",
+	},
+	{
 		Query: "LockMember", Table: "memberships", Held: "GetMembershipOfAccount",
 		Reason: "the member whose membership of the account it was",
 	},
 	{
 		Query: "RemoveExternalMembersOfPeer", Table: "conversation_members", After: []string{"RemoveConversationMember", "RemoveMemberFromChannels"},
+		Behind: conversation,
 		Reason: "the conversation is held for update, and whoever locks who belongs to it holds the conversation first",
 	},
 	{
-		Query: "UpdateExternalMembership", Table: "memberships", After: []string{"UpdateExternalMembership"},
+		Query: "UpdateExternalMembership", Table: "memberships", After: []string{"UpdateExternalMembership", "ForgetExternalMember"},
 		Reason: "changes more than one member only under the lock of the Space (chat.shadowsStale); without it there is nothing to change, and it locks nothing",
+	},
+	{
+		Query: "ForgetExternalMember", Table: "memberships", After: []string{"UpdateExternalMembership"}, Behind: space,
+		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
 	},
 	{
 		Query: "RemoveUnsharedExternalMembers", Table: "memberships",
 		After: []string{
 			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "notifications", "conversation_members",
-			"channel_invitations", "UpdateExternalMembership", "LockMember", "SetMemberColors", "UpdateMembership",
+			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "SetMemberColors", "UpdateMembership",
 		},
-		Reason: "external members only: whoever else locks one has locked its conversation before, and locks other members after it only in the order of their IDs or under the lock of the Space",
+		Behind: space,
+		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
 	},
 	{
 		Query: "RevokeOpenChannelInvitations", Table: "channel_invitations", Reason: oneOpen,
@@ -248,30 +278,30 @@ var ofOurs = []Exception{
 		Query: "AcceptChannelInvitation", Table: "channel_invitations", Reason: "one row: the invitation with this token",
 	},
 	{
-		Query: "RevokeOpenChannelInvitationsOfSpace", Table: "channel_invitations", After: []string{"RevokeOpenChannelInvitations"},
+		Query: "RevokeOpenChannelInvitationsOfSpace", Table: "channel_invitations", After: []string{"RevokeOpenChannelInvitations"}, Behind: space,
 		Reason: "the Space is being deleted under its lock, and only a transaction with that lock locks more than one invitation",
 	},
 
 	// Messages.
 	{
 		Query: "LockMessage", Table: "messages", After: []string{"scheduled_messages", "memberships"},
-		Reason: heldForUpdate,
+		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
 		Query: "FillMessageTombstone", Table: "message_copies", After: []string{"memberships"},
-		Reason: heldForUpdate,
+		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
 		Query: "DeleteMessageActions", Table: "message_actions", After: []string{"memberships"},
-		Reason: heldForUpdate,
+		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
 		Query: "RemovePreviewsOfMessage", Table: "link_previews", After: []string{"memberships"},
-		Reason: heldForUpdate,
+		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
 		Query: "TakePreviewsOfMessage", Table: "link_previews", After: []string{"memberships"},
-		Reason: heldForUpdate,
+		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
 		Query: "RemovePreviewsOfMessage", Table: "link_preview_images_removed", After: []string{"memberships"},
@@ -283,12 +313,13 @@ var ofOurs = []Exception{
 			"files", "thread_subscriptions", "notifications", "conversation_members", "channel_invitations",
 			"LockScheduledMessagesOfMember", "DeleteScheduledMessagesOfMember",
 		},
+		Behind: conversation,
 		Reason: "sending one holds the conversation first; its author changes one and then waits only for its own files and its job",
 	},
 
 	// Bots.
 	{
-		Query: "MatchEventSubscriptions", Table: "event_subscriptions", After: []string{"DeleteEventSubscriptionsOfBot"},
+		Query: "MatchEventSubscriptions", Table: "event_subscriptions", After: []string{"DeleteEventSubscriptionsOfBot"}, Behind: space,
 		Reason: "held for key share, for which only a removal under the lock of the Space keeps others waiting, and the transaction has that lock",
 	},
 }
@@ -303,10 +334,10 @@ func (r Rules) passes(query string) bool {
 }
 
 // excepts reports whether an exception covers a lock that breaks the order after what the transaction has locked before,
-// or the order of its own rows without it.
-func (r Rules) excepts(query, table, after string) bool {
+// or the order of its own rows without it; holds says what the transaction holds.
+func (r Rules) excepts(query, table, after string, holds func(Hold) bool) bool {
 	return slices.ContainsFunc(r.Exceptions, func(e Exception) bool {
-		if e.Query != query || e.Table == "" || e.Table != table || e.Held != "" {
+		if e.Query != query || e.Table == "" || e.Table != table || e.Held != "" || (e.Behind != Hold{} && !holds(e.Behind)) {
 			return false
 		}
 		return slices.Contains(e.After, after) || (after == "" && len(e.After) == 0)

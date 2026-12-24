@@ -83,7 +83,7 @@ func TestEveryExceptionStandsForSomething(t *testing.T) {
 			t.Errorf("the exception for %s has no reason", e.Query)
 		}
 		if e.Table == "" {
-			if len(e.After) > 0 || e.Held != "" || !slices.ContainsFunc(ofRiver, func(r Exception) bool { return r.Query == e.Query }) {
+			if len(e.After) > 0 || (e.Behind != Hold{}) || e.Held != "" || !slices.ContainsFunc(ofRiver, func(r Exception) bool { return r.Query == e.Query }) {
 				t.Errorf("the check passes over %s as a whole: only a library's statement may", e.Query)
 			}
 			continue
@@ -93,6 +93,9 @@ func TestEveryExceptionStandsForSomething(t *testing.T) {
 		}
 		if !kind(e.Table) {
 			t.Errorf("the exception for %s names %s, which has no place in the order", e.Query, e.Table)
+		}
+		if (e.Behind != Hold{}) && (!kind(e.Behind.Table) || e.Behind.Strength == 0 || e.Held != "") {
+			t.Errorf("the exception for %s has to stand behind a lock on a kind of row", e.Query)
 		}
 		if e.Held != "" && (!query(e.Held) || len(e.After) > 0) {
 			t.Errorf("the exception for %s after %s is for one query that has locked the same rows", e.Query, e.Held)

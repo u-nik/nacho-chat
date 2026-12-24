@@ -553,6 +553,24 @@ func lockEnding(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, 
 	return nil
 }
 
+// lockDiscarding locks what goes with channels that may be taken out of use (discard): what may end with their sharing
+// (lockEnding), and then the calls that run in them with the sessions that joined them, which come before members too.
+// leaving is as there.
+func lockDiscarding(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, channelIDs []uuid.UUID, leaving bool) error {
+	if err := lockEnding(ctx, queries, spaceID, channelIDs, leaving); err != nil {
+		return err
+	}
+	err := queries.LockCallsOfChannels(ctx, dbgen.LockCallsOfChannelsParams{SpaceID: spaceID, ChannelIds: channelIDs, PrivateOnly: leaving})
+	if err != nil {
+		return fmt.Errorf("lock the calls of channels: %w", err)
+	}
+	err = queries.LockJoinsOfChannels(ctx, dbgen.LockJoinsOfChannelsParams{SpaceID: spaceID, ChannelIds: channelIDs, PrivateOnly: leaving})
+	if err != nil {
+		return fmt.Errorf("lock who joined the calls of channels: %w", err)
+	}
+	return nil
+}
+
 // unshare ends the link of a conversation from this side, as whoever acts or the system (actor uuid.Nil), and tells
 // the other space to end its side. The caller holds the lock of the space and has locked the conversation with
 // lockEnding.
