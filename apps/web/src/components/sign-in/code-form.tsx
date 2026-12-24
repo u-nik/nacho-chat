@@ -15,7 +15,8 @@ interface CodeFormProps {
 }
 
 // The field for the one-time code, which the browser and password managers fill from an authenticator. An account whose
-// only second factor is a passkey enters a recovery code here.
+// only second factor is a passkey enters a recovery code here. The last link grows its area for a finger only downward,
+// as in PasskeyForm.
 export function CodeForm({ factors, returnTo }: CodeFormProps) {
   const messages = useMessages();
   const texts = messages.signIn.code;
@@ -69,7 +70,7 @@ export function CodeForm({ factors, returnTo }: CodeFormProps) {
         <Link
           to="/sign-in/passkey"
           search={{ returnTo, factors }}
-          className="touch-target self-start rounded-control underline underline-offset-2 hover:text-muted"
+          className="touch-target-down self-start rounded-control underline underline-offset-2 hover:text-muted"
           data-testid="sign-in-code-passkey"
         >
           {texts.usePasskey}

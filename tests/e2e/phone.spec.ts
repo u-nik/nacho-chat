@@ -758,6 +758,19 @@ test("on a phone, the second step of the sign-in takes a finger", async ({ page,
     await expect(form).toBeVisible();
     await expectTouchTargets(form);
     await expectNoSidewaysScroll(page);
+    // The links lie close together: each takes a finger over the whole 44 px, not covered by the next one's area.
+    for (const link of await form.getByRole("link").all()) {
+      const reachable = await link.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        let hits = 0;
+        for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
+          hits += document.elementFromPoint(x, y)?.closest("a") === element ? 0.5 : 0;
+        }
+        return hits;
+      });
+      expect(reachable).toBeGreaterThanOrEqual(43.5);
+    }
   }
 });
 

@@ -14,6 +14,7 @@ PR in parentheses.
 - Permission and pre-checks after the first side effect (writing a row, enqueuing a job, sending an event)
 - Only the normal case: the same key twice, empty, volumes at the target values instead of test data
 - Test does not fail without the change, can pass vacuously, uses old code as its oracle
+- Concurrency test that prepares its next attempt while an earlier one runs already: it fails at random (#219)
 - Docs, comment, or PR text promises more than the code does
 - Merge with `main`: a new path misses a rule `main` gained meanwhile (`integrations_off`), or an override is lost in
   code `main` moved (a label passed to the old place, not to the new component); a mechanical merge compiles (#134)
@@ -40,6 +41,8 @@ PR in parentheses.
 - A query's initial error not shown, `?? []` in front of it
 - Pure logic or domain type in `use-*.ts`; area-specific knowledge in the generic client; data hook with UI setters
 - UI tied to the wrong permission; permission-related `null` interpreted as empty and deleted
+- `AbortController` made inside `mutationFn`: an attempt that waits for the connection has none to call off (#219)
+- Row that can lose its last button without `tabIndex={-1}`; link below 44 px on a touch screen (#219)
 - JSDoc and multi-line comments
 
 ## Operations

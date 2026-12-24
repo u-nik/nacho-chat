@@ -12,7 +12,8 @@ interface PasskeyFormProps {
 }
 
 // The second step of a sign-in with a passkey: the browser asks for it once the person presses the button, and a code
-// takes its place.
+// takes its place. On a narrow phone the link to the code lies right above the one back: the last one grows its area for
+// a finger only downward.
 export function PasskeyForm({ factors, returnTo }: PasskeyFormProps) {
   const texts = useMessages().signIn.passkey;
   const form = usePasskeyForm(returnTo);
@@ -51,7 +52,7 @@ export function PasskeyForm({ factors, returnTo }: PasskeyFormProps) {
       <Link
         to="/sign-in"
         search={{ returnTo }}
-        className="touch-target self-start rounded-control underline underline-offset-2 hover:text-muted"
+        className="touch-target-down self-start rounded-control underline underline-offset-2 hover:text-muted"
         data-testid="sign-in-passkey-back"
       >
         {texts.back}

@@ -284,7 +284,8 @@ On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 
 `h-touch`, `min-h-touch`, `min-w-touch`, `size-touch`). Buttons, input fields, menu and list items, the links of the
 sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
 checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
-`touch-target`. With a mouse, the sizes above apply
+`touch-target`; where the areas of two would overlap, one grows only away from the other (`touch-target-up`,
+`touch-target-down`). With a mouse, the sizes above apply
 unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column

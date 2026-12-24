@@ -130,7 +130,7 @@ export function usePasskeyAddForm(hasPassword: boolean): PasskeyAddForm {
       if (busy || local.name !== null || local.password !== null) {
         return;
       }
-      // Here, not once it runs: without a connection the attempt waits, and leaving calls that off as well.
+      // Here, not once it runs: without a connection the attempt waits, and it ends with the page as well.
       const controller = new AbortController();
       attempt.current = controller;
       mutation.mutate({
