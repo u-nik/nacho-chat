@@ -207,10 +207,13 @@ order by deleted_at
 limit @max_rows;
 
 -- name: RemoveFiles :execrows
-delete from files
-where space_id = @space_id
-  and id = any (@ids::uuid[])
-  and deleted_at is not null;
+delete from files d
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id and f.id = any (@ids::uuid[]) and f.deleted_at is not null
+               order by f.id
+               for update);
 
 -- name: FilesWaitingForScan :many
 select w.space_id::uuid as space_id, w.id::uuid as id, w.created_at::timestamptz as created_at

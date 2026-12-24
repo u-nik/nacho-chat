@@ -13,17 +13,22 @@ import (
 )
 
 const claimFilesForScheduledMessage = `-- name: ClaimFilesForScheduledMessage :many
-update files
+update files d
 set scheduled_message_id = $1,
-    position             = array_position($2::uuid[], id)
-where space_id = $3
-  and id = any ($2::uuid[])
-  and conversation_id = $4
-  and uploader_id = $5
-  and message_id is null
-  and scheduled_message_id is null
-  and status in ('scanning', 'released')
-  and deleted_at is null
+    position             = array_position($2::uuid[], d.id)
+where d.space_id = $3
+  and d.id in (select f.id
+               from files f
+               where f.space_id = $3
+                 and f.id = any ($2::uuid[])
+                 and f.conversation_id = $4
+                 and f.uploader_id = $5
+                 and f.message_id is null
+                 and f.scheduled_message_id is null
+                 and f.status in ('scanning', 'released')
+                 and f.deleted_at is null
+               order by f.id
+               for no key update)
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
 `
 
