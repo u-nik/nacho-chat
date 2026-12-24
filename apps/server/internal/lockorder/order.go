@@ -188,6 +188,10 @@ var ofOurs = []Exception{
 		Reason: "the links of one account, whose row the transaction holds, as whoever takes or replaces one of them does; sending one locks nothing after it, and the removal of expired links waits for nobody",
 	},
 	{
+		Query: "DeleteIdentityLink", Table: "email_links",
+		Reason: "one row: an account has one link of a purpose at the most",
+	},
+	{
 		Query: "SetPassword", Table: "account_credentials", After: []string{"email_links"}, Behind: account,
 		Reason: "the password of an account whose row the transaction holds or has created, as whoever takes a link and a password of it does",
 	},
