@@ -501,6 +501,7 @@ func TestTheStandInOfADeletedAccountIsForgotten(t *testing.T) {
 	a.say(t, s.tim, s.globex, s.copy.Id, "before I go")
 	copied := a.copied(t, s.ada, s.acme, s.launch.Id, "tim's message in acme", saying("before I go"))
 
+	a.holdDeletions(t)
 	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
 	}
@@ -792,6 +793,7 @@ func TestTheStandInOfADeletedAccountIsForgottenAfterTheCopyIsGone(t *testing.T) 
 		t.Errorf("the schema names %d spaces with stand-ins of a live account", n)
 	}
 
+	a.holdDeletions(t)
 	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
 	}
