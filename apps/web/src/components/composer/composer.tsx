@@ -1,5 +1,5 @@
-import { Send, Smile } from "lucide-react";
-import { type DragEvent, useId, useRef, useState } from "react";
+import { RemoveFormatting, Smile, Type } from "lucide-react";
+import { type DragEvent, useId, useLayoutEffect, useRef, useState } from "react";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { ErrorNote } from "@/components/layout/error-note";
@@ -12,6 +12,7 @@ import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
 import { isChannel, isOwnChat } from "@/lib/conversations";
+import { cn } from "@/lib/utils";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ChannelWorkflow, Conversation, Space } from "@/types";
@@ -26,11 +27,11 @@ import { RefusedFiles } from "./refused-files";
 import { RichTextField } from "./rich-text-field";
 import { ScheduleDialog } from "./schedule-dialog";
 import { ScheduledNotice } from "./scheduled-notice";
-import { SendLaterMenu } from "./send-later-menu";
-import { sendLook } from "./send-look";
+import { SendButton } from "./send-button";
 import { SuggestionPopover } from "./suggestion-popover";
 import { TypingNotice } from "./typing-notice";
 import { useComposer } from "./use-composer";
+import { useComposerActive } from "./use-composer-active";
 import { useScheduleErrorTexts } from "./use-schedule-error-texts";
 
 interface ComposerProps {
@@ -45,9 +46,10 @@ function carriesFiles(event: DragEvent): boolean {
 }
 
 // The composer below the history or below a thread: a rich-text field with its toolbar, or, as the account chooses, a
-// text field with Markdown (specification 3.7). `@`, `#`, `:` and a `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by pasting. It stays
-// usable without a connection; whatever is sent then appears in the history as pending or failed. Next to the send
-// button, "Send later" schedules the message instead; next to the paper clip, the lightning starts a workflow.
+// text field with Markdown (specification 3.7). It is one line high until the person writes in it. `@`, `#`, `:` and a
+// `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by
+// pasting. It stays usable without a connection; whatever is sent then appears in the history as pending or failed.
+// Holding the send button schedules the message instead; next to the paper clip, the lightning starts a workflow.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -88,31 +90,56 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
   // "Custom time …" is open; its errors show in the dialog, not below the field.
   const [picking, setPicking] = useState(false);
-  // The dialog closes after scheduling: work continues in the emptied field.
+  // The dialog closes after scheduling: for whoever was writing, work continues in the emptied field.
   const scheduled = useRef(false);
+  const goesOn = useRef(false);
   const focusInput = composer.focus;
   // A file is hovering over the field.
   const [dragging, setDragging] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const { active, onFocus, onBlur } = useComposerActive(composer.fieldElement, picking || formOpen);
+  // Focus is in the row "Also send to": it does not go away under whoever unticks it with the keyboard.
+  const alsoRow = useRef<HTMLDivElement>(null);
+  const [alsoFocused, setAlsoFocused] = useState(false);
   // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
-  // column; next to it, it is a popover at the caret's line.
-  const sheet = !useWideLayout();
+  // column; next to it, it is a popover at the caret's line. While the person writes there, the field has the whole
+  // width and the buttons a row of their own below it; at rest only the paper clip and Send stay next to it.
+  const narrow = !useWideLayout();
+  const stacked = narrow && active;
+  const buttons = !narrow || active;
+  // Above the buttons, the text starts where their icons do.
+  const inset = stacked ? "px-3" : "px-1";
+  // In a narrow window the toolbar would take two rows: a button shows it.
+  const [formatting, setFormatting] = useState(false);
   // There the placeholder is short, so that it fits on one line; the label keeps the name. That of the person's own chat
   // is short anyway.
-  const placeholder =
-    sheet && threadRootId === null && !ownChat
-      ? // Next to the lightning the field is narrower still.
-        startable.workflows.length > 0 || startable.error !== null
-        ? texts.placeholderShort
-        : texts.placeholderNarrow
-      : label;
+  const placeholder = narrow && threadRootId === null && !ownChat ? texts.placeholderNarrow : label;
+  // At rest, a longer draft shows its first line.
+  useLayoutEffect(() => {
+    if (!active) {
+      composer.fieldElement()?.scrollTo({ top: 0 });
+    }
+  });
   return (
     <>
       <form
+        ref={form}
         className="relative flex shrink-0 flex-col gap-1 px-4 pt-1 pb-4 data-[dragging=true]:bg-surface-raised md:px-6 md:pb-6"
         onSubmit={(event) => {
           event.preventDefault();
           dismissStart();
           composer.submit();
+        }}
+        onFocus={(event) => {
+          setAlsoFocused(alsoRow.current?.contains(event.target) === true);
+          onFocus(event);
+        }}
+        onBlur={(event) => {
+          // Not when the window loses focus: the element gets it back with the window.
+          if (document.activeElement !== event.target) {
+            setAlsoFocused(false);
+          }
+          onBlur(event);
         }}
         onDragOver={(event) => {
           if (carriesFiles(event)) {
@@ -137,6 +164,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           }
         }}
         data-testid="composer"
+        data-active={active}
         data-thread={threadRootId !== null}
         data-broadcast={composer.broadcast}
         data-dragging={dragging}
@@ -178,7 +206,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           fieldElement={composer.fieldElement}
           onIds={composer.onIds}
           side="top"
-          sheet={sheet}
+          sheet={narrow}
         >
           {/* One floating box: focus in the field rings it; a too-long text marks it (the field has no border). */}
           <div
@@ -187,8 +215,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             data-locked={locked}
             data-field={richShown ? "rich" : "text"}
           >
-            {inThread && (
+            {/* At rest it stays while it is ticked: a draft sent from there does not go to the channel unnoticed. */}
+            {inThread && (active || composer.also.checked || alsoFocused) && (
               <AlsoInConversation
+                ref={alsoRow}
                 channel={isChannel(conversation) ? name : null}
                 checked={composer.also.checked}
                 disabled={composer.also.disabled}
@@ -199,13 +229,24 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
               <FormatToolbar
                 field={rich}
                 locked={locked}
-                end={<ModeToggle setting={mode} field={rich} size="icon" testId="composer-mode" />}
+                shown={active && (!narrow || formatting)}
+                onNeeded={() => setFormatting(true)}
+                end={
+                  <ModeToggle
+                    setting={mode}
+                    field={rich}
+                    size="icon"
+                    // The button that shows this toolbar carries the usual one.
+                    icon={narrow ? RemoveFormatting : Type}
+                    testId="composer-mode"
+                  />
+                }
                 testId="composer-toolbar"
               />
             )}
-            <div className="flex items-end gap-1">
+            <div className={cn("flex items-end gap-1", stacked && "flex-wrap")}>
               <AttachButton disabled={locked} onFiles={attachments.add} />
-              {offersWorkflows && (
+              {offersWorkflows && buttons && (
                 <StartWorkflowMenu
                   workflows={startable.workflows}
                   error={startable.error}
@@ -228,95 +269,115 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 {label}
               </label>
               <PopoverAnchor asChild>
-                {/* No length limit on the field: the server counts the text without whitespace at the edges, the field
-                would count it. */}
-                {richShown ? (
-                  <RichTextField
-                    field={rich}
-                    labelledBy={labelId}
-                    describedBy={remaining === null ? hintId : `${hintId} ${counterId}`}
-                    invalid={tooLong}
-                    placeholder={placeholder}
-                    locked={locked}
-                    listProps={composer.listProps}
-                    className="max-h-60 min-h-10 px-1 py-2 text-body pointer-coarse:min-h-touch pointer-coarse:text-entry"
-                    testId="composer-input"
-                  />
-                ) : (
-                  <Textarea
-                    ref={composer.inputRef}
-                    id={id}
-                    rows={1}
-                    value={composer.text}
-                    placeholder={placeholder}
-                    readOnly={locked}
-                    aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
-                    aria-invalid={tooLong ? true : undefined}
-                    {...composer.fieldProps}
-                    className="max-h-60 min-h-10 flex-1 resize-none border-0 bg-transparent px-1 read-only:bg-transparent pointer-coarse:min-h-touch"
-                    onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
-                    onCopy={(event) =>
-                      composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-                    }
-                    onCut={(event) =>
-                      composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
-                    }
-                    onKeyDown={composer.onKeyDown}
-                    onPaste={(event) => {
-                      if (composer.paste(event.clipboardData)) {
-                        event.preventDefault();
+                <div className={cn("flex min-w-0 flex-1", stacked && "order-first basis-full")}>
+                  {/* No length limit on the field: the server counts the text without whitespace at the edges, the
+                  field would count it. */}
+                  {richShown ? (
+                    <RichTextField
+                      field={rich}
+                      labelledBy={labelId}
+                      describedBy={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      invalid={tooLong}
+                      placeholder={placeholder}
+                      locked={locked}
+                      listProps={composer.listProps}
+                      className={cn(
+                        "min-h-10 py-2 text-body pointer-coarse:min-h-touch pointer-coarse:text-entry",
+                        inset,
+                        active ? "max-h-60" : "first-line",
+                      )}
+                      testId="composer-input"
+                    />
+                  ) : (
+                    <Textarea
+                      ref={composer.inputRef}
+                      id={id}
+                      rows={1}
+                      value={composer.text}
+                      placeholder={placeholder}
+                      readOnly={locked}
+                      aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      aria-invalid={tooLong ? true : undefined}
+                      {...composer.fieldProps}
+                      className={cn(
+                        "min-h-10 flex-1 resize-none border-0 bg-transparent read-only:bg-transparent pointer-coarse:min-h-touch",
+                        inset,
+                        active ? "max-h-60" : "first-line",
+                      )}
+                      onChange={(event) => composer.change(event.target.value, event.target.selectionStart)}
+                      onCopy={(event) =>
+                        composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
                       }
-                    }}
-                    data-testid="composer-input"
-                    data-field="text"
-                  />
-                )}
+                      onCut={(event) =>
+                        composer.copy(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)
+                      }
+                      onKeyDown={composer.onKeyDown}
+                      onPaste={(event) => {
+                        if (composer.paste(event.clipboardData)) {
+                          event.preventDefault();
+                        }
+                      }}
+                      data-testid="composer-input"
+                      data-field="text"
+                    />
+                  )}
+                </div>
               </PopoverAnchor>
-              {!richShown && <ModeToggle setting={mode} field={rich} size="iconLg" testId="composer-mode" />}
-              <EmojiPicker
-                label={texts.emoji}
-                size="iconLg"
-                // What is on its way no longer changes: the field is then disabled, and so is the picker.
-                disabled={locked}
-                onPick={(emoji) => composer.insertEmoji(emoji)}
-                // The field holds an emoji of the Space by its name; sending turns it into its token.
-                spaceEmoji={{
-                  spaceId: space.id,
-                  onPick: (emoji) => composer.insertEmoji(`:${emoji.name}:`, true),
-                }}
-                // The emoji is in the field: work continues there, not at the button.
-                onClosed={(event) => {
-                  event.preventDefault();
-                  composer.focus();
-                }}
-                testId="composer-emoji"
-              >
-                <Smile aria-hidden="true" />
-              </EmojiPicker>
-              <div className="flex">
+              {buttons && !richShown && <ModeToggle setting={mode} field={rich} size="iconLg" testId="composer-mode" />}
+              {stacked && richShown && (
                 <Button
-                  type="submit"
+                  variant="ghost"
                   size="iconLg"
-                  aria-label={texts.send}
-                  title={texts.send}
-                  disabled={!composer.canSend}
-                  join="start"
-                  className={sendLook(composer.canSend)}
-                  data-testid="composer-send"
+                  aria-label={texts.format.toolbar}
+                  aria-expanded={formatting}
+                  title={texts.format.toolbar}
+                  className="border border-transparent aria-expanded:border-control aria-expanded:bg-surface-raised"
+                  // A tap keeps focus in the field, and with it the on-screen keyboard.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => setFormatting((shown) => !shown)}
+                  data-testid="composer-formatting"
                 >
-                  <Send aria-hidden="true" />
+                  <Type aria-hidden="true" />
                 </Button>
-                <SendLaterMenu
-                  disabled={!schedule.available}
+              )}
+              {buttons && (
+                <EmojiPicker
+                  label={texts.emoji}
+                  size="iconLg"
+                  // What is on its way no longer changes: the field is then disabled, and so is the picker.
+                  disabled={locked}
+                  onPick={(emoji) => composer.insertEmoji(emoji)}
+                  // The field holds an emoji of the Space by its name; sending turns it into its token.
+                  spaceEmoji={{
+                    spaceId: space.id,
+                    onPick: (emoji) => composer.insertEmoji(`:${emoji.name}:`, true),
+                  }}
+                  // The emoji is in the field: work continues there, not at the button.
+                  onClosed={(event) => {
+                    event.preventDefault();
+                    composer.focus();
+                  }}
+                  testId="composer-emoji"
+                >
+                  <Smile aria-hidden="true" />
+                </EmojiPicker>
+              )}
+              <div className="ms-auto">
+                <SendButton
+                  ready={composer.canSend}
+                  schedulable={schedule.available}
+                  form={form}
                   onPick={(at) => {
                     dismissStart();
                     schedule.run(at);
                   }}
-                  onCustom={() => {
+                  onCustom={(writesOn) => {
+                    goesOn.current = writesOn;
                     schedule.dismiss();
                     setPicking(true);
                   }}
-                  onPicked={focusInput}
+                  writing={active}
+                  focusField={focusInput}
                 />
               </div>
             </div>
@@ -344,7 +405,9 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           if (scheduled.current) {
             scheduled.current = false;
             event.preventDefault();
-            focusInput();
+            if (goesOn.current) {
+              focusInput();
+            }
           }
         }}
       />

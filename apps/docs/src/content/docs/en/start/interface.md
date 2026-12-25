@@ -62,6 +62,7 @@ Under the name of the space, next to your role, is a button with your status. A 
 - Threads and pinned messages cover the conversation. The back button closes them.
 - Tap a message that has no replies yet to start a [thread](../messages/threads.md).
 - Press and hold a message to open its actions.
+- Next to the field for your message are only the paper clip and the send button. Tap into the field, and the other buttons appear below it.
 - <kbd>Enter</kbd> starts a new line, the button sends. With a hardware keyboard attached, <kbd>Enter</kbd> sends as on a computer.
 
 ## Use Nacho with the keyboard

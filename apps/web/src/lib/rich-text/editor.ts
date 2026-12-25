@@ -713,11 +713,16 @@ export function $readBlocks(): Block[] {
 
 // Puts the field's text into the editor and returns what it was then: written back unchanged, it is the same text. What
 // the editor makes of the blocks on its own (two lists of a kind in a row become one) counts as unchanged.
-export function loadField(editor: LexicalEditor, text: string, ranges: readonly MentionRange[], tag?: string): Source {
+export function loadField(
+  editor: LexicalEditor,
+  text: string,
+  ranges: readonly MentionRange[],
+  tags: readonly string[] = [],
+): Source {
   const reading = readField(text, ranges);
   editor.update(() => $writeBlocks(reading.blocks), {
     discrete: true,
-    tag: tag === undefined ? "history-merge" : ["history-merge", tag],
+    tag: ["history-merge", ...tags],
   });
   return { ...reading.source, whole: fingerprint(editor.read($readBlocks)) };
 }

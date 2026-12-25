@@ -13,13 +13,15 @@ Everybody who belongs to a conversation can write there, except in archived chan
 2. Write your text, up to 10,000 characters.
 3. Press <kbd>Enter</kbd> or choose **Send**.
 
+The field is one line high until you click into it, and again when you leave it. Your text stays.
+
 <kbd>Shift</kbd>+<kbd>Enter</kbd> starts a new line. On a touch screen <kbd>Enter</kbd> starts a new line and the button sends.
 
 Without a connection the message shows **Not sent.** Choose **Try again** there once you are back online; it will not arrive twice.
 
 ## Format text
 
-Select text and use the toolbar, a shortcut, or type the characters of Markdown yourself. Nacho turns them into formatting as you type.
+Select text and use the toolbar, a shortcut, or type the characters of Markdown yourself. Nacho turns them into formatting as you type. The toolbar shows while you write; on a phone or in a narrow window, the button **Formatting** below the field opens it.
 
 ![A message with a code block, code in a line and bold text in the history](../../../../assets/screenshots/en/messages/formatted.webp)
 
