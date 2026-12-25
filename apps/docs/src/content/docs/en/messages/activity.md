@@ -19,7 +19,7 @@ The list covers the last 30 days in this space:
 - every message in a channel you have set to [**All messages**](../account/notifications.md#change-a-conversation), and
 - reactions of others to your messages. All reactions to one message are one entry.
 
-Muted conversations are not in it, and neither are deleted messages and channels you have left.
+Apart from the reactions, only what you were [notified](../account/notifications.md) about is listed: you choose for each conversation what it reports. Muted conversations are not in it, and neither are deleted messages and channels you have left.
 
 ## Open a message
 
@@ -32,7 +32,7 @@ The tabs above the list show **All**, only **Mentions**, only **Threads** or onl
 ## What the marks mean
 
 - **Unread**: you have not read the message yet. The mark goes once you have read the message, wherever you do that. Opening the activity is not enough.
-- **New**: somebody reacted since you last looked at your activity, on whichever device.
+- **New**: somebody reacted since you last looked at the reactions here, on whichever device.
 - The number next to **Activity** in the sidebar says how many mentions you have not read. Reactions are never counted and do not notify you.
 
 ## Related

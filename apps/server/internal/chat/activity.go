@@ -88,6 +88,11 @@ func (s *Service) ListActivity(ctx context.Context, accountID, spaceID uuid.UUID
 			return fmt.Errorf("list activity: %w", err)
 		}
 		rows, more := page.Next(rows, size)
+		// The first page ends the span for the whole walk: what comes while it is being read is not in it either.
+		newest := position.Newest
+		if newest.Equal(end) && len(rows) > 0 {
+			newest = rows[0].At
+		}
 		messages := make([]dbgen.Message, 0, len(rows))
 		var reacted []uuid.UUID
 		for _, row := range rows {
@@ -100,7 +105,7 @@ func (s *Service) ListActivity(ctx context.Context, accountID, spaceID uuid.UUID
 		if err != nil {
 			return err
 		}
-		reactions, err := reactionsToOwn(ctx, scope, reacted, since, position.Newest)
+		reactions, err := reactionsToOwn(ctx, scope, reacted, since, newest)
 		if err != nil {
 			return err
 		}
@@ -116,11 +121,7 @@ func (s *Service) ListActivity(ctx context.Context, accountID, spaceID uuid.UUID
 		}
 		if more {
 			last := rows[len(rows)-1]
-			next := activityCursor{At: last.At, ID: last.Message.ID, Newest: position.Newest}
-			if position.Newest.Equal(end) {
-				next.Newest = rows[0].At
-			}
-			if list.NextCursor, err = page.Encode(next); err != nil {
+			if list.NextCursor, err = page.Encode(activityCursor{At: last.At, ID: last.Message.ID, Newest: newest}); err != nil {
 				return err
 			}
 		}

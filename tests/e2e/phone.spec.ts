@@ -1044,6 +1044,21 @@ test("on a phone, the activity is a page of its own, and its entries lead to the
   await postReply(annasPage, main, root as Message, `<@&${kitchen.id}> ihr?`);
   await expect(button).toHaveAttribute("data-waiting", "true");
   await expect(button).toHaveAttribute("aria-label", /, 1 Erwähnung$/);
+
+  // Muted on another device while the activity is open: it is empty, and nothing waits any more, until the conversation is
+  // no longer muted.
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(entries).toHaveCount(3);
+  const inActivity = page.getByTestId("activity").getByTestId("navigation-open");
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
+  const level = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/notification-level`;
+  await call(page, "PUT", level, { level: "muted" });
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  await expect(inActivity).toHaveAttribute("data-waiting", "false");
+  await call(page, "PUT", level, { level: "mentions" });
+  await expect(entries).toHaveCount(3);
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

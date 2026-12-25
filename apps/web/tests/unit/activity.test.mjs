@@ -83,6 +83,8 @@ test("the visit reaches up to the latest entry, until the server knows it", () =
   const seen = withVisit(list, "2026-12-25T10:00:00Z");
   assert.equal(visitedAt(seen), "2026-12-25T10:00:00Z");
   assert.equal(visitDue(seen), null);
+  // An answer that was overtaken does not set it back.
+  assert.equal(visitedAt(withVisit(seen, "2026-12-25T09:30:00Z")), "2026-12-25T10:00:00Z");
   assert.equal(visitDue(pages(null, [entry("a")])), "2026-12-25T10:00:00Z");
   assert.equal(visitDue(pages(null, [])), null);
   assert.equal(withVisit(undefined, "2026-12-25T10:00:00Z"), undefined);

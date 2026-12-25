@@ -17,7 +17,7 @@ Without any change, Nacho notifies you about
 
 Other messages in channels only make the channel bold in the sidebar.
 
-What concerned you in the last 30 days is listed in your [activity](../messages/activity.md), together with the reactions to your messages, which do not notify you.
+What concerned you in the last 30 days is listed in your [activity](../messages/activity.md), together with the reactions to your messages, which do not notify you. Due reminders are under [**Saved**](../messages/saved.md) instead.
 
 ## Change a conversation
 

@@ -19,7 +19,7 @@ Die Liste umfasst die letzten 30 Tage in diesem Space:
 - jede Nachricht in einem Channel, für den du Benachrichtigungen bei [**Allen Nachrichten**](../account/notifications.md#eine-unterhaltung-ändern) gewählt hast, und
 - Reaktionen anderer auf deine Nachrichten. Alle Reaktionen auf eine Nachricht sind ein Eintrag.
 
-Stumme Unterhaltungen stehen nicht darin, ebenso wenig gelöschte Nachrichten und Channels, die du verlassen hast.
+Außer den Reaktionen steht hier nur, worüber du [benachrichtigt](../account/notifications.md) wurdest: Was eine Unterhaltung meldet, stellst du bei ihr ein. Stumme Unterhaltungen stehen nicht darin, ebenso wenig gelöschte Nachrichten und Channels, die du verlassen hast.
 
 ## Eine Nachricht öffnen
 
@@ -32,7 +32,7 @@ Die Reiter über der Liste zeigen **Alle**, nur **Erwähnungen**, nur **Threads*
 ## Was die Markierungen bedeuten
 
 - **Ungelesen**: Du hast die Nachricht noch nicht gelesen. Die Markierung verschwindet, sobald du die Nachricht liest, egal wo. Die Aktivität zu öffnen genügt nicht.
-- **Neu**: Jemand hat reagiert, seit du deine Aktivität zuletzt angesehen hast, egal auf welchem Gerät.
+- **Neu**: Jemand hat reagiert, seit du die Reaktionen hier zuletzt angesehen hast, egal auf welchem Gerät.
 - Die Zahl neben **Aktivität** in der Seitenleiste sagt, wie viele Erwähnungen du noch nicht gelesen hast. Reaktionen zählen nie und benachrichtigen dich nicht.
 
 ## Verwandte Seiten

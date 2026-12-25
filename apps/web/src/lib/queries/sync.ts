@@ -10,7 +10,6 @@ import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
   countMessage,
-  isMuted,
   levelled,
   mentionTotal,
   mutedTotal,
@@ -51,7 +50,7 @@ import type {
   SavedMessageList,
   Thread,
 } from "@/types";
-import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
+import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
@@ -542,14 +541,9 @@ export function applyReadState(
   mentionCount?: number,
 ): void {
   const list = shownList(queryClient, spaceId);
-  const mentionedBefore = list?.items.find((entry) => entry.id === conversationId)?.membership?.mentionCount !== 0;
-  // The list may have been loaded since they were read, and the counter not.
-  const counted = queryClient.getQueryData(activityQueries.unread(spaceId).queryKey)?.mentionCount ?? 0;
-  const listed = mentionTotal((list?.items ?? []).filter((entry) => !isMuted(entry)));
   reloadActivitySoon(queryClient, spaceId, {
     // A state that was set back makes mentions unread again.
-    mentions:
-      (mentionCount ?? 0) > 0 || ((mentionedBefore || counted > listed) && mentionsMayBeGone(queryClient, spaceId)),
+    mentions: (mentionCount ?? 0) > 0 || mentionsMayBeGone(queryClient, spaceId),
   });
   if (list === undefined) {
     forgetList(queryClient, spaceId);

@@ -83,14 +83,15 @@ function fraction(at: string): string {
   return (/\.(\d+)/.exec(at)?.[1] ?? "").padEnd(9, "0");
 }
 
-// The person has seen the activity up to `at`, in every page that says so.
+// The person has seen the activity up to `at`, in every page. It never goes back: the answers to two visits may arrive in
+// the other order.
 export function withVisit(
   list: InfiniteData<ActivityList> | undefined,
   at: string,
 ): InfiniteData<ActivityList> | undefined {
   return list === undefined
     ? list
-    : { ...list, pages: list.pages.map((page) => (page.visitedAt === at ? page : { ...page, visitedAt: at })) };
+    : { ...list, pages: list.pages.map((page) => (isLater(at, page.visitedAt) ? { ...page, visitedAt: at } : page)) };
 }
 
 // A message that changed, in the entry that lists it; with a deleted one its entry goes. Who reacted to it comes by
