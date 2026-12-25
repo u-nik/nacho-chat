@@ -37,6 +37,7 @@ const heard = (messageId) => ({
   spaceId: "s",
   conversationId: "c",
   messageId,
+  kind: "message",
   browser: true,
   sound: true,
 });
@@ -93,7 +94,7 @@ test("a worker of the previous build says nothing: the page reports what it hear
   assert.equal(updates, 0);
   mock.timers.tick(1);
   assert.deepEqual(await verdict, QUIET_VERDICT);
-  assert.deepEqual(posted.slice(1), [{ type: "seen", messageId: "m3" }]);
+  assert.deepEqual(posted.slice(1), [{ type: "seen", messageId: "m3", kind: "message" }]);
   assert.equal(updates, 1);
 
   // If the worker has been replaced in the meantime, the page still has the browser fetch the current one.

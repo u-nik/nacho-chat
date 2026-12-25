@@ -159,10 +159,11 @@ x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
 # Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
-# adding one; the Space's emoji when adding one; the quota when registering a file; the member's scheduled messages when scheduling one; the Space's
-# workflows when creating one, a workflow's channels and a channel's workflows when switching one on; the account's
-# client settings when storing a new key. The uploads per hour answer with `rate_limited`: there, waiting helps.
-# `scheduleMinSeconds` and `scheduleMaxDays` bound how far ahead a message is scheduled.
+# adding one; the Space's emoji when adding one; the quota when registering a file; the member's scheduled messages when
+# scheduling one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
+# workflow's channels and a channel's workflows when switching one on; the account's client settings when storing a new
+# key. The uploads per hour answer with `rate_limited`: there, waiting helps.
+# `scheduleMinSeconds` and `scheduleMaxDays` bound how far ahead a message is scheduled, and the reminder of a saved one.
 # Lengths (`minLength`, `maxLength`) count characters (code points), as OpenAPI defines it, not bytes and not the
 # UTF-16 units of JavaScript; the exception is the email address, whose length counts in bytes (UTF-8).
 x-limits:
@@ -192,6 +193,7 @@ x-limits:
   scheduledMessagesPerMember: 100
   scheduleMinSeconds: 60
   scheduleMaxDays: 120
+  savedMessagesPerMember: 500
   guestChannelsPerInvitation: 20
   channelInvitationDays: 7
   sharedChannelPeoplePerRequest: 100
@@ -1357,8 +1359,8 @@ paths:
         the web client keeps with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
-        conversations are missing. What others wrote is in the
+        their own reactions and pins, their scheduled messages that have not been sent yet and the messages they saved
+        for later. Deleted messages and conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`). What Nacho holds of the sign-in is in it without any secret
         (`ExportedSignIn`).
 
@@ -1682,6 +1684,9 @@ paths:
         service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
         than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
         kinds `direct` and `mention`.
+        The reminder of a saved message (kind `reminder`) is an entry of its own beside the one the message itself gave:
+        it is listed whether or not the message is read and its conversation muted, until the member sets another time,
+        takes the reminder away or removes the entry. What it shows comes from `getSavedMessageNotification`.
       x-guest: allowed
       x-error-codes: [unauthenticated, invalid_request, rate_limited, forbidden, internal]
       parameters:
@@ -1696,7 +1701,7 @@ paths:
           explode: true
           schema:
             type: array
-            maxItems: 4
+            maxItems: 5
             items:
               $ref: "#/components/schemas/NotificationKind"
       responses:
@@ -6908,6 +6913,201 @@ paths:
           description: The scheduled message is deleted.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/saved-messages:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSavedMessages
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: The messages one has saved
+      description: |
+        What the member has saved for themselves in the Space, the latest entry first (by `savedAt`, then by the ID of
+        the message), each with the message as the history shows it. Nobody sees the entries of others, whatever role
+        they hold.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - name: due
+          in: query
+          description: |
+            `true` lists only the entries whose reminder is due, `false` only the others; without it, all of them. A
+            cursor applies only with the value it was given with.
+          schema:
+            type: boolean
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the saved messages
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedMessageList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/saved-message-marks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSavedMessageMarks
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Which messages one has saved
+      description: |
+        All entries of the member in the Space at once, the latest first, without their messages: which messages of the
+        history carry the mark, and how many entries are due.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The entries
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedMessageMarkList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/saved-messages/{messageId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getSavedMessage
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: One of the messages one has saved
+      description: |
+        Only for whoever saved it: for everyone else, and once the entry is gone, it is `not_found`.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The saved message
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedMessage"
+        default:
+          $ref: "#/components/responses/Error"
+    put:
+      operationId: putSavedMessage
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Save a message for later, or change its reminder
+      description: |
+        Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
+        member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
+        the member does not belong to are `not_found` alike.
+
+        `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
+        `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
+        channels they have switched on, whether or not they have read the message, also in a muted conversation, and the
+        entry counts as due (`due`) until they set another time, take the reminder away with `null` or remove the entry
+        (`deleteSavedMessage`).
+
+        There is one entry per member and message. Without `remindAt`, saving a message again changes nothing and
+        returns the entry as it is. Changing the reminder of an entry that is there needs its `etag`: without it
+        `precondition_required`, with an outdated one `precondition_failed`, as for an entry that is gone. A member has
+        at most `savedMessagesPerMember` entries per Space; the next one is `limit_reached`. The member hears
+        `saved.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - limit_reached
+        - rate_limited
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SavedMessageUpdate"
+      responses:
+        "200":
+          description: The entry was there already; with its reminder as it is now.
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedMessage"
+        "201":
+          description: The new entry
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedMessage"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSavedMessage
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [messages]
+      summary: Remove a message from the saved ones
+      description: |
+        The member is done with it: the entry goes with its reminder. Only whoever saved it; for everyone else, and once
+        the entry is gone, it is `not_found`. The member hears `saved.changed`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, rate_limited, forbidden, internal]
+      responses:
+        "204":
+          description: The entry is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/MessageId"
+    get:
+      operationId: getSavedMessageNotification
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: What the notification of a reminder shows
+      description: |
+        As `getNotification`, for the reminder of a saved message: the title says that it is a reminder, who wrote and
+        where. Only while that notification applies, until the reminder changes or goes and for 30 days at most, and only
+        for whoever saved the message; otherwise `not_found`.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, rate_limited, forbidden, internal]
+      responses:
+        "200":
+          description: The notification
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Notification"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/threads:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -6956,7 +7156,8 @@ paths:
         Title and text in the language of the account, the picture of whoever wrote, the address of the
         message and what marking it as read needs. The service worker asks here before it shows a
         notification. Only for the member who was notified about the message; for every other member, for a
-        deleted message and for a conversation the member no longer belongs to, it is `not_found`.
+        deleted message and for a conversation the member no longer belongs to, it is `not_found`. What the reminder
+        of a saved message shows comes from `getSavedMessageNotification`.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, rate_limited, forbidden, internal]
       responses:
@@ -8086,11 +8287,11 @@ components:
           $ref: "#/components/schemas/NotificationLevel"
     NotificationKind:
       type: string
-      enum: [direct, mention, thread, message]
+      enum: [direct, mention, thread, message, reminder]
       description: |
         Why the message concerns the member: a direct message, a message that names the member or addresses
-        everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-        wants to hear everything.
+        everyone, a reply in a thread the member follows, a message in a conversation in which the member
+        wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -8138,7 +8339,9 @@ components:
           $ref: "#/components/schemas/NotificationKind"
         title:
           type: string
-          description: Who wrote, where and in which Space, in the language of the account.
+          description: |
+            Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
+            that it is one.
         body:
           type: string
           description: |
@@ -8641,6 +8844,13 @@ components:
           description: What the account has scheduled and the server has not sent yet, pending or failed; by time.
           items:
             $ref: "#/components/schemas/ExportedScheduledMessage"
+        savedMessages:
+          type: array
+          description: |
+            The messages the account has saved for later, including those of others. Missing in a file of a server that
+            did not know saved messages yet.
+          items:
+            $ref: "#/components/schemas/ExportedSavedMessage"
         workflowRuns:
           type: array
           description: |
@@ -8735,6 +8945,24 @@ components:
         pinnedAt:
           type: string
           format: date-time
+    ExportedSavedMessage:
+      type: object
+      required: [messageId, conversationId, savedAt, remindAt]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        savedAt:
+          type: string
+          format: date-time
+        remindAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the account wanted to be reminded; `null` without a reminder.
     ExportedScheduledMessage:
       type: object
       required: [id, conversationId, threadRootId, body, sendAt, state, failure, files, createdAt]
@@ -13264,6 +13492,83 @@ components:
         sendAt:
           type: string
           format: date-time
+    SavedMessage:
+      type: object
+      description: A message the member has saved for later. Only they see the entry.
+      required: [message, savedAt, remindAt, due, etag]
+      properties:
+        message:
+          $ref: "#/components/schemas/Message"
+        savedAt:
+          type: string
+          format: date-time
+        remindAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the member wants to be reminded, `null` without a reminder. It stays once the time has come.
+        due:
+          type: boolean
+          description: |
+            Whether the time of the reminder has come: until the member sets another one, takes the reminder away or
+            removes the entry.
+        etag:
+          type: string
+          description: Identifier of the state, for `If-Match` when changing the reminder.
+    SavedMessageList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SavedMessage"
+        nextCursor:
+          type: string
+          nullable: true
+    SavedMessageMark:
+      type: object
+      description: An entry without its message; the fields as in `SavedMessage`.
+      required: [messageId, conversationId, remindAt, due, etag]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+        remindAt:
+          type: string
+          format: date-time
+          nullable: true
+        due:
+          type: boolean
+        etag:
+          type: string
+    SavedMessageMarkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: All entries of the member in the Space, at most `savedMessagesPerMember`.
+          items:
+            $ref: "#/components/schemas/SavedMessageMark"
+    SavedMessageUpdate:
+      type: object
+      properties:
+        remindAt:
+          type: string
+          format: date-time
+          nullable: true
+          # Missing changes nothing, null takes the reminder away: the Go type tells the two apart.
+          x-go-type: ReminderUpdate
+          x-go-type-skip-optional-pointer: true
+          x-omitempty: true
+          description: |
+            When to remind the member. Missing leaves the reminder of an entry as it is and gives a new one none; `null`
+            takes it away.
     FileStatus:
       type: string
       enum: [uploading, scanning, released, blocked]
@@ -14338,7 +14643,7 @@ components:
       description: |
         A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
         event carries no content: a client that wants to show a notification fetches it with
-        `getNotification`.
+        `getNotification`, that of a reminder with `getSavedMessageNotification`.
       required: [type, spaceId, conversationId, messageId, kind]
       properties:
         type:
@@ -14355,6 +14660,12 @@ components:
           format: uuid
         kind:
           $ref: "#/components/schemas/NotificationKind"
+        createdAt:
+          type: string
+          format: date-time
+          description: |
+            Only for a reminder: `NotificationRef.createdAt`. A message can remind the member more than once, and this
+            tells one reminder from the next.
     ChannelGroupsChangedEvent:
       type: object
       description: |
@@ -14401,6 +14712,20 @@ components:
         type:
           type: string
           enum: [scheduled.changed]
+        spaceId:
+          type: string
+          format: uuid
+    SavedChangedEvent:
+      type: object
+      description: |
+        What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
+        conversation or its channel, or its reminder changed or fell due; the client reloads the entries
+        (`listSavedMessages`, `listSavedMessageMarks`). Carries no data. Goes only to this member, on all devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [saved.changed]
         spaceId:
           type: string
           format: uuid

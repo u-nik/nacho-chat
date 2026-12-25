@@ -224,6 +224,25 @@ picture("messages/pins", async (stage) => {
   return undefined;
 });
 
+picture("messages/remind", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.website);
+  const message = messageOf(page, content.website.thanks("").slice(-20));
+  await openMessageMenu(page, message);
+  await page.getByTestId("message-remind").click();
+  await expect(page.getByTestId("message-remind-content")).toBeVisible();
+  return {
+    parts: [message, page.getByTestId("message-menu-content"), page.getByTestId("message-remind-content")],
+  };
+});
+
+picture("messages/saved", async (stage) => {
+  const { page } = stage;
+  await openView(page, stage, "saved", "saved");
+  await expect(page.getByTestId("saved-list")).toBeVisible();
+  return undefined;
+});
+
 picture("messages/schedule", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.social);

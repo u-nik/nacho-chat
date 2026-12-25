@@ -63,7 +63,8 @@ You can edit only your own messages. In an archived channel, nothing can be chan
 ## Refer to a message
 
 - **Copy link** gives you an address that leads straight to the message. It works only for people who belong to the conversation.
-- **Mark as unread** puts the message and everything after it back to unread, as a reminder for later.
+- **Mark as unread** puts the message and everything after it back to unread.
+- **Save for later** keeps the message for you alone and reminds you of it if you want: [Save messages for later](./saved.md).
 - To keep a message at hand for everybody, [pin it](./pins.md).
 
 ## Link previews

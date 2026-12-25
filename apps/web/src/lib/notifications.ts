@@ -46,16 +46,25 @@ export function pushStep(input: {
 // nothing anyway, it only reports it (`seen`).
 export type WorkerNotice =
   | HeardNotice
-  | { type: "seen"; messageId: string }
+  | ({ type: "seen" } & NoticeSubject)
   | { type: "account"; accountId: string }
   | { type: "forget" };
-export interface HeardNotice {
+// What tells one notification from another: its message, and for a reminder of a saved message, which comes beside what
+// the message itself gave and can come again, its moment too (keyOf in public/sw.js).
+export interface NoticeSubject {
+  messageId: string;
+  kind: NotificationKind;
+  createdAt?: string;
+}
+export interface HeardNotice extends NoticeSubject {
   type: "heard";
   spaceId: string;
   conversationId: string;
-  messageId: string;
   browser: boolean;
   sound: boolean;
+}
+export function noticeSubject({ messageId, kind, createdAt }: NoticeSubject): NoticeSubject {
+  return { messageId, kind, ...(createdAt === undefined ? {} : { createdAt }) };
 }
 // What the service worker answers to `heard`: whether it showed the notification, and whether this page plays the
 // sound for it.

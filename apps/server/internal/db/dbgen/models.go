@@ -604,6 +604,7 @@ type Notification struct {
 	MailClaimedAt  *time.Time
 	CreatedAt      time.Time
 	NotFollowing   bool
+	Reminder       bool
 }
 
 type OwnConversation struct {
@@ -652,6 +653,17 @@ type Reaction struct {
 	MemberID  uuid.UUID
 	CreatedAt time.Time
 	EmojiKey  *string
+}
+
+type SavedMessage struct {
+	SpaceID        uuid.UUID
+	MemberID       uuid.UUID
+	MessageID      uuid.UUID
+	ConversationID uuid.UUID
+	SavedAt        time.Time
+	RemindAt       *time.Time
+	JobID          *int64
+	Version        int32
 }
 
 type ScheduledMessage struct {

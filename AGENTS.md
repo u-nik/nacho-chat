@@ -201,7 +201,7 @@ findings:
   | 7 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
-  | 10 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |
+  | 10 | scheduled messages, files, followed threads, saved messages, notifications, who belongs to a conversation |
   | 11 | event subscriptions, then the budget of their calls; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,

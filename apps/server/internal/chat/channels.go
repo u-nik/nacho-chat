@@ -712,8 +712,8 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 }
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
-// together with what was said in it. What was to be sent there later goes at once; its authors hear of it. The caller
-// has locked it with lockDiscarding.
+// together with what was said in it. What was to be sent there later and what members saved from it goes at once; they
+// hear of it. The caller has locked it with lockDiscarding.
 func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	// A channel shared with another space ends its connection as it goes; the other space keeps its copy (3.27).
 	if err := s.endSharingOf(ctx, tx, queries, outbox, spaceID, conversationID); err != nil {
@@ -727,6 +727,13 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 		return err
 	}
 	if err := dropScheduledOfConversation(ctx, queries, outbox, spaceID, conversationID); err != nil {
+		return err
+	}
+	saved, err := queries.DeleteSavedMessagesOfConversation(ctx, dbgen.DeleteSavedMessagesOfConversationParams{SpaceID: spaceID, ConversationID: conversationID})
+	if err != nil {
+		return fmt.Errorf("delete saved messages of channel: %w", err)
+	}
+	if err := s.savedGone(ctx, tx, outbox, spaceID, saved); err != nil {
 		return err
 	}
 	if _, err := s.jobs.InsertTx(ctx, tx, PurgeArgs{SpaceID: spaceID, ConversationID: conversationID}, nil); err != nil {
