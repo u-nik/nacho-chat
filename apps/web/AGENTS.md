@@ -370,8 +370,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `apps/server/internal/clienterrors`, and a unit test with errors that carry content.
 - Every view sets the window title: `ContentPage` and `CenteredPage` do this through `usePageTitle`; it is built only in
   `src/lib/title.ts` (view, Space, app).
-- The connection status is visible: without a connection, the UI shows a notice, the composer stays usable, and sending
-  is completed after reconnecting or marked as failed.
+- A missing connection is visible, one that is up is not: without a connection, the UI shows a notice
+  (`ConnectionBanner`, which also announces it), the composer stays usable, and sending is completed after reconnecting
+  or marked as failed. Browser tests read the state from `data-status` of `connection-status`, the notice's live region.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
   `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.

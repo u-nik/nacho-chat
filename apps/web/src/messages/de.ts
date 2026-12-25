@@ -16,7 +16,6 @@ import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
 import type { PauseChoice, PauseProblem } from "@/lib/quiet";
-import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
@@ -406,10 +405,8 @@ export const de = {
     },
   },
   connection: {
-    connecting: "Verbindung wird aufgebaut …",
-    open: "Verbunden",
     closed: "Keine Verbindung. Nacho versucht es erneut.",
-  } satisfies Record<ConnectionStatus, string>,
+  },
   errors: {
     call_ended: "Dieser Anruf ist beendet. Starte einen neuen, wenn ihr sprechen wollt.",
     call_full: "Dieser Anruf ist voll. Erst wenn jemand geht, kannst du dazukommen.",

@@ -425,9 +425,11 @@ test("a reply also sent to the channel stands in both, marked, and the choice is
     await expect(inHistory(view, 2).getByTestId("message-replied-text")).toHaveText("Wann treffen wir uns morgen?");
   }
 
-  // From the channel, the mark opens the thread at the reply.
+  // From the channel, the mark opens the thread at the reply. The thread shows the question a second time, so its ID is
+  // read before.
+  const questionId = await question.getAttribute("data-message-id");
   await inHistory(page, 2).getByTestId("message-replied").click();
-  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await expect(thread(page)).toHaveAttribute("data-root-id", questionId ?? "");
   await expect(replyAt(page, 1)).toHaveAttribute("data-highlighted", "true");
   await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Oder um elf");
 

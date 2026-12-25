@@ -366,8 +366,6 @@ export const en: Messages = {
     },
   },
   connection: {
-    connecting: "Connecting …",
-    open: "Connected",
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
