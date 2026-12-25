@@ -3,6 +3,7 @@ import { $api } from "@/lib/api/client";
 import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
+import { catchUpActivity } from "./activity";
 import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
 import { conversationQueries, fetchConversations } from "./conversations";
 import { messageKeys } from "./messages";
@@ -107,6 +108,7 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() })) {
     reloadShownOrDrop(queryClient, query.queryKey);
   }
+  catchUpActivity(queryClient);
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
   try {

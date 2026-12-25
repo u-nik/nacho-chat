@@ -117,7 +117,7 @@ func (s *Service) ListActivity(ctx context.Context, accountID, spaceID uuid.UUID
 		if more {
 			last := rows[len(rows)-1]
 			next := activityCursor{At: last.At, ID: last.Message.ID, Newest: position.Newest}
-			if cursor == nil {
+			if position.Newest.Equal(end) {
 				next.Newest = rows[0].At
 			}
 			if list.NextCursor, err = page.Encode(next); err != nil {

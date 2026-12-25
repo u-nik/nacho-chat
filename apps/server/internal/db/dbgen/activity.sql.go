@@ -45,6 +45,25 @@ func (q *Queries) CountUnreadMentionsInActivity(ctx context.Context, arg CountUn
 	return count, err
 }
 
+const forgetActivityVisited = `-- name: ForgetActivityVisited :exec
+update memberships
+set activity_visited_at = null
+where space_id = $1
+  and id = $2
+  and activity_visited_at is not null
+`
+
+type ForgetActivityVisitedParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// The member leaves the Space or deletes their account: when they last looked at their activity goes as well.
+func (q *Queries) ForgetActivityVisited(ctx context.Context, arg ForgetActivityVisitedParams) error {
+	_, err := q.db.Exec(ctx, forgetActivityVisited, arg.SpaceID, arg.ID)
+	return err
+}
+
 const getActivityVisited = `-- name: GetActivityVisited :one
 select activity_visited_at from memberships
 where space_id = $1

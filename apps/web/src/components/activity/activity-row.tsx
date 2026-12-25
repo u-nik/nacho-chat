@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { KeyboardEvent } from "react";
+import { Fragment, type KeyboardEvent } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { EmojiText } from "@/components/emoji/emoji-text";
@@ -44,18 +44,17 @@ export function ActivityRow({
   const locale = useLocale();
   const { message, reactions } = entry;
   const actor = reactions?.members[0] ?? message.author;
-  // A message without text carries files; the entry of a call says so already.
-  const text =
-    message.body !== ""
-      ? decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions).text
-      : message.kind === "call"
-        ? null
-        : messages.files.count(message.attachments.length);
+  const reacted = texts.reacted(reactions?.memberCount ?? 0);
+  const text = textOf(entry, messages, channelName);
+  // Told as a reply, it is read in its thread, also if it was sent to the conversation as well: there it would stay
+  // unread. The page of any other message leads to where that is itself.
+  const rootId = entry.kind === "thread" ? message.threadRootId : null;
   return (
     <li>
       <Link
         to="/s/$slug/c/$conversationId/m/$messageId"
-        params={{ slug: space.slug, conversationId: message.conversationId, messageId: message.id }}
+        params={{ slug: space.slug, conversationId: message.conversationId, messageId: rootId ?? message.id }}
+        search={rootId === null ? {} : { thread: rootId, reply: message.id }}
         className="flex gap-3 px-4 py-3 hover:bg-surface-raised"
         onKeyDown={onKeyDown}
         data-testid="activity-entry"
@@ -83,12 +82,14 @@ export function ActivityRow({
                 </>
               ) : (
                 <>
-                  <ActivityActors {...shownReactors(reactions)} /> {texts.reacted(reactions.memberCount)}{" "}
+                  <ActivityActors {...shownReactors(reactions)} /> {reacted.before}
                   {reactions.emoji.map((emoji) => (
-                    <span key={emoji} className="mr-1">
-                      <ReactionEmoji emoji={emoji} customEmoji={message.customEmoji} />
-                    </span>
+                    <Fragment key={emoji}>
+                      {" "}
+                      <ReactionEmoji emoji={emoji} customEmoji={message.customEmoji} named />
+                    </Fragment>
                   ))}
+                  {reacted.after !== "" && ` ${reacted.after}`}
                 </>
               )}
             </span>
@@ -120,6 +121,21 @@ export function ActivityRow({
       </Link>
     </li>
   );
+}
+
+// What the message says. Without text it carries files, or it is the entry of a call, which "started a call" says already.
+function textOf(
+  { message, reactions }: ActivityEntry,
+  messages: ReturnType<typeof useMessages>,
+  channelName: ActivityRowProps["channelName"],
+): string | null {
+  if (message.body !== "") {
+    return decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions).text;
+  }
+  if (message.kind === "call") {
+    return reactions === null ? null : messages.call.entry;
+  }
+  return messages.files.count(message.attachments.length);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.

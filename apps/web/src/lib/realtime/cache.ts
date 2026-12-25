@@ -120,9 +120,12 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   reloadIfConcerned(queryClient, spaceId, conversationId);
   if (!isConcerned(queryClient, spaceId, conversationId) && !showsList(queryClient, spaceId)) {
     // Without the Space's list, nobody knows whether the conversation was one of the person's own: if it was deleted,
-    // its unread messages drop out of the Space's counter. A public channel changes for the whole Space at the same
-    // moment; the requests are therefore spread out.
-    spread(() => reloadUnread(queryClient));
+    // its unread messages drop out of the Space's counter, and its entries out of the activity. A public channel changes
+    // for the whole Space at the same moment; the requests are therefore spread out.
+    spread(() => {
+      reloadUnread(queryClient);
+      reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
+    });
   }
 }
 

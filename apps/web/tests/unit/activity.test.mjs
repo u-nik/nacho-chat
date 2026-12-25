@@ -9,6 +9,7 @@ import {
   showsReactions,
   visitDue,
   visitedAt,
+  wasAltered,
   withActivityMessage,
   withVisit,
 } from "../../src/lib/activity.ts";
@@ -110,4 +111,21 @@ test("the arrow keys lead from row to row and stop at the ends", () => {
   assert.equal(rowAfterKey("Home", 2, 3), 0);
   assert.equal(rowAfterKey("End", 0, 3), 2);
   assert.equal(rowAfterKey("Enter", 1, 3), null);
+});
+
+test("only an edit or a deletion takes a mention away, not a reaction or a reply", () => {
+  const early = "2026-12-25T09:00:00Z";
+  const late = "2026-12-25T10:00:00Z";
+  const thread = { lastReplyAt: late };
+  assert.equal(wasAltered(message("a", 2), message("a", 1), false), false);
+  assert.equal(wasAltered(message("a", 2, { editedAt: late }), message("a", 1), false), true);
+  assert.equal(wasAltered(message("a", 2, { deletedAt: late }), message("a", 1), false), true);
+  assert.equal(wasAltered(message("a", 2, { editedAt: early }), message("a", 1, { editedAt: early }), false), false);
+  assert.equal(wasAltered(message("a", 2, { editedAt: early }), null, true), false, "a reaction to an edited message");
+  // Of a message the client does not know: the later of the two is what happened.
+  assert.equal(wasAltered(message("a", 2), null, false), false);
+  assert.equal(wasAltered(message("a", 2, { editedAt: late }), null, false), true);
+  assert.equal(wasAltered(message("a", 2, { deletedAt: late }), null, false), true);
+  assert.equal(wasAltered(message("a", 2, { editedAt: early, thread }), null, false), false, "a reply in its thread");
+  assert.equal(wasAltered(message("a", 2, { editedAt: late, thread: { lastReplyAt: early } }), null, false), true);
 });

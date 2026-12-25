@@ -1628,9 +1628,10 @@ signalled any more. The saved messages stay, and after the next upgrade those wh
 (specification, section 9).
 
 The release that brings the activity (specification v0.119) needs no change of the values. Its migration `00079` builds
-two indexes and reads all reactions and all notifications once for them, while the pods that run keep working; it waits
-and gives way as that of `00069` does. The reactions of the last 30 days that were there before appear in the activity
-once the job `reaction_keys` of a new `worker` has run, usually within minutes of its start (specification, section 9).
+two indexes and reads all reactions and all notifications for them, while the pods that run keep working; it waits and
+gives way as that of `00069` does. The reactions of the last 30 days that were there before appear in the activity once
+the job `reaction_keys` of a new `worker` has run, usually within minutes of its start; it takes at most 100 Spaces per
+run, one run every 15 minutes, so an installation with more waits longer (specification, section 9).
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

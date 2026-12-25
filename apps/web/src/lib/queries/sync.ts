@@ -6,9 +6,11 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
+import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
   countMessage,
+  isMuted,
   levelled,
   mentionTotal,
   mutedTotal,
@@ -49,7 +51,7 @@ import type {
   SavedMessageList,
   Thread,
 } from "@/types";
-import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
+import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
@@ -261,12 +263,12 @@ function applyActivity(
   spaceId: string,
   message: Message,
   before: Message | null,
-  reactedByOther: boolean,
+  change: ReactionChange | undefined,
+  ownMemberId: string | null,
 ): void {
   applyActivityMessage(queryClient, spaceId, message);
-  const altered =
-    (message.editedAt !== null || message.deletedAt !== null) &&
-    (before?.editedAt !== message.editedAt || before.deletedAt !== message.deletedAt);
+  const reactedByOther = change !== undefined && change.memberId !== ownMemberId && message.author.id === ownMemberId;
+  const altered = wasAltered(message, before, change !== undefined);
   if (reactedByOther || altered) {
     reloadActivitySoon(queryClient, spaceId, { mentions: altered && mentionsMayBeGone(queryClient, spaceId) });
   }
@@ -397,13 +399,7 @@ export function applyMessage(
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);
-    applyActivity(
-      queryClient,
-      spaceId,
-      message,
-      before,
-      own && change !== undefined && change.memberId !== ownMemberId,
-    );
+    applyActivity(queryClient, spaceId, message, before, change, ownMemberId);
   } else if (own) {
     // Whoever writes has read what came before.
     reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
@@ -547,9 +543,13 @@ export function applyReadState(
 ): void {
   const list = shownList(queryClient, spaceId);
   const mentionedBefore = list?.items.find((entry) => entry.id === conversationId)?.membership?.mentionCount !== 0;
+  // The list may have been loaded since they were read, and the counter not.
+  const counted = queryClient.getQueryData(activityQueries.unread(spaceId).queryKey)?.mentionCount ?? 0;
+  const listed = mentionTotal((list?.items ?? []).filter((entry) => !isMuted(entry)));
   reloadActivitySoon(queryClient, spaceId, {
     // A state that was set back makes mentions unread again.
-    mentions: (mentionCount ?? 0) > 0 || (mentionedBefore && mentionsMayBeGone(queryClient, spaceId)),
+    mentions:
+      (mentionCount ?? 0) > 0 || ((mentionedBefore || counted > listed) && mentionsMayBeGone(queryClient, spaceId)),
   });
   if (list === undefined) {
     forgetList(queryClient, spaceId);

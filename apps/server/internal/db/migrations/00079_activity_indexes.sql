@@ -6,8 +6,8 @@
 
 -- What the activity of a member reads (specification 3.14): who reacted to their messages, and what they were notified
 -- about, each by time. The first one holds all the question needs, so that it need not touch the rows; at this point no
--- reaction names the author of its message, and the build only reads the table once. Built without locking the tables;
--- an invalid index that an earlier build left behind goes first.
+-- reaction names the author of its message, and the build only reads the table (twice, as every concurrent one).
+-- Built without locking the tables; an invalid index that an earlier build left behind goes first.
 -- +goose StatementBegin
 do $$
 declare

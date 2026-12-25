@@ -117,6 +117,23 @@ export function withActivityMessage(
   };
 }
 
+// Whether a message that changed was edited or deleted since `before`, as far as the client knew it; only that takes a
+// mention away. Of a message it does not know, the last edit may be long past: a reply in its thread or a reaction to it
+// (`reaction`) brings the message as well, and neither edits it.
+export function wasAltered(message: Message, before: Message | null, reaction: boolean): boolean {
+  if (reaction) {
+    return false;
+  }
+  if (before !== null) {
+    return before.editedAt !== message.editedAt || before.deletedAt !== message.deletedAt;
+  }
+  if (message.deletedAt !== null) {
+    return true;
+  }
+  const repliedAt = message.thread?.lastReplyAt;
+  return message.editedAt !== null && (repliedAt == null || isLater(message.editedAt, repliedAt));
+}
+
 // Where an arrow key leads in a list of `length` rows from the one at `index`; null for another key and beyond either end.
 export function rowAfterKey(key: string, index: number, length: number): number | null {
   switch (key) {

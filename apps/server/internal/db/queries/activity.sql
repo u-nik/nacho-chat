@@ -122,3 +122,11 @@ returning activity_visited_at;
 select activity_visited_at from memberships
 where space_id = @space_id
   and id = @id;
+
+-- name: ForgetActivityVisited :exec
+-- The member leaves the Space or deletes their account: when they last looked at their activity goes as well.
+update memberships
+set activity_visited_at = null
+where space_id = @space_id
+  and id = @id
+  and activity_visited_at is not null;

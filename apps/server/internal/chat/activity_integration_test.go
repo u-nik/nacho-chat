@@ -370,7 +370,9 @@ func TestAReactionBetweenTwoPagesMovesNoEntry(t *testing.T) {
 	}
 	var got []uuid.UUID
 	size := 1
-	for cursor := (*string)(nil); ; {
+	// An empty cursor is the beginning, as none at all.
+	start := ""
+	for cursor := &start; ; {
 		list, err := d.Chat.ListActivity(t.Context(), bob.AccountID, acme.Id, nil, nil, cursor, &size)
 		if err != nil {
 			t.Fatal(err)
@@ -403,7 +405,7 @@ func TestTheVisitOfTheActivityNeverGoesBack(t *testing.T) {
 	d := apptest.NewDomain(t)
 	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
 	acme := d.Space(t, ada, "acme")
-	d.Join(t, ada, acme, bob)
+	bobMember := d.Join(t, ada, acme, bob)
 	visited := func(who *apptest.Person) *time.Time {
 		t.Helper()
 		list, err := d.Chat.ListActivity(t.Context(), who.AccountID, acme.Id, nil, nil, nil, nil)
@@ -439,6 +441,17 @@ func TestTheVisitOfTheActivityNeverGoesBack(t *testing.T) {
 	}
 	if got := visited(ada); got != nil {
 		t.Errorf("bob's visit is ada's: %v", got)
+	}
+	// Whoever leaves the space leaves nothing of it behind, and starts afresh when they come back.
+	if err := d.Spaces.RemoveMember(t.Context(), bob.Actor, acme.Id, bobMember.Id, false); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Count(t, "select count(*) from memberships where activity_visited_at is not null"); n != 0 {
+		t.Errorf("%d visits are left after bob left the space", n)
+	}
+	d.Join(t, ada, acme, bob)
+	if got := visited(bob); got != nil {
+		t.Errorf("back in the space bob's old visit applies: %v", got)
 	}
 	if _, err := d.Chat.VisitActivity(t.Context(), bob.AccountID, acme.Id, openapi.ActivityVisit{VisitedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}); !apptest.Refused(err, apierror.CodeInvalidRequest, "visitedAt: invalid") {
 		t.Errorf("a visit in the year 10000: %v", err)

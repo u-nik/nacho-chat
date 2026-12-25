@@ -1187,8 +1187,11 @@ export const de = {
     replied: "hat in einem Thread geantwortet, dem du folgst",
     wroteToYou: "hat dir geschrieben",
     wrote: "hat geschrieben",
-    // Dahinter stehen die Emoji.
-    reacted: (count: number): string => (plural.select(count) === "one" ? "hat reagiert mit" : "haben reagiert mit"),
+    // Dazwischen stehen die Emoji.
+    reacted: (count: number) => ({
+      before: plural.select(count) === "one" ? "hat mit" : "haben mit",
+      after: "reagiert",
+    }),
     others: (count: number) => (plural.select(count) === "one" ? `${count} weitere Person` : `${count} weitere`),
     unread: "Ungelesen",
     new: "Neu",

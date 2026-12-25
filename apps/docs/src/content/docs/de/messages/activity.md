@@ -3,7 +3,7 @@ title: Aktivität
 description: Wie du in einer Liste siehst, wer dich erwähnt, dir geantwortet und auf deine Nachrichten reagiert hat.
 ---
 
-Du kommst aus einer Besprechung und willst wissen, was dich betraf. Die Aktivität zeigt es an einer Stelle, das Neueste zuerst. Deine siehst nur du.
+Du kommst aus einer Besprechung und willst wissen, was dich betraf. Die Aktivität zeigt es an einer Stelle, das Neueste zuerst. Deine Aktivität siehst nur du.
 
 Wähle **Aktivität** in der Seitenleiste.
 
@@ -13,7 +13,7 @@ Wähle **Aktivität** in der Seitenleiste.
 
 Die Liste umfasst die letzten 30 Tage in diesem Space:
 
-- Erwähnungen von dir, von einer deiner Gruppen, `@channel` und `@here`,
+- Nachrichten, die dich, eine deiner Gruppen, `@channel` oder `@here` erwähnen,
 - Antworten in [Threads](./threads.md), denen du folgst,
 - Direktnachrichten,
 - jede Nachricht in einem Channel, für den du Benachrichtigungen bei [**Allen Nachrichten**](../account/notifications.md#eine-unterhaltung-ändern) gewählt hast, und

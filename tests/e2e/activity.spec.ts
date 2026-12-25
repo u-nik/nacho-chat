@@ -1,5 +1,6 @@
+import { randomUUID } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
-import { addMember, apiError, holdResponses, signUp } from "./support/app.ts";
+import { addMember, apiError, controlEvents, holdResponses, signUp } from "./support/app.ts";
 import {
   type Conversation,
   call,
@@ -8,6 +9,7 @@ import {
   joinChannel,
   type Message,
   messageAt,
+  numbered,
   openDirect,
   ownMemberId,
   postMessages,
@@ -15,6 +17,7 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { replyAt, thread } from "./support/interaction.ts";
 import { newPerson } from "./support/person.ts";
 
 // The activity (docs/specification.md 3.14): what concerned a member in a Space, in one list.
@@ -98,7 +101,7 @@ test("a mention and a reaction appear without reloading and lead to their messag
   await expect(reaction).toHaveAttribute("data-kind", "reaction");
   await expect(reaction).toHaveAttribute("data-new", "true");
   await expect(reaction.getByTestId("activity-mark")).toHaveText("Neu");
-  await expect(reaction.getByTestId("activity-what")).toHaveText(new RegExp(`^${anna.name} hat reagiert mit\\s+🎉`));
+  await expect(reaction.getByTestId("activity-what")).toHaveText(new RegExp(`^${anna.name} hat mit 🎉 reagiert$`));
   await expectUnreadMentions(bensPage, 1);
   // One's own reaction does not appear, neither to one's own message nor to somebody else's.
   await react(bensPage, main, bens, "🎂");
@@ -129,11 +132,13 @@ test("the tabs and 'unread only' narrow the list, also after a reload", async ({
   await openActivity(bensPage);
   const bensId = await ownMemberId(bensPage, space);
   const [root] = await postMessages(bensPage, main, ["Wer kommt mit?"]);
+  // Each entry has the time at which the server reported it, a moment after its message: the next one comes after that.
   const reply = await postReply(page, main, root as Message, "Ich!");
+  await expect(entryOf(bensPage, reply)).toBeVisible();
   const [mention] = await postMessages(page, main, [`<@${bensId}> bis gleich`]);
+  await expect(entryOf(bensPage, mention)).toBeVisible();
   const direct = await openDirect(page, space, [bensId]);
   const [secret] = await postMessages(page, direct, ["Unter uns"]);
-  // Each entry has the time at which the server reported it, a moment after its message: the reaction comes after that.
   await expect(entryOf(bensPage, secret)).toBeVisible();
   await react(page, main, root, "👍");
 
@@ -183,6 +188,55 @@ test("the tabs and 'unread only' narrow the list, also after a reload", async ({
   await expect(bensPage.getByTestId("thread")).toHaveAttribute("data-root-id", root?.id ?? "");
 });
 
+test("a reply that was sent to the channel as well opens its thread, where it is read", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await openActivity(bensPage);
+  const [root] = await postMessages(bensPage, main, ["Wann treffen wir uns?"]);
+  const messages = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages`;
+  const reply = await call<Message>(page, "POST", `${messages}/${root?.id}/replies`, {
+    clientId: randomUUID(),
+    body: "Um zehn",
+    alsoInConversation: true,
+  });
+  const entry = entryOf(bensPage, reply);
+  await expect(entry).toHaveAttribute("data-kind", "thread");
+  await expect(entry).toHaveAttribute("data-unread", "true");
+  await entry.click();
+  await expect(thread(bensPage)).toHaveAttribute("data-root-id", root?.id ?? "");
+  await expect(replyAt(bensPage, reply.seq)).toHaveAttribute("data-anchor", "true");
+  // The page reports what is in view as read a moment later.
+  const unread = `/api/v1/spaces/${main.spaceId}/activity?unread=true`;
+  await expect.poll(async () => (await call<{ items: unknown[] }>(bensPage, "GET", unread)).items.length).toBe(0);
+  await openActivity(bensPage);
+  await expect(entry).toHaveAttribute("data-unread", "false");
+});
+
+test("what happened while the page was still connecting is there once it is connected", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const line = await controlEvents(bensPage);
+  await line.cut();
+  await bensPage.goto(`/s/${space.slug}/activity`);
+  await expect(bensPage.getByTestId("activity-empty")).toBeVisible();
+  await expectUnreadMentions(bensPage, 0);
+
+  const [mention] = await postMessages(page, main, [`<@${await ownMemberId(bensPage, space)}> bist du da?`]);
+  const counted = () =>
+    call<{ mentionCount: number }>(bensPage, "GET", `/api/v1/spaces/${main.spaceId}/activity/unread`);
+  await expect.poll(async () => (await counted()).mentionCount).toBe(1);
+  await expect(bensPage.getByTestId("activity-empty")).toBeVisible();
+  await expectUnreadMentions(bensPage, 0);
+
+  line.restore();
+  await expect(entryOf(bensPage, mention)).toBeVisible();
+  await expectUnreadMentions(bensPage, 1);
+});
+
 test("reactions to a message are one entry, and new until the person has been here", async ({ page, newSession }) => {
   const { anna, ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
   const [bens] = await postMessages(bensPage, main, ["Geschafft!"]);
@@ -199,7 +253,7 @@ test("reactions to a message are one entry, and new until the person has been he
   const what = entryOf(bensPage, bens).getByTestId("activity-what");
   // Whoever reacted last comes first, and more than three are not all named; the emoji are in the order of the message.
   await expect(what).toHaveText(
-    new RegExp(`^${anna.name}, ${others[2]?.name} und 2 weitere haben reagiert mit\\s*🎉\\s*👍`),
+    new RegExp(`^${anna.name}, ${others[2]?.name} und 2 weitere haben mit 🎉 👍 reagiert$`),
   );
   await expect(what).not.toContainText(ben.name);
   await expect(entryOf(bensPage, bens)).toHaveAttribute("data-new", "true");
@@ -253,12 +307,13 @@ test("with the keyboard, the arrow keys lead through the list and Enter opens th
   await bensPage.getByTestId("nav-activity").focus();
   await bensPage.keyboard.press("Enter");
   await expect(bensPage.getByTestId("activity-empty")).toBeVisible();
-  const [first, second, third] = await postMessages(page, main, [
-    `<@${bensId}> eins`,
-    `<@${bensId}> zwei`,
-    `<@${bensId}> drei`,
-  ]);
-  await expect(entries(bensPage)).toHaveCount(3);
+  const mentions: Message[] = [];
+  for (const word of ["eins", "zwei", "drei"]) {
+    const written = await postMessages(page, main, [`<@${bensId}> ${word}`]);
+    mentions.push(...written);
+    await expect(entries(bensPage)).toHaveCount(mentions.length);
+  }
+  const [first, second, third] = mentions;
 
   await entries(bensPage).first().focus();
   await bensPage.keyboard.press("ArrowUp");
@@ -322,21 +377,18 @@ test("the view says that it loads and what went wrong, and loads older entries o
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
   const count = ENTRIES_PER_PAGE + 5;
-  const written = await postMessages(
-    page,
-    direct,
-    Array.from({ length: count }, (_, index) => `Nachricht ${index + 1}`),
-  );
-  // From here on nothing happens any more that would make the view load again by itself.
-  const latest = async () => {
+  await postMessages(page, direct, numbered(count));
+  // From here on nothing happens any more that would make the view load again by itself. In which order the entries of
+  // messages sent right after each other are is up to when the server reported each.
+  const onServer = async () => {
     const list = await call<{ items: { message: Message }[] }>(
       bensPage,
       "GET",
-      `/api/v1/spaces/${main.spaceId}/activity?limit=1`,
+      `/api/v1/spaces/${main.spaceId}/activity?limit=100`,
     );
-    return list.items[0]?.message.id;
+    return list.items.map((item) => item.message.id);
   };
-  await expect.poll(latest).toBe(written.at(-1)?.id);
+  await expect.poll(async () => (await onServer()).length).toBe(count);
   await bensPage.reload();
   await expectConversation(bensPage, main.name);
 
@@ -357,6 +409,7 @@ test("the view says that it loads and what went wrong, and loads older entries o
   await bensPage.getByTestId("activity-more").click();
   await expect(list).toHaveAttribute("data-complete", "true");
   await expect(entries(bensPage)).toHaveCount(count);
-  await expect(entries(bensPage).last()).toHaveAttribute("data-message-id", written[0]?.id ?? "");
+  const shown = await entries(bensPage).evaluateAll((rows) => rows.map((row) => row.getAttribute("data-message-id")));
+  expect(shown).toEqual(await onServer());
   await expect(bensPage.getByTestId("activity-more")).toHaveCount(0);
 });

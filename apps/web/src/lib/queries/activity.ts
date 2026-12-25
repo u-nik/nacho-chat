@@ -4,7 +4,7 @@ import { type ActivityFilter, activityQuery, withActivityMessage, withVisit } fr
 import { $api, api } from "@/lib/api/client";
 import type { paths } from "@/lib/api/schema";
 import type { ActivityList, Message } from "@/types";
-import { reloadAfterFetch, writeKeepingStale } from "./changes";
+import { reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 const LIST_PATH = "/api/v1/spaces/{spaceId}/activity" satisfies keyof paths;
@@ -71,6 +71,16 @@ export function reloadActivitySoon(
     },
     ACTIVITY_RELOAD_PACE_MS * (0.5 + Math.random() / 2),
   );
+}
+
+// What the activity of every Space shows is out of date, because nobody heard what happened for a while: what is in view
+// reloads, the rest loads when it is shown again.
+export function catchUpActivity(queryClient: QueryClient): void {
+  for (const path of [LIST_PATH, UNREAD_PATH]) {
+    for (const query of queryClient.getQueryCache().findAll({ queryKey: ["get", path] })) {
+      reloadShownOrDrop(queryClient, query.queryKey);
+    }
+  }
 }
 
 // Something was read or taken back that may have been a mention: the counter can only have become smaller, so it reloads

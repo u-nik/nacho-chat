@@ -1108,7 +1108,7 @@ export const en: Messages = {
     replied: "replied in a thread you follow",
     wroteToYou: "wrote to you",
     wrote: "wrote",
-    reacted: () => "reacted with",
+    reacted: () => ({ before: "reacted with", after: "" }),
     others: (count) => (plural.select(count) === "one" ? `${count} other` : `${count} others`),
     unread: "Unread",
     new: "New",

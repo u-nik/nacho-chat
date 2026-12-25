@@ -7159,7 +7159,9 @@ paths:
         Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
         or muted. Nobody is notified about a reaction; it appears here alone.
         A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
-        at its new place when the list is read again from the start.
+        at its new place when the list is read again from the start. If the latest reaction to a message is withdrawn
+        between two pages, a later page may list that message again, at the time of the reaction before; a client that
+        already has an entry for it keeps that one.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
