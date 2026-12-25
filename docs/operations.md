@@ -1406,6 +1406,22 @@ release:
 kubectl delete statefulset nacho-object-store nacho-backup-store --cascade=orphan --ignore-not-found
 ```
 
+The release that removes deleted Spaces in batches (its release notes say "removal of a Space"; specification 5.9)
+changes `spaces` and `messages` and then builds four indexes while the previous build keeps running.
+
+- The first part needs each of the two tables for a moment, like most migrations. Something that reads them for long, such
+  as a `pg_dump`, keeps it from that: it gives up after `postgres.migrationLockTimeoutSeconds`, and requests to the table
+  wait for as long. Do not upgrade while a dump runs.
+- Requests go on while the indexes are built, but a build waits for every transaction in the database that began before
+  it: a dump again, or a pod of the previous release that starts in that moment. After a minute (twenty times
+  `postgres.migrationLockTimeoutSeconds`) it gives up.
+- Either way the init container ends with `canceling statement due to lock timeout`, Kubernetes starts it again, and it
+  goes on where it was: the rollout goes through by itself once that transaction has ended.
+- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. From 0.43.0 on, it
+  takes the new jobs `space_removal` as well, fails them as unknown and logs that; the queue tries them again later,
+  until a new `worker` takes them, and `space_purge` queues one that was given up again within the hour. An older one
+  leaves them alone. Nothing needs to be observed for that.
+
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
 made during the rollout waits there for a new `worker`, and the run that waits for it goes on then. Nothing needs to be
@@ -1593,7 +1609,8 @@ in the queue `maintenance`. The upgrade needs nothing. After a rollback to a rel
 the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
 deleted Space wait until the next upgrade. To have them done before that, move them as the owner of the database, once
 the rollout of the older `worker` has finished:
-`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
+`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND kind <> 'space_removal' AND state IN ('available', 'scheduled', 'retryable');`
+(the older `worker` does not know `space_removal` and removes such a Space by its own `space_purge`).
 
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
@@ -1767,6 +1784,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck |
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
+| NachoSpaceRemovalOverdue | Which Space, and whether its removal has begun: `select id, purge_at, purge_started_at from spaces where purge_at < now() order by purge_at`. Then its job: `select state, attempt, scheduled_at, errors[cardinality(errors)] from river.river_job where kind = 'space_removal' and args->>'spaceId' = '<id>' order by id desc`. An error there says what holds it up; the job tries again at least every hour by itself, and a job the queue has given up is queued again within the hour. `running` or `available` without an error: the Space is large, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. `running` while the number does not fall: the last step, the Space itself, or a `worker` died with it, and the queue takes it up again after eleven minutes. No job at all: `worker` is not running or `space_purge` fails; its log says why. The Space can no longer be restored once `purge_started_at` is set, so there is nothing to save by stopping the job. Never delete the Space by hand: that skips the job that removes its files |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
 | NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If the log of `nacho-backup-offsite` says `REFUSED`, the backup storage in the cluster has lost what the copy outside it still holds: do not repeat the run, look at the storage first (The backup storage was emptied). New backups still reach the target. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |

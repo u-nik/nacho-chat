@@ -196,7 +196,7 @@ update spaces
 set icon_image_id = $1,
     updated_at    = now()
 where id = $2
-returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps
+returning id, slug, name, icon, plan, sso_organization, members_may_invite, members_may_create_channels, members_may_mention_channel, invitation_links_enabled, version, created_by, created_at, updated_at, deleted_at, purge_at, file_quota, search_language, icon_image_id, link_previews, members_may_manage_groups, members_may_manage_bots, guests_may_mention_channel, members_may_add_emoji, members_may_connect_apps, purge_started_at
 `
 
 type NoteSpaceIconParams struct {
@@ -234,6 +234,7 @@ func (q *Queries) NoteSpaceIcon(ctx context.Context, arg NoteSpaceIconParams) (S
 		&i.GuestsMayMentionChannel,
 		&i.MembersMayAddEmoji,
 		&i.MembersMayConnectApps,
+		&i.PurgeStartedAt,
 	)
 	return i, err
 }

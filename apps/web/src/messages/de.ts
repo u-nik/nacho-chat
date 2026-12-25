@@ -464,6 +464,8 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    space_purge_started:
+      "Der Space wird gerade endgültig entfernt und lässt sich nicht mehr wiederherstellen oder exportieren.",
     storage_occupied: "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
     temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
@@ -608,6 +610,8 @@ export const de = {
       title: (name: string) => `${name} ist gelöscht`,
       text: (date: string) =>
         `Der Space ist für niemanden mehr nutzbar und wird am ${date} endgültig entfernt. Bis dahin kann jeder Owner ihn wiederherstellen.`,
+      removing:
+        "Der Space wird gerade endgültig entfernt. Er lässt sich nicht mehr wiederherstellen und nicht mehr exportieren.",
       restore: "Wiederherstellen",
       restoring: "Wird wiederhergestellt …",
       export: "Vorher exportieren",

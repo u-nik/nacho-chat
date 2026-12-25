@@ -342,7 +342,7 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 	if space.DeletedAt == nil || space.PurgeAt == nil {
 		return openapi.SpaceDeletion{}, false
 	}
-	return openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}, true
+	return openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt, PurgeStartedAt: space.PurgeStartedAt}, true
 }
 
 // Delete takes a space out of use. Its data stays for the grace period, during which any owner can take
@@ -425,6 +425,14 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err
 		}
+		begun := func() bool {
+			return scope.Space.PurgeStartedAt != nil && scope.Member.Can(authz.DeleteSpace, scope.Settings())
+		}
+		// Also before the lock: the last step of the removal holds the space for as long as it takes, and a removal that
+		// has begun is never taken back.
+		if begun() {
+			return apierror.SpacePurgeStarted()
+		}
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -434,6 +442,9 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if scope.Space.DeletedAt == nil {
 			return apierror.NotFound()
 		}
+		if begun() {
+			return apierror.SpacePurgeStarted()
+		}
 		if err := checkMembershipLimit(ctx, scope.Queries); err != nil {
 			return err
 		}
@@ -442,7 +453,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 			return fmt.Errorf("restore space: %w", err)
 		}
 		if restored == 0 {
-			// Past the grace period: the space belongs to the job that removes it.
+			// Past the grace period: the space belongs to the job that removes it, which has not begun yet.
 			return apierror.NotFound()
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
