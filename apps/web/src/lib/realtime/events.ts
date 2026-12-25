@@ -363,9 +363,47 @@ function parseConversationPlace(value: unknown): Schemas["ConversationPlace"] | 
   };
 }
 
+const FORWARD_PLACES: readonly Schemas["ForwardPlace"][] = ["channel", "private", "other_space"];
+
+const WITHHELD_REASONS: readonly Schemas["WithheldFileReason"][] = ["scanning", "blocked", "lost"];
+
+// The files a copy only names. One with a reason this client does not know is as good as lost: it cannot be fetched.
+function parseWithheld(value: unknown): Schemas["WithheldFile"][] {
+  return (Array.isArray(value) ? value : []).flatMap((entry) =>
+    isRecord(entry) && typeof entry.name === "string"
+      ? [{ name: entry.name, reason: WITHHELD_REASONS.find((candidate) => candidate === entry.reason) ?? "lost" }]
+      : [],
+  );
+}
+
+// What a message forwards (3.32). An event goes to everybody in the conversation and never says where the original
+// stands: `origin` stays open, unlike the null of a response, which means that the person cannot read it there.
+function parseForwarded(value: unknown): Schemas["ForwardedMessage"] | null {
+  if (!isRecord(value) || typeof value.body !== "string" || typeof value.createdAt !== "string") {
+    return null;
+  }
+  return {
+    author: parseMember(value.author),
+    authorName: typeof value.authorName === "string" ? value.authorName : "",
+    kind: parseMessageKind(value.kind),
+    body: value.body,
+    mentions: parseMembers(value.mentions),
+    groupMentions: parseGroups(value.groupMentions),
+    customEmoji: parseCustomEmoji(value.customEmoji),
+    attachments: parseFiles(value.attachments),
+    withheld: parseWithheld(value.withheld),
+    createdAt: value.createdAt,
+    label: parseLabel(value.label),
+    via: typeof value.via === "string" ? value.via : null,
+    place: FORWARD_PLACES.find((candidate) => candidate === value.place) ?? null,
+    originalDeleted: value.originalDeleted === true,
+  };
+}
+
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
-// groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji) and
-// with calls (call) is missing in events from an older server and then gets the value of a message without any of it.
+// groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji), with
+// calls (call) and with forwarding (forwarded) is missing in events from an older server and then gets the value of a
+// message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -413,6 +451,7 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     pinned: parsePin(value.pinned),
     actions: parseActions(value.actions),
     call: parseCall(value.call),
+    forwarded: parseForwarded(value.forwarded),
   };
 }
 

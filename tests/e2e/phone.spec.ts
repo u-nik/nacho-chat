@@ -14,7 +14,16 @@ import {
   signUp,
   submitSpace,
 } from "./support/app.ts";
-import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
+import {
+  call,
+  createChannel,
+  history,
+  mainChannel,
+  messageAt,
+  ownMemberId,
+  postMessages,
+  readState,
+} from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
@@ -1022,6 +1031,40 @@ test("on a phone, the dialog of a form fits the window, takes a finger and sends
   await expect(page.getByTestId("toast-form-sent")).toBeVisible();
   await expect(dialog).toBeHidden();
   await expect(request.getByTestId("message-buttons-outcome")).toHaveAttribute("data-state", "decided");
+});
+
+test("on a phone, a message is forwarded with a finger: the dialog and the copy fit the window", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  const secret = await createChannel(page, space, "vertragsverhandlungen", { private: true });
+  const long = `Der Entwurf liegt unter https://example.com/${"entwurf-".repeat(12)}1`;
+  const [original] = await postMessages(page, secret, [long]);
+  await page.goto(`/s/${space.slug}/c/${secret.id}`);
+  await longPress(page, messageAt(page, 1).getByTestId("message-body"));
+  await page.getByTestId("message-forward").tap();
+
+  const dialog = page.getByTestId("forward-dialog");
+  await expect(dialog.getByTestId("forward-target").first()).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await expectTouchTargets(dialog);
+  await dialog.locator(`[data-testid="forward-target"][data-name="${main.name}"]`).tap();
+  await expect(dialog.getByTestId("forward-warning")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expectTouchTargets(dialog);
+  await dialog.getByTestId("forward-comment").fill("Bitte ansehen");
+  await dialog.getByTestId("forward-send").tap();
+  await expect(dialog).toBeHidden();
+
+  await page.goto(`/s/${space.slug}/c/${main.id}`);
+  const block = messageAt(page, 1).getByTestId("forwarded");
+  await expect(block.getByTestId("message-body")).toContainText("Der Entwurf liegt unter");
+  await expect(block.getByTestId("forwarded-origin")).toHaveText("aus #vertragsverhandlungen");
+  await expectNoSidewaysScroll(page);
+  await expectTouchTargets(block);
+  await block.getByTestId("forwarded-origin").tap();
+  await expect(page).toHaveURL(new RegExp(`/c/${secret.id}/m/${original?.id}`));
 });
 
 test("on a phone, the composer is one line high until someone writes in it, and holding Send sends later", async ({

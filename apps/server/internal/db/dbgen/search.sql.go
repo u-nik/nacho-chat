@@ -16,10 +16,12 @@ const indexMessages = `-- name: IndexMessages :exec
 insert into message_search (space_id, message_id, search)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
-                   regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
+                   regexp_replace(m.body || coalesce(' ' || w.body, ''), '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g') ||
+                   ' ' || n.names || ' ' ||
                    regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
 from messages m
 join spaces s on s.id = m.space_id
+left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
 cross join lateral (
     select coalesce(string_agg(f.name, ' ' order by f.position), '') as names
     from files f
@@ -40,10 +42,10 @@ type IndexMessagesParams struct {
 	Ids     []uuid.UUID
 }
 
-// Rewrites the search index of the given messages: the text without the identifiers of mentions, channels
-// and emoji of the Space (internal/chat/mentions.go), plus the names of the files, once as written and once split at
-// their separators. Without the second, "report" would not find the file "report_final.pdf": the full-text
-// search reads a file name as one word.
+// Rewrites the search index of the given messages: the text, and that of a message it forwards, without the
+// identifiers of mentions, channels and emoji of the Space (internal/chat/mentions.go), plus the names of the files,
+// once as written and once split at their separators. Without the second, "report" would not find the file
+// "report_final.pdf": the full-text search reads a file name as one word.
 // The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
 // language change committed in between already applies (specification 3.12).
 // The messages are locked before their row in the index is written, in the order of their ID: the same order
@@ -138,7 +140,7 @@ func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchPara
 const searchAmongCandidates = `-- name: SearchAmongCandidates :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
        ts_headline(nacho_search_config($1),
-                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
+                   regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from (
@@ -163,6 +165,7 @@ from (
     limit $13
 ) hit
 join messages m on m.space_id = $6 and m.id = hit.message_id
+left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
 order by m.id desc
 `
 
@@ -294,7 +297,7 @@ func (q *Queries) SearchCandidates(ctx context.Context, arg SearchCandidatesPara
 const searchMessages = `-- name: SearchMessages :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
        ts_headline(nacho_search_config($1),
-                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
+                   regexp_replace(m.body || coalesce(E'\n' || w.body, ''), '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from (
@@ -319,6 +322,7 @@ from (
     limit $13
 ) hit
 join messages m on m.space_id = $6 and m.id = hit.message_id
+left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
 order by m.id desc
 `
 
@@ -344,10 +348,10 @@ type SearchMessagesRow struct {
 }
 
 // Messages whose text or file names match the query, the newest first; only from conversations the member
-// belongs to. before_id is the last message of the previous page. marked is the text with the words that
-// matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
-// page. Under row-level security it cannot use the index of the words (specification 5.11): for a word that hardly
-// occurs it reads the whole Space. It is for what the candidates of the index leave open.
+// belongs to. before_id is the last message of the previous page. marked is the text, and that of a message it
+// forwards, with the words that matched between the two characters from mark_start and mark_end; it is only produced for
+// the rows of the page. Under row-level security it cannot use the index of the words (specification 5.11): for a
+// word that hardly occurs it reads the whole Space. It is for what the candidates of the index leave open.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.SearchLanguage,

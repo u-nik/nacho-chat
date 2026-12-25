@@ -53,6 +53,7 @@ export type {
   Command,
   CommandReply,
   CommandResult,
+  ForwardedMessage,
   LinkPreview,
   MemberReaction,
   Message,
@@ -73,6 +74,7 @@ export type {
   SearchResultList,
   Thread,
   ThreadList,
+  WithheldFile,
 } from "./message";
 export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
 export type { Schema } from "./schema";

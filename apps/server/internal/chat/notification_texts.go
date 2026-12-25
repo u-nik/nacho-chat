@@ -44,8 +44,15 @@ func notificationTitle(language string, reply bool, author, place, space string)
 
 // notificationBody turns a message into the text of its notification: names in place of the ids of
 // mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
-// channels the reader may know. A message without text shows the names of its files.
+// channels the reader may know. A message without text shows the names of its files. One that forwards another says so
+// where it has no comment.
 func notificationBody(language string, message openapi.Message, channels map[uuid.UUID]string) string {
+	if message.Forwarded != nil && message.Body == "" {
+		author := message.Forwarded.AuthorName
+		message = said(message)
+		message.Forwarded, message.Author.Name = nil, author
+		return forwardedLine(language, author, notificationBody(language, message, channels))
+	}
 	names := make(map[string]string, len(message.Mentions))
 	for _, member := range message.Mentions {
 		names[member.Id.String()] = member.Name
@@ -103,10 +110,34 @@ func notificationBody(language string, message openapi.Message, channels map[uui
 			text = "Files: " + strings.Join(files, ", ")
 		}
 	}
+	return cut(text)
+}
+
+func cut(text string) string {
 	if utf8.RuneCountInString(text) > maxNotificationBody {
-		text = string([]rune(text)[:maxNotificationBody-1]) + "…"
+		return string([]rune(text)[:maxNotificationBody-1]) + "…"
 	}
 	return text
+}
+
+// forwardedLine is what the notification about a message says that forwards another one without a comment: who wrote that
+// one, and what. An account that is deleted has no name, and an original that is deleted no text.
+func forwardedLine(language, author, text string) string {
+	line := "Forwarded"
+	if language == locale.German {
+		line = "Weitergeleitet"
+	}
+	if author != "" {
+		if language == locale.German {
+			line += " von " + author
+		} else {
+			line += " from " + author
+		}
+	}
+	if text != "" {
+		line += ": " + text
+	}
+	return cut(line)
 }
 
 // callText is what the notification about a call says: that it rings while it runs, and that it has ended once it

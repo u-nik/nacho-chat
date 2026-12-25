@@ -5069,6 +5069,13 @@ paths:
         on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
         active members need the permission for `@channel` (`forbidden`); this also applies to replies and
         edits.
+
+        With `forward`, the message carries a copy of another message of the Space next to its text
+        (`Message.forwarded`). A message the sender cannot read, or that is deleted, is `not_found`. The entry of a
+        call and a message with nothing to show cannot be forwarded (`invalid_request` on `forward`). The files are
+        copied and count toward the quota of the Space (`limit_reached`) and toward what it may occupy
+        (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
+        `forbidden`.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -5077,6 +5084,8 @@ paths:
         - forbidden
         - invalid_request
         - conversation_archived
+        - limit_reached
+        - storage_occupied
         - rate_limited
         - insufficient_scope
         - internal
@@ -5085,7 +5094,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MessageCreate"
+              $ref: "#/components/schemas/ConversationMessageCreate"
       responses:
         "200":
           description: The message was already stored.
@@ -8915,6 +8924,57 @@ components:
           description: |
             The connected application the message came through, as in `Message.via`; `null` without one. Missing in a file
             of a pod of an earlier release.
+        forwarded:
+          allOf:
+            - $ref: "#/components/schemas/ExportedForward"
+          nullable: true
+          description: |
+            For a message that forwards another one, the copy of that message; `body` is then the comment and `files` are
+            the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
+    ExportedForward:
+      type: object
+      required: [authorId, authorName, kind, body, createdAt, withheld, conversationId, messageId, originalDeleted]
+      properties:
+        authorId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Member ID of who wrote the original; `null` for somebody of another Space.
+        authorName:
+          type: string
+          nullable: true
+          description: The name of somebody of another Space; `null` where `authorId` is set.
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        body:
+          type: string
+          description: Empty once the original is deleted.
+        createdAt:
+          type: string
+          format: date-time
+          description: When the original was written.
+        via:
+          type: string
+          nullable: true
+          description: The connected application the original came through; `null` without one, and once it is deleted.
+        withheld:
+          type: array
+          items:
+            $ref: "#/components/schemas/WithheldFile"
+        conversationId:
+          type: string
+          format: uuid
+          nullable: true
+          description: |
+            Where the original stands, only if the export contains that conversation; `null` otherwise, and once the
+            original is deleted.
+        messageId:
+          type: string
+          format: uuid
+          nullable: true
+          description: The original, as with `conversationId`.
+        originalDeleted:
+          type: boolean
     ExportedActions:
       type: object
       required: [kind, state, buttons, everyone, memberIds, choice, expiresAt]
@@ -12846,6 +12906,141 @@ components:
             For a message of the kind `call`, the call it stands for: while it runs, who is in it; once it ended, how
             long it took and how many people took part. `null` for every other message. Missing in the answers and
             events of a pod of an earlier release.
+        forwarded:
+          allOf:
+            - $ref: "#/components/schemas/ForwardedMessage"
+          nullable: true
+          description: |
+            For a message that forwards another one, the copy of that message; `body` is then the comment of whoever
+            forwards, and may be empty. `null` for every other message and for a deleted one. Missing in the answers
+            and events of a pod of an earlier release.
+    ForwardedMessage:
+      type: object
+      description: |
+        The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
+        original is deleted, by itself or with its channel, the copy loses its text and files; who wrote it and when
+        stays. Then `revision` of the message that carries it increases, and the conversation hears `message.updated`.
+      required:
+        - author
+        - authorName
+        - kind
+        - body
+        - mentions
+        - groupMentions
+        - customEmoji
+        - attachments
+        - withheld
+        - createdAt
+        - place
+        - originalDeleted
+      properties:
+        author:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          nullable: true
+          description: Who wrote the original; `null` for somebody of another Space (`place` is `other_space`).
+        authorName:
+          type: string
+          description: The name of the author; empty once the account is deleted.
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        body:
+          type: string
+          description: As `Message.body`. Whom it mentions was not notified by the forwarded message.
+        mentions:
+          type: array
+          description: As `Message.mentions`.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        groupMentions:
+          type: array
+          description: As `Message.groupMentions`.
+          items:
+            $ref: "#/components/schemas/GroupRef"
+        customEmoji:
+          type: array
+          description: The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
+          items:
+            $ref: "#/components/schemas/CustomEmojiRef"
+        attachments:
+          type: array
+          description: |
+            The files of the copy; `Message.attachments` does not list them. They are files of their own: a file is
+            `uploading` until the server has copied its content, which concerns nobody but the server.
+          items:
+            $ref: "#/components/schemas/File"
+        withheld:
+          type: array
+          description: |
+            The files of the original that the copy does not have, by name: they were not cleared when the message was
+            forwarded.
+          items:
+            $ref: "#/components/schemas/WithheldFile"
+        createdAt:
+          type: string
+          format: date-time
+          description: When the original was written.
+        label:
+          allOf:
+            - $ref: "#/components/schemas/MessageLabel"
+          nullable: true
+          description: As `Message.label`, of the original; `null` once it is deleted.
+        via:
+          type: string
+          nullable: true
+          description: |
+            As `Message.via`, of the original as it was when it was forwarded: a model may have written the text. `null`
+            once it is deleted.
+        place:
+          allOf:
+            - $ref: "#/components/schemas/ForwardPlace"
+          nullable: true
+          description: In what kind of place the original stands; `null` once it is deleted.
+        origin:
+          allOf:
+            - $ref: "#/components/schemas/ForwardOrigin"
+          nullable: true
+          description: |
+            Where the original stands, only for who can read it there: `null` for everybody else, and once it is
+            deleted. An event goes to the whole conversation and says nothing about it, whoever hears it: it carries
+            `null` as well, and who then reads the message (`getMessage`) learns it.
+        originalDeleted:
+          type: boolean
+    ForwardPlace:
+      type: string
+      enum: [channel, private, other_space]
+      x-enum-varnames: [ForwardPlaceChannel, ForwardPlacePrivate, ForwardPlaceOtherSpace]
+      description: |
+        `channel`: a public channel. `private`: a private channel or a direct message. `other_space`: another Space, with
+        which the channel is shared.
+    ForwardOrigin:
+      type: object
+      required: [conversationId, messageId, permalink]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        messageId:
+          type: string
+          format: uuid
+        permalink:
+          type: string
+          description: As `Message.permalink` of the original.
+    WithheldFile:
+      type: object
+      required: [name, reason]
+      properties:
+        name:
+          type: string
+        reason:
+          $ref: "#/components/schemas/WithheldFileReason"
+    WithheldFileReason:
+      type: string
+      enum: [scanning, blocked, lost]
+      x-enum-varnames: [WithheldScanning, WithheldBlocked, WithheldLost]
+      description: |
+        `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+        not copy the content. A client that does not know a value shows the name alone.
     ConversationPlace:
       type: object
       description: |
@@ -13102,6 +13297,25 @@ components:
           items:
             type: string
             format: uuid
+    ConversationMessageCreate:
+      allOf:
+        - $ref: "#/components/schemas/MessageCreate"
+        - type: object
+          properties:
+            forward:
+              $ref: "#/components/schemas/ForwardCreate"
+    ForwardCreate:
+      type: object
+      description: |
+        The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+        own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+        without one, what it forwards.
+      required: [messageId]
+      properties:
+        messageId:
+          type: string
+          format: uuid
+          description: A message or reply of the same Space.
     ReplyCreate:
       allOf:
         - $ref: "#/components/schemas/MessageCreate"
@@ -13117,7 +13331,7 @@ components:
         body:
           type: string
           maxLength: 10000
-          description: May be empty if the message carries files.
+          description: May be empty if the message carries files or forwards another one; it is the comment then.
     ScheduledMessageState:
       type: string
       enum: [pending, failed]
@@ -13268,7 +13482,8 @@ components:
       type: string
       enum: [uploading, scanning, released, blocked]
       description: |
-        `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+        `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+        `scanning`: uploaded, being scanned.
         `released`: cleared and available. `blocked`: the scan found something; the file is not available to
         anyone.
     FileVariant:

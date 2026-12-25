@@ -14,6 +14,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
+import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
@@ -62,13 +63,14 @@ export function ThreadList({ space }: { space: Space }) {
           const { root } = thread;
           const conversation = conversations?.items.find((entry) => entry.id === root.conversationId);
           const summary = root.thread;
+          const shown = said(root);
           // A root message without text carries files.
           const text =
             root.deletedAt !== null
               ? messages.message.deleted
-              : root.body === ""
-                ? messages.files.count(root.attachments.length)
-                : decodeMentions(root.body, root.mentions, channelName, knownCodeRanges, root.groupMentions).text;
+              : shown.body === ""
+                ? withoutText(shown.attachments.length, messages)
+                : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
           return (
             <li key={root.id}>
               <Link
@@ -122,7 +124,7 @@ export function ThreadList({ space }: { space: Space }) {
                     )}
                     :{" "}
                   </span>
-                  <EmojiText text={text} customEmoji={root.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+                  <EmojiText text={text} customEmoji={shown.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
                 </span>
                 {summary !== null && (
                   <span className="text-caption text-muted">

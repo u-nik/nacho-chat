@@ -198,7 +198,7 @@ findings:
   | 4 | slash commands and their answer addresses |
   | 5 | conversations, with their links to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
-  | 7 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
+  | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
   | 10 | scheduled messages, files, followed threads, notifications, who belongs to a conversation |

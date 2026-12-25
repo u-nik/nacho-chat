@@ -3020,6 +3020,13 @@ export interface paths {
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
          *     active members need the permission for `@channel` (`forbidden`); this also applies to replies and
          *     edits.
+         *
+         *     With `forward`, the message carries a copy of another message of the Space next to its text
+         *     (`Message.forwarded`). A message the sender cannot read, or that is deleted, is `not_found`. The entry of a
+         *     call and a message with nothing to show cannot be forwarded (`invalid_request` on `forward`). The files are
+         *     copied and count toward the quota of the Space (`limit_reached`) and toward what it may occupy
+         *     (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
+         *     `forbidden`.
          */
         post: operations["createMessage"];
         delete?: never;
@@ -5198,6 +5205,43 @@ export interface components {
              *     of a pod of an earlier release.
              */
             via?: string | null;
+            /**
+             * @description For a message that forwards another one, the copy of that message; `body` is then the comment and `files` are
+             *     the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
+             */
+            forwarded?: components["schemas"]["ExportedForward"] | null;
+        };
+        ExportedForward: {
+            /**
+             * Format: uuid
+             * @description Member ID of who wrote the original; `null` for somebody of another Space.
+             */
+            authorId: string | null;
+            /** @description The name of somebody of another Space; `null` where `authorId` is set. */
+            authorName: string | null;
+            kind: components["schemas"]["MessageKind"];
+            /** @description Empty once the original is deleted. */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When the original was written.
+             */
+            createdAt: string;
+            /** @description The connected application the original came through; `null` without one, and once it is deleted. */
+            via?: string | null;
+            withheld: components["schemas"]["WithheldFile"][];
+            /**
+             * Format: uuid
+             * @description Where the original stands, only if the export contains that conversation; `null` otherwise, and once the
+             *     original is deleted.
+             */
+            conversationId: string | null;
+            /**
+             * Format: uuid
+             * @description The original, as with `conversationId`.
+             */
+            messageId: string | null;
+            originalDeleted: boolean;
         };
         ExportedActions: {
             kind: components["schemas"]["MessageActionsKind"];
@@ -7765,7 +7809,88 @@ export interface components {
              *     events of a pod of an earlier release.
              */
             call?: components["schemas"]["Call"] | null;
+            /**
+             * @description For a message that forwards another one, the copy of that message; `body` is then the comment of whoever
+             *     forwards, and may be empty. `null` for every other message and for a deleted one. Missing in the answers
+             *     and events of a pod of an earlier release.
+             */
+            forwarded?: components["schemas"]["ForwardedMessage"] | null;
         };
+        /**
+         * @description The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
+         *     original is deleted, by itself or with its channel, the copy loses its text and files; who wrote it and when
+         *     stays. Then `revision` of the message that carries it increases, and the conversation hears `message.updated`.
+         */
+        ForwardedMessage: {
+            /** @description Who wrote the original; `null` for somebody of another Space (`place` is `other_space`). */
+            author: components["schemas"]["MemberRef"] | null;
+            /** @description The name of the author; empty once the account is deleted. */
+            authorName: string;
+            kind: components["schemas"]["MessageKind"];
+            /** @description As `Message.body`. Whom it mentions was not notified by the forwarded message. */
+            body: string;
+            /** @description As `Message.mentions`. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description As `Message.groupMentions`. */
+            groupMentions: components["schemas"]["GroupRef"][];
+            /** @description The emoji of the Space behind the tokens in the text, as `Message.customEmoji`. */
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+            /**
+             * @description The files of the copy; `Message.attachments` does not list them. They are files of their own: a file is
+             *     `uploading` until the server has copied its content, which concerns nobody but the server.
+             */
+            attachments: components["schemas"]["File"][];
+            /**
+             * @description The files of the original that the copy does not have, by name: they were not cleared when the message was
+             *     forwarded.
+             */
+            withheld: components["schemas"]["WithheldFile"][];
+            /**
+             * Format: date-time
+             * @description When the original was written.
+             */
+            createdAt: string;
+            /** @description As `Message.label`, of the original; `null` once it is deleted. */
+            label?: components["schemas"]["MessageLabel"] | null;
+            /**
+             * @description As `Message.via`, of the original as it was when it was forwarded: a model may have written the text. `null`
+             *     once it is deleted.
+             */
+            via?: string | null;
+            /** @description In what kind of place the original stands; `null` once it is deleted. */
+            place: components["schemas"]["ForwardPlace"] | null;
+            /**
+             * @description Where the original stands, only for who can read it there: `null` for everybody else, and once it is
+             *     deleted. An event goes to the whole conversation and says nothing about it, whoever hears it: it carries
+             *     `null` as well, and who then reads the message (`getMessage`) learns it.
+             */
+            origin?: components["schemas"]["ForwardOrigin"] | null;
+            originalDeleted: boolean;
+        };
+        /**
+         * @description `channel`: a public channel. `private`: a private channel or a direct message. `other_space`: another Space, with
+         *     which the channel is shared.
+         * @enum {string}
+         */
+        ForwardPlace: "channel" | "private" | "other_space";
+        ForwardOrigin: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            /** @description As `Message.permalink` of the original. */
+            permalink: string;
+        };
+        WithheldFile: {
+            name: string;
+            reason: components["schemas"]["WithheldFileReason"];
+        };
+        /**
+         * @description `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+         *     not copy the content. A client that does not know a value shows the name alone.
+         * @enum {string}
+         */
+        WithheldFileReason: "scanning" | "blocked" | "lost";
         /**
          * @description The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
          *     of the thread it comes from.
@@ -7929,12 +8054,27 @@ export interface components {
              */
             attachments?: string[];
         };
+        ConversationMessageCreate: components["schemas"]["MessageCreate"] & {
+            forward?: components["schemas"]["ForwardCreate"];
+        };
+        /**
+         * @description The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+         *     own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+         *     without one, what it forwards.
+         */
+        ForwardCreate: {
+            /**
+             * Format: uuid
+             * @description A message or reply of the same Space.
+             */
+            messageId: string;
+        };
         ReplyCreate: components["schemas"]["MessageCreate"] & {
             /** @description Sends the reply to the conversation as well; `false` without it. */
             alsoInConversation?: boolean;
         };
         MessageUpdate: {
-            /** @description May be empty if the message carries files. */
+            /** @description May be empty if the message carries files or forwards another one; it is the comment then. */
             body: string;
         };
         /**
@@ -8036,7 +8176,8 @@ export interface components {
             sendAt?: string;
         };
         /**
-         * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+         * @description `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+         *     `scanning`: uploaded, being scanned.
          *     `released`: cleared and available. `blocked`: the scan found something; the file is not available to
          *     anyone.
          * @enum {string}
@@ -13187,7 +13328,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MessageCreate"];
+                "application/json": components["schemas"]["ConversationMessageCreate"];
             };
         };
         responses: {

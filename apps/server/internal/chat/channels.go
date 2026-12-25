@@ -732,7 +732,8 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 	if _, err := s.jobs.InsertTx(ctx, tx, PurgeArgs{SpaceID: spaceID, ConversationID: conversationID}, nil); err != nil {
 		return fmt.Errorf("queue removal of channel: %w", err)
 	}
-	return nil
+	// What was forwarded from it goes with it, wherever it stands (3.32).
+	return s.clearLater(ctx, tx, ForwardsClearArgs{SpaceID: spaceID, ConversationID: &conversationID})
 }
 
 // DeleteConversation deletes a channel.

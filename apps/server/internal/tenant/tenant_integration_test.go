@@ -195,6 +195,8 @@ func newWorld(t *testing.T) *world {
 				spaceID, id(t), conversationID, members[0], "spaces/"+spaceID.String()+"/"+id(t).String(), messageID)
 			exec(`insert into link_previews (space_id, message_id, position, url, state, title, fetched_at)
 			      values ($1, $2, 0, 'https://example.com/', 'ready', 'Example', now())`, spaceID, messageID)
+			exec(`insert into message_forwards (space_id, message_id, original_id, original_conversation_id, author_id, kind, body, said_at)
+			      values ($1, $2, $3, $4, $5, 'text', 'forwarded', now())`, spaceID, messageID, id(t), conversationID, members[0])
 		}
 		// Whoever writes has read.
 		exec("update conversation_members set last_read_seq = $4 where space_id = $1 and conversation_id = $2 and member_id = $3",
@@ -446,7 +448,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
 			"calls": 2, "call_participants": 2, "call_joins": 2,
-			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
+			"link_previews": 2, "message_forwards": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
 			"sidebar_sections": 1,
@@ -486,6 +488,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from call_joins where space_id = $1",
 			"update link_previews set title = 'taken over' where space_id = $1",
 			"delete from link_previews where space_id = $1",
+			"update message_forwards set body = 'rewritten' where space_id = $1",
+			"delete from message_forwards where space_id = $1",
 			"update link_preview_budgets set used = 99 where space_id = $1",
 			"update link_preview_images_removed set removed_at = now() where space_id = $1",
 			"delete from link_preview_images_removed where space_id = $1",
@@ -678,6 +682,13 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 		"link preview": func(scope *tenant.Scope) error {
 			return scope.Queries.InsertPreview(ctx, dbgen.InsertPreviewParams{SpaceID: w.globex, MessageID: id(t), Url: "https://example.com/", State: "pending"})
 		},
+		"copy of a forwarded message": func(scope *tenant.Scope) error {
+			name := "Planted"
+			_, err := scope.Queries.CreateForward(ctx, dbgen.CreateForwardParams{
+				SpaceID: w.globex, MessageID: id(t), AuthorName: &name, Kind: "text", SaidAt: time.Now(), Withheld: []byte("[]"),
+			})
+			return err
+		},
 		"fetch counted against another space": func(scope *tenant.Scope) error {
 			_, err := scope.Queries.SpendPreviewBudget(ctx, dbgen.SpendPreviewBudgetParams{SpaceID: w.globex, Now: time.Now(), MinuteAgo: time.Now().Add(-time.Minute)})
 			return err
@@ -820,7 +831,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
 			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls", "call_participants",
-			"call_joins",
+			"call_joins", "message_forwards",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)

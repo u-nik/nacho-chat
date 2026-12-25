@@ -585,6 +585,24 @@ type MessageCopy struct {
 	PeerSpaceID    uuid.UUID
 }
 
+type MessageForward struct {
+	SpaceID                uuid.UUID
+	MessageID              uuid.UUID
+	OriginalID             *uuid.UUID
+	OriginalConversationID *uuid.UUID
+	AuthorID               *uuid.UUID
+	AuthorName             *string
+	AuthorAccountID        *uuid.UUID
+	Kind                   string
+	Body                   string
+	SaidAt                 time.Time
+	LabelName              *string
+	LabelEmoji             *string
+	Via                    *string
+	Withheld               []byte
+	ClearedAt              *time.Time
+}
+
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID

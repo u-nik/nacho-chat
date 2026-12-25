@@ -52,6 +52,10 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: fileChanged",
 		"internal/chat/file_jobs.go: removeDeletedFiles",
 		"internal/chat/files.go: reserveThumbnail",
+		"internal/chat/forward_jobs.go: ForwardFilesWorker.Work",
+		"internal/chat/forward_jobs.go: ForwardsClearWorker.Work",
+		"internal/chat/forward_jobs.go: ForwardsSweepWorker.Work",
+		"internal/chat/forward_jobs.go: settleForwardedFiles",
 		"internal/chat/notification_jobs.go: DigestWorker.read",
 		"internal/chat/notification_jobs.go: DigestWorker.settle",
 		"internal/chat/notification_jobs.go: NotifyWorker.candidates",
@@ -69,6 +73,7 @@ var doors = map[string][]string{
 		"internal/chat/search.go: indexSpace",
 		// Shared channels (docs/specification.md 5.14): each job reads the space it copies from in one transaction
 		// and writes the other space in another; none sees two spaces at once.
+		"internal/chat/shared_forwards.go: forgetForwardAuthor",
 		"internal/chat/shared_sync.go: SharedDirectWorker.Work",
 		"internal/chat/shared_sync.go: SharedForgetWorker.Work",
 		"internal/chat/shared_sync.go: SharedLeaveWorker.Work",
@@ -134,6 +139,7 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
 		"internal/chat/file_jobs.go: closeLapsedUploads",
 		"internal/chat/file_jobs.go: queueWaitingScans",
+		"internal/chat/forward_jobs.go: ForwardsSweepWorker.Work",
 		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",

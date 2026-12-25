@@ -392,8 +392,8 @@ max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
   the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
   a rollout because PostgreSQL accepts no more connections.
 
-The production profile needs 3 × 16 + 3 × 9 + 3 × 37 + 20 = 206, and with autoscaling up to six pods each
-7 × 16 + 7 × 9 + 7 × 37 + 20 = 454; the minimal defaults need 128.
+The production profile needs 3 × 16 + 3 × 9 + 3 × 38 + 20 = 209, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 38 + 20 = 461; the minimal defaults need 130.
 
 - **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
   `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
@@ -1619,6 +1619,15 @@ Its migration `00069` builds an index and reads all messages once for it: the po
 new ones wait until it is done. A pod of the release before that starts at the same moment holds the build up; it gives
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
+
+The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32, v0.116)
+runs its jobs in a queue of its own, `forwards`, which a `worker` of the release before does not work: files forwarded
+during the rollout are copied by the first new `worker`. Until the rollout of `api` has finished, a message forwarded
+through an old pod arrives with its comment alone, and an old pod shows a forwarded message without what it forwards
+(specification, section 9). The default pool of `worker` grows from 35 to 36 connections: with an external PostgreSQL
+whose `max_connections` was set to exactly what the formula gives, raise it by one per `worker` pod, the one a rollout
+adds included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to it;
+otherwise `worker` says at its start that its pool is smaller than its queues need.
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

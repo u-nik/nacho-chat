@@ -87,10 +87,11 @@ func (LinkPreviewArgs) InsertOpts() river.InsertOpts {
 // removed ones included, at the place of its link now; what the text no longer has goes; a new link waits
 // for worker, as long as the installation and the Space let it and the message came through no connected application:
 // a preview calls the address, and a text that a model wrote could carry off what it read in one
-// (docs/specification.md 3.30). fresh says that the message is new and has none yet. The caller holds the lock of the
+// (docs/specification.md 3.30). carried is what the message says of another one it forwards, whose links come behind its
+// own; the same holds for that one. fresh says that the message is new and has none yet. The caller holds the lock of the
 // message.
-func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, fresh bool) error {
-	links := linkpreview.Links(message.Body, s.public.Owns, MaxPreviewsPerMessage)
+func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message dbgen.Message, carried carriedText, fresh bool) error {
+	links, own := s.linksOf(message.Body, carried.body)
 	if fresh && len(links) == 0 {
 		return nil
 	}
@@ -102,9 +103,10 @@ func (s *Service) notePreviews(ctx context.Context, scope *tenant.Scope, message
 			return fmt.Errorf("take previews: %w", err)
 		}
 	}
-	fetches := s.previews && scope.Space.LinkPreviews && message.Via == nil
+	allowed := s.previews && scope.Space.LinkPreviews && message.Via == nil
 	waiting := false
 	for position, link := range links {
+		fetches := allowed && (position < own || carried.via == nil)
 		row := dbgen.InsertPreviewParams{SpaceID: message.SpaceID, MessageID: message.ID, Position: int16(position), Url: link, State: statePending}
 		found := false
 		for i, preview := range kept {

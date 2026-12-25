@@ -4,6 +4,7 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
+import { ForwardedBlock } from "@/components/message/forwarded-block";
 import { MessageBody } from "@/components/message/message-body";
 import { MessageLabel } from "@/components/message/message-label";
 import { ViaMark } from "@/components/message/via-mark";
@@ -80,6 +81,9 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"
           />
+        )}
+        {message.forwarded != null && (
+          <ForwardedBlock forwarded={message.forwarded} space={space} brief matches={matches} />
         )}
         {message.attachments.length > 0 && (
           <ul className="flex flex-col gap-1" data-testid="search-hit-files">

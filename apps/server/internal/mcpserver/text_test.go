@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -63,6 +64,33 @@ func TestAMessageAsAnApplicationReadsIt(t *testing.T) {
 	deleted := messageOf(openapi.Message{Kind: openapi.Text, DeletedAt: &sent, EditedAt: &sent}, nil)
 	if !deleted.Deleted || deleted.EditedAt != nil || deleted.Kind != "" || deleted.Author.Name != deletedAccount {
 		t.Errorf("a deleted message: %+v", deleted)
+	}
+}
+
+func TestAForwardedMessageAsAnApplicationReadsIt(t *testing.T) {
+	bob, channel := uuid.New(), uuid.New()
+	sent := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	from := openapi.Message{Kind: openapi.Text, Body: "see below", Forwarded: &openapi.ForwardedMessage{
+		Kind: openapi.Text, AuthorName: "Ada", Body: "ask <@" + bob.String() + "> in <#" + channel.String() + ">", CreatedAt: sent,
+		Mentions: []openapi.MemberRef{{Id: bob, Name: "Bob"}}, Attachments: []openapi.File{{Name: "plan.pdf", MediaType: "application/pdf"}},
+		Origin: &openapi.ForwardOrigin{ConversationId: uuid.New(), MessageId: uuid.New(), Permalink: "https://nacho.example/s/a/c/b/m/c"},
+	}}
+	got := messageOf(from, map[uuid.UUID]string{channel: "general"})
+	if got.Text != "see below" || got.Forwarded == nil || got.Forwarded.Author != "Ada" || got.Forwarded.Text != "ask @Bob in #general" ||
+		!got.Forwarded.SentAt.Equal(sent) || !slices.Equal(got.Forwarded.Files, []file{{Name: "plan.pdf", Type: "application/pdf"}}) || got.Forwarded.Deleted {
+		t.Errorf("%+v with %+v", got, got.Forwarded)
+	}
+	if size := got.size(); size != len("see below")+len("ask @Bob in #general") {
+		t.Errorf("size = %d", size)
+	}
+	from.Forwarded.AuthorName, from.Forwarded.Body, from.Forwarded.OriginalDeleted = "", "", true
+	if got := messageOf(from, nil).Forwarded; got.Author != deletedAccount || !got.Deleted || got.Text != "" {
+		t.Errorf("once the original is deleted: %+v", got)
+	}
+	long := message{Text: "short", Forwarded: &forwarded{Text: strings.Repeat("ä", 900) + "needle"}}
+	long.excerpt(300, []string{"needle"})
+	if long.Truncated || !long.Forwarded.Truncated || len([]rune(long.Forwarded.Text)) != 300 || !strings.Contains(long.Forwarded.Text, "needle") {
+		t.Errorf("%+v with %+v", long, long.Forwarded)
 	}
 }
 

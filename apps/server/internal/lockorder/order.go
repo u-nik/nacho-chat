@@ -98,6 +98,7 @@ var Order = Rules{
 		{Table: "reactions", Under: "messages", By: "message_id"},
 		{Table: "pinned_messages", Under: "messages", By: "message_id"},
 		{Table: "message_search", Under: "messages", By: "message_id"},
+		{Table: "message_forwards", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
 		{Table: "link_previews"},
@@ -314,7 +315,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_previews", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_previews", After: []string{"memberships"},
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
@@ -322,7 +323,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_preview_images_removed", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_preview_images_removed", After: []string{"memberships"},
 		Reason: "notes pictures under names of their own that nobody else notes",
 	},
 	{

@@ -294,7 +294,8 @@ starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. 
 8 px gap between them (`ResizableHandle`), which shows a line in `control` on hover and while dragging. The content
 keeps at least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a
 column of at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding
-and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window.
+and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window; its rows
+also stand in the dialog "Forward message", in a list of its own height below the search field.
 
 The shell (`shell`, `gradient-shell`) lies behind the Space rail and the sidebar, which have no background of their own,
 and in the narrow layout behind the drawer. On the desktop the conversation, the thread (or the pins in its place) and
@@ -386,6 +387,13 @@ message looks like a thread's summary. Reaction chips are `text-caption` at 600;
 "(edited)" ends the text's last line in `caption` and `muted`. A code block has 8 × 12 px padding and `text-code` on
 every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
 padding: the text, and on its right the picture as an 80 px square.
+
+What a message forwards stands below its text as a block as wide as it needs: `rounded-surface` on `surface` with a
+border and 8 × 12 px padding. Its first line has the author's avatar at 24 px, the name at 600, the marks of a message
+and the time in `caption` and `muted`; the text and the files follow as in a message, and a file that was left out as
+one line with `Paperclip` and the reason. The last line, in `caption` and `muted`, says where the original stands,
+underlined where it is a link. Once the original is deleted, `Trash2` and a sentence stand in place of all that. In a
+search match and in the dialog the text is at most 192 px tall, and the files are names.
 
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a

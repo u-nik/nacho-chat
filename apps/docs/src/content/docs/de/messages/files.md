@@ -25,7 +25,7 @@ Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie j
 
 ## Wer eine Datei öffnen kann
 
-Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst.
+Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst. Wird die Nachricht [weitergeleitet](./forward.md), geht eine Kopie der Datei mit, für alle, die sie dort lesen können.
 
 ## Eine Datei entfernen
 

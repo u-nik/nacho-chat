@@ -648,3 +648,42 @@ test("a reply in the history stands apart, in its thread it continues its author
     [false, true],
   );
 });
+
+test("where the original of a forwarded message stands stays known when an event leaves it open", () => {
+  const copy = { body: "Original", originalDeleted: false, place: "channel" };
+  const origin = { conversationId: "c2", messageId: "id-1", permalink: "https://app.example/s/space/c/c2/m/id-1" };
+  const told = message(2, { forwarded: { ...copy, origin } });
+  const event = message(2, { revision: 2, forwarded: copy });
+  assert.deepEqual(newerMessage(told, event).forwarded.origin, origin);
+  // The same for somebody who was told that they cannot read it.
+  const refused = message(2, { forwarded: { ...copy, origin: null } });
+  assert.equal(newerMessage(refused, event).forwarded.origin, null);
+  // A response decides, whatever was known; without one, it stays open.
+  assert.equal(newerMessage(told, { ...event, forwarded: { ...copy, origin: null } }).forwarded.origin, null);
+  assert.equal(newerMessage(message(2, { forwarded: copy }), event).forwarded.origin, undefined);
+  // Of a deleted original nothing is left to lead to.
+  const gone = message(2, { revision: 3, forwarded: { ...copy, body: "", place: null, originalDeleted: true } });
+  assert.equal(newerMessage(told, gone).forwarded.origin, null);
+  assert.equal(newerMessage(told, message(2, { revision: 3 })).forwarded, undefined);
+});
+
+test("a reply that is in the conversation names what the message it answers forwards, if that has no comment", () => {
+  const place = { seq: 5, threadSeq: 1, root: { id: "id-1", revision: 1, lastReplySeq: 1 } };
+  const shown = history([1, message(5, { threadRootId: "id-1", conversationPlace: place })]);
+  const forwarded = {
+    kind: "text",
+    body: "Original",
+    mentions: [ADA],
+    groupMentions: [],
+    customEmoji: [],
+    attachments: [{ id: "f1" }],
+  };
+  const rootOf = (root) => historyMessages(withRepliedMessage(shown, root)).at(-1).conversationPlace.root;
+  const silent = rootOf(message(1, { revision: 2, body: "", attachments: [], groupMentions: [], forwarded }));
+  assert.equal(silent.body, "Original");
+  assert.deepEqual(silent.mentions, [ADA]);
+  assert.equal(silent.attachmentCount, 1);
+  const spoken = rootOf(message(1, { revision: 2, body: "Lies das", attachments: [], groupMentions: [], forwarded }));
+  assert.equal(spoken.body, "Lies das");
+  assert.equal(spoken.attachmentCount, 0);
+});

@@ -91,6 +91,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   shows it, or the history closes before the answer, it is dropped instead of marking from memory the next time. The
   hook's own fetches (on appearing, paging, "Try again", the browser coming back online) do not; the cases in which
   old marks still show are in `docs/specification.md` section 9.
+- Where a forwarded message comes from depends on who reads it (`forwarded.origin`), so an event leaves it open:
+  `undefined` in the cache, while `null` in an answer means that this person cannot read the original. `keepOrigin` in
+  `src/lib/messages.ts` keeps what an answer said, and the block asks for the one message where nothing is known. What
+  shows a message in one line takes its text from `said` (`src/lib/forwarding.ts`): without a comment, that is the text
+  it forwards.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into

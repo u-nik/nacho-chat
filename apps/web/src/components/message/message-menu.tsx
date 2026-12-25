@@ -2,6 +2,7 @@ import {
   CircleDot,
   Copy,
   Ellipsis,
+  Forward,
   Link,
   type LucideIcon,
   MessageSquare,
@@ -23,6 +24,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
+import { canForward, said } from "@/lib/forwarding";
 import { pinOf } from "@/lib/pins";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
@@ -103,7 +105,7 @@ export function MessageMenu({
           },
         ]),
     { testId: "message-copy-link", icon: Link, label: texts.copyLink, run: () => handlers.copyLink(message) },
-    ...(canCopyText && message.body !== ""
+    ...(canCopyText && said(message).body !== ""
       ? [{ testId: "message-copy-text", icon: Copy, label: texts.copyText, run: () => handlers.copyText(message) }]
       : []),
     // In an archived channel too: the read state belongs to the person, not to the channel.
@@ -117,6 +119,17 @@ export function MessageMenu({
             icon: MessageSquare,
             label: messages.thread.reply,
             run: () => openThread(message),
+          },
+        ]
+      : []),
+    // Also from an archived channel: nothing changes there.
+    ...(canForward(message)
+      ? [
+          {
+            testId: "message-forward",
+            icon: Forward,
+            label: messages.forward.action,
+            run: () => handlers.forward(message),
           },
         ]
       : []),

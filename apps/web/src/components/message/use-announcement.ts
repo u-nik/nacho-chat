@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ANNOUNCEMENT_LENGTH } from "@/constants/chat";
 import { withEmojiNames } from "@/lib/custom-emoji";
+import { said, withoutText } from "@/lib/forwarding";
 import { memberLabel } from "@/lib/members";
 import { arrivedSince, summarize } from "@/lib/messages";
 import { useMessages } from "@/messages";
@@ -32,14 +33,15 @@ export function useAnnouncement(
     }
     const arrived = arrivedSince(messages, before.lastSeq, ownMemberId).at(-1);
     if (arrived !== undefined) {
+      const { body, attachments, customEmoji } = said(arrived);
       setAnnouncement({
         id: arrived.seq,
         text: texts.history.announce(
           memberLabel(arrived.author, texts.members.deletedAccount),
           // A message without text carries files: the announcement then says how many.
-          arrived.body === ""
-            ? texts.files.count(arrived.attachments.length)
-            : summarize(withEmojiNames(arrived.body, arrived.customEmoji ?? []), ANNOUNCEMENT_LENGTH),
+          body === ""
+            ? withoutText(attachments.length, texts)
+            : summarize(withEmojiNames(body, customEmoji ?? []), ANNOUNCEMENT_LENGTH),
         ),
       });
     }

@@ -25,7 +25,7 @@ If your installation has a virus scanner, every file is checked before anybody c
 
 ## Who can open a file
 
-Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else.
+Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else. If somebody [forwards](./forward.md) the message, a copy of the file goes along, for the people who can read it there.
 
 ## Remove a file
 

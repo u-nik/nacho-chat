@@ -182,7 +182,7 @@ func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spa
 		if err != nil {
 			return err
 		}
-		channels, err := channelNames(ctx, scope, shown.Body)
+		channels, err := channelNames(ctx, scope, said(shown).Body)
 		if err != nil {
 			return err
 		}

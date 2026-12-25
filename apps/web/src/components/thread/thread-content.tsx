@@ -5,6 +5,7 @@ import { Composer } from "@/components/composer/composer";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { ForwardDialog } from "@/components/forward/forward-dialog";
 import { Area } from "@/components/layout/area";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
@@ -274,6 +275,20 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           }
           open={actions.form.open}
           onClose={actions.closeForm}
+          list={() => scrollerRef.current}
+        />
+      )}
+      {actions.forward !== null && (
+        <ForwardDialog
+          key={`forward-${actions.forward.opening}`}
+          space={space}
+          conversation={conversation}
+          message={
+            [thread.root, ...thread.replies].find((entry) => entry.id === actions.forward?.message.id) ??
+            actions.forward.message
+          }
+          open={actions.forward.open}
+          onClose={actions.closeForward}
           list={() => scrollerRef.current}
         />
       )}

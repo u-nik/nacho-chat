@@ -25,6 +25,15 @@ export function formatDateTime(locale: string, iso: string): string {
   return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "medium" }).format(date);
 }
 
+// Date and time in short, for something from any other day than what stands around it.
+export function formatMoment(locale: string, iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) {
+    return iso;
+  }
+  return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(date);
+}
+
 // How long something took: below a second in milliseconds, from then on in seconds with one decimal.
 export function formatDuration(locale: string, ms: number): string {
   if (ms < 1000) {

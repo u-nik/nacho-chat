@@ -883,6 +883,27 @@ func (e FormFieldType) Valid() bool {
 	}
 }
 
+// Defines values for ForwardPlace.
+const (
+	ForwardPlaceChannel    ForwardPlace = "channel"
+	ForwardPlaceOtherSpace ForwardPlace = "other_space"
+	ForwardPlacePrivate    ForwardPlace = "private"
+)
+
+// Valid indicates whether the value is a known member of the ForwardPlace enum.
+func (e ForwardPlace) Valid() bool {
+	switch e {
+	case ForwardPlaceChannel:
+		return true
+	case ForwardPlaceOtherSpace:
+		return true
+	case ForwardPlacePrivate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HelloEventType.
 const (
 	Hello HelloEventType = "hello"
@@ -1666,6 +1687,27 @@ func (e Weekday) Valid() bool {
 	case Tuesday:
 		return true
 	case Wednesday:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WithheldFileReason.
+const (
+	WithheldBlocked  WithheldFileReason = "blocked"
+	WithheldLost     WithheldFileReason = "lost"
+	WithheldScanning WithheldFileReason = "scanning"
+)
+
+// Valid indicates whether the value is a known member of the WithheldFileReason enum.
+func (e WithheldFileReason) Valid() bool {
+	switch e {
+	case WithheldBlocked:
+		return true
+	case WithheldLost:
+		return true
+	case WithheldScanning:
 		return true
 	default:
 		return false
@@ -3195,6 +3237,23 @@ type ConversationMembership struct {
 	UnreadCount int64 `json:"unreadCount"`
 }
 
+// ConversationMessageCreate defines model for ConversationMessageCreate.
+type ConversationMessageCreate struct {
+	// Attachments Files that the sending member uploaded and confirmed for this conversation and that are not yet
+	// attached to any message, each one once. Anything else is `invalid_request` on the field
+	// `attachments`.
+	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
+
+	// Body May be empty if the message carries files.
+	Body     string             `json:"body"`
+	ClientId openapi_types.UUID `json:"clientId"`
+
+	// Forward The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+	// own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+	// without one, what it forwards.
+	Forward *ForwardCreate `json:"forward,omitempty"`
+}
+
 // ConversationPlace The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
 // of the thread it comes from.
 type ConversationPlace struct {
@@ -3944,7 +4003,8 @@ type ExportedFile struct {
 	Name        string             `json:"name"`
 	Size        int64              `json:"size"`
 
-	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// Status `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+	// `scanning`: uploaded, being scanned.
 	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 	// anyone.
 	Status     FileStatus         `json:"status"`
@@ -3970,6 +4030,39 @@ type ExportedFormAnswers struct {
 	Title        string             `json:"title"`
 	WorkflowId   openapi_types.UUID `json:"workflowId"`
 	WorkflowName string             `json:"workflowName"`
+}
+
+// ExportedForward defines model for ExportedForward.
+type ExportedForward struct {
+	// AuthorId Member ID of who wrote the original; `null` for somebody of another Space.
+	AuthorId *openapi_types.UUID `json:"authorId"`
+
+	// AuthorName The name of somebody of another Space; `null` where `authorId` is set.
+	AuthorName *string `json:"authorName"`
+
+	// Body Empty once the original is deleted.
+	Body string `json:"body"`
+
+	// ConversationId Where the original stands, only if the export contains that conversation; `null` otherwise, and once the
+	// original is deleted.
+	ConversationId *openapi_types.UUID `json:"conversationId"`
+
+	// CreatedAt When the original was written.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
+	Kind MessageKind `json:"kind"`
+
+	// MessageId The original, as with `conversationId`.
+	MessageId       *openapi_types.UUID `json:"messageId"`
+	OriginalDeleted bool                `json:"originalDeleted"`
+
+	// Via The connected application the original came through; `null` without one, and once it is deleted.
+	Via      *string        `json:"via"`
+	Withheld []WithheldFile `json:"withheld"`
 }
 
 // ExportedKnownBrowser A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
@@ -4045,11 +4138,15 @@ type ExportedMessage struct {
 
 	// ConversationSeq For a reply that was also sent to the conversation, the position in its history; `null` for every other
 	// message. Missing in a file of a pod of an earlier release.
-	ConversationSeq *int64             `json:"conversationSeq"`
-	CreatedAt       time.Time          `json:"createdAt"`
-	EditedAt        *time.Time         `json:"editedAt"`
-	Files           []ExportedFile     `json:"files"`
-	Id              openapi_types.UUID `json:"id"`
+	ConversationSeq *int64         `json:"conversationSeq"`
+	CreatedAt       time.Time      `json:"createdAt"`
+	EditedAt        *time.Time     `json:"editedAt"`
+	Files           []ExportedFile `json:"files"`
+
+	// Forwarded For a message that forwards another one, the copy of that message; `body` is then the comment and `files` are
+	// the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
+	Forwarded *ExportedForward   `json:"forwarded"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
 	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
@@ -4292,7 +4389,8 @@ type File struct {
 	// Size Size in bytes.
 	Size int64 `json:"size"`
 
-	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// Status `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+	// `scanning`: uploaded, being scanned.
 	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 	// anyone.
 	Status FileStatus `json:"status"`
@@ -4330,7 +4428,8 @@ type FileCreate struct {
 	Size int64 `json:"size"`
 }
 
-// FileStatus `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+// FileStatus `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+// `scanning`: uploaded, being scanned.
 // `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 // anyone.
 type FileStatus string
@@ -4418,6 +4517,83 @@ type FormSubmissionCreate struct {
 	// for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
 	// be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
 	Answers FormAnswers `json:"answers"`
+}
+
+// ForwardCreate The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+// own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+// without one, what it forwards.
+type ForwardCreate struct {
+	// MessageId A message or reply of the same Space.
+	MessageId openapi_types.UUID `json:"messageId"`
+}
+
+// ForwardOrigin defines model for ForwardOrigin.
+type ForwardOrigin struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+
+	// Permalink As `Message.permalink` of the original.
+	Permalink string `json:"permalink"`
+}
+
+// ForwardPlace `channel`: a public channel. `private`: a private channel or a direct message. `other_space`: another Space, with
+// which the channel is shared.
+type ForwardPlace string
+
+// ForwardedMessage The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
+// original is deleted, by itself or with its channel, the copy loses its text and files; who wrote it and when
+// stays. Then `revision` of the message that carries it increases, and the conversation hears `message.updated`.
+type ForwardedMessage struct {
+	// Attachments The files of the copy; `Message.attachments` does not list them. They are files of their own: a file is
+	// `uploading` until the server has copied its content, which concerns nobody but the server.
+	Attachments []File `json:"attachments"`
+
+	// Author Who wrote the original; `null` for somebody of another Space (`place` is `other_space`).
+	Author *MemberRef `json:"author"`
+
+	// AuthorName The name of the author; empty once the account is deleted.
+	AuthorName string `json:"authorName"`
+
+	// Body As `Message.body`. Whom it mentions was not notified by the forwarded message.
+	Body string `json:"body"`
+
+	// CreatedAt When the original was written.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CustomEmoji The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
+	CustomEmoji []CustomEmojiRef `json:"customEmoji"`
+
+	// GroupMentions As `Message.groupMentions`.
+	GroupMentions []GroupRef `json:"groupMentions"`
+
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
+	Kind MessageKind `json:"kind"`
+
+	// Label As `Message.label`, of the original; `null` once it is deleted.
+	Label *MessageLabel `json:"label"`
+
+	// Mentions As `Message.mentions`.
+	Mentions []MemberRef `json:"mentions"`
+
+	// Origin Where the original stands, only for who can read it there: `null` for everybody else, and once it is
+	// deleted. An event goes to the whole conversation and says nothing about it, whoever hears it: it carries
+	// `null` as well, and who then reads the message (`getMessage`) learns it.
+	Origin          *ForwardOrigin `json:"origin"`
+	OriginalDeleted bool           `json:"originalDeleted"`
+
+	// Place In what kind of place the original stands; `null` once it is deleted.
+	Place *ForwardPlace `json:"place"`
+
+	// Via As `Message.via`, of the original as it was when it was forwarded: a model may have written the text. `null`
+	// once it is deleted.
+	Via *string `json:"via"`
+
+	// Withheld The files of the original that the copy does not have, by name: they were not cleared when the message was
+	// forwarded.
+	Withheld []WithheldFile `json:"withheld"`
 }
 
 // Group defines model for Group.
@@ -5000,6 +5176,11 @@ type Message struct {
 	DeletedAt   *time.Time        `json:"deletedAt"`
 	EditedAt    *time.Time        `json:"editedAt"`
 
+	// Forwarded For a message that forwards another one, the copy of that message; `body` is then the comment of whoever
+	// forwards, and may be empty. `null` for every other message and for a deleted one. Missing in the answers
+	// and events of a pod of an earlier release.
+	Forwarded *ForwardedMessage `json:"forwarded"`
+
 	// GroupMentions The groups of the Space mentioned in the text, with their current handle, at most
 	// `groupMentionsPerMessage`. The token of a group that does not exist (any more) stays text.
 	GroupMentions []GroupRef         `json:"groupMentions"`
@@ -5206,7 +5387,7 @@ type MessagePin struct {
 
 // MessageUpdate defines model for MessageUpdate.
 type MessageUpdate struct {
-	// Body May be empty if the message carries files.
+	// Body May be empty if the message carries files or forwards another one; it is the comment then.
 	Body string `json:"body"`
 }
 
@@ -6498,6 +6679,19 @@ type Version struct {
 
 // Weekday defines model for Weekday.
 type Weekday string
+
+// WithheldFile defines model for WithheldFile.
+type WithheldFile struct {
+	Name string `json:"name"`
+
+	// Reason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+	// not copy the content. A client that does not know a value shows the name alone.
+	Reason WithheldFileReason `json:"reason"`
+}
+
+// WithheldFileReason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+// not copy the content. A client that does not know a value shows the name alone.
+type WithheldFileReason string
 
 // Workflow A trigger and steps that a Space sets up without code and switches on in the channels where they should
 // run (specification 3.25).
@@ -8218,7 +8412,7 @@ type CreateFileJSONRequestBody = FileCreate
 type AddConversationMembersJSONRequestBody = ConversationMembersAddition
 
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
-type CreateMessageJSONRequestBody = MessageCreate
+type CreateMessageJSONRequestBody = ConversationMessageCreate
 
 // UpdateMessageJSONRequestBody defines body for UpdateMessage for application/json ContentType.
 type UpdateMessageJSONRequestBody = MessageUpdate
