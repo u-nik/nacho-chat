@@ -633,7 +633,7 @@ func exportScheduled(ctx context.Context, scope *tenant.Scope, author uuid.UUID,
 		page[i] = openapi.ExportedScheduledMessage{
 			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Body: row.Body,
 			SendAt: row.SendAt, State: openapi.ScheduledMessageState(row.State), CreatedAt: row.CreatedAt,
-			Files: files[row.ID], Via: row.Via,
+			Files: files[row.ID], Via: row.Via, AlsoInConversation: &row.AlsoInConversation,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -715,7 +715,7 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
 		page[i] = openapi.ExportedMessage{
-			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Seq: row.Seq,
+			Id: row.ID, ConversationId: row.ConversationID, ThreadRootId: row.ThreadRootID, Seq: row.Seq, ConversationSeq: row.ConversationSeq,
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
 			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,

@@ -124,12 +124,19 @@ func TestAMessageWithAKeywordGetsItsAnswerInTheThread(t *testing.T) {
 		t.Errorf("%d runs after messages that start nothing, want 1", n)
 	}
 
+	// A reply that was also sent to the channel is a message there.
+	a.replyToo(t, mia, acme, support.Id, said.Id, "outage over")
+	a.workflowsDone(t)
+	if n := a.runsOf(t, runbook.Id); n != 2 {
+		t.Fatalf("%d runs after a reply that was also sent to the channel, want 2", n)
+	}
+
 	// With the option, a reply counts, and its answer goes into the same thread.
 	runbook = a.save(t, ada, acme, a.getWorkflow(t, ada, acme, runbook.Id), object{"trigger": keywords(true, "outage")})
 	a.reply(t, mia, acme, support.Id, said.Id, "outage, part two")
 	a.workflowsDone(t)
-	if n := a.runsOf(t, runbook.Id); n != 2 {
-		t.Fatalf("%d runs after a reply with the option, want 2", n)
+	if n := a.runsOf(t, runbook.Id); n != 3 {
+		t.Fatalf("%d runs after a reply with the option, want 3", n)
 	}
 	thread := a.replies(t, mia, acme, support.Id, said.Id, "")
 	if last := thread[len(thread)-1]; last.Author.Id != runbook.Bot.Id || !strings.HasSuffix(last.Body, "said: outage, part two") {
@@ -142,10 +149,10 @@ func TestAMessageWithAKeywordGetsItsAnswerInTheThread(t *testing.T) {
 	if got := a.run(t, mia, acme, support.Id, "/me reports an outage"); got.status != http.StatusOK && got.status != http.StatusCreated {
 		t.Fatalf("/me: status %d, body %q", got.status, got.body)
 	}
-	eventually(t, "the scheduled message", func() bool { return a.runsOf(t, runbook.Id) == 4 })
+	eventually(t, "the scheduled message", func() bool { return a.runsOf(t, runbook.Id) == 5 })
 	a.workflowsDone(t)
-	if n := a.runsOf(t, runbook.Id); n != 4 {
-		t.Errorf("%d runs after a scheduled message and /me, want 4", n)
+	if n := a.runsOf(t, runbook.Id); n != 5 {
+		t.Errorf("%d runs after a scheduled message and /me, want 5", n)
 	}
 }
 

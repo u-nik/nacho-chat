@@ -9,6 +9,7 @@ import {
   HISTORY_WINDOW,
   type History,
   type HistoryParam,
+  historyEntry,
   openingSeq,
   startParam,
 } from "@/lib/messages";
@@ -156,8 +157,8 @@ export function showHistoryAt(
   });
 }
 
-// Where the linked message is in the history; null if it does not exist for the person. A reply takes the number of its
-// thread: its root message is what is in the history.
+// Where the linked message is in the history; null if it does not exist for the person. A reply that is only in its
+// thread takes the number of its root message, which is what is in the history.
 async function linkedSeq(
   queryClient: QueryClient,
   spaceId: string,
@@ -166,8 +167,9 @@ async function linkedSeq(
 ): Promise<number | null> {
   try {
     const message = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversationId, messageId));
-    if (message.threadRootId === null) {
-      return message.seq;
+    const placed = historyEntry(message);
+    if (placed !== null || message.threadRootId === null) {
+      return placed?.seq ?? message.seq;
     }
     const root = messageQueries.detail(spaceId, conversationId, message.threadRootId);
     return (await queryClient.ensureQueryData(root)).seq;
@@ -212,8 +214,8 @@ export async function openHistory(
   );
 }
 
-// For a permalink's loader: the thread in which the linked message is a reply. null: it is in the history, or it does
-// not exist; `preloadHistory` settles that afterwards.
+// For a permalink's loader: the thread in which the linked message is a reply. null: it is in the history, as a reply
+// that was also sent there is, or it does not exist; `preloadHistory` settles that afterwards.
 export async function linkedThreadRoot(
   queryClient: QueryClient,
   spaceId: string,
@@ -225,7 +227,7 @@ export async function linkedThreadRoot(
   }
   try {
     const message = await queryClient.ensureQueryData(messageQueries.detail(spaceId, conversation.id, messageId));
-    return message.threadRootId;
+    return historyEntry(message) === null ? message.threadRootId : null;
   } catch {
     return null;
   }

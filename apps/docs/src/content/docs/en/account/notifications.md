@@ -24,7 +24,7 @@ Click the bell in the header of the conversation.
 
 | Level | Effect |
 | --- | --- |
-| **All messages** | Every new message notifies you, except replies in threads you do not follow. |
+| **All messages** | Every new message notifies you, except replies in threads you do not follow. Replies that were also sent to the channel do. |
 | **Mentions only** | Only mentions, and replies in threads you follow. |
 | **Nothing (muted)** | No notifications at all, not even for mentions. The conversation does not count as unread; mentions still show a number with an @. |
 

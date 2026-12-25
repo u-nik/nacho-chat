@@ -9,7 +9,7 @@ A scheduled message goes out at the time you choose, also if you are offline the
 
 ![The menu next to the send button with suggested times](../../../../assets/screenshots/en/messages/schedule.webp)
 
-1. Write the message, in a conversation or in a thread. Files are possible, slash commands are not.
+1. Write the message, in a conversation or in a thread. Files are possible, slash commands are not. A reply can [go to the channel as well](./threads.md#send-a-reply-to-the-channel-as-well).
 2. Open the menu next to the send button (**Send later**).
 3. Pick a suggested time, or choose **Custom time …**, set date and time and choose **Schedule**.
 

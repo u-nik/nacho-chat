@@ -3,7 +3,7 @@ import { confirmAlert } from "./support/app.ts";
 import { history, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expectField, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { mainInput, openThread, thread, threadInput } from "./support/interaction.ts";
+import { alsoChoice, inHistory, mainInput, openThread, thread, threadInput } from "./support/interaction.ts";
 import { unique } from "./support/unique.ts";
 
 // The scheduled messages go out on the server's clock: a test that waits for one waits for real minutes.
@@ -242,4 +242,25 @@ test("the scheduled view edits the text, changes the time, sends now and deletes
   await expect(page.getByTestId("toast-scheduled-deleted")).toBeVisible();
   await expect(page.getByTestId("scheduled-empty")).toBeVisible();
   await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "0");
+});
+
+test("a reply scheduled in a thread goes to the channel as well if chosen", async ({ page, newSession }) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  const plain = `Nur im Thread ${unique()}`;
+  const both = `Auch im Channel ${unique()}`;
+  await openThread(page, await sendMessage(page, "Frage"));
+  const composer = thread(page).getByTestId("composer");
+  await alsoChoice(page).click();
+  await scheduleSuggested(page, composer, both, "inOneHour");
+  await expectField(threadInput(page)).toHaveValue("");
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+  await scheduleSuggested(page, composer, plain, "tomorrow");
+
+  await page.getByTestId("nav-scheduled").click();
+  await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "2");
+  await expect(scheduledRow(page, both).getByTestId("scheduled-reply")).toHaveAttribute("data-also", "true");
+  await expect(scheduledRow(page, plain).getByTestId("scheduled-reply")).toHaveAttribute("data-also", "false");
+  await scheduledRow(page, both).getByTestId("scheduled-send-now").click();
+  await expect(inHistory(bensPage, 2).getByTestId("message-body")).toHaveText(both, { timeout: SENT_NOW_TIMEOUT_MS });
+  await expect(inHistory(bensPage, 2).getByTestId("message-replied-text")).toHaveText("Frage");
 });

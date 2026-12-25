@@ -738,7 +738,7 @@ func (q *Queries) GetRunOfWorkflow(ctx context.Context, arg GetRunOfWorkflowPara
 }
 
 const getTriggerMessage = `-- name: GetTriggerMessage :one
-select msg.id, msg.body, msg.author_id, msg.thread_root_id, (m.kind = 'person')::boolean as by_person
+select msg.id, msg.body, msg.author_id, msg.thread_root_id, msg.conversation_seq, (m.kind = 'person')::boolean as by_person
 from messages msg
 join memberships m on m.space_id = msg.space_id and m.id = msg.author_id
 where msg.space_id = $1
@@ -754,11 +754,12 @@ type GetTriggerMessageParams struct {
 }
 
 type GetTriggerMessageRow struct {
-	ID           uuid.UUID
-	Body         string
-	AuthorID     uuid.UUID
-	ThreadRootID *uuid.UUID
-	ByPerson     bool
+	ID              uuid.UUID
+	Body            string
+	AuthorID        uuid.UUID
+	ThreadRootID    *uuid.UUID
+	ConversationSeq *int64
+	ByPerson        bool
 }
 
 // The message of a trigger, with whether its author is a person: only what a person writes or reacts to counts. A
@@ -771,6 +772,7 @@ func (q *Queries) GetTriggerMessage(ctx context.Context, arg GetTriggerMessagePa
 		&i.Body,
 		&i.AuthorID,
 		&i.ThreadRootID,
+		&i.ConversationSeq,
 		&i.ByPerson,
 	)
 	return i, err

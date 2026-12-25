@@ -9,10 +9,11 @@ returning last_seq;
 -- name: CreateMessage :one
 -- Whoever stores a message adds it to the search index in the same transaction (IndexMessages). A message posted
 -- through a webhook may carry a label (label_name, label_emoji), one sent through a connected application its name (via).
+-- A reply that also goes to the conversation has its place there in conversation_seq.
 insert into messages (space_id, id, conversation_id, seq, author_id, client_id, body, kind, thread_root_id, search_indexed,
-                      label_name, label_emoji, via)
+                      label_name, label_emoji, via, conversation_seq)
 values (@space_id, @id, @conversation_id, @seq, @author_id, @client_id, @body, @kind, @thread_root_id, true,
-        sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'))
+        sqlc.narg('label_name'), sqlc.narg('label_emoji'), sqlc.narg('via'), sqlc.narg('conversation_seq'))
 returning *;
 
 -- name: NoteReply :one
@@ -82,26 +83,63 @@ where space_id = @space_id
 returning *;
 
 -- name: ListMessagesBefore :many
--- Backward from before; the application turns the page around again. Replies in threads are not in the
--- message history.
-select *
-from messages
-where space_id = @space_id
-  and conversation_id = @conversation_id
-  and thread_root_id is null
-  and seq < @before
-order by seq desc
+-- Backward from before; the application turns the page around again. Of the replies in threads, the message history
+-- holds those that were also sent to the conversation, at their place in it (conversation_seq). Each half reads its own
+-- index and at most a page of it.
+select sqlc.embed(m)
+from (
+    (select h.id, h.seq as place
+     from messages h
+     where h.space_id = @space_id
+       and h.conversation_id = @conversation_id
+       and h.thread_root_id is null
+       and h.seq < @before
+     order by h.seq desc
+     limit @max_rows)
+    union all
+    (select r.id, r.conversation_seq as place
+     from messages r
+     where r.space_id = @space_id
+       and r.conversation_id = @conversation_id
+       and r.conversation_seq is not null
+       and r.conversation_seq < @before
+     order by r.conversation_seq desc
+     limit @max_rows)
+) p
+join messages m on m.space_id = @space_id and m.id = p.id
+order by p.place desc
 limit @max_rows;
 
 -- name: ListMessagesAfter :many
+select sqlc.embed(m)
+from (
+    (select h.id, h.seq as place
+     from messages h
+     where h.space_id = @space_id
+       and h.conversation_id = @conversation_id
+       and h.thread_root_id is null
+       and h.seq > @after
+     order by h.seq
+     limit @max_rows)
+    union all
+    (select r.id, r.conversation_seq as place
+     from messages r
+     where r.space_id = @space_id
+       and r.conversation_id = @conversation_id
+       and r.conversation_seq is not null
+       and r.conversation_seq > @after
+     order by r.conversation_seq
+     limit @max_rows)
+) p
+join messages m on m.space_id = @space_id and m.id = p.id
+order by p.place
+limit @max_rows;
+
+-- name: ListMessagesByIDs :many
 select *
 from messages
 where space_id = @space_id
-  and conversation_id = @conversation_id
-  and thread_root_id is null
-  and seq > @after
-order by seq
-limit @max_rows;
+  and id = any (@ids::uuid[]);
 
 -- name: ListRepliesBefore :many
 -- The replies of a thread, backward from before.
@@ -303,7 +341,8 @@ values (@space_id, @message_id, @conversation_id, @thread_root_id, @seq, @author
 
 -- name: CountUnreadMentions :many
 -- In how many unread messages the member is mentioned, per conversation: personally or together with
--- everyone, never in own messages and not in threads.
+-- everyone, never in own messages and not in threads. A mention in a reply that also went to the conversation counts:
+-- its row has no thread (chat.recordMentions).
 select cm.conversation_id, count(distinct x.message_id)::bigint as mentions
 from conversation_members cm
 join mentions x
