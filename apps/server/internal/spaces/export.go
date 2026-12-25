@@ -761,9 +761,9 @@ func exportForwards(ctx context.Context, scope *tenant.Scope, ids, conversations
 		}
 		if told {
 			exported.Body, exported.Via = carried.Body, carried.Via
-		}
-		if err := json.Unmarshal(carried.Withheld, &exported.Withheld); err != nil {
-			return nil, fmt.Errorf("read files left out: %w", err)
+			if err := json.Unmarshal(carried.Withheld, &exported.Withheld); err != nil {
+				return nil, fmt.Errorf("read files left out: %w", err)
+			}
 		}
 		// For a copy from another space, the message that brought it is no original.
 		if carried.AuthorID != nil && slices.Contains(conversations, *carried.OriginalConversationID) && (!own || row.Reads) {

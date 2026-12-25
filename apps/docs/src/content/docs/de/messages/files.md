@@ -29,7 +29,7 @@ Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurd
 
 ## Eine Datei entfernen
 
-Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Die Dateien einer [weitergeleiteten Nachricht](./forward.md) verschwinden nur zusammen mit ihr.
+Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht. Aus einer [weitergeleiteten Nachricht](./forward.md) lässt sich keine einzelne Datei entfernen.
 
 Mit einer Nachricht werden auch ihre Dateien gelöscht.
 

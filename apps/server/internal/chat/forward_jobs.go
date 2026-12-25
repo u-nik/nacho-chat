@@ -77,8 +77,6 @@ type forwardedFile struct {
 	row dbgen.ListForwardedFilesToCopyRow
 	// thumbnail is where the thumbnail lies, nil without one.
 	thumbnail *string
-	// arrived: the content is in place, whatever became of the thumbnail.
-	arrived bool
 	// lost: the content is nowhere to be had.
 	lost bool
 }
@@ -106,8 +104,7 @@ func (w *ForwardFilesWorker) Work(ctx context.Context, job *river.Job[ForwardFil
 			if !queue.LastAttempt(ctx, job.JobRow) {
 				continue
 			}
-			// The content of a file whose thumbnail failed is there: it gets a new one (releaseForwardedFile).
-			file.lost = !file.arrived
+			file.lost = true
 		}
 		files = append(files, file)
 	}
@@ -135,22 +132,17 @@ func (s *Service) copyForwardedFile(ctx context.Context, row dbgen.ListForwarded
 		file.lost = true
 		return file, nil
 	}
-	if err != nil {
+	if err != nil || row.ThumbnailKey == nil {
 		return file, err
 	}
-	file.arrived = true
-	if row.ThumbnailKey == nil {
-		return file, nil
-	}
 	thumbnail := thumbnailOf(row.ObjectKey, *row.ThumbnailKey)
-	err = s.copyObject(ctx, *row.ThumbnailKey, *thumbnail)
-	if errors.Is(err, storage.ErrNotFound) {
+	if err := s.copyObject(ctx, *row.ThumbnailKey, *thumbnail); err != nil {
+		// Nobody waits for a file for the sake of its thumbnail: it gets a new one (releaseForwardedFile).
+		slog.WarnContext(ctx, "the thumbnail of a forwarded file could not be copied", "fileId", row.ID, "error", err)
 		return file, nil
 	}
-	if err == nil {
-		file.thumbnail = thumbnail
-	}
-	return file, err
+	file.thumbnail = thumbnail
+	return file, nil
 }
 
 // settleForwardedFiles makes the files available whose content has arrived, and has the message name those that are lost.
@@ -358,8 +350,9 @@ func (w *ForwardsSweepWorker) Timeout(*river.Job[ForwardsSweepArgs]) time.Durati
 
 func (w *ForwardsSweepWorker) Work(ctx context.Context, _ *river.Job[ForwardsSweepArgs]) error {
 	s := w.service
+	var failed []error
 	if err := s.queueForwardedFiles(ctx); err != nil {
-		return err
+		failed = append(failed, err)
 	}
 	var left []dbgen.ForwardsLeftBehindRow
 	// The question runs across spaces, so the schema answers it through a function of its own.
@@ -369,9 +362,8 @@ func (w *ForwardsSweepWorker) Work(ctx context.Context, _ *river.Job[ForwardsSwe
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("list copies left behind: %w", err)
+		return errors.Join(append(failed, fmt.Errorf("list copies left behind: %w", err))...)
 	}
-	var failed []error
 	// They come space by space, in the order of the messages.
 	for len(left) > 0 && ctx.Err() == nil {
 		spaceID := left[0].SpaceID

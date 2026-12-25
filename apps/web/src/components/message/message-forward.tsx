@@ -3,10 +3,10 @@ import { Link } from "@tanstack/react-router";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { isChannel, isOwnChat } from "@/lib/conversations";
 import { conversationQueries } from "@/lib/queries/conversations";
-import { messageQueries } from "@/lib/queries/messages";
 import { useMessages } from "@/messages";
 import type { ForwardedMessage, Message, Space } from "@/types";
 import { ForwardedBlock } from "./forwarded-block";
+import { useForwardOrigin } from "./use-forward-origin";
 
 interface PlaceProps {
   space: Space;
@@ -15,31 +15,21 @@ interface PlaceProps {
 }
 
 // Where the original stands: for whoever can read it there, the way to it; everybody else learns only what kind of
-// place it is. An event leaves open who may (`origin`): the row then asks once for the message.
+// place it is.
 function ForwardPlace({ space, message, forwarded }: PlaceProps) {
   const texts = useMessages().forward;
   const nameOf = useConversationName(space);
   const { place } = forwarded;
-  const open = forwarded.origin === undefined && place !== null && place !== "other_space";
-  const asked = useQuery({
-    ...messageQueries.detail(space.id, message.conversationId, message.id),
-    enabled: open,
-    // Once: a row that scrolls back into view does not ask again.
-    staleTime: Number.POSITIVE_INFINITY,
-    // The generic text says enough if the answer fails; the next row with it does not ask again.
-    retry: false,
-    retryOnMount: false,
-  });
+  const origin = useForwardOrigin(space, message);
   // Read only: the sidebar holds the person's conversations.
   const { data: conversations } = useQuery({ ...conversationQueries.list(space.id), enabled: false });
   if (place === null) {
     return null;
   }
-  if (open && asked.isPending) {
+  if (origin === undefined) {
     // Its line is there from the start: the history would jump otherwise.
     return <p className="text-caption">&nbsp;</p>;
   }
-  const origin = forwarded.origin ?? asked.data?.forwarded?.origin ?? null;
   if (origin === null) {
     return (
       <p className="text-caption text-muted" data-testid="forwarded-place" data-place={place}>

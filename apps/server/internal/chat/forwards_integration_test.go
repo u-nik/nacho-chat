@@ -220,11 +220,11 @@ func (s *failingStore) Copy(ctx context.Context, from, to string) error {
 	return s.Store.Copy(ctx, from, to)
 }
 
-// copyFiles works the job that copies the files of a forwarded message once, as its last attempt, over a store.
-func copyFiles(ctx context.Context, t *testing.T, d *apptest.Domain, store chat.Store, space openapi.Space, message openapi.Message) error {
+// copyFiles works the job that copies the files of a forwarded message once, as the given attempt of ten, over a store.
+func copyFiles(ctx context.Context, t *testing.T, d *apptest.Domain, store chat.Store, space openapi.Space, message openapi.Message, attempt int) error {
 	t.Helper()
 	return chat.NewForwardFilesWorker(chat.NewService(d.Tenants, d.Jobs, d.Deps.Public, store)).Work(ctx, &river.Job[chat.ForwardFilesArgs]{
-		JobRow: &rivertype.JobRow{Attempt: 10, MaxAttempts: 10}, Args: chat.ForwardFilesArgs{SpaceID: space.Id, MessageID: message.Id},
+		JobRow: &rivertype.JobRow{Attempt: attempt, MaxAttempts: 10}, Args: chat.ForwardFilesArgs{SpaceID: space.Id, MessageID: message.Id},
 	})
 }
 
@@ -246,7 +246,7 @@ func TestTheLastAttemptToCopyForwardedFiles(t *testing.T) {
 	stopping, stop := context.WithCancel(t.Context())
 	defer stop()
 	store.before = stop
-	if err := copyFiles(stopping, t, d, store, acme, sent); err == nil {
+	if err := copyFiles(stopping, t, d, store, acme, sent, 10); err == nil {
 		t.Error("a stopped attempt ends without an error, so the queue would not repeat it")
 	}
 	got := shown(t, d, ada, acme, sent).Forwarded
@@ -254,8 +254,16 @@ func TestTheLastAttemptToCopyForwardedFiles(t *testing.T) {
 		t.Errorf("after an attempt that was stopped the block has %+v and names %+v", got.Attachments, got.Withheld)
 	}
 
+	// Another attempt will follow: what is there is shown.
 	store.before = nil
-	if err := copyFiles(t.Context(), t, d, store, acme, sent); err == nil {
+	if err := copyFiles(t.Context(), t, d, store, acme, sent, 9); err == nil {
+		t.Error("an attempt that misses a file ends without an error")
+	}
+	got = shown(t, d, ada, acme, sent).Forwarded
+	if len(got.Withheld) != 0 || len(got.Attachments) != 2 || got.Attachments[0].Status != openapi.Uploading || got.Attachments[1].Status != openapi.Released {
+		t.Errorf("before the last attempt the block has %+v and names %+v", got.Attachments, got.Withheld)
+	}
+	if err := copyFiles(t.Context(), t, d, store, acme, sent, 10); err == nil {
 		t.Error("the last attempt fails without an error")
 	}
 	got = shown(t, d, ada, acme, sent).Forwarded
@@ -313,7 +321,7 @@ func TestForwardedFilesNobodyCopiesAreQueuedAgain(t *testing.T) {
 	if got := shown(t, d, ada, acme, sent).Forwarded.Attachments[0]; got.Status != openapi.Uploading {
 		t.Errorf("the file is %s before its job has run", got.Status)
 	}
-	if err := copyFiles(t.Context(), t, d, d.Deps.Store, acme, sent); err != nil {
+	if err := copyFiles(t.Context(), t, d, d.Deps.Store, acme, sent, 1); err != nil {
 		t.Fatal(err)
 	}
 	if got := shown(t, d, ada, acme, sent).Forwarded.Attachments[0]; got.Status != openapi.Released {

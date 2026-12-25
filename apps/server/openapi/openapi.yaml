@@ -1359,8 +1359,9 @@ paths:
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
         their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
         conversations are missing. What others wrote is in the
-        export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did and when the
-        original was written (`ExportedForward`). What Nacho holds of the sign-in is in it without any secret
+        export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
+        original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
+        files, which are theirs. What Nacho holds of the sign-in is in it without any secret
         (`ExportedSignIn`).
 
         The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
@@ -8965,6 +8966,7 @@ components:
             The connected application the original came through; `null` without one, and where `body` is left out.
         withheld:
           type: array
+          description: Empty where `body` is left out.
           items:
             $ref: "#/components/schemas/WithheldFile"
         conversationId:

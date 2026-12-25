@@ -79,14 +79,15 @@ export function blockOf(message: Message): ForwardedMessage {
 
 // Whether forwarding shows the message to people who cannot read the original: it is in a private channel or a direct
 // message, or comes from one. A place that is not said counts as private. In the conversation it is in, and back in the
-// one it comes from, nobody reads it who could not before.
+// one it comes from (`origin`), nobody reads it who could not before.
 export function leavesPrivatePlace(
   message: Pick<Message, "body" | "forwarded">,
   conversation: Pick<Schemas["Conversation"], "id" | "kind">,
   target: Pick<Schemas["Conversation"], "id">,
+  origin: ForwardedMessage["origin"],
 ): boolean {
   const block = passedOn(message);
-  if (target.id === conversation.id || (block !== null && target.id === block.origin?.conversationId)) {
+  if (target.id === conversation.id || (block !== null && target.id === origin?.conversationId)) {
     return false;
   }
   if (block !== null && block.place !== "other_space") {

@@ -5,6 +5,7 @@ import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Notice } from "@/components/layout/notice";
 import { ForwardedBlock } from "@/components/message/forwarded-block";
+import { useForwardOrigin } from "@/components/message/use-forward-origin";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { LIMITS } from "@/constants/limits";
@@ -30,6 +31,7 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
   const nameOf = useConversationName(space);
   const [target, setTarget] = useState<Conversation | null>(null);
   const form = useForwardForm(space, message, target);
+  const origin = useForwardOrigin(space, message);
   const warningId = useId();
   const previewId = useId();
   if (target === null) {
@@ -39,7 +41,7 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
   // Deleted or emptied while the dialog is open.
   const gone = !canForward(message);
   // Nobody else reads the chat with oneself.
-  const warned = leavesPrivatePlace(message, conversation, target) && !isOwnChat(target);
+  const warned = leavesPrivatePlace(message, conversation, target, origin) && !isOwnChat(target);
   return (
     <form
       onSubmit={(event) => {

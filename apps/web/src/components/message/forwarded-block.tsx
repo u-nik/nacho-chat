@@ -114,7 +114,7 @@ export function ForwardedBlock({
               >
                 <Paperclip aria-hidden="true" className="size-4 shrink-0" />
                 <span className="wrap-anywhere text-foreground">{file.name}</span>
-                <span>{texts.withheld[file.reason]}</span>
+                <span>{texts.withheld[file.reason] ?? texts.withheld.lost}</span>
               </li>
             );
           })}

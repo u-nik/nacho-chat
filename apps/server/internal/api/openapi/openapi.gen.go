@@ -4062,7 +4062,9 @@ type ExportedForward struct {
 	OriginalDeleted bool                `json:"originalDeleted"`
 
 	// Via The connected application the original came through; `null` without one, and where `body` is left out.
-	Via      *string        `json:"via"`
+	Via *string `json:"via"`
+
+	// Withheld Empty where `body` is left out.
 	Withheld []WithheldFile `json:"withheld"`
 }
 
