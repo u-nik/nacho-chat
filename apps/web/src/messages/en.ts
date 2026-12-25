@@ -35,6 +35,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const dueReminders = (count: number) =>
+  plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
 // The other space of a shared channel in the audit log; an entry without its name names none.
@@ -500,7 +502,7 @@ export const en: Messages = {
     spacesFailed: "Your spaces could not be loaded.",
     navigation: "Navigation",
     navigationLabel: (waiting) => ["Open navigation", ...waiting].join(", "),
-    waiting: { unread, threads: threadsWithReplies, mentions },
+    waiting: { unread, threads: threadsWithReplies, mentions, due: dueReminders },
     spaceLabel: (name, waiting) => [name, ...waiting].join(", "),
   },
   accountMenu: {
@@ -1232,6 +1234,56 @@ export const en: Messages = {
     pinFailed: "The message was not pinned",
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
+  },
+  saved: {
+    title: "Saved",
+    description: "Messages in this space that you saved for yourself. Nobody else sees this.",
+    due: dueReminders,
+    filter: "Filter saved messages",
+    all: "All",
+    onlyDue: "Due",
+    empty: {
+      title: "Nothing saved",
+      text: "“Save for later” in the menu of a message puts it here, for you alone.",
+    },
+    nothingDue: {
+      title: "Nothing due",
+      text: "Messages you were reminded of stay here until you mark them as done or set a new time.",
+    },
+    save: "Save for later",
+    remove: "Remove from saved",
+    remind: "Remind me",
+    changeReminder: "Change reminder",
+    removeReminder: "Remove reminder",
+    done: "Done",
+    mark: {
+      saved: "Saved for later",
+      reminder: (when) => `Saved for later, reminder ${when}`,
+      due: (when) => `Saved for later, due since ${when}`,
+    },
+    reminder: (when) => `Reminder ${when}`,
+    dueSince: (when) => `Due since ${when}`,
+    times: {
+      inHalfAnHour: "In 30 minutes",
+      inOneHour: "In one hour",
+      inThreeHours: "In 3 hours",
+    },
+    saved: "Saved for later",
+    reminderSet: (when) => `You will be reminded: ${when}`,
+    reminderRemoved: "Reminder removed",
+    reminderUp: "Reminder of a saved message",
+    toMessage: "Go to the message",
+    removed: "Removed from saved",
+    saveFailed: "The message was not saved",
+    reminderFailed: "The reminder was not changed",
+    removeFailed: "The message is still saved",
+    changed: "You have changed this on another device in the meantime. Take a look and try again.",
+    limit: (max) => `You already have ${max} saved messages in this space. Mark some as done or remove them first.`,
+    dialog: {
+      title: "Remind me",
+      description: "Pick when you want to be reminded of this message.",
+      submit: "Set reminder",
+    },
   },
   scheduled: {
     title: "Scheduled",

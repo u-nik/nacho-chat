@@ -326,6 +326,16 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
 
+  // What Anna keeps for later: one message with a reminder that has come by the time the picture is taken, one with a
+  // reminder of tomorrow and one without.
+  const save = (message: Message | undefined, remindAt?: Date) =>
+    call(anna, "PUT", `/api/v1/spaces/${spaceId}/saved-messages/${message?.id}`, {
+      ...(remindAt === undefined ? {} : { remindAt: remindAt.toISOString() }),
+    });
+  await save(colors);
+  await save(plan, new Date(Math.ceil(Date.now() / HOURS) * HOURS + 22 * HOURS));
+  await save(question, new Date(Date.now() + 65_000));
+
   const direct = await openDirect(anna, space, [members.clara]);
   await postMessages(anna, direct, [content.direct[0] as string]);
   await postMessages(clara, direct, [content.direct[1] as string]);
@@ -398,6 +408,9 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     await expect(section.locator(`[data-testid="conversation-link"][data-name="${channel.name}"]`)).toBeVisible();
     await anna.keyboard.press("Escape");
   }
+
+  // Every picture with the sidebar shows the same counter: the reminder has come before the first one is taken.
+  await expect(anna.getByTestId("nav-saved")).toHaveAttribute("data-due", "1", { timeout: 120_000 });
 
   await Promise.all(
     people.map(async (key) => {

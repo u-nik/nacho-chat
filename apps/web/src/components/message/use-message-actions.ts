@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { type SavedActions, useSavedActions } from "@/components/saved/use-saved-actions";
 import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
@@ -84,6 +85,8 @@ export interface MessageActionHandlers {
   forward: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
+  // What the person saves for themselves alone, and "Remind me" at a time of their own, in its dialog.
+  saved: SavedActions & { pickTime: (messageId: string) => void };
   // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
   removePreview: (message: Message, preview: LinkPreview, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
@@ -128,6 +131,14 @@ interface MessageActions {
   // The same for the message that is to be forwarded.
   forward: DialogOpening | null;
   closeForward: () => void;
+  // The message whose reminder is picked in its dialog, or was last; null before any was.
+  reminder: ReminderOpening | null;
+  setReminderOpen: (open: boolean) => void;
+}
+
+interface ReminderOpening {
+  messageId: string;
+  open: boolean;
 }
 
 interface ActionOptions {
@@ -162,6 +173,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
   const [form, setForm] = useState<DialogOpening | null>(null);
   const [forward, setForward] = useState<DialogOpening | null>(null);
+  const [reminder, setReminder] = useState<ReminderOpening | null>(null);
+  const saved = useSavedActions(spaceId);
   // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
   // it appears.
   const openId = useRef<string | null>(null);
@@ -186,7 +199,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const {
     mutate: update,
     isPending: saving,
-    variables: saved,
+    variables: updated,
     error: saveError,
     reset: resetEdit,
   } = $api.useMutation("patch", MESSAGE_PATH, {
@@ -206,7 +219,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       reload(path);
     },
   });
-  const savedId = saved?.params.path.messageId ?? null;
+  const savedId = updated?.params.path.messageId ?? null;
 
   const { mutate: erase } = $api.useMutation("delete", MESSAGE_PATH, {
     meta: { errorToast: messages.message.deleteFailed },
@@ -467,6 +480,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           unpin(target(message));
         }
       },
+      saved: { ...saved, pickTime: (messageId) => setReminder({ messageId, open: true }) },
       removePreview: async (message, preview, done) => {
         const confirmed = await alert({
           title: messages.linkPreviews.confirmRemove.title,
@@ -506,6 +520,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     pin,
     unpin,
     dropPreview,
+    saved,
     resetEdit,
     threadRootId,
     customEmoji,
@@ -529,5 +544,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     closeForm: () => setForm(closed),
     forward,
     closeForward: () => setForward(closed),
+    reminder,
+    setReminderOpen: (open) => setReminder((current) => (current === null ? null : { ...current, open })),
   };
 }

@@ -1,10 +1,12 @@
 import {
+  AlarmClock,
+  Bookmark,
+  BookmarkX,
   CircleDot,
   Copy,
   Ellipsis,
   Forward,
   Link,
-  type LucideIcon,
   MessageSquare,
   PenLine,
   Pin,
@@ -14,6 +16,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { Fragment, type RefObject, useId, useRef, useState } from "react";
+import { ReminderMenuItems } from "@/components/saved/reminder-menu-items";
+import type { ReminderHandlers } from "@/components/saved/use-reminder-choices";
 import { buttonVariants } from "@/components/ui/button";
 import { DialogTrigger } from "@/components/ui/dialog";
 import {
@@ -21,6 +25,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
@@ -28,7 +35,8 @@ import { canForward, said } from "@/lib/forwarding";
 import { pinOf } from "@/lib/pins";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { Message } from "@/types";
+import type { Message, SavedMessageMark } from "@/types";
+import { type MenuEntry, MessageMenuList } from "./message-menu-list";
 import type { MessageActionHandlers } from "./use-message-actions";
 
 interface MessageMenuProps {
@@ -40,6 +48,8 @@ interface MessageMenuProps {
   // In an archived channel a thread can be read but not continued, and pins stay as they are.
   canReply: boolean;
   canPin: boolean;
+  // The person's entry for the message among what they saved; null if they have not saved it.
+  mark: SavedMessageMark | null;
   handlers: MessageActionHandlers;
   triggerRef: RefObject<HTMLButtonElement | null>;
   // Opened by a long press on the message as well.
@@ -53,21 +63,7 @@ interface MessageMenuProps {
   sheet: boolean;
 }
 
-interface Entry {
-  testId: string;
-  icon: LucideIcon;
-  label: string;
-  run: () => void;
-  // Editing and reacting take focus to the editing field or the picker, not back to the menu's button.
-  handsOverFocus?: boolean;
-  danger?: boolean;
-  // Editing and deleting stand apart from the rest.
-  apart?: boolean;
-}
-
 const TRIGGER = cn(buttonVariants({ variant: "ghost", size: "icon" }), "text-muted hover:text-foreground");
-const SHEET_ITEM =
-  "flex min-h-touch w-full items-center gap-3 rounded-control px-3 text-left text-body transition-colors hover:bg-surface-raised [&_svg]:size-4 [&_svg]:shrink-0";
 
 // The menu on a message; it sits in the toolbar of its row.
 export function MessageMenu({
@@ -77,6 +73,7 @@ export function MessageMenu({
   canDelete,
   canReply,
   canPin,
+  mark,
   handlers,
   triggerRef,
   open,
@@ -87,12 +84,16 @@ export function MessageMenu({
 }: MessageMenuProps) {
   const messages = useMessages();
   const texts = messages.message;
-  const { markUnread, openThread } = handlers;
+  const { markUnread, openThread, saved } = handlers;
   const handsOverFocus = useRef(false);
   // The sheet names its button, so that a dialog opened from it returns focus there (focusOrigin).
   const triggerId = useId();
   const pinned = pinOf(message) !== null;
-  const entries: Entry[] = [
+  const reminders: ReminderHandlers = {
+    onPick: (at) => saved.remind(message.id, at),
+    onCustom: () => saved.pickTime(message.id),
+  };
+  const entries: MenuEntry[] = [
     ...(onReact === null
       ? []
       : [
@@ -112,6 +113,20 @@ export function MessageMenu({
     ...(markUnread === null
       ? []
       : [{ testId: "message-mark-unread", icon: CircleDot, label: texts.markUnread, run: () => markUnread(message) }]),
+    // Likewise what they saved for themselves.
+    {
+      testId: mark === null ? "message-save" : "message-unsave",
+      icon: mark === null ? Bookmark : BookmarkX,
+      label: mark === null ? messages.saved.save : messages.saved.remove,
+      run: () => (mark === null ? saved.save(message.id) : saved.remove(message.id)),
+    },
+    {
+      testId: "message-remind",
+      icon: AlarmClock,
+      label: mark === null || mark.remindAt === null ? messages.saved.remind : messages.saved.changeReminder,
+      run: () => {},
+      remind: true,
+    },
     ...(openThread !== null && canReply
       ? [
           {
@@ -178,7 +193,7 @@ export function MessageMenu({
         ]
       : []),
   ];
-  const choose = (entry: Entry) => {
+  const choose = (entry: Pick<MenuEntry, "run" | "handsOverFocus">) => {
     handsOverFocus.current = entry.handsOverFocus === true;
     entry.run();
   };
@@ -222,24 +237,15 @@ export function MessageMenu({
           data-testid="message-menu-content"
         >
           <SheetTitle className="sr-only">{label}</SheetTitle>
-          <ul className="flex flex-col gap-1 overflow-y-auto p-2">
-            {entries.map((entry) => (
-              <li key={entry.testId} className={cn(entry.apart && "mt-1 border-t border-border pt-2")}>
-                <button
-                  type="button"
-                  className={cn(SHEET_ITEM, entry.danger && "text-danger hover:bg-danger/10")}
-                  onClick={() => {
-                    changeOpen(false);
-                    choose(entry);
-                  }}
-                  data-testid={entry.testId}
-                >
-                  <entry.icon aria-hidden="true" />
-                  {entry.label}
-                </button>
-              </li>
-            ))}
-          </ul>
+          <MessageMenuList
+            entries={entries}
+            mark={mark}
+            reminders={reminders}
+            onChoose={(choice) => {
+              changeOpen(false);
+              choose(choice);
+            }}
+          />
         </SheetContent>
       </Sheet>
     );
@@ -264,14 +270,26 @@ export function MessageMenu({
         {entries.map((entry) => (
           <Fragment key={entry.testId}>
             {entry.apart && <DropdownMenuSeparator />}
-            <DropdownMenuItem
-              variant={entry.danger ? "danger" : "default"}
-              onSelect={() => choose(entry)}
-              data-testid={entry.testId}
-            >
-              <entry.icon aria-hidden="true" />
-              {entry.label}
-            </DropdownMenuItem>
+            {entry.remind ? (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger data-testid={entry.testId}>
+                  <entry.icon aria-hidden="true" />
+                  {entry.label}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent data-testid="message-remind-content">
+                  <ReminderMenuItems mark={mark} {...reminders} />
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            ) : (
+              <DropdownMenuItem
+                variant={entry.danger ? "danger" : "default"}
+                onSelect={() => choose(entry)}
+                data-testid={entry.testId}
+              >
+                <entry.icon aria-hidden="true" />
+                {entry.label}
+              </DropdownMenuItem>
+            )}
           </Fragment>
         ))}
       </DropdownMenuContent>

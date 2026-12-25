@@ -170,6 +170,16 @@ test("a message from a private channel goes to a person after a warning, and the
   expect(answer).not.toContain(secret.id);
   expect(answer).not.toContain(secret.name);
 
+  // Saved for later, it says there what it forwards: it has no text of its own.
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-save").click();
+  await expect(messageAt(bensPage, 1).getByTestId("message-saved")).toBeVisible();
+  await bensPage.getByTestId("nav-saved").click();
+  const kept = bensPage.getByTestId("saved-row").getByTestId("forwarded");
+  await expect(kept.getByTestId("forwarded-author")).toHaveText(anna.name);
+  await expect(kept.getByTestId("message-body")).toHaveText("Der Umzug ist im März");
+  await openConversation(bensPage, anna.name);
+
   // Anna reads both, and gets back.
   await openConversation(page, ben.name);
   await forwardedAt(page, 1).getByTestId("forwarded-origin").click();

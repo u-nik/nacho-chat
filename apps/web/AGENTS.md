@@ -96,6 +96,10 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `src/lib/messages.ts` keeps what an answer said, and the block asks for the one message where nothing is known. What
   shows a message in one line takes its text from `said` (`src/lib/forwarding.ts`): without a comment, that is the text
   it forwards.
+- What the person saved for later is their own as well: the marks of a Space are one query (`savedQueries.marks`), which
+  the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
+  no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever
+  changes an entry puts the answer into every query that holds it and reloads them (`adoptSaved`, `dropSaved`).
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into
@@ -280,10 +284,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
   whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
   (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
-  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps
+  open a message), and the page opens only on the worker's word. The worker's state is notification keys and timestamps
   and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
   and it paces what it shows for the pages. It orders nothing by the message ID: notifications do not arise in that
-  order. The page and the worker change together, but each understands the other of the previous build: the worker keeps
+  order. A notification's key is the ID of its message; a reminder of a saved message has the moment behind it
+  (`keyOf`), because it stands beside what the message itself notified about and can come again. The page and the worker
+  change together, but each understands the other of the previous build: the worker keeps
   accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
   is not confirmed in time reports with `seen` too and has the browser fetch the current worker
   (`registration.update()`). The browser asks for permission only on a click by the person.

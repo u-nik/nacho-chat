@@ -244,7 +244,7 @@ sync.
 
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
 (600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
-report something unread (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
+report something unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
 conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
 sit in the font-size group, not in the font-weight group.
@@ -440,7 +440,7 @@ while the checkbox is ticked or has focus. Editing a message is the same box wit
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
-threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+threads, scheduled and saved messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
 from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
 of the administration keep the text alone.
 
@@ -502,7 +502,8 @@ Tailwind's other radii and shadows are disabled.
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
 - Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a
-  toast would lie over both and would stay as long as the mouse pointer rests on it.
+  toast would lie over both and would stay as long as the mouse pointer rests on it. The buttons stand beside the text;
+  where there are two of them and the text is a whole sentence, as for a reminder, they stand below it.
 
 ## What `check-design.mjs` checks
 

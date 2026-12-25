@@ -22,6 +22,8 @@ const (
 	noteMention = string(openapi.NotificationKindMention)
 	noteThread  = string(openapi.NotificationKindThread)
 	noteMessage = string(openapi.NotificationKindMessage)
+	// noteReminder: the member saved the message and wanted to be reminded of it (docs/specification.md 3.31).
+	noteReminder = string(openapi.NotificationKindReminder)
 )
 
 // DefaultNotificationLevel is what a conversation tells a member who has chosen nothing: everything in a
@@ -91,7 +93,7 @@ type notificationCursor struct {
 }
 
 // notificationKinds is how many kinds a list may be filtered by: there are no more.
-const notificationKinds = 4
+const notificationKinds = 5
 
 // ListNotifications returns what the account was told about and has not read, across its spaces, the
 // latest notification first; with kinds, only those of these kinds. It names messages only; what a
@@ -164,61 +166,92 @@ func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spa
 		if err != nil {
 			return fmt.Errorf("load notification: %w", err)
 		}
-		conversation, own, err := find(ctx, scope, note.ConversationID)
-		if err != nil {
-			return err
-		}
-		if own == nil {
-			return apierror.NotFound()
-		}
-		message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: spaceID, ConversationID: conversation.ID, ID: messageID})
-		if isNoRows(err) || (err == nil && message.DeletedAt != nil) {
-			return apierror.NotFound()
-		}
-		if err != nil {
-			return fmt.Errorf("load message of notification: %w", err)
-		}
-		shown, err := s.show(ctx, scope, message)
-		if err != nil {
-			return err
-		}
-		channels, err := channelNames(ctx, scope, said(shown).Body)
-		if err != nil {
-			return err
-		}
-		// A bot has no notifications, so none ever reaches this; it has no account either.
-		if who.IsBot() {
-			return apierror.NotFound()
-		}
-		account, err := scope.Queries.GetAccount(ctx, who.AccountID)
-		if err != nil {
-			return fmt.Errorf("load language of account: %w", err)
-		}
-		reads := locale.Resolve(account.Locale, language)
-		place := ""
-		if conversation.Name != nil {
-			place = "#" + *conversation.Name
-		}
-		result = openapi.Notification{
-			SpaceId:        spaceID,
-			ConversationId: conversation.ID,
-			MessageId:      messageID,
-			Kind:           openapi.NotificationKind(note.Kind),
-			Title:          notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name),
-			Body:           notificationBody(reads, shown, channels),
-			Permalink:      shown.Permalink,
-			AvatarUrl:      shown.Author.AvatarUrl,
-			Seq:            note.Seq,
-			ThreadRootId:   note.ThreadRootID,
-			CreatedAt:      note.CreatedAt,
-		}
-		// The entry of a call that still runs offers to join it.
-		if shown.Call != nil && shown.Call.EndedAt == nil {
-			result.CallId = &shown.Call.Id
-		}
-		return nil
+		result, err = s.notificationView(ctx, scope, who, messageID, note, language)
+		return err
 	})
 	return result, err
+}
+
+// GetReminderNotification is GetNotification for the reminder of a saved message: there is one while the reminder is due.
+func (s *Service) GetReminderNotification(ctx context.Context, who tenant.Principal, spaceID, messageID uuid.UUID, language string) (openapi.Notification, error) {
+	var result openapi.Notification
+	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		note, err := scope.Queries.GetReminderNotification(ctx, dbgen.GetReminderNotificationParams{
+			SpaceID: spaceID, MemberID: scope.Member.ID, MessageID: messageID,
+		})
+		if isNoRows(err) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("load reminder: %w", err)
+		}
+		result, err = s.notificationView(ctx, scope, who, messageID, dbgen.GetNotificationRow(note), language)
+		return err
+	})
+	return result, err
+}
+
+// notificationView writes what a stored notification of the acting member shows, for GetNotification.
+func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who tenant.Principal, messageID uuid.UUID, note dbgen.GetNotificationRow, language string) (openapi.Notification, error) {
+	var result openapi.Notification
+	spaceID := scope.Space.ID
+	conversation, own, err := find(ctx, scope, note.ConversationID)
+	if err != nil {
+		return result, err
+	}
+	if own == nil {
+		return result, apierror.NotFound()
+	}
+	message, err := scope.Queries.GetMessage(ctx, dbgen.GetMessageParams{SpaceID: spaceID, ConversationID: conversation.ID, ID: messageID})
+	if isNoRows(err) || (err == nil && message.DeletedAt != nil) {
+		return result, apierror.NotFound()
+	}
+	if err != nil {
+		return result, fmt.Errorf("load message of notification: %w", err)
+	}
+	shown, err := s.show(ctx, scope, message)
+	if err != nil {
+		return result, err
+	}
+	channels, err := channelNames(ctx, scope, said(shown).Body)
+	if err != nil {
+		return result, err
+	}
+	// A bot has no notifications, so none ever reaches this; it has no account either.
+	if who.IsBot() {
+		return result, apierror.NotFound()
+	}
+	account, err := scope.Queries.GetAccount(ctx, who.AccountID)
+	if err != nil {
+		return result, fmt.Errorf("load language of account: %w", err)
+	}
+	reads := locale.Resolve(account.Locale, language)
+	place := ""
+	if conversation.Name != nil {
+		place = "#" + *conversation.Name
+	}
+	title := notificationTitle(reads, note.ThreadRootID != nil, shown.Author.Name, place, scope.Space.Name)
+	if note.Kind == noteReminder {
+		title = reminderTitle(reads, title)
+	}
+	result = openapi.Notification{
+		SpaceId:        spaceID,
+		ConversationId: conversation.ID,
+		MessageId:      messageID,
+		Kind:           openapi.NotificationKind(note.Kind),
+		Title:          title,
+		Body:           notificationBody(reads, shown, channels),
+		Permalink:      shown.Permalink,
+		AvatarUrl:      shown.Author.AvatarUrl,
+		Seq:            note.Seq,
+		ThreadRootId:   note.ThreadRootID,
+		CreatedAt:      note.CreatedAt,
+	}
+	// The entry of a call that still runs offers to join it.
+	if shown.Call != nil && shown.Call.EndedAt == nil {
+		result.CallId = &shown.Call.Id
+	}
+	return result, nil
 }
 
 // channelNames returns the names of the channels a text refers to, as far as the acting member may know

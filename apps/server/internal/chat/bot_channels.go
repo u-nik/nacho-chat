@@ -149,7 +149,7 @@ func (s *Service) LetBotIn(ctx context.Context, scope *tenant.Scope, channel Bot
 	if err != nil || existing != nil {
 		return err
 	}
-	if err := forgetChannel(ctx, scope.Queries, scope.Space.ID, conversation.ID, botID); err != nil {
+	if err := s.forgetChannel(ctx, scope.Tx, scope.Queries, scope.Outbox, scope.Space.ID, conversation.ID, botID); err != nil {
 		return err
 	}
 	added, err := addMember(ctx, scope.Queries, &conversation, botID)

@@ -20,6 +20,7 @@ export type RealtimeEvent =
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
+  | Schemas["SavedChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
   | Schemas["CallChangedEvent"];
@@ -457,7 +458,13 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
 
 const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away", "offline"];
 
-const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = ["direct", "mention", "thread", "message"];
+const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = [
+  "direct",
+  "mention",
+  "thread",
+  "message",
+  "reminder",
+];
 
 // An entry with an unknown status is dropped: for the member, what the tab last knew still applies.
 function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
@@ -525,6 +532,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "commands.changed":
     case "emoji.changed":
     case "scheduled.changed":
+    case "saved.changed":
     case "channel-groups.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
@@ -562,9 +570,11 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "notification.created": {
       // A reason this tab does not know yet counts as the most general one: the notification is reported anyway.
       const kind = NOTIFICATION_KINDS.find((candidate) => candidate === record.kind) ?? "message";
-      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
-        ? { type, spaceId, conversationId, messageId: record.messageId, kind }
-        : null;
+      if (!isId(spaceId) || !isId(conversationId) || !isId(record.messageId)) {
+        return null;
+      }
+      const event = { type, spaceId, conversationId, messageId: record.messageId, kind } as const;
+      return typeof record.createdAt === "string" ? { ...event, createdAt: record.createdAt } : event;
     }
     case "file.blocked":
       return isId(spaceId) && isId(record.fileId)

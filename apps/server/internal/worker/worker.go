@@ -499,6 +499,10 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, chat.NewNotifyNamedWorker(notify)); err != nil {
 		return nil, err
 	}
+	// Reminders of saved messages (docs/specification.md 3.31).
+	if err := add(set, chat.NewSavedReminderWorker(notify)); err != nil {
+		return nil, err
+	}
 	if err := add(set, chat.NewDigestWorker(chatService, deps.Presence, deps.Mail)); err != nil {
 		return nil, err
 	}

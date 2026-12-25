@@ -11,8 +11,9 @@ Ohne dass du etwas änderst, benachrichtigt dich Nacho über
 
 - jede Nachricht in einer Direktnachricht,
 - Erwähnungen von dir, von einer deiner Gruppen, `@channel` und `@here` in Channels,
-- Antworten in [Threads](../messages/threads.md), denen du folgst, und
-- Anrufe in Direktnachrichten.
+- Antworten in [Threads](../messages/threads.md), denen du folgst,
+- Anrufe in Direktnachrichten und
+- [gespeicherte Nachrichten](../messages/saved.md), deren Erinnerung fällig ist.
 
 Andere Nachrichten in Channels machen den Channel in der Seitenleiste nur fett.
 
@@ -26,7 +27,7 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 | --- | --- |
 | **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, melden sich trotzdem. |
 | **Nur Erwähnungen** | Nur Erwähnungen und Antworten in Threads, denen du folgst. |
-| **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
+| **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen. Nur eine Erinnerung, die du selbst gesetzt hast, kommt trotzdem. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
 
 `/mute` und `/unmute` tun dasselbe aus dem Eingabefeld. Die Wahl gilt auf allen deinen Geräten.
 
@@ -40,10 +41,10 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 | --- | --- |
 | **Im Browser** | Nacho ist in einem Tab offen, du siehst aber gerade woanders hin. |
 | **Web Push** | Kein Tab ist offen. Funktioniert in jedem Browser, in dem du Benachrichtigungen erlaubt hast. |
-| **E-Mail** | Etwas ist nach 15 Minuten noch ungelesen, und du bist nicht in Nacho. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde. |
+| **E-Mail** | Etwas ist nach 15 Minuten noch ungelesen oder eine Erinnerung noch fällig, und du bist nicht in Nacho. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde. |
 | **Ton abspielen** | Zusätzlich zu einer Benachrichtigung. Anfangs aus. |
 
-Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen.
+Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen. Nur [eine Erinnerung, die du gesetzt hast](../messages/saved.md#dich-erinnern-lassen), zeigt sich dann oben im Fenster.
 
 ## Benachrichtigungen in einem Browser einschalten
 

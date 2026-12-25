@@ -574,6 +574,10 @@ test("edits and deletions show up immediately for the other person too", async (
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-mark-unread")).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("message-save")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("message-remind")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-reply-in-thread")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-forward")).toBeFocused();
