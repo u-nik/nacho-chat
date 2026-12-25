@@ -46,7 +46,7 @@ Der letzte Owner kann die Rolle weder abgeben noch gehen.
 | Zurückkommen | **Wieder aktivieren** im Menü der Person | eine neue Einladung, mit der Rolle, die sie nennt |
 | Passt für | eine lange Abwesenheit, einen Gast, der wiederkommen kann | jemanden, der das Team verlassen hat |
 
-Beides steht im Menü der Person: **Deaktivieren** und **Aus dem Space entfernen**. Vor dem Bestätigen sagt Nacho, wie viele private Channels damit ihr letztes Mitglied verlieren. Wird eine Person entfernt, werden solche Channels gelöscht.
+Beides steht im Menü der Person: **Deaktivieren** und **Aus dem Space entfernen**. Vor dem Bestätigen sagt Nacho, wie viele private Channels damit ihr letztes Mitglied verlieren. Wird eine Person entfernt, werden solche Channels gelöscht. Hat die Person Einladungen erstellt, die noch offen sind, kannst du sie im selben Schritt zurückziehen.
 
 ## Was Mitglieder voneinander sehen
 

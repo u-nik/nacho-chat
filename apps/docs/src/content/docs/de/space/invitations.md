@@ -36,6 +36,10 @@ Die Liste am Ende der Seite zeigt alles, was noch gilt.
 - **Erneut senden** schickt eine Einladung per E-Mail noch einmal, mit neuem Link und neuer Frist. Der alte Link gilt nicht mehr.
 - **Zurückziehen** hebt sie auf. Der Link funktioniert sofort nicht mehr.
 
+## Jemanden zurückholen
+
+Wer den Space verlassen hat oder entfernt wurde, kommt nur mit einer Einladung zurück, die danach entstanden ist. Eine ältere, etwa ein noch offener Link, funktioniert für diese Person nicht; für alle anderen gilt sie weiter. Mit **Erneut senden** zählt eine Einladung per E-Mail neu.
+
 ## Links abschalten
 
 In den [Einstellungen](./settings.md) können Owner und Admins **Einladungslinks erlauben** ausschalten. Vorhandene Links funktionieren dann nicht; wird der Schalter wieder eingeschaltet, gelten sie weiter, sofern sie nicht abgelaufen sind.

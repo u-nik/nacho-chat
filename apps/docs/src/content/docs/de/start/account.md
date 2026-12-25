@@ -13,7 +13,7 @@ Ein Account reicht für alle Spaces einer Installation. Du brauchst eine E-Mail-
 2. Wähle **Account anlegen**.
 3. Gib deine E-Mail-Adresse ein und wähle **Link schicken**.
 4. Öffne die E-Mail und folge dem Link. Er gilt 30 Minuten und nur einmal.
-5. Lege ein Passwort mit mindestens 10 Zeichen fest und wähle **Passwort speichern**.
+5. Lege ein Passwort mit mindestens 10 Zeichen fest und wähle **Passwort speichern**. Häufige und einfache Passwörter wie `1234567890` lehnt Nacho ab.
 6. Gib den Namen ein, den andere sehen sollen, und wähle **Weiter**.
 
 Kommt keine E-Mail an, sieh im Spam-Ordner nach und wähle dann **Erneut senden**.
@@ -26,12 +26,12 @@ Eine Installation kann einschränken, wer sich registrieren darf, zum Beispiel a
 
 Wenn deine Installation das anbietet, zeigt die Anmeldeseite Knöpfe für Anbieter wie Google, Microsoft oder die Anmeldung deiner Firma. Klick auf einen und bestätige dort. Nacho sieht das Passwort nicht.
 
-Hast du mit derselben Adresse schon einen Account, lässt Nacho dich einmal bestätigen, dass er dir gehört. Danach führen beide Wege in denselben Account. Anbieter kannst du später hinzufügen und wieder entfernen: [Anmeldung und Sicherheit](../account/security.md).
+Hast du mit derselben Adresse schon einen Account, lässt Nacho dich einmal bestätigen, dass er dir gehört, mit deinem Passwort oder einem Link per E-Mail. Öffne den Link in dem Browser, in dem du angefangen hast. War es jemand anderes, wähle auf seiner Seite **Das war ich nicht**. Nach dem Bestätigen führen beide Wege in denselben Account. Anbieter kannst du später hinzufügen und wieder entfernen: [Anmeldung und Sicherheit](../account/security.md).
 
 ## Anmelden
 
 1. Gib E-Mail-Adresse und Passwort ein und wähle **Anmelden**.
-2. Hast du Einmalcodes eingeschaltet, gib die sechs Ziffern aus deiner Authenticator-App ein. Ein Wiederherstellungscode geht auch.
+2. Hast du Einmalcodes eingeschaltet, gib die sechs Ziffern aus deiner Authenticator-App ein. Hast du einen Passkey hinzugefügt, wähle **Passkey nutzen** und bestätige im Browser. Ein Wiederherstellungscode geht auch.
 
 Du bleibst in diesem Browser angemeldet. Beim Abmelden endet die Sitzung in allen Spaces und in allen Tabs des Browsers: Öffne das Account-Menü unten in der Space-Leiste und wähle **Abmelden**.
 
@@ -47,4 +47,4 @@ Das neue Passwort beendet alle Sitzungen, auch auf diesem Gerät, und den Zugrif
 
 - [Einen Space anlegen oder beitreten](./spaces.md)
 - [Dein Profil vervollständigen](../account/profile.md)
-- [Einmalcodes einschalten](../account/security.md#einmalcodes)
+- [Deinen Account mit Einmalcodes schützen](../account/security.md#einmalcodes) oder [mit einem Passkey](../account/security.md#passkeys)

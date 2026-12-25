@@ -24,7 +24,7 @@ You join with the microphone on and the camera off. In a direct message, the oth
 | **Choose devices** | Picks microphone, camera and, where the browser allows it, the speaker. |
 | **Leave the call** | Ends the call for you. |
 
-You can read and write in other conversations while the call goes on. A strip above the content leads back to it. Closing the tab leaves the call.
+You can read and write in other conversations while the call goes on. A strip above the content leads back to it. Closing the tab or signing out leaves the call.
 
 The call ends for everybody when the last person has left. The history then says how long it took and how many took part.
 

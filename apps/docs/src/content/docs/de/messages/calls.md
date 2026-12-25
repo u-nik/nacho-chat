@@ -24,7 +24,7 @@ Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer
 | **Geräte wählen** | Wählt Mikrofon, Kamera und, wo der Browser es erlaubt, den Lautsprecher. |
 | **Anruf verlassen** | Beendet den Anruf für dich. |
 
-Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Ein Streifen über dem Inhalt führt zurück. Schließt du den Tab, verlässt du den Anruf.
+Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Ein Streifen über dem Inhalt führt zurück. Schließt du den Tab oder meldest dich ab, verlässt du den Anruf.
 
 Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht dann, wie lange er gedauert hat und wie viele dabei waren.
 

@@ -1,13 +1,17 @@
 ---
 title: Settings of a space
-description: All settings owners and admins can change, from name and icon to what members and guests may do, connected applications, link previews and the language of the search.
+description: All settings owners and admins can change, from storage, name and icon to what members and guests may do, connected applications, link previews and the language of the search.
 ---
 
 Owners and admins open the menu behind the name of the space and choose **Settings**. Some sections at the end of the page are visible only to owners.
 
-![The settings of a space with the number of members, name, icon and address](../../../../assets/screenshots/en/space/settings.webp)
+![The settings of a space with the number of members, the storage, name and icon](../../../../assets/screenshots/en/space/settings.webp)
 
 Changes apply after **Save**. The picture applies at once.
+
+## Storage
+
+**In use** counts toward the 5 GB of the space. **Kept after deletion** are files that somebody deleted and that Nacho removes for good after 30 days. **All files together, with thumbnails** may take up 10 GB. If one of the two limits is reached, nobody can upload: [Files](../messages/files.md#limits).
 
 ## General
 

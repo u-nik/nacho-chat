@@ -43,7 +43,7 @@ If you prefer to see the characters instead of the result, switch off **Formatte
 
 ## Emoji
 
-Choose **Insert emoji**, or type `:` and part of a name, such as `:party`, and pick from the list. The emoji of your space are in the tab **This space**: [Emoji of a space](../space/emoji.md).
+Choose **Insert emoji**, or type `:` and part of a name, such as `:party`, and pick from the list. The emoji of your space are in the tab **This space**: [Emoji of a space](../space/emoji.md). A message of one to three emoji and nothing else shows them large.
 
 You choose your skin tone for all emoji at the top of the emoji picker. Press and hold or right-click an emoji to pick another tone once.
 

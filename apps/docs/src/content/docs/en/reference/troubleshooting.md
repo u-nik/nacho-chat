@@ -20,17 +20,17 @@ A link works once and for 30 minutes. Ask for a new one. If you asked several ti
 
 ### My password is not accepted
 
-After 10 failed attempts in a row, the account is locked for a few minutes, even for the right password. Wait, then try again or [set a new password](../start/account.md#forgot-your-password).
+After 10 failed attempts in a row, the account is locked for a few minutes, even for the right password. If the attempts came from somewhere else, you can still sign in with a browser in which you have used your password in the last 90 days. Otherwise wait, then try again or [set a new password](../start/account.md#forgot-your-password).
 
 If you always signed in through a provider such as Google or Microsoft, use its button. Your account may not have a password of its own.
 
-### I lost the phone with my one-time codes
+### I lost the device with my one-time codes or my passkey
 
-Enter one of your recovery codes instead of the six digits. If you no longer have them, only the administrator of your installation can take the one-time codes off your account.
+Enter one of your recovery codes instead of the six digits. If Nacho asks for a passkey, choose **Use a recovery code instead** first. If you no longer have the codes, only the administrator of your installation can take the one-time codes and passkeys off your account.
 
 ### An invitation is no longer valid
 
-It has expired, was revoked or is used up. Ask the person who invited you for a new one. If the invitation was sent to another address, sign in with the account of that address.
+It has expired, was revoked or is used up. Ask the person who invited you for a new one. “You need a new invitation” means that you were in the space before: an invitation from before you left does not let you back in. If the invitation was sent to another address, sign in with the account of that address.
 
 ## Notifications
 
@@ -73,6 +73,7 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 - A file may be at most 100 MB large, and a message carries at most 10.
 - “This space has run out of storage”: files or messages have to be deleted first.
+- “The storage of this space is full until deleted files are removed for good”: only time helps here. [Why](../messages/files.md#limits)
 - If it is there but cannot be opened, the virus check has not finished or has blocked it: [Files](../messages/files.md#the-check-for-viruses).
 
 ### The search does not find a message

@@ -195,6 +195,7 @@ The list and the editor show **Not running** with the reason:
 - Its bot is no longer in the channel. Add it again.
 - The channel is archived.
 - It sends web requests, and the operators have switched outgoing calls off.
+- It needs a newer version of Nacho. It stays as it is until the server is updated.
 
 ## Limits
 

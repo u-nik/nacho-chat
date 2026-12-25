@@ -113,4 +113,4 @@ Kommt ein Aufruf nicht an, versucht Nacho es erneut: nach 15 Sekunden, dann mit 
 
 ## Grenzen
 
-Ein Bot hat höchstens 5 Abonnements. Für die Adresse gelten [dieselben Regeln](./custom-commands.md#welche-adressen-funktionieren) wie bei Commands.
+Ein Bot hat höchstens 5 Abonnements. Alle Abonnements eines Space zusammen rufen höchstens 600-mal in der Minute auf; was darüber liegt, kommt später an. Antwortet eine Adresse fünfmal hintereinander nicht rechtzeitig, lässt Nacho sie 30 Sekunden in Ruhe, danach jedes Mal länger, bis zu zehn Minuten. Für die Adresse gelten [dieselben Regeln](./custom-commands.md#welche-adressen-funktionieren) wie bei Commands.

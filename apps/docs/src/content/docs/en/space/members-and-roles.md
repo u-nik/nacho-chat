@@ -46,7 +46,7 @@ The last owner can neither give up the role nor leave.
 | Coming back | **Reactivate** in the menu of the person | a new invitation, with the role it names |
 | Suited for | a long absence, a guest who may return | somebody who has left the team |
 
-You find both in the menu of the person: **Deactivate** and **Remove from space**. Before you confirm, Nacho says how many private channels would lose their last member. When a person is removed, such channels are deleted.
+You find both in the menu of the person: **Deactivate** and **Remove from space**. Before you confirm, Nacho says how many private channels would lose their last member. When a person is removed, such channels are deleted. If the person created invitations that are still open, you can revoke them in the same step.
 
 ## What members see of each other
 

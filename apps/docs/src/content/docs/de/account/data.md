@@ -8,7 +8,8 @@ description: Wie du alles herunterlädst, was Nacho über dich speichert, wie du
 Öffne dein Profil, geh zu **Deine Daten** und wähle **Daten herunterladen**. Du bekommst eine JSON-Datei mit
 
 - deinem Profil, deinem Bild und deinen Einstellungen,
-- deinen laufenden Sitzungen und den Browsern, die Web Push empfangen,
+- deinen laufenden Sitzungen, den Browsern, in denen du dich in den letzten 90 Tagen mit deinem Passwort angemeldet hast, und denen, die Web Push empfangen,
+- den Namen deiner Passkeys,
 - den Anwendungen, die du verbunden hast,
 - für jeden Space, dem du angehörst: deiner Mitgliedschaft, deinen Unterhaltungen, dem, was du geschrieben hast, den Angaben zu deinen Dateien, deinen Reaktionen und angehefteten Nachrichten und deinen geplanten Nachrichten.
 

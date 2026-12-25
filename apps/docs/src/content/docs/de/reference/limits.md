@@ -25,7 +25,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
 | Dateien je Person und Stunde in einem Space | 200 |
-| Speicher je Space | 5 GiB |
+| Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
 | Größe eines Emoji | 256 KiB |
 
@@ -63,6 +63,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Bots je Space | 50 |
 | Tokens je Bot | 10 |
 | Event-Abonnements je Bot | 5 |
+| Aufrufe von Event-Abonnements je Space und Minute | 600 |
 | Eigene Commands je Space | 100 |
 | Webhooks je Channel | 10 |
 | Workflows je Space | 50 |
@@ -77,6 +78,7 @@ Mehr zu Workflows steht in der [Workflow-Referenz](../integrations/workflow-refe
 | Was | Grenze |
 | --- | --- |
 | Länge eines Passworts | mindestens 10 Zeichen |
+| Passkeys je Account | 20 |
 | Links in E-Mails zu Registrierung und Passwort | 30 Minuten, einmal |
 | Fehlgeschlagene Anmeldungen | nach 10 ist der Account für ein paar Minuten gesperrt |
 

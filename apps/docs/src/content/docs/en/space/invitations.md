@@ -36,6 +36,10 @@ The list at the end of the page shows everything that is still valid.
 - **Send again** sends an invitation by email once more, with a new link and a new deadline. The old link stops working.
 - **Revoke** withdraws it. The link stops working at once.
 
+## Invite somebody back
+
+Whoever left the space or was removed comes back only with an invitation made after that. An older one, such as a link that is still open, does not work for them; for everybody else it stays valid. **Send again** makes an invitation by email count anew.
+
 ## Switch links off
 
 Under [settings](./settings.md), owners and admins can switch off **Allow invitation links**. Existing links do not work then; they are valid again when the switch is turned back on, unless they have expired.

@@ -195,6 +195,7 @@ Die Liste und der Editor zeigen **Läuft nicht** mit dem Grund:
 - Sein Bot ist nicht mehr im Channel. Füge ihn wieder hinzu.
 - Der Channel ist archiviert.
 - Er sendet Web-Requests, und die Betreiber haben ausgehende Aufrufe ausgeschaltet.
+- Er braucht eine neuere Version von Nacho. Er bleibt, wie er ist, bis der Server aktualisiert ist.
 
 ## Grenzen
 

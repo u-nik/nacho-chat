@@ -40,9 +40,10 @@ Deleting a message deletes its files too.
 | Files per message | 10 |
 | Size of a file | 100 MB |
 | Files per person and hour in a space | 200 |
-| Storage of a space | 5 GiB |
+| Storage of a space | 5 GB |
+| Storage of a space, deleted files included | 10 GB |
 
-When the storage is full, nobody can upload until files or messages are deleted.
+When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners and admins see both under **Storage** in the [settings](../space/settings.md#storage).
 
 ## Related
 

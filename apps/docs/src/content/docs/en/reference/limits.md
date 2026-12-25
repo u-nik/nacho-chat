@@ -25,7 +25,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Files per message | 10 |
 | Size of a file | 100 MB |
 | Files per person and hour in a space | 200 |
-| Storage per space | 5 GiB |
+| Storage per space | 5 GB, with deleted files 10 GB |
 | Emoji per space | 500 |
 | Size of an emoji | 256 KiB |
 
@@ -63,6 +63,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Bots per space | 50 |
 | Tokens per bot | 10 |
 | Event subscriptions per bot | 5 |
+| Calls of event subscriptions per space and minute | 600 |
 | Commands of a space | 100 |
 | Webhooks per channel | 10 |
 | Workflows per space | 50 |
@@ -77,6 +78,7 @@ More about workflows is in the [Workflow reference](../integrations/workflow-ref
 | What | Limit |
 | --- | --- |
 | Length of a password | at least 10 characters |
+| Passkeys per account | 20 |
 | Links in emails for registration and password | 30 minutes, once |
 | Failed attempts to sign in | after 10, the account is locked for a few minutes |
 

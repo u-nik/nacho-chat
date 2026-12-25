@@ -20,17 +20,17 @@ Ein Link funktioniert einmal und 30 Minuten lang. Fordere einen neuen an. Hast d
 
 ### Mein Passwort wird nicht angenommen
 
-Nach 10 Fehlversuchen hintereinander ist der Account für ein paar Minuten gesperrt, auch für das richtige Passwort. Warte und versuche es dann noch einmal, oder [setze ein neues Passwort](../start/account.md#passwort-vergessen).
+Nach 10 Fehlversuchen hintereinander ist der Account für ein paar Minuten gesperrt, auch für das richtige Passwort. Kamen die Versuche von woanders, kannst du dich trotzdem in einem Browser anmelden, in dem du dein Passwort in den letzten 90 Tagen benutzt hast. Sonst warte und versuche es dann noch einmal, oder [setze ein neues Passwort](../start/account.md#passwort-vergessen).
 
 Hast du dich immer über einen Anbieter wie Google oder Microsoft angemeldet, nimm dessen Schaltfläche. Dein Account hat dann vielleicht gar kein eigenes Passwort.
 
-### Das Telefon mit meinen Einmalcodes ist weg
+### Das Gerät mit meinen Einmalcodes oder meinem Passkey ist weg
 
-Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Hast du auch die nicht mehr, kann nur der Administrator deiner Installation die Einmalcodes von deinem Account nehmen.
+Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Fragt Nacho nach einem Passkey, wähle zuerst **Stattdessen einen Wiederherstellungscode nutzen**. Hast du auch die Codes nicht mehr, kann nur der Administrator deiner Installation Einmalcodes und Passkeys von deinem Account nehmen.
 
 ### Eine Einladung gilt nicht mehr
 
-Sie ist abgelaufen, wurde zurückgezogen oder ist aufgebraucht. Bitte die Person, die dich eingeladen hat, um eine neue. Ging die Einladung an eine andere Adresse, melde dich mit dem Account dieser Adresse an.
+Sie ist abgelaufen, wurde zurückgezogen oder ist aufgebraucht. Bitte die Person, die dich eingeladen hat, um eine neue. „Du brauchst eine neue Einladung“ heißt, dass du schon einmal im Space warst: Eine Einladung aus der Zeit davor lässt dich nicht wieder hinein. Ging die Einladung an eine andere Adresse, melde dich mit dem Account dieser Adresse an.
 
 ## Benachrichtigungen
 
@@ -73,6 +73,7 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 - Eine Datei darf höchstens 100 MB groß sein, und eine Nachricht trägt höchstens 10.
 - „Der Speicherplatz dieses Space ist voll“: Zuerst müssen Dateien oder Nachrichten gelöscht werden.
+- „Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind“: Hier hilft nur Abwarten. [Warum](../messages/files.md#grenzen)
 - Ist sie da, lässt sich aber nicht öffnen, läuft die Virenprüfung noch oder hat sie gesperrt: [Dateien](../messages/files.md#die-prüfung-auf-viren).
 
 ### Die Suche findet eine Nachricht nicht

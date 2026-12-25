@@ -40,9 +40,10 @@ Mit einer Nachricht werden auch ihre Dateien gelöscht.
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
 | Dateien je Person und Stunde in einem Space | 200 |
-| Speicher eines Space | 5 GiB |
+| Speicher eines Space | 5 GB |
+| Speicher eines Space mit gelöschten Dateien | 10 GB |
 
-Ist der Speicher voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten gelöscht sind.
+Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten gelöscht sind. Eine gelöschte Datei macht dort sofort Platz, Nacho bewahrt sie aber noch 30 Tage auf. Erreichen alle Dateien zusammen, auch diese, die 10 GB, geht das Hochladen erst wieder, wenn alte Dateien endgültig entfernt sind. Owner und Admins sehen beides unter **Speicher** in den [Einstellungen](../space/settings.md#speicher).
 
 ## Verwandte Seiten
 

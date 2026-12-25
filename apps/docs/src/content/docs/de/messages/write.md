@@ -43,7 +43,7 @@ Wenn du lieber die Zeichen als das Ergebnis siehst, schalte **Formatierter Text*
 
 ## Emoji
 
-Wähle **Emoji einfügen** oder tippe `:` und einen Teil eines Namens, etwa `:party`, und wähle aus der Liste. Die Emoji deines Space stehen im Tab **Dieser Space**: [Emoji eines Space](../space/emoji.md).
+Wähle **Emoji einfügen** oder tippe `:` und einen Teil eines Namens, etwa `:party`, und wähle aus der Liste. Die Emoji deines Space stehen im Tab **Dieser Space**: [Emoji eines Space](../space/emoji.md). Eine Nachricht aus ein bis drei Emoji und sonst nichts zeigt sie groß.
 
 Deine Hautfarbe für alle Emoji wählst du oben in der Emoji-Auswahl. Halte ein Emoji gedrückt oder klick mit der rechten Maustaste darauf, um einmal einen anderen Ton zu nehmen.
 

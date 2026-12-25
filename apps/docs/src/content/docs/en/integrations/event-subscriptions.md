@@ -113,4 +113,4 @@ If a call does not arrive, Nacho tries again: after 15 seconds, then with growin
 
 ## Limits
 
-A bot has at most 5 subscriptions. For the address, the [same rules](./custom-commands.md#which-addresses-work) apply as for commands.
+A bot has at most 5 subscriptions. All subscriptions of a space together make at most 600 calls a minute; what goes beyond arrives later. If an address does not answer in time five times in a row, Nacho leaves it alone for 30 seconds, then longer each time, up to ten minutes. For the address, the [same rules](./custom-commands.md#which-addresses-work) apply as for commands.

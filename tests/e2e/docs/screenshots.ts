@@ -384,7 +384,8 @@ picture("account/security", async ({ as }) => {
   const section = page.getByTestId("account-security");
   await expect(section).toBeVisible();
   await expect(page.getByTestId("security-pending")).toHaveCount(0);
-  await section.scrollIntoViewIfNeeded();
+  // In the middle: at the edge of the window, the picture would end with the section.
+  await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
 });
 

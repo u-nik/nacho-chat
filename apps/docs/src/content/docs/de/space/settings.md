@@ -1,13 +1,17 @@
 ---
 title: Einstellungen eines Space
-description: Alle Einstellungen, die Owner und Admins ändern können, von Name und Icon über die Rechte der Mitglieder und Gäste und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
+description: Alle Einstellungen, die Owner und Admins ändern können, von Speicher, Name und Icon über die Rechte der Mitglieder und Gäste und verbundene Anwendungen bis zu Vorschauen für Links und der Sprache der Suche.
 ---
 
 Owner und Admins öffnen das Menü hinter dem Namen des Space und wählen **Einstellungen**. Einige Abschnitte am Ende der Seite sehen nur Owner.
 
-![Die Einstellungen eines Space mit der Zahl der Mitglieder, Name, Icon und Adresse](../../../../assets/screenshots/de/space/settings.webp)
+![Die Einstellungen eines Space mit der Zahl der Mitglieder, dem Speicher, Name und Icon](../../../../assets/screenshots/de/space/settings.webp)
 
 Änderungen gelten nach **Speichern**. Das Bild gilt sofort.
+
+## Speicher
+
+**In Benutzung** zählt zu den 5 GB des Space. **Nach dem Löschen aufbewahrt** sind Dateien, die jemand gelöscht hat und die Nacho nach 30 Tagen endgültig entfernt. **Alle Dateien zusammen, mit Vorschaubildern** dürfen 10 GB belegen. Ist eine der beiden Grenzen erreicht, kann niemand hochladen: [Dateien](../messages/files.md#grenzen).
 
 ## Allgemein
 
