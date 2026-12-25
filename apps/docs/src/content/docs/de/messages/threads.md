@@ -5,7 +5,7 @@ description: Wie du auf eine einzelne Nachricht antwortest, ohne die Unterhaltun
 
 Ein Thread sammelt die Antworten auf eine Nachricht. Er öffnet sich neben der Unterhaltung und hält eine Diskussion zusammen, die sonst zwischen anderen Nachrichten verstreut wäre.
 
-![Ein geöffneter Thread neben dem Channel, mit der ersten Nachricht und ihren Antworten](../../../../assets/screenshots/de/messages/thread.webp)
+![Ein geöffneter Thread neben dem Channel, mit der ersten Nachricht, ihren Antworten und über dem Feld dem Haken, der eine Antwort auch an den Channel sendet](../../../../assets/screenshots/de/messages/thread.webp)
 
 ## Im Thread antworten
 
@@ -18,7 +18,7 @@ Antworten erscheinen nicht im Channel und zählen dort nicht als ungelesen, auß
 
 ## Eine Antwort auch an den Channel senden
 
-Geht eine Antwort alle an, setz vor dem Senden über dem Feld den Haken bei **Auch senden an** mit dem Namen des Channels. In einer Direktnachricht heißt er **Auch als Direktnachricht senden**.
+Geht eine Antwort alle an, klick in das Feld und setz vor dem Senden darüber den Haken bei **Auch senden an** mit dem Namen des Channels. In einer Direktnachricht heißt er **Auch als Direktnachricht senden**.
 
 - Der Haken gilt für diese eine Antwort. Bei der nächsten ist er wieder aus.
 - Im Thread trägt die Antwort den Hinweis **Wurde auch an den Channel gesendet**.

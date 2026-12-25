@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 import { confirmAlert, openView } from "./support/app.ts";
 import {
   call,
+  clickOnMessage,
   expectConversation,
   openConversation,
   postMessages,
@@ -77,8 +78,7 @@ test("one person adds an emoji to the space; another uses it in a message and as
   await expect(customEmoji(annas, parrot.id)).toBeVisible();
 
   // Anna reacts with it from the picker's tab of the space; Ben sees the reaction with its picture and joins in.
-  await annas.hover();
-  await annas.getByTestId("message-react").click();
+  await clickOnMessage(annas, "message-react");
   const picker = page.getByTestId("emoji-picker");
   await picker.getByTestId("emoji-tab-space").click();
   await picker.getByTestId("space-emoji-search").fill("parrot");

@@ -9,7 +9,7 @@ This page builds a leave request: somebody fills in a form, the leads approve or
 
 ## Use a workflow
 
-If a channel has workflows to start by hand, its composer shows a lightning button.
+If a channel has workflows to start by hand, its composer shows a lightning button; on a phone or in a narrow window once you are in the field.
 
 1. Choose **Start a workflow**, the lightning button.
 2. Pick the workflow.

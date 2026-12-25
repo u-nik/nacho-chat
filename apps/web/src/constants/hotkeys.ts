@@ -1,7 +1,7 @@
 import { defineAppHotkeys } from "@tanstack/react-hotkeys";
 
 // The groups in which the shortcuts dialog shows the keyboard shortcuts, in this order.
-export const HOTKEY_GROUPS = ["navigation", "formatting", "emoji", "calls", "help"] as const;
+export const HOTKEY_GROUPS = ["navigation", "writing", "formatting", "emoji", "calls", "help"] as const;
 export type HotkeyGroup = (typeof HOTKEY_GROUPS)[number];
 
 // Every keyboard shortcut of the application with its default; name and group are in the texts (`hotkeys.names`). The
@@ -42,6 +42,9 @@ export const HOTKEYS = defineAppHotkeys({
     meta: { group: "calls" },
     options: { ignoreInputs: false, capture: true },
   },
+  // At a composer: what holding Send offers, if the message can go out later. Capture: otherwise the field would take the
+  // key as a new line first, and an entry of the open menu as a pick.
+  "message.sendLater": { hotkey: "Mod+Shift+Enter", meta: { group: "writing" }, options: { capture: true } },
   "shortcuts.show": { hotkey: "Mod+/", meta: { group: "help" } },
   // In the rich-text composer and the edit field alone (specification 3.7); the digits count by their place on the
   // keyboard, whatever Shift makes of them.
