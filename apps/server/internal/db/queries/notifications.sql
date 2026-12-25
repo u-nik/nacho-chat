@@ -192,9 +192,10 @@ where d.space_id = @space_id
 -- notification that only the mention gave them goes, one that another reason still gives them takes that reason
 -- (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
 -- the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
--- conversation.
+-- conversation. A reply that was also sent to the conversation concerns those first, and then whoever follows its
+-- thread: the notification then moves to its place there.
 with left_over as (
-    select n.member_id,
+    select n.member_id, msg.thread_root_id as root_id, msg.seq as thread_seq,
            case
                when n.thread_root_id is not null then
                    case when exists (select 1
@@ -206,8 +207,15 @@ with left_over as (
                when @everyone::boolean then 'mention'
                when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
                    then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+               when exists (select 1
+                            from thread_subscriptions ts
+                            where ts.space_id = n.space_id
+                              and ts.root_id = msg.thread_root_id
+                              and ts.member_id = n.member_id)
+                   then 'thread'
            end as reason
     from notifications n
+    join messages msg on msg.space_id = n.space_id and msg.id = n.message_id
     join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
     left join conversation_members cm
       on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
@@ -229,7 +237,9 @@ dropped as (
       and l.reason is null
 )
 update notifications n
-set kind = l.reason
+set kind           = l.reason,
+    thread_root_id = case when l.reason = 'thread' then l.root_id else n.thread_root_id end,
+    seq            = case when l.reason = 'thread' then l.thread_seq else n.seq end
 from left_over l
 where n.space_id = @space_id
   and n.message_id = @message_id
@@ -240,7 +250,7 @@ where n.space_id = @space_id
 
 -- name: GetNotification :one
 -- What the message itself notified the member about; the reminder beside it is GetReminderNotification.
-select kind, conversation_id, thread_root_id, created_at
+select kind, conversation_id, thread_root_id, seq, created_at
 from notifications
 where space_id = @space_id
   and member_id = @member_id
@@ -296,9 +306,10 @@ where d.space_id = @space_id
 -- name: ListNotificationsToMail :many
 -- What the job has reserved for the email and which of it the member has not read, counted per conversation
 -- by reason, the oldest first. A conversation the member has muted in the meantime does not count. A reminder counts
--- also if the member has read the message or muted its conversation.
+-- also if the member has read the message or muted its conversation; its kind is said as in GetReminderNotification.
 -- read_at is the moment of the query by the clock of the database: it measures how old the oldest one is.
-select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name, n.kind,
+select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name,
+       (case when n.reminder then 'reminder' else n.kind end)::text as kind,
        count(*)::bigint as messages, min(n.created_at)::timestamptz as oldest,
        transaction_timestamp()::timestamptz as read_at
 from notifications n
@@ -317,8 +328,8 @@ where n.space_id = @space_id
            and case when n.thread_root_id is null then n.seq > cm.last_read_seq
                     when ts.root_id is not null then n.seq > ts.last_read_seq
                     else n.not_following end))
-group by n.conversation_id, c.kind, c.name, n.kind
-order by min(n.created_at), n.conversation_id, n.kind
+group by n.conversation_id, c.kind, c.name, 4
+order by min(n.created_at), n.conversation_id, 4
 limit @max_rows;
 
 -- name: SettleNotificationMails :exec

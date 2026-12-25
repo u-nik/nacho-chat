@@ -122,19 +122,20 @@ func (s *Service) presentScheduled(ctx context.Context, scope *tenant.Scope, row
 	}
 	for i, row := range rows {
 		view := openapi.ScheduledMessage{
-			Id:             row.ID,
-			ConversationId: row.ConversationID,
-			ThreadRootId:   row.ThreadRootID,
-			ClientId:       row.ClientID,
-			Body:           row.Body,
-			Mentions:       []openapi.MemberRef{},
-			MentionsAll:    named[i].everyone,
-			Attachments:    []openapi.File{},
-			SendAt:         row.SendAt,
-			State:          openapi.ScheduledMessageState(row.State),
-			Etag:           etag.Of(row.Version),
-			CreatedAt:      row.CreatedAt,
-			Via:            row.Via,
+			Id:                 row.ID,
+			ConversationId:     row.ConversationID,
+			ThreadRootId:       row.ThreadRootID,
+			ClientId:           row.ClientID,
+			Body:               row.Body,
+			Mentions:           []openapi.MemberRef{},
+			MentionsAll:        named[i].everyone,
+			Attachments:        []openapi.File{},
+			SendAt:             row.SendAt,
+			AlsoInConversation: &row.AlsoInConversation,
+			State:              openapi.ScheduledMessageState(row.State),
+			Etag:               etag.Of(row.Version),
+			CreatedAt:          row.CreatedAt,
+			Via:                row.Via,
 		}
 		if row.Failure != nil {
 			failure := openapi.ScheduledMessageFailure(*row.Failure)
@@ -226,11 +227,11 @@ var ErrAlreadySent = errors.New("chat: the message with this client id is sent a
 // checks what sending checks; clientId names it, and the same one arriving again returns the stored one with
 // created false.
 func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ScheduledMessageCreate) (openapi.ScheduledMessage, bool, error) {
-	var attachments []uuid.UUID
-	if body.Attachments != nil {
-		attachments = *body.Attachments
-	}
-	ready, err := preparePost(Post{ClientID: body.ClientId, Body: body.Body, ThreadRootID: body.ThreadRootId, Attachments: attachments})
+	attachments := attachmentsIn(body.Attachments)
+	ready, err := preparePost(Post{
+		ClientID: body.ClientId, Body: body.Body, ThreadRootID: body.ThreadRootId, Attachments: attachments,
+		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation,
+	})
 	if err != nil {
 		return openapi.ScheduledMessage{}, false, err
 	}
@@ -301,16 +302,17 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 			return err
 		}
 		row, err := scope.Queries.CreateScheduledMessage(ctx, dbgen.CreateScheduledMessageParams{
-			SpaceID:        spaceID,
-			ID:             id,
-			ConversationID: conversationID,
-			ThreadRootID:   ready.ThreadRootID,
-			AuthorID:       scope.Member.ID,
-			ClientID:       body.ClientId,
-			Body:           ready.text,
-			SendAt:         sendAt,
-			JobID:          &jobID,
-			Via:            scope.Via,
+			SpaceID:            spaceID,
+			ID:                 id,
+			ConversationID:     conversationID,
+			ThreadRootID:       ready.ThreadRootID,
+			AuthorID:           scope.Member.ID,
+			ClientID:           body.ClientId,
+			Body:               ready.text,
+			SendAt:             sendAt,
+			JobID:              &jobID,
+			Via:                scope.Via,
+			AlsoInConversation: ready.AlsoInConversation,
 		})
 		if err != nil {
 			return fmt.Errorf("store scheduled message: %w", err)
@@ -652,7 +654,8 @@ func (s *Service) sendScheduled(ctx context.Context, args ScheduledSendArgs, job
 			attachments = append(attachments, file.ID)
 		}
 		ready, err := preparePost(Post{
-			ClientID: row.ClientID, Body: row.Body, ThreadRootID: row.ThreadRootID, Attachments: attachments, scheduled: &row.ID, via: row.Via,
+			ClientID: row.ClientID, Body: row.Body, ThreadRootID: row.ThreadRootID, Attachments: attachments,
+			AlsoInConversation: row.AlsoInConversation, scheduled: &row.ID, via: row.Via,
 		})
 		if err != nil {
 			return refusedAs(openapi.ScheduledMessageFailureInvalid, err)

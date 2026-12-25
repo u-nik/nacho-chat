@@ -71,7 +71,7 @@ export function SavedList({ space, due }: SavedListProps) {
                 now={now}
                 busy={busy}
                 onDone={() => actions.remove(saved.message.id)}
-                onPick={(at) => actions.remind(saved.message.id, at)}
+                onPick={(at) => actions.remind(saved.message.id, at, saved.etag)}
                 onCustom={() => setPicking({ messageId: saved.message.id, open: true })}
               />
             );

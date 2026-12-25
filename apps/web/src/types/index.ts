@@ -65,6 +65,7 @@ export type {
   PinList,
   Reaction,
   ReactionChange,
+  RepliedMessage,
   SavedMessage,
   SavedMessageList,
   SavedMessageMark,

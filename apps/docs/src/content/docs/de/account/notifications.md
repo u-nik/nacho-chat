@@ -25,7 +25,7 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 
 | Stufe | Wirkung |
 | --- | --- |
-| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. |
+| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, melden sich trotzdem. |
 | **Nur Erwähnungen** | Nur Erwähnungen und Antworten in Threads, denen du folgst. |
 | **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen. Nur eine Erinnerung, die du selbst gesetzt hast, kommt trotzdem. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
 
@@ -41,10 +41,10 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 | --- | --- |
 | **Im Browser** | Nacho ist in einem Tab offen, du siehst aber gerade woanders hin. |
 | **Web Push** | Kein Tab ist offen. Funktioniert in jedem Browser, in dem du Benachrichtigungen erlaubt hast. |
-| **E-Mail** | Etwas ist nach 15 Minuten noch ungelesen, und du bist nicht in Nacho. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde. |
+| **E-Mail** | Etwas ist nach 15 Minuten noch ungelesen oder eine Erinnerung noch fällig, und du bist nicht in Nacho. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde. |
 | **Ton abspielen** | Zusätzlich zu einer Benachrichtigung. Anfangs aus. |
 
-Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen.
+Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen. Nur [eine Erinnerung, die du gesetzt hast](../messages/saved.md#dich-erinnern-lassen), zeigt sich dann oben im Fenster.
 
 ## Benachrichtigungen in einem Browser einschalten
 

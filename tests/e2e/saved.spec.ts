@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { expectShell, signOut } from "./support/app.ts";
+import { chooseInSubmenu, errorToast, expectShell, signOut } from "./support/app.ts";
 import {
   call,
   expectConversation,
@@ -47,6 +47,19 @@ async function expectSaved(page: Page, count: number, due: number, timeout?: num
   const waiting = timeout === undefined ? {} : { timeout };
   await expect(link).toHaveAttribute("data-due", String(due), waiting);
   await expect(link).toHaveAttribute("data-count", String(count));
+}
+
+/** Opens "Remind me" in the menu of a message and chooses one of its times, or a time of one's own. */
+async function chooseReminder(page: Page, message: Locator, choice: Locator): Promise<void> {
+  await openMessageMenu(page, message);
+  await page.getByTestId("message-remind").click();
+  await expect(page.getByTestId("message-remind-content")).toBeVisible();
+  await chooseInSubmenu(page, choice);
+}
+
+/** A time that "Remind me" offers, in the menu or in the view. */
+function timeOption(page: Page, kind: string): Locator {
+  return page.locator(`[data-testid="reminder-option"][data-kind="${kind}"]`);
 }
 
 /** Presses a key until the element has focus: how many steps that takes depends on what is on the way. */
@@ -135,9 +148,7 @@ test("a reminder comes up at its time, though the message is read, and is done o
   await setLooking(worker, false);
 
   // A time of his own: less than a minute ahead is refused in the dialog already.
-  await openMessageMenu(bensPage, message);
-  await bensPage.getByTestId("message-remind").click();
-  await bensPage.getByTestId("reminder-custom").click();
+  await chooseReminder(bensPage, message, bensPage.getByTestId("reminder-custom"));
   const dialog = bensPage.getByTestId("reminder-dialog");
   await expect(dialog).toBeVisible();
   await pickTime(bensPage, dialog, await fieldsAt(bensPage, { ahead: 0 }));
@@ -160,6 +171,11 @@ test("a reminder comes up at its time, though the message is read, and is done o
   await expect(elsewhere.getByTestId("saved-empty")).toBeVisible();
   await expectSaved(elsewhere, 1, 0);
   expect(await shownIn(worker)).toEqual([]);
+  // A third one shows nothing of the Space.
+  const third = await newSession();
+  await third.goto("/account");
+  await signIn(third, ben);
+  await expect(third.getByTestId("account-menu")).toBeVisible();
 
   // The time comes: both devices count the entry, and the browser says "Reminder" with who wrote it and where.
   await expectSaved(bensPage, 1, 1, DUE_TIMEOUT_MS);
@@ -177,6 +193,15 @@ test("a reminder comes up at its time, though the message is read, and is done o
   });
   expect(shown?.actions, "a reminder has nothing to mark as read").toBeUndefined();
 
+  // An open window says it too, whatever it shows, with the way to the message.
+  const notice = third.getByTestId("toast-reminder");
+  await expect(notice).toContainText(`Erinnerung: ${anna.name} in #${main.name} (${space.name})`);
+  await expect(notice).toContainText(text);
+  await notice.getByRole("button").click();
+  await expect(third).toHaveURL(new RegExp(`/s/${space.slug}/c/${main.id}/m/${messageId}$`));
+  await expect(messageAt(third, 1)).toHaveAttribute("data-anchor", "true");
+  await signOut(third);
+
   // A click opens the message, wherever Ben is.
   await bensPage.getByTestId("nav-saved").click();
   await expect(savedRow(bensPage, text)).toBeVisible();
@@ -191,6 +216,69 @@ test("a reminder comes up at its time, though the message is read, and is done o
   await expect(message).toBeVisible();
   await expect(markOn(message)).toHaveCount(0);
   await signOut(elsewhere);
+});
+
+test("a reminder picked while the message is being saved is set; one from an outdated view is refused", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [said] = await postMessages(page, main, [`Später ${unique()}`]);
+  const message = messageAt(bensPage, said?.seq ?? 0);
+  const path = `/api/v1/spaces/${main.spaceId}/saved-messages/${said?.id}`;
+
+  // The answer to saving is a while on its way; Ben does not wait for it.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await bensPage.route(
+    `**${path}`,
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await openMessageMenu(bensPage, message);
+  await bensPage.getByTestId("message-save").click();
+  await chooseReminder(bensPage, message, timeOption(bensPage, "inOneHour"));
+  release();
+  await expect(bensPage.getByTestId("toast-reminder-set")).toBeVisible();
+  await expect(markOn(message)).toHaveAttribute("data-remind-at", /./);
+  await expectSaved(bensPage, 1, 0);
+
+  // Another device sets another time, and the view has not loaded it yet.
+  await bensPage.getByTestId("nav-saved").click();
+  const row = savedRow(bensPage, said?.body ?? "");
+  await expect(row).toHaveAttribute("data-remind-at", /./);
+  let load = () => {};
+  const loading = new Promise<void>((resolve) => {
+    load = resolve;
+  });
+  const lists = /\/saved-message(s|-marks)(\?|$)/;
+  await bensPage.route(lists, async (route) => {
+    await loading;
+    await route.continue();
+  });
+  const entry = await call<{ etag: string }>(bensPage, "GET", path);
+  const other = new Date(Date.now() + 5 * HOUR_MS).toISOString();
+  await call(bensPage, "PUT", path, { remindAt: other }, entry.etag);
+  guard.allowStatus(412, path);
+  await row.getByTestId("saved-remind").click();
+  await timeOption(bensPage, "inThreeHours").click();
+  await expect(errorToast(bensPage, "precondition_failed")).toBeVisible();
+  load();
+  // Then the view shows the time that is set, and from there it can be changed.
+  await expect.poll(async () => Date.parse((await row.getAttribute("data-remind-at")) ?? "")).toBe(Date.parse(other));
+  await bensPage.unroute(lists);
+  await expect(row.getByTestId("saved-remind")).not.toHaveAttribute("aria-disabled", "true");
+  await row.getByTestId("saved-remind").click();
+  await timeOption(bensPage, "inThreeHours").click();
+  await expect
+    .poll(async () => Date.parse((await row.getAttribute("data-remind-at")) ?? ""))
+    .toBeLessThan(Date.parse(other));
 });
 
 test("saving, a reminder and marking as done work with the keyboard alone", async ({ page, newSession }) => {
@@ -222,13 +310,14 @@ test("saving, a reminder and marking as done work with the keyboard alone", asyn
   await expect(options).toHaveCount(0);
   await page.keyboard.press("ArrowRight");
   await expect(options.first()).toBeFocused();
-  const inOneHour = page.locator('[data-testid="reminder-option"][data-kind="inOneHour"]');
+  const inOneHour = timeOption(page, "inOneHour");
   await pressUntilFocused(page, "ArrowDown", inOneHour);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("toast-reminder-set")).toBeVisible();
   await expect(second.getByTestId("message-menu")).toBeFocused();
   const at = Date.parse((await markOn(second).getAttribute("data-remind-at")) ?? "");
-  expect(Math.abs(at - Date.now() - HOUR_MS)).toBeLessThan(MINUTE_MS);
+  // The time is one to the minute.
+  expect(Math.abs(at - Date.now() - HOUR_MS)).toBeLessThan(2 * MINUTE_MS);
 
   // The dialog for a time of one's own, and Escape out of it: focus is back at the message.
   await page.keyboard.press("Enter");

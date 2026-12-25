@@ -8,6 +8,7 @@ import { MessageBody } from "@/components/message/message-body";
 import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { isChannel } from "@/lib/conversations";
 import { usedCustomEmoji } from "@/lib/custom-emoji";
 import { formatDateTime, formatDue } from "@/lib/format";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
@@ -77,7 +78,15 @@ export function ScheduledRow({
             <span className="truncate">{nameOf(conversation)}</span>
           </Link>
         )}
-        {message.threadRootId !== null && <span data-testid="scheduled-reply">{texts.reply}</span>}
+        {message.threadRootId !== null && (
+          <span data-testid="scheduled-reply" data-also={message.alsoInConversation === true}>
+            {message.alsoInConversation !== true
+              ? texts.reply
+              : conversation === undefined || isChannel(conversation)
+                ? texts.replyAndChannel
+                : texts.replyAndDirect}
+          </span>
+        )}
         <ViaMark via={message.via} />
         {failed && (
           <Badge variant="danger" className="ml-auto" data-testid="scheduled-not-sent">

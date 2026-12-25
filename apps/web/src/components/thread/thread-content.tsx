@@ -200,6 +200,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
                   <OutgoingMessage
                     row={row}
                     space={space}
+                    conversation={conversation}
                     author={ownAuthor}
                     onRetry={outgoing.retry}
                     onDiscard={outgoing.discard}

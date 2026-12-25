@@ -339,7 +339,7 @@ func (q *Queries) DeleteSavedMessagesOfMessage(ctx context.Context, arg DeleteSa
 }
 
 const getReminderNotification = `-- name: GetReminderNotification :one
-select kind, conversation_id, thread_root_id, created_at
+select 'reminder'::text as kind, conversation_id, thread_root_id, seq, created_at
 from notifications
 where space_id = $1
   and member_id = $2
@@ -357,10 +357,12 @@ type GetReminderNotificationRow struct {
 	Kind           string
 	ConversationID uuid.UUID
 	ThreadRootID   *uuid.UUID
+	Seq            int64
 	CreatedAt      time.Time
 }
 
-// GetNotification for the reminder.
+// GetNotification for the reminder. The kind is said here: a pod of the previous release that knows no reminders can have
+// written another one into the row (ForgetMentionNotifications).
 func (q *Queries) GetReminderNotification(ctx context.Context, arg GetReminderNotificationParams) (GetReminderNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getReminderNotification, arg.SpaceID, arg.MemberID, arg.MessageID)
 	var i GetReminderNotificationRow
@@ -368,6 +370,7 @@ func (q *Queries) GetReminderNotification(ctx context.Context, arg GetReminderNo
 		&i.Kind,
 		&i.ConversationID,
 		&i.ThreadRootID,
+		&i.Seq,
 		&i.CreatedAt,
 	)
 	return i, err
@@ -585,7 +588,7 @@ func (q *Queries) ListSavedMessageMarks(ctx context.Context, arg ListSavedMessag
 }
 
 const listSavedMessages = `-- name: ListSavedMessages :many
-select sv.space_id, sv.member_id, sv.message_id, sv.conversation_id, sv.saved_at, sv.remind_at, sv.job_id, sv.version, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via
+select sv.space_id, sv.member_id, sv.message_id, sv.conversation_id, sv.saved_at, sv.remind_at, sv.job_id, sv.version, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
 from saved_messages sv
 join messages m on m.space_id = sv.space_id and m.id = sv.message_id and m.deleted_at is null
 join conversations c on c.space_id = sv.space_id and c.id = sv.conversation_id and c.deleted_at is null
@@ -667,6 +670,7 @@ func (q *Queries) ListSavedMessages(ctx context.Context, arg ListSavedMessagesPa
 			&i.Message.PeerRevision,
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
+			&i.Message.ConversationSeq,
 		); err != nil {
 			return nil, err
 		}

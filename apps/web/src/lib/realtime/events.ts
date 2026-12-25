@@ -331,6 +331,39 @@ function parseReactionChange(value: unknown): Schemas["ReactionChange"] | undefi
   return { emoji: value.emoji, memberId: value.memberId, added: value.added };
 }
 
+// A kind the client does not know shows as text.
+function parseMessageKind(value: unknown): Schemas["MessageKind"] {
+  return MESSAGE_KINDS.find((candidate) => candidate === value) ?? "text";
+}
+
+// The place a reply also has in its conversation, and the message it answers. Missing in events from a server of the
+// previous release: the reply then keeps the place the client knows (newerMessage).
+function parseConversationPlace(value: unknown): Schemas["ConversationPlace"] | null {
+  if (!isRecord(value) || !isSeq(value.seq, 1) || !isSeq(value.threadSeq, 1) || !isRecord(value.root)) {
+    return null;
+  }
+  const { root } = value;
+  if (!isId(root.id) || typeof root.body !== "string" || !isTime(root.deletedAt)) {
+    return null;
+  }
+  return {
+    seq: value.seq,
+    threadSeq: value.threadSeq,
+    root: {
+      id: root.id,
+      kind: parseMessageKind(root.kind),
+      body: root.body,
+      mentions: parseMembers(root.mentions),
+      groupMentions: parseGroups(root.groupMentions),
+      customEmoji: parseCustomEmoji(root.customEmoji),
+      attachmentCount: isSeq(root.attachmentCount, 0) ? root.attachmentCount : 0,
+      deletedAt: root.deletedAt,
+      revision: isSeq(root.revision, 1) ? root.revision : 1,
+      lastReplySeq: isSeq(root.lastReplySeq, 0) ? root.lastReplySeq : 0,
+    },
+  };
+}
+
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
 // groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji) and
 // with calls (call) is missing in events from an older server and then gets the value of a message without any of it.
@@ -359,13 +392,14 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     seq: value.seq,
     clientId: value.clientId,
     author,
-    kind: MESSAGE_KINDS.find((candidate) => candidate === value.kind) ?? "text",
+    kind: parseMessageKind(value.kind),
     body: value.body,
     mentions: parseMembers(value.mentions),
     mentionsAll: value.mentionsAll === true,
     groupMentions: parseGroups(value.groupMentions),
     reactions: parseReactions(value.reactions),
     threadRootId: isId(value.threadRootId) ? value.threadRootId : null,
+    conversationPlace: parseConversationPlace(value.conversationPlace),
     thread: parseThread(value.thread),
     attachments: parseFiles(value.attachments),
     previews: parsePreviews(value.previews),

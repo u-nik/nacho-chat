@@ -21,7 +21,8 @@ import (
 
 // A thread is the answers to one message of a conversation, one level deep (docs/specification.md 3.8).
 // Answers count in a sequence of their own per thread, so that the conversation keeps its own without a
-// gap and its unread counter knows nothing of them. Whoever follows a thread has a read state in it.
+// gap and its unread counter knows nothing of them; one that was also sent to the conversation has a number in both.
+// Whoever follows a thread has a read state in it.
 
 // rootOf returns the message a thread hangs on. An answer has no thread of its own.
 func rootOf(ctx context.Context, scope *tenant.Scope, conversationID, messageID uuid.UUID) (dbgen.Message, error) {
@@ -361,9 +362,10 @@ func (s *Service) ListReplies(ctx context.Context, who tenant.Principal, spaceID
 }
 
 // CreateReply answers a message: Send into its thread.
-func (s *Service) CreateReply(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
+func (s *Service) CreateReply(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID, body openapi.ReplyCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
-		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body),
+		ClientID: body.ClientId, Body: body.Body, ThreadRootID: &messageID, Attachments: attachmentsIn(body.Attachments),
+		AlsoInConversation: body.AlsoInConversation != nil && *body.AlsoInConversation,
 	})
 }
 

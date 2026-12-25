@@ -16,6 +16,7 @@ function message(overrides = {}) {
     groupMentions: [],
     reactions: [],
     threadRootId: null,
+    conversationPlace: null,
     thread: null,
     attachments: [],
     previews: [],
@@ -728,4 +729,35 @@ test("call.changed names Space, conversation and call, nothing of who is in it",
     assert.equal(parse({ ...event, [field]: undefined }), null);
     assert.equal(parse({ ...event, [field]: "" }), null);
   }
+});
+
+test("a reply that was also sent to the conversation keeps its place there and what it answers", () => {
+  const root = {
+    id: "n0",
+    kind: "text",
+    body: "Wer kommt? <@m1>",
+    mentions: [{ id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false }],
+    groupMentions: [{ id: "g1", handle: "design" }],
+    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1" }],
+    attachmentCount: 2,
+    deletedAt: null,
+    revision: 4,
+    lastReplySeq: 3,
+  };
+  const place = { seq: 12, threadSeq: 2, root };
+  const read = (value) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ seq: 2, threadRootId: "n0", conversationPlace: value }),
+    })?.message.conversationPlace;
+  assert.deepEqual(read({ ...place, extra: 1, root: { ...root, extra: 1 } }), place);
+  // A server of the previous release does not send it; what cannot be read counts as not sent.
+  assert.equal(read(undefined), null);
+  assert.equal(read({ ...place, seq: 0 }), null);
+  assert.equal(read({ ...place, root: { ...root, body: null } }), null);
+  // A kind of a later release shows as text.
+  assert.equal(read({ ...place, root: { ...root, kind: "call" } })?.root.kind, "call");
+  assert.equal(read({ ...place, root: { ...root, kind: "poll" } })?.root.kind, "text");
 });

@@ -233,7 +233,7 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 	d.Say(t, ada, acme, general.Id, "two "+mention(bobMember.Id))
 	// bob follows a thread there with an answer he has not read.
 	for _, who := range []*apptest.Person{bob, ada} {
-		if _, _, err := d.Chat.CreateReply(t.Context(), who.Principal(), acme.Id, general.Id, one.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "an answer"}); err != nil {
+		if _, _, err := d.Chat.CreateReply(t.Context(), who.Principal(), acme.Id, general.Id, one.Id, openapi.ReplyCreate{ClientId: uuid.New(), Body: "an answer"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -263,4 +263,65 @@ func TestAMutedConversationDoesNotCountAsUnread(t *testing.T) {
 	}
 	level(openapi.Mentions)
 	expect("unmuted", 2, 1, 1, 0)
+}
+
+// A reply that was also sent to its conversation counts there like every message: as unread and with whom it mentions.
+// Whoever writes it in the thread has not read the conversation by that.
+func TestAReplyAlsoSentToTheConversationCountsThere(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob, cy := d.Person(t, "ada"), d.Person(t, "bob"), d.Person(t, "cy")
+	acme := d.Space(t, ada, "acme")
+	d.Join(t, ada, acme, bob)
+	cyMember := d.Join(t, ada, acme, cy)
+	general := d.MainChannel(t, ada, acme)
+	root := d.Say(t, ada, acme, general.Id, "ideas?")
+	reply := func(who *apptest.Person, text string, also bool) openapi.Message {
+		t.Helper()
+		sent, _, err := d.Chat.CreateReply(t.Context(), who.Principal(), acme.Id, general.Id, root.Id,
+			openapi.ReplyCreate{ClientId: uuid.New(), Body: text, AlsoInConversation: &also})
+		if err != nil {
+			t.Fatalf("%s replies: %v", who.Name, err)
+		}
+		return sent
+	}
+	edit := func(message openapi.Message, text string) {
+		t.Helper()
+		if _, err := d.Chat.UpdateMessage(t.Context(), bob.Principal(), acme.Id, general.Id, message.Id, openapi.MessageUpdate{Body: text}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mentioned := func(when string, want int64) {
+		t.Helper()
+		if got := membership(t, d, cy, acme, general.Id).MentionCount; got != want {
+			t.Errorf("%s, the channel counts %d mentions for cy, want %d", when, got, want)
+		}
+	}
+
+	// Nothing before it was unread for bob: neither is what he says.
+	read(t, d, bob, acme, general.Id, 1)
+	first := reply(bob, "one", true)
+	if got := membership(t, d, bob, acme, general.Id); got.UnreadCount != 0 || got.LastReadSeq != 2 {
+		t.Errorf("bob has read up to %d with %d unread, want 2 and 0", got.LastReadSeq, got.UnreadCount)
+	}
+	// cy has read nothing, and replying in the thread does not change that.
+	reply(cy, "two", true)
+	if got := membership(t, d, cy, acme, general.Id); got.UnreadCount != 3 || got.LastReadSeq != 0 {
+		t.Errorf("cy has read up to %d with %d unread, want 0 and 3", got.LastReadSeq, got.UnreadCount)
+	}
+
+	edit(first, "one for "+mention(cyMember.Id))
+	mentioned("after the edit names cy", 1)
+	reply(bob, mention(cyMember.Id)+" and "+mention(cyMember.Id), true)
+	mentioned("after a reply that names cy twice", 2)
+	if got := unread(t, d, cy)[acme.Id]; got.MentionCount != 2 {
+		t.Errorf("the space counts %d mentions for cy, want 2", got.MentionCount)
+	}
+	reply(bob, mention(cyMember.Id)+" only here", false)
+	mentioned("after a mention in the thread alone", 2)
+	read(t, d, cy, acme, general.Id, 2)
+	mentioned("after reading up to the first", 1)
+	edit(first, "one")
+	read(t, d, cy, acme, general.Id, 0)
+	mentioned("after the first mention was taken back", 1)
 }

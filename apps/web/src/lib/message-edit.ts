@@ -44,6 +44,17 @@ export interface KnownNames {
   group: (id: string) => string | null;
 }
 
+// The members a message's text refers to but it does not name itself, each once.
+export function unnamedMembers(message: Pick<Editable, "body" | "mentions">): string[] {
+  const ids = new Set<string>();
+  for (const part of splitMentions(message.body)) {
+    if (part.kind === "member" && !message.mentions.some((entry) => entry.id === part.id)) {
+      ids.add(part.id);
+    }
+  }
+  return [...ids];
+}
+
 // A message with the names its text refers to but it does not carry itself: an event names only the members of the
 // conversation and no group (specification 5.8), and the cache holds what the event said. What the client knows from
 // elsewhere fills in, so that an edit starts with names, not with IDs.

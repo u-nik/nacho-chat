@@ -13,6 +13,7 @@ import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
+import { tellReminder } from "./reminder";
 import { tellScheduledFailures } from "./scheduled";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
@@ -81,6 +82,13 @@ export function useRealtime(): void {
         }
         if (event.type === "notification.created") {
           announce(queryClient, event);
+          if (event.kind === "reminder") {
+            void tellReminder(
+              queryClient,
+              event,
+              (params) => void navigate({ to: "/s/$slug/c/$conversationId/m/$messageId", params }),
+            );
+          }
           // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
           reloadBadgeSoon(queryClient);
           // A notice in a thread the person does not follow reaches the open thread through the cache.

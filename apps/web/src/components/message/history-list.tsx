@@ -198,6 +198,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                     <OutgoingMessage
                       row={row}
                       space={space}
+                      conversation={conversation}
                       author={ownAuthor}
                       onRetry={outgoing.retry}
                       onDiscard={outgoing.discard}

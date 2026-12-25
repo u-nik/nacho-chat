@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -13,7 +14,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
-	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -43,9 +43,15 @@ func reminderDue(row dbgen.SavedMessage, now time.Time) bool {
 	return row.RemindAt != nil && (row.JobID == nil || !row.RemindAt.After(now))
 }
 
+// savedEtag names the state of an entry. An entry that was removed and saved again counts its versions from the start: the
+// moment it was saved tells the two apart, so that nobody changes the new one from what they saw of the old.
+func savedEtag(row dbgen.SavedMessage) string {
+	return fmt.Sprintf(`"%d-%d"`, row.SavedAt.UnixMicro(), row.Version)
+}
+
 func (s *Service) savedView(row dbgen.SavedMessage, message openapi.Message) openapi.SavedMessage {
 	return openapi.SavedMessage{
-		Message: message, SavedAt: row.SavedAt, RemindAt: row.RemindAt, Due: reminderDue(row, s.now()), Etag: etag.Of(row.Version),
+		Message: message, SavedAt: row.SavedAt, RemindAt: row.RemindAt, Due: reminderDue(row, s.now()), Etag: savedEtag(row),
 	}
 }
 
@@ -114,7 +120,7 @@ func (s *Service) ListSavedMessageMarks(ctx context.Context, accountID, spaceID 
 		for _, row := range rows {
 			list.Items = append(list.Items, openapi.SavedMessageMark{
 				MessageId: row.MessageID, ConversationId: row.ConversationID, RemindAt: row.RemindAt,
-				Due: reminderDue(row, now), Etag: etag.Of(row.Version),
+				Due: reminderDue(row, now), Etag: savedEtag(row),
 			})
 		}
 		return nil
@@ -167,9 +173,9 @@ func (s *Service) GetSavedMessage(ctx context.Context, accountID, spaceID, messa
 	return result, err
 }
 
-// remindAtFrom reads the reminder a request asks for: nil for none, otherwise a time as far ahead as that of a scheduled
-// message. PostgreSQL keeps microseconds, and so does the answer.
-func (s *Service) remindAtFrom(update openapi.ReminderUpdate) (*time.Time, error) {
+// remindAtFrom reads the reminder a request asks for, nil for none. PostgreSQL keeps microseconds, and so does the
+// answer.
+func remindAtFrom(update openapi.ReminderUpdate) (*time.Time, error) {
 	if !update.Given() {
 		return nil, nil
 	}
@@ -180,12 +186,16 @@ func (s *Service) remindAtFrom(update openapi.ReminderUpdate) (*time.Time, error
 	if at == nil {
 		return nil, nil
 	}
-	now := s.now()
-	if at.Before(now.Add(scheduleMinAhead)) || at.After(now.Add(scheduleMaxAhead)) {
-		return nil, invalidField("remindAt", apierror.FieldInvalid)
-	}
 	kept := at.UTC().Truncate(time.Microsecond)
 	return &kept, nil
+}
+
+// remindable refuses a new time that is not as far ahead as that of a scheduled message has to be.
+func (s *Service) remindable(at *time.Time) error {
+	if now := s.now(); at != nil && (at.Before(now.Add(scheduleMinAhead)) || at.After(now.Add(scheduleMaxAhead))) {
+		return invalidField("remindAt", apierror.FieldInvalid)
+	}
+	return nil
 }
 
 // queueReminder inserts the job that reminds the member of an entry at a time and returns its number for the row; nil
@@ -208,7 +218,7 @@ func (s *Service) queueReminder(ctx context.Context, scope *tenant.Scope, messag
 // one needs the version that was read, except where it already is what the request asks for: a repeated call then finds
 // its own result.
 func (s *Service) PutSavedMessage(ctx context.Context, accountID, spaceID, messageID uuid.UUID, ifMatch *string, body openapi.SavedMessageUpdate) (openapi.SavedMessage, bool, error) {
-	remindAt, err := s.remindAtFrom(body.RemindAt)
+	remindAt, err := remindAtFrom(body.RemindAt)
 	if err != nil {
 		return openapi.SavedMessage{}, false, err
 	}
@@ -230,6 +240,9 @@ func (s *Service) PutSavedMessage(ctx context.Context, accountID, spaceID, messa
 			if ifMatch != nil {
 				// The entry whose state was read is gone.
 				return apierror.PreconditionFailed()
+			}
+			if err := s.remindable(remindAt); err != nil {
+				return err
 			}
 			if row, err = s.saveMessage(ctx, scope, message, remindAt); err != nil {
 				return err
@@ -313,11 +326,13 @@ func (s *Service) changeReminder(ctx context.Context, scope *tenant.Scope, messa
 	if (row.RemindAt == nil) == (remindAt == nil) && (remindAt == nil || row.RemindAt.Equal(*remindAt)) {
 		return row, nil
 	}
-	version, err := etag.Version(ifMatch)
-	if err != nil {
+	if err := s.remindable(remindAt); err != nil {
 		return row, err
 	}
-	if row.Version != version {
+	if ifMatch == nil || strings.TrimSpace(*ifMatch) == "" {
+		return row, apierror.PreconditionRequired()
+	}
+	if strings.TrimSpace(*ifMatch) != savedEtag(row) {
 		return row, apierror.PreconditionFailed()
 	}
 	if err := scope.Queries.DeleteReminderNotification(ctx, dbgen.DeleteReminderNotificationParams(key)); err != nil {

@@ -48,9 +48,11 @@ end $$;
 -- +goose StatementEnd
 
 -- A reminder counts although the member has read the message or muted the conversation, until its entry changes or goes.
--- The columns and privileges of the view stay: pods of the previous release read it unchanged.
+-- Its kind comes from its place: a pod of the previous release that takes back a mention after an edit writes another kind
+-- into every row of the message. The columns and privileges of the view stay: such pods read it unchanged.
 create or replace view own_notifications with (security_barrier = true, security_invoker = false) as
-    select n.space_id, n.member_id, n.conversation_id, n.message_id, n.kind, n.created_at
+    select n.space_id, n.member_id, n.conversation_id, n.message_id,
+           (case when n.reminder then 'reminder' else n.kind end)::text as kind, n.created_at
     from memberships m
     join spaces s on s.id = m.space_id and s.deleted_at is null
     join notifications n on n.space_id = m.space_id and n.member_id = m.id
@@ -91,6 +93,8 @@ create or replace function nacho_remove_old_notifications(created_before timesta
 -- +goose StatementEnd
 
 -- +goose Down
+-- Repeatable like the way up: the last statement drops the column, so an attempt that starts over adds it again first.
+alter table notifications add column if not exists reminder boolean not null default false;
 delete from notifications where reminder;
 -- +goose StatementBegin
 create or replace function nacho_remove_old_notifications(created_before timestamptz, max_rows integer) returns integer

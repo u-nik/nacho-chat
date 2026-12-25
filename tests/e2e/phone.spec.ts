@@ -17,7 +17,17 @@ import {
 import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
+import {
+  alsoChoice,
+  inHistory,
+  mainInput,
+  pickEmoji,
+  reaction,
+  replyAt,
+  suggestion,
+  thread,
+  threadInput,
+} from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
 
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
@@ -356,6 +366,41 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   }
 
   await expectNoSidewaysScroll(page);
+});
+
+test("on a phone, a reply goes to the channel as well by touch, and its mark there opens the thread", async ({
+  page,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  const { mainName } = await createSpaceOnPhone(page);
+  // Longer than a line of the phone: the mark cuts it off.
+  const text = "Wann treffen wir uns morgen, und wer bringt den Beamer und die Kabel aus dem zweiten Stock mit?";
+  const question = await sendByButton(page, text);
+  await openThreadByMenu(page, question);
+  const composer = thread(page).getByTestId("composer");
+  await expect(composer).toContainText(`#${mainName}`);
+  await expectTouchTargets(composer);
+  // The name next to the box takes the finger as well.
+  await composer.getByText(`#${mainName}`).tap();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "checked");
+  await threadInput(page).fill("Um zehn");
+  await composer.getByTestId("composer-send").tap();
+  await expect(replyAt(page, 1).getByTestId("message-also-sent")).toBeVisible();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+  await expectNoSidewaysScroll(page);
+
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  const reply = inHistory(page, 2);
+  await expect(reply.getByTestId("message-replied-text")).toHaveText(text);
+  await expect(reply.getByTestId("message-newer-replies")).toHaveCount(0);
+  await expectTouchTargets(reply);
+  await expectNoSidewaysScroll(page);
+  await reply.getByTestId("message-replied").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await expect(replyAt(page, 1)).toHaveAttribute("data-highlighted", "true");
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
 });
 
 test("on a phone, the drawer switches Spaces and leads to the search, and back closes the topmost layer", async ({

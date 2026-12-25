@@ -43,10 +43,19 @@ export const savedKeys = {
   listsOf: (spaceId: string) => ["get", LIST_PATH, { params: { path: { spaceId } } }] as const,
 };
 
-// The person's saved messages in the Space have changed, perhaps on another device: what shows them reloads.
+// The person's saved messages in the Space have changed, perhaps on another device: what shows them reloads. A fetch in
+// flight may answer with what was there before: the reload then follows it, also after a first one, which a reload of
+// its own would only join.
 export function reloadSaved(queryClient: QueryClient, spaceId: string): void {
-  void queryClient.invalidateQueries({ queryKey: savedKeys.listsOf(spaceId) });
-  void queryClient.invalidateQueries({ queryKey: savedQueries.marks(spaceId).queryKey, exact: true });
+  const { queryKey: marks } = savedQueries.marks(spaceId);
+  const lists = [false, true].map((due) => savedQueries.list(spaceId, due).queryKey);
+  for (const queryKey of [marks, ...lists]) {
+    if (queryClient.getQueryState(queryKey)?.fetchStatus === "idle") {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+    } else {
+      reloadAfterFetch(queryClient, queryKey);
+    }
+  }
 }
 
 // The entry the server answered with, wherever the cache shows it.

@@ -112,7 +112,7 @@ func TestAnyMessageOneCanReadCanBeSavedOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	said, elsewhere, archived := d.Say(t, ada, acme, general.Id, "read me later"), d.Say(t, ada, acme, town.Id, "not for bob"), d.Say(t, ada, acme, old.Id, "long ago")
-	reply, _, err := d.Chat.CreateReply(t.Context(), ada.Principal(), acme.Id, general.Id, said.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "a reply"})
+	reply, _, err := d.Chat.CreateReply(t.Context(), ada.Principal(), acme.Id, general.Id, said.Id, openapi.ReplyCreate{ClientId: uuid.New(), Body: "a reply"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,6 +216,14 @@ func TestAReminderStandsBesideWhatTheMessageGave(t *testing.T) {
 	}
 	if note, err := d.Chat.GetNotification(t.Context(), bob.Principal(), acme.Id, said.Id, "en"); err != nil || note.Kind != openapi.NotificationKindMention {
 		t.Errorf("beside it the mention shows %+v, %v", note, err)
+	}
+	// A pod of the previous release that takes back the mention gives every row of the message another kind.
+	d.SQL(t, "update notifications set kind = 'message' where message_id = $1 and reminder", said.Id)
+	if got := told(t, d, bob); len(got) != 1 || got[0].Kind != openapi.NotificationKindReminder {
+		t.Errorf("with another kind in the row bob is told %+v, want the reminder", got)
+	}
+	if shown, err := remind(); err != nil || shown.Kind != openapi.NotificationKindReminder || shown.Title != "Reminder: Ada in #general (Acme)" {
+		t.Errorf("with another kind in the row the reminder shows %+v, %v", shown, err)
 	}
 	if due, waiting := savedBy(t, d, bob, acme, &yes), savedBy(t, d, bob, acme, &no); !slices.Equal(due, []uuid.UUID{said.Id}) || len(waiting) != 0 {
 		t.Errorf("due are %v, not due %v", due, waiting)
@@ -473,6 +481,10 @@ func TestAReminderIsSaidByEmail(t *testing.T) {
 	if len(sent) != 1 || !strings.Contains(sent[0].Body, "– #general: 1 reminder\n") || strings.Contains(sent[0].Body, "secret") {
 		t.Fatalf("e-mails = %+v, want one that counts the reminder and quotes nothing", sent)
 	}
+	// The message is read: the e-mail does not claim otherwise.
+	if sent[0].Subject != "Reminder in the space “Acme”" || strings.Contains(sent[0].Body, "not read") {
+		t.Errorf("e-mail = %q\n%s", sent[0].Subject, sent[0].Body)
+	}
 	// Said once is said, and what the member dealt with in time is not said at all; nor is it to who was there.
 	digest()
 	saved = change(t, d, bob, acme, saved, openapi.SetReminder(time.Now().Add(time.Hour)))
@@ -525,5 +537,19 @@ func TestAChangedReminderNeedsTheVersionThatWasRead(t *testing.T) {
 	}
 	if _, err := put(&saved.Etag, later); !apptest.Refused(err, apierror.CodePreconditionFailed) {
 		t.Errorf("a version of an entry that is gone: %v", err)
+	}
+	// Saved again elsewhere, it is another entry: who saw only the old one does not change its reminder.
+	again := save(t, d, ada, acme, said.Id, at)
+	if _, err := put(&saved.Etag, later); !apptest.Refused(err, apierror.CodePreconditionFailed) {
+		t.Errorf("a version of the entry before this one: %v", err)
+	}
+	if got := reread(t, d, ada, acme, said.Id); got.Etag != again.Etag || !got.RemindAt.Equal(at) {
+		t.Errorf("after that the entry is %+v, want %+v", got, again)
+	}
+	// A time just far enough ahead when it was set: the call repeated a moment later still finds its result.
+	d.SQL(t, "update saved_messages set remind_at = date_trunc('second', now()) + interval '30 seconds' where message_id = $1", said.Id)
+	soon := reread(t, d, ada, acme, said.Id)
+	if got, err := put(&again.Etag, openapi.SetReminder(*soon.RemindAt)); err != nil || !got.RemindAt.Equal(*soon.RemindAt) {
+		t.Errorf("the time it has already = %+v, %v", got, err)
 	}
 }

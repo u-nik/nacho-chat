@@ -1614,6 +1614,19 @@ people about passkeys: a pod of the release before knows none, asks an account w
 its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
 (specification, section 9). The same holds for as long as you go back to the release before.
 
+The release that lets a reply in a thread also go to the channel (specification v0.110) needs no change of the values.
+Its migration `00069` builds an index and reads all messages once for it: the pods that run keep working meanwhile, the
+new ones wait until it is done. A pod of the release before that starts at the same moment holds the build up; it gives
+way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
+pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
+
+The release that lets people save messages with a reminder (specification v0.111) needs no change of the values. Its
+migration `00071` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
+that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
+minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not
+signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
+(specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1881,7 +1894,8 @@ kubectl logs <new pod> -c migrate   # of a failed migration: its version and the
 ```sql
 -- what the database has:
 select version_id, tstamp from goose_db_version order by id desc limit 3;
--- what is running, and who holds it up. The others wait for the first (wait_event advisory):
+-- what is running, and who holds it up. The others ask for their turn four times a second (idle; a pod of a release
+-- before v0.104 waits in the database, wait_event advisory):
 select pid, state, wait_event_type, wait_event, now() - query_start as running, pg_blocking_pids(pid) as waits_for,
        left(query, 80) as query
 from pg_stat_activity where application_name = 'nacho-migrate' order by query_start;
@@ -1889,10 +1903,10 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018` and `00058`) are written so that every statement can run again: what went through before the
-failure stays. If a release has several migrations, those before the failed one stay, and the next attempt goes on after
-them. Old pods may restart as well: their build ignores versions that it does not know. Only while a migration hangs, a
-restarted pod waits behind it, an old one too; so do not restart any.
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00071`) are written so that every statement can run
+again: what went through before the failure stays. If a release has several migrations, those before the failed one
+stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
+not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 
 **Decision.**
 

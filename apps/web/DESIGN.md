@@ -377,11 +377,14 @@ text, and a picture is 20 px.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
-narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. Reaction chips
-are `text-caption` at 600; one's own leads with a check mark. "(edited)" ends the text's last line in `caption` and
-`muted`. A code block has 8 × 12 px padding and `text-code` on every line, `<pre>` included; a quote has a 4 px bar in
-`border`. A link preview is a row at most 480 px wide with 12 px padding: the text, and on its right the picture as an
-80 px square.
+narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. A reply that
+was also sent to the conversation shows it in `caption` and `muted`: in the thread above the author's line, like a pin,
+with `MessageSquareShare` at 12 px; in the history below the author's line as "Replied to a thread:" and one line of the
+message it answers, underlined at 600, which together are the button into the thread. "Show newer replies" below such a
+message looks like a thread's summary. Reaction chips are `text-caption` at 600; one's own leads with a check mark.
+"(edited)" ends the text's last line in `caption` and `muted`. A code block has 8 × 12 px padding and `text-code` on
+every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
+padding: the text, and on its right the picture as an 80 px square.
 
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
@@ -419,7 +422,8 @@ split button. That button is `muted` on `surface-raised` while the
 message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
 channel with its "#"; in the narrow layout it is only "Write a message", next to the lightning only "Message". Editing
 a message is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save"
-(`primary`) on the right.
+(`primary`) on the right. In a thread the box begins with a row for the next reply: a checkbox and "Also send to", the
+channel's name at 600.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled and saved messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

@@ -5023,8 +5023,10 @@ paths:
         Without `before` and `after`, the newest messages; with `before` the ones before, with `after` the
         ones after. The response is always sorted ascending by `seq`. The sequence has no gaps per
         conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
-        whether there is more before or after. Deleted messages appear as placeholders without text. Only
-        whoever belongs to the conversation reads the history (`forbidden` for a public channel).
+        whether there is more before or after. Deleted messages appear as placeholders without text. A reply that
+        was also sent to the conversation stands at its place among them, and its `seq` here is that place
+        (`Message.conversationPlace`). Only whoever belongs to the conversation reads the history (`forbidden` for a
+        public channel).
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, insufficient_scope, internal]
       parameters:
@@ -5242,6 +5244,11 @@ paths:
         unread; whoever is mentioned in it and belongs to the
         conversation follows it as well, and with the first reply so does whoever wrote the root message. The
         read state of the conversation stays as it is.
+
+        With `alsoInConversation`, the reply also takes a place in the history of the conversation
+        (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
+        `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
+        it was unread.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -5258,7 +5265,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/MessageCreate"
+              $ref: "#/components/schemas/ReplyCreate"
       responses:
         "200":
           description: The reply was already stored.
@@ -6917,7 +6924,7 @@ paths:
         What the member has saved for themselves in the Space, the latest entry first (by `savedAt`, then by the ID of
         the message), each with the message as the history shows it. Nobody sees the entries of others, whatever role
         they hold.
-      x-guest: allowed
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
       parameters:
         - name: due
@@ -6975,7 +6982,7 @@ paths:
       summary: One of the messages one has saved
       description: |
         Only for whoever saved it: for everyone else, and once the entry is gone, it is `not_found`.
-      x-guest: allowed
+      x-guest: filtered
       x-error-codes: [unauthenticated, not_found, forbidden, internal]
       responses:
         "200":
@@ -7085,7 +7092,8 @@ paths:
       summary: What the notification of a reminder shows
       description: |
         As `getNotification`, for the reminder of a saved message: the title says that it is a reminder, who wrote and
-        where. Only while the reminder is due, and only for whoever saved the message; otherwise `not_found`.
+        where. Only while that notification applies, until the reminder changes or goes and for 30 days at most, and only
+        for whoever saved the message; otherwise `not_found`.
       x-guest: filtered
       x-error-codes: [unauthenticated, not_found, rate_limited, forbidden, internal]
       responses:
@@ -8351,7 +8359,8 @@ components:
           format: int64
           description: |
             Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
-            thread. Marking the notification as read sets the read state up to it.
+            thread. Marking the notification as read sets the read state up to it. A reply that was also sent to the
+            conversation notifies whom it concerns there with its position there, and without `threadRootId`.
         threadRootId:
           type: string
           format: uuid
@@ -8987,6 +8996,9 @@ components:
           type: string
           nullable: true
           description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
+        alsoInConversation:
+          type: boolean
+          description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
     ExportedMembership:
       type: object
       required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, joinedAt]
@@ -9085,6 +9097,13 @@ components:
           type: integer
           format: int64
           description: The position in the history; for a reply, the position in the thread.
+        conversationSeq:
+          type: integer
+          format: int64
+          nullable: true
+          description: |
+            For a reply that was also sent to the conversation, the position in its history; `null` for every other
+            message. Missing in a file of a pod of an earlier release.
         kind:
           $ref: "#/components/schemas/MessageKind"
         authorId:
@@ -10206,8 +10225,8 @@ components:
       type: object
       description: |
         A person writes a message in a channel the workflow is switched on in, and its text contains one of the
-        keywords, without regard to case and also inside a word. A message in the channel counts, a reply in one of
-        its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
+        keywords, without regard to case and also inside a word. A message in the channel counts, and so does a reply
+        that was also sent to the channel; any other reply in one of its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
         message of a bot starts nothing, nor does an edit, also one that adds a keyword. It provides `trigger.member`
         (who wrote it, a member), `trigger.message.text` (the text of the message as it stands when a step runs, a
         text; empty once the message is deleted), `trigger.message.link` (its permalink, a text), `trigger.channel`,
@@ -12225,7 +12244,8 @@ components:
         unreadCount:
           type: integer
           format: int64
-          description: Messages after the read state. Replies in threads do not count.
+          description: |
+            Messages after the read state. Replies in threads count only if they were also sent to the conversation.
         mentionCount:
           type: integer
           format: int64
@@ -12541,7 +12561,9 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: When the newest message of its history was written; replies in threads do not count. `null` without messages.
+          description: |
+            When the newest message of its history was written; a reply in a thread counts only if it was also sent to the
+            channel. `null` without messages.
     PrivateChannelList:
       type: object
       required: [items, nextCursor]
@@ -12907,7 +12929,8 @@ components:
           format: int64
           description: |
             Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
-            without gaps from 1.
+            without gaps from 1; only in the history of the conversation (`listMessages`), a reply that was also
+            sent there has its position there.
         clientId:
           type: string
           format: uuid
@@ -12975,6 +12998,14 @@ components:
           format: uuid
           nullable: true
           description: For a reply, the message it replies to.
+        conversationPlace:
+          allOf:
+            - $ref: "#/components/schemas/ConversationPlace"
+          nullable: true
+          description: |
+            For a reply that was also sent to the conversation, the place it has there besides the one in its thread;
+            `null` for a message that has only one place. Missing in the answers and events of a pod of an earlier
+            release.
         thread:
           allOf:
             - $ref: "#/components/schemas/ThreadSummary"
@@ -13038,6 +13069,67 @@ components:
             For a message of the kind `call`, the call it stands for: while it runs, who is in it; once it ended, how
             long it took and how many people took part. `null` for every other message. Missing in the answers and
             events of a pod of an earlier release.
+    ConversationPlace:
+      type: object
+      description: |
+        The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
+        of the thread it comes from.
+      required: [seq, threadSeq, root]
+      properties:
+        seq:
+          type: integer
+          format: int64
+          description: Position in the history of the conversation, in one sequence with its other messages.
+        threadSeq:
+          type: integer
+          format: int64
+          description: |
+            Position in the thread. The thread has newer replies while `root.lastReplySeq` is higher.
+        root:
+          $ref: "#/components/schemas/RepliedMessage"
+    RepliedMessage:
+      type: object
+      description: The message a thread hangs on, as far as a reply that was also sent to the conversation names it.
+      required:
+        [id, kind, body, mentions, groupMentions, customEmoji, attachmentCount, deletedAt, revision, lastReplySeq]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/MessageKind"
+        body:
+          type: string
+          description: As `Message.body`; empty for a deleted message.
+        mentions:
+          type: array
+          description: As `Message.mentions`.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        groupMentions:
+          type: array
+          description: As `Message.groupMentions`.
+          items:
+            $ref: "#/components/schemas/GroupRef"
+        customEmoji:
+          type: array
+          description: The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
+          items:
+            $ref: "#/components/schemas/CustomEmojiRef"
+        attachmentCount:
+          type: integer
+          description: How many files the message carries.
+        deletedAt:
+          type: string
+          format: date-time
+          nullable: true
+        revision:
+          type: integer
+          description: As `Message.revision` of the message.
+        lastReplySeq:
+          type: integer
+          format: int64
+          description: As `ThreadSummary.lastReplySeq`.
     MessageActions:
       type: object
       description: |
@@ -13233,6 +13325,14 @@ components:
           items:
             type: string
             format: uuid
+    ReplyCreate:
+      allOf:
+        - $ref: "#/components/schemas/MessageCreate"
+        - type: object
+          properties:
+            alsoInConversation:
+              type: boolean
+              description: Sends the reply to the conversation as well; `false` without it.
     MessageUpdate:
       type: object
       required: [body]
@@ -13288,6 +13388,11 @@ components:
           format: uuid
           nullable: true
           description: For a reply, the message it replies to.
+        alsoInConversation:
+          type: boolean
+          description: |
+            Whether the reply goes to the conversation as well, as in `ReplyCreate`. Missing in the answers of a pod
+            of an earlier release.
         clientId:
           type: string
           format: uuid
@@ -13360,6 +13465,11 @@ components:
           type: string
           format: uuid
           description: Makes the message a reply to this message of the conversation.
+        alsoInConversation:
+          type: boolean
+          description: |
+            Sends the reply to the conversation as well, as in `ReplyCreate`. Without `threadRootId` it is
+            `invalid_request` on the field `alsoInConversation`.
         attachments:
           type: array
           maxItems: 10
@@ -14382,8 +14492,9 @@ components:
         A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
         carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
         its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
-        thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
-        not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+        thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history; one
+        that was also sent to the conversation (`conversationPlace`) belongs in both and comes once. Goes to all
+        members of the conversation; `reactions[].reacted` is therefore missing.
         The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
         `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
         whoever loads the message gets every name they may see.

@@ -18,8 +18,9 @@ export const Route = createFileRoute("/_app/s/$slug/saved")({
   loader: async ({ context, params, deps }) => {
     const space = await loadSpaceBySlug(context.queryClient, params.slug);
     if (space !== null && space.deletion == null) {
-      // The list shows its loading and error states itself; the loader only shortens the way to it.
-      await context.queryClient.prefetchInfiniteQuery(savedQueries.list(space.id, deps.due));
+      // The list shows its loading and error states itself; the loader only shortens the way to it. Not awaited: the
+      // tabs stay in view while the other list loads.
+      void context.queryClient.prefetchInfiniteQuery(savedQueries.list(space.id, deps.due));
     }
   },
   component: Saved,

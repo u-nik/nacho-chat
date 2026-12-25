@@ -552,7 +552,10 @@ export const de = {
     // Der Knopf zur Navigation mit dem, was in den Spaces wartet (waitingIn).
     navigationLabel: (waiting: readonly string[]) => ["Navigation öffnen", ...waiting].join(", "),
     // Ein Space in der Space-Leiste mit dem, was dort wartet (waitingIn).
-    waiting: { unread, threads: threadsWithReplies, mentions } satisfies Record<Waiting["kind"], unknown>,
+    waiting: { unread, threads: threadsWithReplies, mentions, due: dueReminders } satisfies Record<
+      Waiting["kind"],
+      unknown
+    >,
     spaceLabel: (name: string, waiting: readonly string[]) => [name, ...waiting].join(", "),
   },
   accountMenu: {
@@ -1150,6 +1153,19 @@ export const de = {
     none: "Noch keine Antworten.",
     composer: "Antwort im Thread",
     resize: "Breite der Thread-Spalte",
+    // A reply that also goes to the conversation.
+    also: {
+      // The channel's name follows.
+      sendToChannel: "Auch senden an",
+      sendDirect: "Auch als Direktnachricht senden",
+      goesToChannel: "Geht auch an den Channel",
+      goesDirect: "Geht auch als Direktnachricht",
+      sentToChannel: "Wurde auch an den Channel gesendet",
+      sentDirect: "Wurde auch als Direktnachricht gesendet",
+      // The text of the message it answers follows.
+      replied: "Hat auf einen Thread geantwortet:",
+      newer: "Neuere Antworten anzeigen",
+    },
   },
   threads: {
     title: "Threads",
@@ -1171,6 +1187,7 @@ export const de = {
     people: (count: number) => (plural.select(count) === "one" ? `${count} Person` : `${count} Personen`),
     // Der Eintrag im Verlauf: solange der Anruf läuft, und danach.
     started: "hat einen Anruf gestartet",
+    entry: "Anruf",
     summary: (minutes: number, people: number) =>
       people === 0
         ? "Anruf, niemand ist beigetreten"
@@ -1275,8 +1292,11 @@ export const de = {
       inOneHour: "In einer Stunde",
       inThreeHours: "In 3 Stunden",
     },
+    saved: "Für später gespeichert",
     reminderSet: (when: string) => `Du wirst erinnert: ${when}`,
     reminderRemoved: "Erinnerung entfernt",
+    reminderUp: "Erinnerung an eine gespeicherte Nachricht",
+    toMessage: "Zur Nachricht",
     removed: "Aus Gespeichert entfernt",
     saveFailed: "Die Nachricht wurde nicht gespeichert",
     reminderFailed: "Die Erinnerung wurde nicht geändert",
@@ -1303,6 +1323,8 @@ export const de = {
     scheduledFor: (when: string) => `Geplant für ${when}`,
     dueAt: (when: string) => `Geplant war ${when}`,
     reply: "Antwort in einem Thread",
+    replyAndChannel: "Antwort in einem Thread, auch an den Channel",
+    replyAndDirect: "Antwort in einem Thread, auch als Direktnachricht",
     unknownConversation: "Eine Konversation, die du nicht mehr siehst",
     notSent: "Nicht gesendet",
     failures: {

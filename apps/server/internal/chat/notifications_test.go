@@ -27,7 +27,9 @@ func TestWhyAMessageConcernsAMember(t *testing.T) {
 	root := uuid.New()
 	plain := posted{}
 	direct := posted{direct: true}
-	reply := posted{message: dbgen.Message{ThreadRootID: &root}}
+	reply := posted{message: dbgen.Message{ThreadRootID: &root}, rootID: &root}
+	place := int64(3)
+	also := posted{message: dbgen.Message{ThreadRootID: &root, ConversationSeq: &place}, seq: place}
 	everybody := posted{everyone: true}
 	here := posted{everyone: true, connectedOnly: true}
 	cases := []struct {
@@ -44,6 +46,8 @@ func TestWhyAMessageConcernsAMember(t *testing.T) {
 		{"a direct message turned down to mentions", direct, candidate{}, ""},
 		// The query hands out only those who follow the thread or are named.
 		{"an answer for a follower", reply, candidate{}, noteThread},
+		{"an answer also in the conversation, mentions only", also, candidate{}, ""},
+		{"an answer also in the conversation for who wants everything", also, candidate{all: true}, noteMessage},
 		{"an answer that names", reply, candidate{named: true}, noteMention},
 		{"<@channel> for somebody offline", everybody, candidate{status: openapi.Offline}, noteMention},
 		{"<@here> for somebody offline", here, candidate{status: openapi.Offline}, ""},
@@ -171,6 +175,35 @@ func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 	// A name is put in before the cut: an id never shows half.
 	if got := notificationBody("en", message(strings.Repeat("a", 190)+" <@"+bob.String()+"> and more to say"), nil); !strings.HasSuffix(got, " @Bob and…") {
 		t.Errorf("cut next to a mention: %q", got)
+	}
+}
+
+// A reminder is no unread message: the e-mail says why it comes, alone and beside others.
+func TestTheEmailSaysWhatAReminderIs(t *testing.T) {
+	reminder := digestLine{place: "#general", kind: noteReminder, count: 2}
+	mention := digestLine{place: "#general", kind: noteMention, count: 1}
+	for _, test := range []struct {
+		language        string
+		lines           []digestLine
+		more            bool
+		subject, line   string
+		unread, reminds bool
+	}{
+		{"en", []digestLine{reminder}, false, "Reminder in the space “Acme”", "#general: 2 reminders", false, true},
+		{"de", []digestLine{reminder}, false, "Erinnerung im Space „Acme“", "#general: 2 Erinnerungen", false, true},
+		{"en", []digestLine{reminder, mention}, false, "Unread in the space “Acme”", "#general: 2 reminders", true, true},
+		{"de", []digestLine{reminder, mention}, false, "Ungelesenes im Space „Acme“", "#general: 2 Erinnerungen", true, true},
+		// What is left out may be anything.
+		{"en", []digestLine{reminder}, true, "Unread in the space “Acme”", "#general: 2 reminders", true, true},
+		{"en", []digestLine{mention}, false, "Unread in the space “Acme”", "#general: 1 mention", true, false},
+	} {
+		letter := digestLetter(test.language, "Acme", "https://nacho.example/s/acme", test.lines, test.more)
+		notes := strings.Join(letter.Notes, " ")
+		unread := strings.Contains(notes, "have not read something") || strings.Contains(notes, "nicht gelesen hast")
+		reminds := strings.Contains(notes, "“Saved”") || strings.Contains(notes, "„Gespeichert“")
+		if letter.Subject != test.subject || letter.List[0] != test.line || unread != test.unread || reminds != test.reminds {
+			t.Errorf("%s with %+v: %+v", test.language, test.lines, letter)
+		}
 	}
 }
 

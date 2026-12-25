@@ -92,6 +92,33 @@ test("a reminder is offered in 30 minutes, one and three hours, tomorrow at nine
   assert.ok(reminderTimes(now).every((time) => scheduleProblem(time.at, now) === null));
 });
 
+test("in a while is counted in time that passes, also when an hour comes twice", () => {
+  const zone = process.env.TZ;
+  process.env.TZ = "Europe/Berlin";
+  try {
+    // The night daylight saving time ends: 0:30, then 2:50 the first time around and 2:50 again an hour later.
+    for (const now of ["2030-10-26T22:30:40Z", "2030-10-27T00:50:40Z", "2030-10-27T01:50:40Z"].map(
+      (at) => new Date(at),
+    )) {
+      const minute = Math.floor(now.getTime() / 60_000);
+      assert.deepEqual(
+        reminderTimes(now)
+          .slice(0, 3)
+          .map((time) => time.at.getTime() / 60_000 - minute),
+        [30, 60, 180],
+        now.toISOString(),
+      );
+      assert.equal(inOneHour(now).getTime() / 60_000 - minute, 60);
+    }
+  } finally {
+    if (zone === undefined) {
+      delete process.env.TZ;
+    } else {
+      process.env.TZ = zone;
+    }
+  }
+});
+
 test("late in the evening, one hour later is the next day; tomorrow stays the next calendar day", () => {
   const times = suggestedTimes(new Date(2030, 11, 31, 23, 30));
   assert.equal(times[0].at.getTime(), new Date(2031, 0, 1, 0, 30).getTime());

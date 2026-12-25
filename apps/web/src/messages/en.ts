@@ -504,7 +504,7 @@ export const en: Messages = {
     spacesFailed: "Your spaces could not be loaded.",
     navigation: "Navigation",
     navigationLabel: (waiting) => ["Open navigation", ...waiting].join(", "),
-    waiting: { unread, threads: threadsWithReplies, mentions },
+    waiting: { unread, threads: threadsWithReplies, mentions, due: dueReminders },
     spaceLabel: (name, waiting) => [name, ...waiting].join(", "),
   },
   accountMenu: {
@@ -1078,6 +1078,16 @@ export const en: Messages = {
     none: "No replies yet.",
     composer: "Reply in thread",
     resize: "Width of the thread column",
+    also: {
+      sendToChannel: "Also send to",
+      sendDirect: "Also send as a direct message",
+      goesToChannel: "Also goes to the channel",
+      goesDirect: "Also goes out as a direct message",
+      sentToChannel: "Also sent to the channel",
+      sentDirect: "Also sent as a direct message",
+      replied: "Replied to a thread:",
+      newer: "Show newer replies",
+    },
   },
   threads: {
     title: "Threads",
@@ -1097,6 +1107,7 @@ export const en: Messages = {
     running: "Call in progress",
     people: (count) => (plural.select(count) === "one" ? `${count} person` : `${count} people`),
     started: "started a call",
+    entry: "Call",
     summary: (minutes, people) =>
       people === 0
         ? "Call, nobody joined"
@@ -1198,8 +1209,11 @@ export const en: Messages = {
       inOneHour: "In one hour",
       inThreeHours: "In 3 hours",
     },
+    saved: "Saved for later",
     reminderSet: (when) => `You will be reminded: ${when}`,
     reminderRemoved: "Reminder removed",
+    reminderUp: "Reminder of a saved message",
+    toMessage: "Go to the message",
     removed: "Removed from saved",
     saveFailed: "The message was not saved",
     reminderFailed: "The reminder was not changed",
@@ -1225,6 +1239,8 @@ export const en: Messages = {
     scheduledFor: (when) => `Scheduled for ${when}`,
     dueAt: (when) => `Was due ${when}`,
     reply: "Reply in a thread",
+    replyAndChannel: "Reply in a thread, also to the channel",
+    replyAndDirect: "Reply in a thread, also as a direct message",
     unknownConversation: "A conversation you no longer see",
     notSent: "Not sent",
     failures: {

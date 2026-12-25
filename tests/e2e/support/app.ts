@@ -392,6 +392,19 @@ export async function cancelAlert(page: Page): Promise<void> {
   await expect(page.getByTestId("alert-dialog")).toBeHidden();
 }
 
+/**
+ * Chooses an entry of a menu within a menu. The pointer crosses over to it as a hand moves it: one that jumps there in a
+ * single step leaves the menu's entry without moving towards the submenu, and the submenu closes.
+ */
+export async function chooseInSubmenu(page: Page, entry: Locator): Promise<void> {
+  const box = await entry.boundingBox();
+  if (box === null) {
+    throw new Error("the entry of the submenu is not shown");
+  }
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+  await entry.click();
+}
+
 /** The toast that reports the error of an action; with `code`, the one for exactly this error code. */
 export function errorToast(page: Page, code?: string): Locator {
   return code === undefined ? page.locator('[data-testid^="toast-error-"]') : page.getByTestId(`toast-error-${code}`);

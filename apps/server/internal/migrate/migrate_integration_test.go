@@ -337,7 +337,7 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 
 // A pod of the release before 00066 waits for the migration lock in the database. The build of an index waits for it in
 // turn, while the pod that builds holds the lock: that one gives up after a while, the other gets on, and the next
-// attempt goes through. That one goes on with the indexes alone, also while something reads the other tables for long.
+// attempt goes through. That one goes on with the indexes and does not lock spaces again, which something reads for long.
 func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	t.Parallel()
 	database := testenv.Database(t)
@@ -405,24 +405,31 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	}
 	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
 	exec(owner, "begin")
-	exec(owner, "lock table spaces, messages in access share mode")
+	exec(owner, "lock table spaces in access share mode")
 	if err := migrate.Run(ctx, cfg); err != nil {
 		t.Errorf("the next attempt: %v", err)
 	}
 	exec(owner, "rollback")
 }
 
-// The builds of 00066 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069 and 00071 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
-	file, err := migrations.Files.ReadFile("00066_space_purge_indexes.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	limit := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
-	if limit == "" {
-		t.Fatal("the migration sets no limit")
+	var limit string
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00071_reminder_notifications.sql"} {
+		file, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
+		if found == "" {
+			t.Fatalf("%s sets no limit", name)
+		}
+		if limit != "" && found != limit {
+			t.Fatalf("%s sets another limit: %s", name, found)
+		}
+		limit = found
 	}
 	ctx := context.Background()
 	conn := testenv.Database(t).Owner(t)
@@ -643,7 +650,206 @@ func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
+// 00068 commits statement by statement, and the index of 00069 is built concurrently: a pod that dies halfway leaves a
+// part of the schema or an invalid index behind, and the next one goes on from there. Pods that start together do so one
+// after the other, although the build waits for every transaction older than itself.
+func TestTheMigrationOfRepliesInTheConversationRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatalf("down to 67: %v", err)
+	}
+	// Whether the index is there and valid, and how many of the two columns are.
+	state := func() (index string, columns int) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, `select
+			coalesce((select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			          where indexrelid = to_regclass('messages_conversation_seq_key')), 'none'),
+			(select count(*) from information_schema.columns
+			 where (table_name, column_name) in (('messages', 'conversation_seq'), ('scheduled_messages', 'also_in_conversation')))`,
+		).Scan(&index, &columns); err != nil {
+			t.Fatal(err)
+		}
+		return index, columns
+	}
+	if index, columns := state(); index != "none" || columns != 0 {
+		t.Fatalf("after the way down: index %s, %d columns", index, columns)
+	}
+
+	// As far as a pod got that died while it built the index: a build gives up on a lock it does not get in time and
+	// leaves the index behind, as a connection that ends does.
+	owner := database.Owner(t)
+	for _, statement := range []string{"alter table messages add column conversation_seq bigint", "set lock_timeout = '200ms'"} {
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table messages in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create unique index concurrently messages_conversation_seq_key
+		on messages (space_id, conversation_id, conversation_seq) where conversation_seq is not null`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if index, _ := state(); index != "invalid" {
+		t.Fatalf("after the interruption the index is %s, want invalid", index)
+	}
+
+	run := func(what string, pods int) {
+		t.Helper()
+		failures := make(chan error, pods)
+		for range pods {
+			go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+		}
+		for range pods {
+			if err := <-failures; err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if index, columns := state(); index != "valid" || columns != 2 {
+			t.Errorf("%s: index %s, %d of the two columns", what, index, columns)
+		}
+	}
+	run("several pods after an interruption", 3)
+	// Once more from the top, as if the versions had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id in (68, 69)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 68, true); err != nil {
+		t.Fatalf("up to 68 a second time: %v", err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 69, true); err != nil {
+		t.Fatalf("up to 69 a second time: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatalf("down again: %v", err)
+	}
+	run("up again", 1)
+}
+
 // The application role gets what the migrations grant it and nothing else.
+// 00071 commits statement by statement and builds the wider key of notifications concurrently: a pod that dies halfway
+// leaves the column, an invalid index or the new key without a version behind, and the next one goes on from there, on
+// the way up as well as down.
+func TestTheMigrationOfRemindersRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 70); err != nil {
+		t.Fatalf("down to 70: %v", err)
+	}
+	// The columns of the primary key, and the index that is to become it.
+	state := func() (key, index string) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, `select
+			(select string_agg(a.attname, ',' order by array_position(i.indkey::int2[], a.attnum)) from pg_index i
+			 join pg_attribute a on a.attrelid = i.indrelid and a.attnum = any (i.indkey)
+			 where i.indrelid = 'notifications'::regclass and i.indisprimary),
+			coalesce((select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			          where indexrelid = to_regclass('notifications_reminder_key')), 'none')`,
+		).Scan(&key, &index); err != nil {
+			t.Fatal(err)
+		}
+		return key, index
+	}
+	const narrow, wide = "space_id,member_id,message_id", "space_id,member_id,message_id,reminder"
+	if key, index := state(); key != narrow || index != "none" {
+		t.Fatalf("after the way down: key %s, index %s", key, index)
+	}
+
+	// As far as a pod got that died while it built the index.
+	owner := database.Owner(t)
+	for _, statement := range []string{"alter table notifications add column reminder boolean not null default false", "set lock_timeout = '200ms'"} {
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table notifications in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, "create unique index concurrently notifications_reminder_key on notifications (space_id, member_id, message_id, reminder)"); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if key, index := state(); key != narrow || index != "invalid" {
+		t.Fatalf("after the interruption: key %s, index %s", key, index)
+	}
+
+	up := func(what string, pods int) {
+		t.Helper()
+		failures := make(chan error, pods)
+		for range pods {
+			go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+		}
+		for range pods {
+			if err := <-failures; err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if key, index := state(); key != wide || index != "none" {
+			t.Errorf("%s: key %s, index %s", what, key, index)
+		}
+	}
+	up("several pods after an interruption", 3)
+	// Later migrations take no part in what follows. Once more from the top, as if the version had not been written.
+	if _, err := provider.DownTo(ctx, 71); err != nil {
+		t.Fatalf("down to 71: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 71"); err != nil {
+		t.Fatal(err)
+	}
+	up("after the version went missing", 1)
+	if _, err := provider.DownTo(ctx, 71); err != nil {
+		t.Fatalf("down to 71 again: %v", err)
+	}
+	// Down as well: one that breaks off after its last statement starts over.
+	for range 2 {
+		if _, err := conn.ExecContext(ctx, `insert into goose_db_version (version_id, is_applied)
+			select 71, true where not exists (select 1 from goose_db_version where version_id = 71)`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.ApplyVersion(ctx, 71, false); err != nil {
+			t.Fatalf("down from 71: %v", err)
+		}
+		if key, index := state(); key != narrow || index != "none" {
+			t.Errorf("after the way down: key %s, index %s", key, index)
+		}
+	}
+	up("up again", 1)
+}
+
 func TestApplicationRoleRights(t *testing.T) {
 	t.Parallel()
 	database := testenv.Database(t)

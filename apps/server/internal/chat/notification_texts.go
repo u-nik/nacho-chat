@@ -177,39 +177,62 @@ func (l digestLine) text(language string) string {
 // lines leave out.
 func digestLetter(language, space, link string, lines []digestLine, more bool) mail.Letter {
 	list := make([]string, 0, len(lines)+1)
+	reminders := 0
 	for _, line := range lines {
 		list = append(list, line.text(language))
+		if line.kind == noteReminder {
+			reminders++
+		}
 	}
+	// A reminder comes whether or not the member has read the message or muted its conversation: an e-mail that has
+	// nothing else gives another reason, and one that has both gives both.
+	onlyReminders := reminders == len(lines) && reminders > 0 && !more
 	if language == locale.German {
 		if more {
 			list = append(list, "und weitere")
 		}
+		subject := "Ungelesenes im Space „%s“"
+		reason := "Du bekommst diese E-Mail, weil du etwas 15 Minuten lang nicht gelesen hast und in der Zeit nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Worüber dich eine einzelne Konversation benachrichtigt, legst du an der Glocke in ihrer Kopfzeile fest oder mit /mute und /unmute."
+		if onlyReminders {
+			subject = "Erinnerung im Space „%s“"
+			reason = "Du bekommst diese E-Mail, weil du an eine gespeicherte Nachricht erinnert werden wolltest und nach der Zeit 15 Minuten lang nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Deine Erinnerungen änderst du unter „Gespeichert“."
+		} else if reminders > 0 {
+			reason += " Erinnerungen hast du dir selbst gestellt: Du änderst sie unter „Gespeichert“."
+		}
 		return mail.Letter{
 			Language:   locale.German,
-			Subject:    fmt.Sprintf("Ungelesenes im Space „%s“", space),
+			Subject:    fmt.Sprintf(subject, space),
 			Greeting:   "Hallo,",
 			Paragraphs: []string{fmt.Sprintf("im Space „%s“ wartet seit einer Weile etwas auf dich:", space)},
 			List:       list,
 			Action:     &mail.Action{Label: "Zum Space", URL: link},
 			Notes: []string{
 				"Was geschrieben wurde, steht nicht in dieser E-Mail: Du liest es nach der Anmeldung.",
-				"Du bekommst diese E-Mail, weil du etwas 15 Minuten lang nicht gelesen hast und in der Zeit nicht bei Nacho warst. In deinem Profil stellst du ein, ob du solche E-Mails bekommst. Worüber dich eine einzelne Konversation benachrichtigt, legst du an der Glocke in ihrer Kopfzeile fest oder mit /mute und /unmute.",
+				reason,
 			},
 		}
 	}
 	if more {
 		list = append(list, "and more")
 	}
+	subject := "Unread in the space “%s”"
+	reason := "You get this e-mail because you have not read something for 15 minutes and were not on Nacho in that time. In your profile you choose whether you get such e-mails. What a single conversation notifies you about you choose at the bell in its header, or with /mute and /unmute."
+	if onlyReminders {
+		subject = "Reminder in the space “%s”"
+		reason = "You get this e-mail because you wanted to be reminded of a saved message and were not on Nacho for 15 minutes after that time. In your profile you choose whether you get such e-mails. You change your reminders under “Saved”."
+	} else if reminders > 0 {
+		reason += " You set the reminders yourself: you change them under “Saved”."
+	}
 	return mail.Letter{
 		Language:   locale.English,
-		Subject:    fmt.Sprintf("Unread in the space “%s”", space),
+		Subject:    fmt.Sprintf(subject, space),
 		Greeting:   "Hello,",
 		Paragraphs: []string{fmt.Sprintf("something has been waiting for you in the space “%s” for a while:", space)},
 		List:       list,
 		Action:     &mail.Action{Label: "To the space", URL: link},
 		Notes: []string{
 			"What was written is not in this e-mail: you read it after signing in.",
-			"You get this e-mail because you have not read something for 15 minutes and were not on Nacho in that time. In your profile you choose whether you get such e-mails. What a single conversation notifies you about you choose at the bell in its header, or with /mute and /unmute.",
+			reason,
 		},
 	}
 }

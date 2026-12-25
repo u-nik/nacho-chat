@@ -1,8 +1,8 @@
-import { useIsMutating, useQueryClient } from "@tanstack/react-query";
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
-import { $api } from "@/lib/api/client";
+import { api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { formatDue } from "@/lib/format";
 import { reportMutationError } from "@/lib/queries/client";
@@ -14,34 +14,61 @@ export const SAVED_MESSAGE_PATH = "/api/v1/spaces/{spaceId}/saved-messages/{mess
 export interface SavedActions {
   // Saves a message for the person alone; one they have saved already stays as it is.
   save: (messageId: string) => void;
-  // Sets when to be reminded of a message, saving it if need be; null takes the reminder away.
-  remind: (messageId: string, at: Date | null) => void;
+  // Sets when to be reminded of a message, saving it if need be; null takes the reminder away. `etag`: the entry as the
+  // person sees it, where they see one; without it, the entry the history marks counts.
+  remind: (messageId: string, at: Date | null, etag?: string) => void;
   // Takes a message out of what the person saved.
   remove: (messageId: string) => void;
 }
 
+interface Change {
+  messageId: string;
+  // Missing where the message is only saved.
+  remindAt?: string | null;
+  etag?: string;
+}
+
 // The person's own saved messages: from the menu of a message and from the "Saved" view. The response is in the cache at
-// once; then what shows them reloads, after an error too.
+// once; then what shows them reloads, after an error too. The changes of a Space go out one after the other: whoever
+// saves a message and picks a reminder before the first answer is there changes the entry that one brings.
 export function useSavedActions(spaceId: string): SavedActions {
   const messages = useMessages();
   const locale = useLocale();
   const queryClient = useQueryClient();
   const reload = () => reloadSaved(queryClient, spaceId);
+  const scope = { id: `saved:${spaceId}` };
 
-  const { mutate: put } = $api.useMutation("put", SAVED_MESSAGE_PATH, {
-    onSuccess: (saved, variables) => {
+  const { mutate: put } = useMutation({
+    mutationKey: ["put", SAVED_MESSAGE_PATH],
+    scope,
+    mutationFn: async ({ messageId, remindAt, etag }: Change) => {
+      const marks = queryClient.getQueryData(savedQueries.marks(spaceId).queryKey);
+      const seen = etag ?? marks?.items.find((mark) => mark.messageId === messageId)?.etag;
+      const { data } = await api.PUT(SAVED_MESSAGE_PATH, {
+        params: {
+          path: { spaceId, messageId },
+          ...(remindAt === undefined || seen === undefined ? {} : { header: { "If-Match": seen } }),
+        },
+        body: remindAt === undefined ? {} : { remindAt },
+      });
+      return data;
+    },
+    onSuccess: (saved, { remindAt }) => {
       const texts = messages.saved;
-      adoptSaved(queryClient, spaceId, saved);
-      const { remindAt } = variables.body;
-      if (typeof remindAt === "string") {
-        toast.success(texts.reminderSet(formatDue(locale, remindAt, new Date())), { testId: "toast-reminder-set" });
+      if (saved !== undefined) {
+        adoptSaved(queryClient, spaceId, saved);
+      }
+      if (remindAt === undefined) {
+        toast.success(texts.saved, { testId: "toast-saved" });
       } else if (remindAt === null) {
         toast.success(texts.reminderRemoved, { testId: "toast-reminder-removed" });
+      } else {
+        toast.success(texts.reminderSet(formatDue(locale, remindAt, new Date())), { testId: "toast-reminder-set" });
       }
     },
-    onError: (error, variables) => {
+    onError: (error, { remindAt }) => {
       const texts = messages.saved;
-      reportMutationError(variables.body.remindAt === undefined ? texts.saveFailed : texts.reminderFailed, error, {
+      reportMutationError(remindAt === undefined ? texts.saveFailed : texts.reminderFailed, error, {
         limit_reached: texts.limit(LIMITS.savedMessagesPerMember),
         precondition_failed: texts.changed,
         // The entry came from another device, and this one does not know it yet.
@@ -51,15 +78,20 @@ export function useSavedActions(spaceId: string): SavedActions {
     onSettled: reload,
   });
 
-  const { mutate: remove } = $api.useMutation("delete", SAVED_MESSAGE_PATH, {
-    onSuccess: (_nothing, variables) => {
-      dropSaved(queryClient, spaceId, variables.params.path.messageId);
+  const { mutate: remove } = useMutation({
+    mutationKey: ["delete", SAVED_MESSAGE_PATH],
+    scope,
+    mutationFn: async (messageId: string) => {
+      await api.DELETE(SAVED_MESSAGE_PATH, { params: { path: { spaceId, messageId } } });
+    },
+    onSuccess: (_nothing, messageId) => {
+      dropSaved(queryClient, spaceId, messageId);
       toast.success(messages.saved.removed, { testId: "toast-saved-removed" });
     },
-    onError: (error, variables) => {
+    onError: (error, messageId) => {
       // Another device was faster: the entry is gone, as the person wanted.
       if (hasErrorCode(error, "not_found")) {
-        dropSaved(queryClient, spaceId, variables.params.path.messageId);
+        dropSaved(queryClient, spaceId, messageId);
         return;
       }
       reportMutationError(messages.saved.removeFailed, error);
@@ -67,21 +99,19 @@ export function useSavedActions(spaceId: string): SavedActions {
     onSettled: reload,
   });
 
-  return useMemo(() => {
-    const path = (messageId: string) => ({ path: { spaceId, messageId } });
-    return {
-      save: (messageId) => put({ params: path(messageId), body: {} }),
-      remind: (messageId, at) => {
-        const marks = queryClient.getQueryData(savedQueries.marks(spaceId).queryKey);
-        const etag = marks?.items.find((mark) => mark.messageId === messageId)?.etag;
+  return useMemo(
+    () => ({
+      save: (messageId) => put({ messageId }),
+      remind: (messageId, at, etag) =>
         put({
-          params: { ...path(messageId), ...(etag === undefined ? {} : { header: { "If-Match": etag } }) },
-          body: { remindAt: at === null ? null : at.toISOString() },
-        });
-      },
-      remove: (messageId) => remove({ params: path(messageId) }),
-    };
-  }, [spaceId, queryClient, put, remove]);
+          messageId,
+          remindAt: at === null ? null : at.toISOString(),
+          ...(etag === undefined ? {} : { etag }),
+        }),
+      remove: (messageId) => remove(messageId),
+    }),
+    [put, remove],
+  );
 }
 
 // Whether a change to a saved message is on its way: the rows of the "Saved" view wait for it.

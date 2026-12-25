@@ -33,11 +33,10 @@ export interface ReminderTime {
   at: Date;
 }
 
-// From now on, to the minute.
+// From now on, to the minute. Counted in time that passes, not by the clock: when daylight saving time ends, an hour
+// comes twice, and setting the fields of a date would pick the first of the two.
 function after(now: Date, ms: number): Date {
-  const at = new Date(now.getTime() + ms);
-  at.setSeconds(0, 0);
-  return at;
+  return new Date(Math.floor((now.getTime() + ms) / MINUTE_MS) * MINUTE_MS);
 }
 
 // One hour from now, to the minute: the time a field offers first.
