@@ -34,5 +34,6 @@ dev/.local/
 # Helm
 .infra/charts/*.tgz
 
-# Local settings of Claude Code
+# Local settings and worktrees of Claude Code
 .claude/settings.local.json
+**/.claude/worktrees/

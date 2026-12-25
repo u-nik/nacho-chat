@@ -3,8 +3,10 @@
 // writes the same colors into the `theme-color` elements of index.html. `node scripts/app-manifest.mjs` writes
 // everything, `--check` (part of `npm run lint`) fails if a file no longer matches what the script would write.
 //
-// The logo is drawn here, without a library: it consists of a polygon and circles, and the script reads exactly the
-// part of SVG that it needs. Anything else in the file stops it, instead of drawing something wrong.
+// The logo is drawn here, without a library: it is pixel art, filled paths whose edges run along whole units of the view
+// box, and the script reads exactly the part of SVG that it needs. Anything else in the file stops it, instead of drawing
+// something wrong.
+import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -17,17 +19,24 @@ const TOKENS = "src/globals.css";
 const DOCUMENT = "index.html";
 const MANIFEST = "public/manifest.webmanifest";
 
-// `fraction`: how much of the icon's edge the logo's view box takes. A maskable icon keeps everything within the
-// circle in its middle that every mask leaves (80% of the edge); iOS rounds the corners of its icon itself.
+// `scale`: how many pixels of the icon one unit of the logo takes along each edge, a whole number so that the edges stay
+// sharp. A maskable icon keeps everything within the circle in its middle that every mask leaves (80% of the edge); iOS
+// rounds the corners of its icon itself. The badge is the mark that Android shows in its status bar, which takes only the
+// opacity: what has one of the colors in `mark`, the chip's edge and the cheese, is white, everything else is open.
 const ICONS = [
-  { file: "public/icon-192.png", size: 192, fraction: 1, opaque: false },
-  { file: "public/icon-512.png", size: 512, fraction: 1, opaque: false },
-  { file: "public/icon-maskable-512.png", size: 512, fraction: 0.6, opaque: true, purpose: "maskable" },
-  { file: "public/apple-touch-icon.png", size: 180, fraction: 0.7, opaque: true, manifest: false },
+  { file: "public/icon-192.png", size: 192, scale: 10, opaque: false },
+  { file: "public/icon-512.png", size: 512, scale: 27, opaque: false },
+  { file: "public/icon-maskable-512.png", size: 512, scale: 16, opaque: true, purpose: "maskable" },
+  { file: "public/apple-touch-icon.png", size: 180, scale: 7, opaque: true, manifest: false },
+  {
+    file: "public/badge.png",
+    size: 96,
+    scale: 5,
+    opaque: false,
+    mark: ["#6b2f0a", "#ffd400", "#fff3a6"],
+    manifest: false,
+  },
 ];
-
-// Samples per pixel along each axis: the edges are smoothed over 4 × 4 points.
-const SAMPLES = 4;
 
 function fail(message) {
   throw new Error(`${message} (scripts/app-manifest.mjs)`);
@@ -95,44 +104,31 @@ function only(element, given, allowed) {
   }
 }
 
-function paint(value) {
-  if (value === undefined || value === "none") {
-    return null;
+function whole(value, what) {
+  if (!/^-?\d+$/.test(value ?? "")) {
+    fail(`${LOGO}: ${what} is not a whole number`);
   }
-  const short = value.match(/^#([0-9a-f])([0-9a-f])([0-9a-f])$/i);
-  const hex = short === null ? value : `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
-  if (!/^#[0-9a-f]{6}$/i.test(hex)) {
-    fail(`${LOGO}: the color ${value} is not a hex value`);
-  }
-  return hexBytes(hex.toLowerCase());
+  return Number(value);
 }
 
-function number(value, what) {
-  const parsed = Number(value);
-  if (value === undefined || value === "" || !Number.isFinite(parsed)) {
-    fail(`${LOGO}: ${what} is not a number`);
-  }
-  return parsed;
-}
-
-// The outlines of a path of straight lines: M, L, H, V and Z, absolute and relative. Every outline is closed.
+// The outlines of a path of horizontal and vertical lines: M, H, V and Z, absolute and relative. Every outline is closed.
 function outlines(d) {
-  const tokens = d.match(/[MLHVZmlhvz]|-?(?:\d+\.?\d*|\.\d+)(?:e-?\d+)?/g) ?? [];
+  const tokens = d.match(/[MHVZ]|-?\d+/gi) ?? [];
   if (tokens.join("").length !== d.replace(/[\s,]/g, "").length) {
-    fail(`${LOGO}: the path "${d}" holds more than straight lines`);
+    fail(`${LOGO}: the path "${d}" holds more than horizontal and vertical lines between whole numbers`);
   }
   const shapes = [];
   let points = [];
-  let command = "";
   let x = 0;
   let y = 0;
   let index = 0;
-  const next = () => number(tokens[index++], `a coordinate in "${d}"`);
+  const next = () => whole(tokens[index++], `a coordinate in "${d}"`);
   while (index < tokens.length) {
-    if (/[A-Za-z]/.test(tokens[index])) {
-      command = tokens[index++];
-    }
+    const command = tokens[index++];
     const relative = command === command.toLowerCase();
+    if (command.toUpperCase() !== "M" && points.length === 0) {
+      fail(`${LOGO}: an outline in "${d}" does not start with a moveto`);
+    }
     switch (command.toUpperCase()) {
       case "M":
         if (points.length > 0) {
@@ -141,13 +137,6 @@ function outlines(d) {
         x = next() + (relative ? x : 0);
         y = next() + (relative ? y : 0);
         points = [[x, y]];
-        // Further pairs after a moveto are linetos.
-        command = relative ? "l" : "L";
-        break;
-      case "L":
-        x = next() + (relative ? x : 0);
-        y = next() + (relative ? y : 0);
-        points.push([x, y]);
         break;
       case "H":
         x = next() + (relative ? x : 0);
@@ -158,15 +147,16 @@ function outlines(d) {
         points.push([x, y]);
         break;
       case "Z":
-        if (points.length < 3) {
-          fail(`${LOGO}: an outline in "${d}" has fewer than three corners`);
+        // The closing line is one of the edges as well.
+        if (points.length < 4 || (x !== points[0][0] && y !== points[0][1])) {
+          fail(`${LOGO}: an outline in "${d}" does not close along a horizontal or vertical line`);
         }
         shapes.push(points);
         [x, y] = points[0];
         points = [];
         break;
       default:
-        fail(`${LOGO}: the path "${d}" starts without a command`);
+        fail(`${LOGO}: the path "${d}" has a coordinate without a command`);
     }
   }
   if (points.length > 0 || shapes.length === 0) {
@@ -175,56 +165,41 @@ function outlines(d) {
   return shapes;
 }
 
-// What the logo consists of, in drawing order: each shape knows whether it covers a point and with which color.
+// The logo as rows of cells, one for each unit of the view box: the color of the last path that covers it, or null.
 function logo(svg) {
   const root = svg.match(/^\s*<svg\b([^>]*)>([\s\S]*)<\/svg>\s*$/);
   if (root === null) {
     fail(`${LOGO} is not a single <svg> element`);
   }
-  const box = (attributes(root[1]).viewBox ?? "").split(/[\s,]+/).map((value) => number(value, "the viewBox"));
-  if (box.length !== 4 || box[2] <= 0 || box[3] <= 0) {
-    fail(`${LOGO}: the viewBox is not four numbers`);
+  const box = (attributes(root[1]).viewBox ?? "").split(/[\s,]+/).map((value) => whole(value, "the viewBox"));
+  if (box.length !== 4 || box[2] <= 0 || box[2] !== box[3]) {
+    fail(`${LOGO}: the viewBox is not a square`);
   }
+  const [left, top, side] = box;
+  const cells = Array.from({ length: side }, () => Array(side).fill(null));
   const body = root[2].replace(/<title>[^<]*<\/title>/, "");
-  const shapes = [];
   for (const [element, name, source] of body.matchAll(/<([a-z]+)\b([^>]*?)\/>|<[^>]*>/g)) {
-    if (name === undefined) {
+    if (name !== "path") {
       fail(`${LOGO}: ${element} is not drawn by the script`);
     }
     const given = attributes(source);
-    if (name === "path") {
-      only(name, given, ["d", "fill", "stroke", "stroke-width", "stroke-linejoin"]);
-      const polygons = outlines(given.d ?? "");
-      const fill = paint(given.fill ?? "#000000");
-      const stroke = paint(given.stroke);
-      if (fill !== null) {
-        shapes.push({ color: fill, covers: (x, y) => inside(polygons, x, y) });
-      }
-      if (stroke !== null) {
-        // A round join is what the distance to the nearest edge draws; anything else it would not.
-        if (given["stroke-linejoin"] !== "round") {
-          fail(`${LOGO}: a stroke needs stroke-linejoin="round"`);
+    only(name, given, ["d", "fill"]);
+    if (!/^#[0-9a-f]{6}$/.test(given.fill ?? "")) {
+      fail(`${LOGO}: the color ${given.fill} is not a hex value of six lowercase digits`);
+    }
+    const polygons = outlines(given.d ?? "");
+    for (const [row, line] of cells.entries()) {
+      for (const column of line.keys()) {
+        if (inside(polygons, left + column + 0.5, top + row + 0.5)) {
+          line[column] = given.fill;
         }
-        const half = number(given["stroke-width"] ?? "1", "stroke-width") / 2;
-        shapes.push({ color: stroke, covers: (x, y) => nearEdge(polygons, x, y, half * half) });
       }
-    } else if (name === "circle") {
-      only(name, given, ["cx", "cy", "r", "fill"]);
-      const cx = number(given.cx ?? "0", "cx");
-      const cy = number(given.cy ?? "0", "cy");
-      const r = number(given.r, "r");
-      const fill = paint(given.fill ?? "#000000");
-      if (fill !== null) {
-        shapes.push({ color: fill, covers: (x, y) => (x - cx) ** 2 + (y - cy) ** 2 <= r * r });
-      }
-    } else {
-      fail(`${LOGO}: <${name}> is not drawn by the script`);
     }
   }
-  if (shapes.length === 0) {
+  if (cells.flat().every((color) => color === null)) {
     fail(`${LOGO} draws nothing`);
   }
-  return { box, shapes };
+  return cells;
 }
 
 // Nonzero winding, as SVG fills by default.
@@ -245,62 +220,32 @@ function inside(polygons, x, y) {
   return winding !== 0;
 }
 
-function nearEdge(polygons, x, y, limit) {
-  for (const points of polygons) {
-    for (let i = 0; i < points.length; i += 1) {
-      const [x1, y1] = points[i];
-      const [x2, y2] = points[(i + 1) % points.length];
-      const dx = x2 - x1;
-      const dy = y2 - y1;
-      const length = dx * dx + dy * dy;
-      const t = length === 0 ? 0 : Math.min(1, Math.max(0, ((x - x1) * dx + (y - y1) * dy) / length));
-      if ((x - x1 - t * dx) ** 2 + (y - y1 - t * dy) ** 2 <= limit) {
-        return true;
-      }
+// The logo reduced to the given colors, in white.
+function marked(cells, colors) {
+  for (const color of colors) {
+    if (!cells.flat().includes(color)) {
+      fail(`${LOGO}: nothing has the color ${color}, which the badge shows`);
     }
   }
-  return false;
+  return cells.map((line) => line.map((color) => (colors.includes(color) ? "#ffffff" : null)));
 }
 
-// The icon's pixels as PNG scanlines: per row the filter byte 0, then RGBA.
-function draw(drawing, { size, fraction, opaque }, background) {
-  const [bx, by, bw, bh] = drawing.box;
-  const scale = (size * fraction) / Math.max(bw, bh);
-  const left = (size - bw * scale) / 2;
-  const top = (size - bh * scale) / 2;
-  const base = opaque ? [...background, 255] : [0, 0, 0, 0];
+// The icon's pixels as PNG scanlines: per row the filter byte 0, then RGBA. The logo is in the middle; where it is larger
+// than the icon, its margin is cut off.
+function draw(cells, { size, scale, opaque }, background) {
+  const margin = (size - cells.length * scale) / 2;
+  if (!Number.isInteger(margin)) {
+    fail(`an icon of ${size} pixels has no middle for a logo at ${scale} pixels a unit`);
+  }
+  const base = opaque ? [...hexBytes(background), 255] : [0, 0, 0, 0];
   const raw = Buffer.alloc((size * 4 + 1) * size);
   for (let row = 0; row < size; row += 1) {
     const offset = row * (size * 4 + 1);
     raw[offset] = 0;
+    const line = cells[Math.floor((row - margin) / scale)];
     for (let column = 0; column < size; column += 1) {
-      let red = 0;
-      let green = 0;
-      let blue = 0;
-      let alpha = 0;
-      for (let sy = 0; sy < SAMPLES; sy += 1) {
-        const y = by + (row + (sy + 0.5) / SAMPLES - top) / scale;
-        for (let sx = 0; sx < SAMPLES; sx += 1) {
-          const x = bx + (column + (sx + 0.5) / SAMPLES - left) / scale;
-          let color = base;
-          for (const shape of drawing.shapes) {
-            if (shape.covers(x, y)) {
-              color = [...shape.color, 255];
-            }
-          }
-          red += color[0] * color[3];
-          green += color[1] * color[3];
-          blue += color[2] * color[3];
-          alpha += color[3];
-        }
-      }
-      const pixel = offset + 1 + column * 4;
-      if (alpha > 0) {
-        raw[pixel] = Math.round(red / alpha);
-        raw[pixel + 1] = Math.round(green / alpha);
-        raw[pixel + 2] = Math.round(blue / alpha);
-        raw[pixel + 3] = Math.round(alpha / (SAMPLES * SAMPLES));
-      }
+      const color = line?.[Math.floor((column - margin) / scale)] ?? null;
+      raw.set(color === null ? base : [...hexBytes(color), 255], offset + 1 + column * 4);
     }
   }
   return raw;
@@ -369,7 +314,13 @@ function holds(png, size, raw) {
 
 // --- What is written -------------------------------------------------------------------------------------------------
 
-function manifest(colors) {
+// Chrome fetches the icon of an installed app again only when its address in the manifest is another one, so the address
+// carries a digest of the pixels.
+function address({ file, raw }) {
+  return `/${file.replace(/^public\//, "")}?v=${createHash("sha256").update(raw).digest("hex").slice(0, 8)}`;
+}
+
+function manifest(colors, icons) {
   return `${JSON.stringify(
     {
       id: "/",
@@ -380,12 +331,14 @@ function manifest(colors) {
       display: "standalone",
       background_color: colors.light,
       theme_color: colors.light,
-      icons: ICONS.filter((icon) => icon.manifest !== false).map((icon) => ({
-        src: `/${icon.file.replace(/^public\//, "")}`,
-        sizes: `${icon.size}x${icon.size}`,
-        type: "image/png",
-        ...(icon.purpose === undefined ? {} : { purpose: icon.purpose }),
-      })),
+      icons: icons
+        .filter((icon) => icon.manifest !== false)
+        .map((icon) => ({
+          src: address(icon),
+          sizes: `${icon.size}x${icon.size}`,
+          type: "image/png",
+          ...(icon.purpose === undefined ? {} : { purpose: icon.purpose }),
+        })),
     },
     null,
     2,
@@ -410,10 +363,14 @@ function document(html, colors) {
 function main() {
   const check = process.argv.includes("--check");
   const colors = token(read(TOKENS), "background");
-  const drawing = logo(read(LOGO));
+  const cells = logo(read(LOGO));
+  const icons = ICONS.map((icon) => ({
+    ...icon,
+    raw: draw(icon.mark === undefined ? cells : marked(cells, icon.mark), icon, colors.light),
+  }));
   const stale = [];
   const texts = [
-    [MANIFEST, manifest(colors)],
+    [MANIFEST, manifest(colors, icons)],
     [DOCUMENT, document(read(DOCUMENT), colors)],
   ];
   for (const [file, text] of texts) {
@@ -430,18 +387,17 @@ function main() {
       }
     }
   }
-  for (const icon of ICONS) {
-    const raw = draw(drawing, icon, hexBytes(colors.light));
+  for (const { file, size, raw } of icons) {
     let current = Buffer.alloc(0);
     try {
-      current = readFileSync(join(root, icon.file));
+      current = readFileSync(join(root, file));
     } catch {
       // Missing counts as out of date.
     }
-    if (!holds(current, icon.size, raw)) {
-      stale.push(icon.file);
+    if (!holds(current, size, raw)) {
+      stale.push(file);
       if (!check) {
-        writeFileSync(join(root, icon.file), encode(icon.size, raw));
+        writeFileSync(join(root, file), encode(size, raw));
       }
     }
   }
