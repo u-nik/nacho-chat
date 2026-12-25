@@ -1,4 +1,5 @@
 import { AlarmClock, Check } from "lucide-react";
+import { useState } from "react";
 import { MessageExcerpt } from "@/components/message/message-excerpt";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -38,6 +39,7 @@ export function SavedRow({
   const texts = useMessages().saved;
   const locale = useLocale();
   const { message, remindAt, due } = saved;
+  const [choosing, setChoosing] = useState(false);
   return (
     <li data-testid="saved-row" data-message-id={message.id} data-due={due} data-remind-at={remindAt ?? undefined}>
       <MessageExcerpt
@@ -63,14 +65,21 @@ export function SavedRow({
           </p>
         )}
         <div className="flex flex-wrap gap-2">
-          <Button variant="ghost" size="sm" disabled={busy} onClick={onDone} data-testid="saved-done">
+          {/* While a change runs, the buttons do nothing but keep focus: disabled ones would lose it. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-disabled={busy || undefined}
+            onClick={() => !busy && onDone()}
+            data-testid="saved-done"
+          >
             <Check aria-hidden="true" />
             {texts.done}
           </Button>
-          <DropdownMenu>
+          <DropdownMenu open={choosing} onOpenChange={(open) => setChoosing(open && !busy)}>
             <DropdownMenuTrigger
               className={buttonVariants({ variant: "ghost", size: "sm" })}
-              disabled={busy}
+              aria-disabled={busy || undefined}
               data-testid="saved-remind"
             >
               <AlarmClock aria-hidden="true" />

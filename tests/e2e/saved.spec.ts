@@ -6,6 +6,7 @@ import {
   messageAt,
   openMessageMenu,
   postMessages,
+  readState,
   sendMessage,
   spaceWithTwo,
 } from "./support/chat.ts";
@@ -122,10 +123,7 @@ test("a reminder comes up at its time, though the message is read, and is done o
   const message = messageAt(bensPage, 1);
   // Ben sits in front of the conversation: the message is read, and a channel would not have reported it anyway.
   await expect(message).toContainText(text);
-  const conversation = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}`;
-  await expect
-    .poll(async () => (await call<{ unreadCount: number }>(bensPage, "GET", conversation)).unreadCount)
-    .toBe(0);
+  await expect.poll(() => readState(bensPage, main)).toEqual({ lastReadSeq: 1, unreadCount: 0 });
   const messageId = (await message.getAttribute("data-message-id")) ?? "";
 
   // Now he looks elsewhere.
