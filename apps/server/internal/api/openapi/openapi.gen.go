@@ -3224,7 +3224,8 @@ type Conversation struct {
 	// IsMain The main channel of the Space, which every person belongs to except guests; a bot only where added.
 	IsMain bool `json:"isMain"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind ConversationKind `json:"kind"`
 
 	// LastSeq Sequence number of the newest message; 0 without messages.
@@ -3261,7 +3262,8 @@ type ConversationChangedEvent struct {
 // ConversationChangedEventType defines model for ConversationChangedEvent.Type.
 type ConversationChangedEventType string
 
-// ConversationKind Public or private channel, direct message between two or as a group.
+// ConversationKind Public or private channel, direct message between two or as a group. A person's conversation with only
+// themselves in it is a `dm` with one participant.
 type ConversationKind string
 
 // ConversationList defines model for ConversationList.
@@ -3317,8 +3319,21 @@ type ConversationMembership struct {
 	// number.
 	PinCount *int `json:"pinCount,omitempty"`
 
-	// UnreadCount Messages after the read state. Replies in threads do not count.
+	// UnreadCount Messages after the read state. Replies in threads count only if they were also sent to the conversation.
 	UnreadCount int64 `json:"unreadCount"`
+}
+
+// ConversationPlace The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
+// of the thread it comes from.
+type ConversationPlace struct {
+	// Root The message a thread hangs on, as far as a reply that was also sent to the conversation names it.
+	Root RepliedMessage `json:"root"`
+
+	// Seq Position in the history of the conversation, in one sequence with its other messages.
+	Seq int64 `json:"seq"`
+
+	// ThreadSeq Position in the thread. The thread has newer replies while `root.lastReplySeq` is higher.
+	ThreadSeq int64 `json:"threadSeq"`
 }
 
 // ConversationShare The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
@@ -4010,7 +4025,8 @@ type ExportedConversation struct {
 	IsDefault   bool                `json:"isDefault"`
 	IsMain      bool                `json:"isMain"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind      ConversationKind     `json:"kind"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 
@@ -4027,7 +4043,8 @@ type ExportedConversationMembership struct {
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
 
@@ -4164,10 +4181,14 @@ type ExportedMessage struct {
 	AuthorId       openapi_types.UUID `json:"authorId"`
 	Body           string             `json:"body"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
-	CreatedAt      time.Time          `json:"createdAt"`
-	EditedAt       *time.Time         `json:"editedAt"`
-	Files          []ExportedFile     `json:"files"`
-	Id             openapi_types.UUID `json:"id"`
+
+	// ConversationSeq For a reply that was also sent to the conversation, the position in its history; `null` for every other
+	// message. Missing in a file of a pod of an earlier release.
+	ConversationSeq *int64             `json:"conversationSeq"`
+	CreatedAt       time.Time          `json:"createdAt"`
+	EditedAt        *time.Time         `json:"editedAt"`
+	Files           []ExportedFile     `json:"files"`
+	Id              openapi_types.UUID `json:"id"`
 
 	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
 	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
@@ -4257,13 +4278,15 @@ type ExportedReaction struct {
 
 // ExportedScheduledMessage defines model for ExportedScheduledMessage.
 type ExportedScheduledMessage struct {
-	Body           string                   `json:"body"`
-	ConversationId openapi_types.UUID       `json:"conversationId"`
-	CreatedAt      time.Time                `json:"createdAt"`
-	Failure        *ScheduledMessageFailure `json:"failure"`
-	Files          []ExportedFile           `json:"files"`
-	Id             openapi_types.UUID       `json:"id"`
-	SendAt         time.Time                `json:"sendAt"`
+	// AlsoInConversation As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
+	AlsoInConversation *bool                    `json:"alsoInConversation,omitempty"`
+	Body               string                   `json:"body"`
+	ConversationId     openapi_types.UUID       `json:"conversationId"`
+	CreatedAt          time.Time                `json:"createdAt"`
+	Failure            *ScheduledMessageFailure `json:"failure"`
+	Files              []ExportedFile           `json:"files"`
+	Id                 openapi_types.UUID       `json:"id"`
+	SendAt             time.Time                `json:"sendAt"`
 
 	// State `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
 	// Nothing is retried on its own: a new time (`updateScheduledMessage`) makes it pending again.
@@ -5106,7 +5129,12 @@ type Message struct {
 	// ClientId The identifier the sending client assigned.
 	ClientId       openapi_types.UUID `json:"clientId"`
 	ConversationId openapi_types.UUID `json:"conversationId"`
-	CreatedAt      time.Time          `json:"createdAt"`
+
+	// ConversationPlace For a reply that was also sent to the conversation, the place it has there besides the one in its thread;
+	// `null` for a message that has only one place. Missing in the answers and events of a pod of an earlier
+	// release.
+	ConversationPlace *ConversationPlace `json:"conversationPlace"`
+	CreatedAt         time.Time          `json:"createdAt"`
 
 	// CustomEmoji The emoji of the Space behind the tokens in the text and in the reactions, each once, with their name and
 	// picture. An emoji that was removed is among them only where the message used it while it was there; a
@@ -5161,7 +5189,8 @@ type Message struct {
 	Revision int `json:"revision"`
 
 	// Seq Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
-	// without gaps from 1.
+	// without gaps from 1; only in the history of the conversation (`listMessages`), a reply that was also
+	// sent there has its position there.
 	Seq int64 `json:"seq"`
 
 	// Thread Set on a message with replies.
@@ -5268,8 +5297,9 @@ type MessageCreate struct {
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
 // carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
 // its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
-// thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
-// not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+// thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history; one
+// that was also sent to the conversation (`conversationPlace`) belongs in both and comes once. Goes to all
+// members of the conversation; `reactions[].reacted` is therefore missing.
 // The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
 // `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
 // whoever loads the message gets every name they may see.
@@ -5350,7 +5380,8 @@ type Notification struct {
 	Permalink string `json:"permalink"`
 
 	// Seq Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
-	// thread. Marking the notification as read sets the read state up to it.
+	// thread. Marking the notification as read sets the read state up to it. A reply that was also sent to the
+	// conversation notifies whom it concerns there with its position there, and without `threadRootId`.
 	Seq     int64              `json:"seq"`
 	SpaceId openapi_types.UUID `json:"spaceId"`
 
@@ -5704,7 +5735,8 @@ type PrivateChannel struct {
 	CreatedAt         time.Time          `json:"createdAt"`
 	Id                openapi_types.UUID `json:"id"`
 
-	// LastMessageAt When the newest message of its history was written; replies in threads do not count. `null` without messages.
+	// LastMessageAt When the newest message of its history was written; a reply in a thread counts only if it was also sent to the
+	// channel. `null` without messages.
 	LastMessageAt *time.Time `json:"lastMessageAt"`
 
 	// MemberCount Members of the channel, deactivated ones included.
@@ -5841,6 +5873,53 @@ type RegistrationRequest struct {
 	ReturnTo *string `json:"returnTo,omitempty"`
 }
 
+// RepliedMessage The message a thread hangs on, as far as a reply that was also sent to the conversation names it.
+type RepliedMessage struct {
+	// AttachmentCount How many files the message carries.
+	AttachmentCount int `json:"attachmentCount"`
+
+	// Body As `Message.body`; empty for a deleted message.
+	Body string `json:"body"`
+
+	// CustomEmoji The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
+	CustomEmoji []CustomEmojiRef `json:"customEmoji"`
+	DeletedAt   *time.Time       `json:"deletedAt"`
+
+	// GroupMentions As `Message.groupMentions`.
+	GroupMentions []GroupRef         `json:"groupMentions"`
+	Id            openapi_types.UUID `json:"id"`
+
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
+	Kind MessageKind `json:"kind"`
+
+	// LastReplySeq As `ThreadSummary.lastReplySeq`.
+	LastReplySeq int64 `json:"lastReplySeq"`
+
+	// Mentions As `Message.mentions`.
+	Mentions []MemberRef `json:"mentions"`
+
+	// Revision As `Message.revision` of the message.
+	Revision int `json:"revision"`
+}
+
+// ReplyCreate defines model for ReplyCreate.
+type ReplyCreate struct {
+	// AlsoInConversation Sends the reply to the conversation as well; `false` without it.
+	AlsoInConversation *bool `json:"alsoInConversation,omitempty"`
+
+	// Attachments Files that the sending member uploaded and confirmed for this conversation and that are not yet
+	// attached to any message, each one once. Anything else is `invalid_request` on the field
+	// `attachments`.
+	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
+
+	// Body May be empty if the message carries files.
+	Body     string             `json:"body"`
+	ClientId openapi_types.UUID `json:"clientId"`
+}
+
 // RequestingApplication defines model for RequestingApplication.
 type RequestingApplication struct {
 	// Host The host its identity comes from, which published the document about it; `null` for an application that the
@@ -5956,6 +6035,10 @@ type ScheduledChangedEventType string
 // ScheduledMessage A message that the server sends at `sendAt` as if its author sent it then. Only its author sees it. Once
 // it is sent, it is gone, and the conversation has the message with the same `clientId`.
 type ScheduledMessage struct {
+	// AlsoInConversation Whether the reply goes to the conversation as well, as in `ReplyCreate`. Missing in the answers of a pod
+	// of an earlier release.
+	AlsoInConversation *bool `json:"alsoInConversation,omitempty"`
+
 	// Attachments The files that go out with it, in the order in which they were attached.
 	Attachments []File `json:"attachments"`
 
@@ -5998,6 +6081,10 @@ type ScheduledMessage struct {
 
 // ScheduledMessageCreate defines model for ScheduledMessageCreate.
 type ScheduledMessageCreate struct {
+	// AlsoInConversation Sends the reply to the conversation as well, as in `ReplyCreate`. Without `threadRootId` it is
+	// `invalid_request` on the field `alsoInConversation`.
+	AlsoInConversation *bool `json:"alsoInConversation,omitempty"`
+
 	// Attachments As in `MessageCreate`.
 	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
 
@@ -6068,7 +6155,8 @@ type SecondFactor string
 type SharedChannel struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind ConversationKind `json:"kind"`
 
 	// MemberCount Members of the channel in this Space, the people of the other Space included.
@@ -7493,8 +7581,8 @@ type WorkflowTriggerMemberJoined struct {
 type WorkflowTriggerMemberJoinedKind string
 
 // WorkflowTriggerMessagePosted A person writes a message in a channel the workflow is switched on in, and its text contains one of the
-// keywords, without regard to case and also inside a word. A message in the channel counts, a reply in one of
-// its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
+// keywords, without regard to case and also inside a word. A message in the channel counts, and so does a reply
+// that was also sent to the channel; any other reply in one of its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
 // message of a bot starts nothing, nor does an edit, also one that adds a keyword. It provides `trigger.member`
 // (who wrote it, a member), `trigger.message.text` (the text of the message as it stands when a step runs, a
 // text; empty once the message is deleted), `trigger.message.link` (its permalink, a text), `trigger.channel`,
@@ -8342,7 +8430,7 @@ type UpdateMessageJSONRequestBody = MessageUpdate
 type CreateMessageChoiceJSONRequestBody = MessageChoiceCreate
 
 // CreateReplyJSONRequestBody defines body for CreateReply for application/json ContentType.
-type CreateReplyJSONRequestBody = MessageCreate
+type CreateReplyJSONRequestBody = ReplyCreate
 
 // CreateFormSubmissionJSONRequestBody defines body for CreateFormSubmission for application/json ContentType.
 type CreateFormSubmissionJSONRequestBody = FormSubmissionCreate

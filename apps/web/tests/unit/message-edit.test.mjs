@@ -6,6 +6,7 @@ import {
   pickedEdit,
   startedEdit,
   typedEdit,
+  unnamedMembers,
   withKnownNames,
 } from "../../src/lib/message-edit.ts";
 
@@ -130,6 +131,9 @@ test("names an event left out come from what the client knows, so that an edit s
   ]);
   assert.deepEqual(filled.groupMentions, [{ id: crew, handle: "crew" }]);
   assert.equal(startedEdit(filled, () => null).text, `@Bo ask @Mia or @crew, not <@&${gone}>`);
+  // Whom to ask for: each member once, whom the message does not name itself.
+  assert.deepEqual(unnamedMembers({ ...message, body: `${message.body} <@${mia}>` }), [mia]);
+  assert.deepEqual(unnamedMembers({ ...message, body: "plain" }), []);
   // Nothing to fill in: the message stays the one it was.
   const nothing = { member: () => null, group: () => null };
   assert.equal(withKnownNames(message, nothing), message);

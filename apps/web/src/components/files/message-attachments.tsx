@@ -17,7 +17,7 @@ export function MessageAttachments({ attachments, onRemove }: MessageAttachments
     return null;
   }
   return (
-    <ul className="flex flex-col gap-2 py-1" aria-label={texts.list} data-testid="message-attachments">
+    <ul className="flex flex-col gap-2 py-1" aria-label={texts.list} data-own-taps data-testid="message-attachments">
       {attachments.map((file) => {
         const remove = onRemove === null ? null : () => onRemove(file);
         return (

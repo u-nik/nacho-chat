@@ -539,29 +539,30 @@ type Mention struct {
 }
 
 type Message struct {
-	SpaceID        uuid.UUID
-	ID             uuid.UUID
-	ConversationID uuid.UUID
-	Seq            int64
-	AuthorID       uuid.UUID
-	ClientID       uuid.UUID
-	Body           string
-	EditedAt       *time.Time
-	DeletedAt      *time.Time
-	CreatedAt      time.Time
-	ThreadRootID   *uuid.UUID
-	Kind           string
-	Revision       int32
-	ReplyCount     int32
-	LastReplySeq   int64
-	LastReplyAt    *time.Time
-	ReplyAuthors   []uuid.UUID
-	SearchIndexed  bool
-	LabelName      *string
-	LabelEmoji     *string
-	PeerRevision   *int32
-	PeerMessageID  *uuid.UUID
-	Via            *string
+	SpaceID         uuid.UUID
+	ID              uuid.UUID
+	ConversationID  uuid.UUID
+	Seq             int64
+	AuthorID        uuid.UUID
+	ClientID        uuid.UUID
+	Body            string
+	EditedAt        *time.Time
+	DeletedAt       *time.Time
+	CreatedAt       time.Time
+	ThreadRootID    *uuid.UUID
+	Kind            string
+	Revision        int32
+	ReplyCount      int32
+	LastReplySeq    int64
+	LastReplyAt     *time.Time
+	ReplyAuthors    []uuid.UUID
+	SearchIndexed   bool
+	LabelName       *string
+	LabelEmoji      *string
+	PeerRevision    *int32
+	PeerMessageID   *uuid.UUID
+	Via             *string
+	ConversationSeq *int64
 }
 
 type MessageAction struct {
@@ -658,20 +659,21 @@ type Reaction struct {
 }
 
 type ScheduledMessage struct {
-	SpaceID        uuid.UUID
-	ID             uuid.UUID
-	ConversationID uuid.UUID
-	ThreadRootID   *uuid.UUID
-	AuthorID       uuid.UUID
-	ClientID       uuid.UUID
-	Body           string
-	SendAt         time.Time
-	State          string
-	Failure        *string
-	JobID          *int64
-	Version        int32
-	CreatedAt      time.Time
-	Via            *string
+	SpaceID            uuid.UUID
+	ID                 uuid.UUID
+	ConversationID     uuid.UUID
+	ThreadRootID       *uuid.UUID
+	AuthorID           uuid.UUID
+	ClientID           uuid.UUID
+	Body               string
+	SendAt             time.Time
+	State              string
+	Failure            *string
+	JobID              *int64
+	Version            int32
+	CreatedAt          time.Time
+	Via                *string
+	AlsoInConversation bool
 }
 
 type Session struct {

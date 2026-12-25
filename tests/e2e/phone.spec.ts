@@ -17,7 +17,17 @@ import {
 import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { mainInput, pickEmoji, reaction, replyAt, suggestion, thread, threadInput } from "./support/interaction.ts";
+import {
+  alsoChoice,
+  inHistory,
+  mainInput,
+  pickEmoji,
+  reaction,
+  replyAt,
+  suggestion,
+  thread,
+  threadInput,
+} from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
 
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
@@ -121,6 +131,17 @@ async function openThreadByMenu(page: Page, message: Locator): Promise<void> {
   await page.getByTestId("message-reply-in-thread").tap();
   await expect(thread(page)).toHaveAttribute("data-root-id", id ?? "");
   await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+}
+
+/** The last tap opened no thread: the message's menu, opened and closed, gives one the time to show. */
+async function expectNoThreadToCome(page: Page, message: Locator): Promise<void> {
+  await message.getByTestId("message-menu").tap();
+  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  // Its step back in the history must not race a thread that opens next.
+  await expectLayersClosed(page);
+  await expect(thread(page)).toHaveCount(0);
 }
 
 /** Nothing on the page reaches past the right edge of the window. */
@@ -296,6 +317,44 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("thread-participants")).toBeVisible();
   await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
+  // A hold opens the menu only: a click that follows the lifted finger opens no thread. Escape closes the menu; a step
+  // back would take a thread away as well.
+  await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  await longPress(page, followUp.getByTestId("message-body"));
+  await followUp.getByTestId("message-body").dispatchEvent("click");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  await expectNoThreadToCome(page, followUp);
+  await expectConversation(page, mainName);
+  // Neither does the click of a mouse connected to the phone.
+  await followUp.getByTestId("message-body").click();
+  await expectNoThreadToCome(page, followUp);
+  // A screen reader activates the message with the events of a mouse that has no pressure: that opens the thread.
+  await followUp.dispatchEvent("pointerdown", { pointerType: "mouse", isPrimary: true, pressure: 0 });
+  await followUp.dispatchEvent("click");
+  await expect(thread(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
+
+  // A tap on a message without replies opens its thread, to write the first one; back closes it again.
+  await followUp.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await followUp.getAttribute("data-message-id")) ?? "");
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expect(threadInput(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
+  // A thread that exists opens through its replies, as before: a tap on its message leaves the conversation in front.
+  await expect(question).toHaveAttribute("data-starts-thread", "false");
+  await question.getByTestId("message-body").tap();
+  await expect(page).not.toHaveURL(/[?&]thread=/);
+  await question.getByTestId("thread-summary").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
+
   // A long press opens the menu, and the picker comes up from the bottom.
   await longPress(page, question.getByTestId("message-body"));
   await page.getByTestId("message-react-item").tap();
@@ -313,6 +372,18 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(page.getByTestId("emoji-picker")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
+  // A tap outside closes the popover and nothing else; the next one opens the thread of its message. The picker leaves
+  // only the start of the row free.
+  await mainComposer(page).getByTestId("composer-emoji").tap();
+  await expect(page.getByTestId("emoji-picker")).toBeFocused();
+  await followUp.tap({ position: { x: 8, y: 8 } });
+  await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
+  await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  await expectNoThreadToCome(page, followUp);
+  await followUp.tap({ position: { x: 8, y: 8 } });
+  await expect(thread(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
 
   // There the thread lies next to the conversation; a finger takes the edge between them on either side of the line.
   await question.getByTestId("message-menu").tap();
@@ -356,6 +427,45 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   }
 
   await expectNoSidewaysScroll(page);
+});
+
+test("on a phone, a reply goes to the channel as well by touch, and its mark there opens the thread", async ({
+  page,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  const { mainName } = await createSpaceOnPhone(page);
+  // Longer than a line of the phone: the mark cuts it off.
+  const text = "Wann treffen wir uns morgen, und wer bringt den Beamer und die Kabel aus dem zweiten Stock mit?";
+  const question = await sendByButton(page, text);
+  await openThreadByMenu(page, question);
+  const composer = thread(page).getByTestId("composer");
+  await expect(composer).toContainText(`#${mainName}`);
+  await expectTouchTargets(composer);
+  // The name next to the box takes the finger as well.
+  await composer.getByText(`#${mainName}`).tap();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "checked");
+  await threadInput(page).fill("Um zehn");
+  await composer.getByTestId("composer-send").tap();
+  await expect(replyAt(page, 1).getByTestId("message-also-sent")).toBeVisible();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+  await expectNoSidewaysScroll(page);
+
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  const reply = inHistory(page, 2);
+  await expect(reply.getByTestId("message-replied-text")).toHaveText(text);
+  await expect(reply.getByTestId("message-newer-replies")).toHaveCount(0);
+  await expectTouchTargets(reply);
+  await expectNoSidewaysScroll(page);
+  // It belongs to a thread already: a tap on its text starts none, the mark opens the one it is in.
+  await expect(reply).toHaveAttribute("data-starts-thread", "false");
+  await reply.getByTestId("message-body").tap();
+  await expectNoThreadToCome(page, reply);
+  await reply.getByTestId("message-replied").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await expect(replyAt(page, 1)).toHaveAttribute("data-highlighted", "true");
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
 });
 
 test("on a phone, the drawer switches Spaces and leads to the search, and back closes the topmost layer", async ({
@@ -753,6 +863,82 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   const outcome = request.getByTestId("message-buttons-outcome");
   await expect(outcome).toHaveAttribute("data-state", "decided");
   await expect(outcome).toContainText("Release");
+});
+
+test("on a phone, a tap that closes the suggestions opens no thread", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  // Enough messages that the first ones stay in sight above the list.
+  await postMessages(page, await mainChannel(page, space), ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]);
+  const first = messageAt(page, 1);
+  await expect(messageAt(page, 7)).toBeVisible();
+  await expect(first).toHaveAttribute("data-starts-thread", "true");
+  // Read now: an open thread shows its first message a second time.
+  const firstId = (await first.getAttribute("data-message-id")) ?? "";
+
+  await mainInput(page).pressSequentially(":daumen");
+  await expect(page.getByTestId("suggestion-sheet")).toBeVisible();
+  await first.getByTestId("message-body").tap();
+  await expect(page.getByTestId("suggestion-sheet")).toHaveCount(0);
+  await expectNoThreadToCome(page, first);
+  await first.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", firstId);
+});
+
+test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
+  // Anna at her desk asks for a decision only she may take; Ben sees the message on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  const annasId = await ownMemberId(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+
+  const workflows = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(annasPage, "POST", workflows, {
+    name: "Freigabe",
+    trigger: { kind: "manual" },
+    bot: { name: "Deploy-Bot" },
+    steps: [
+      {
+        id: randomUUID(),
+        type: "send_buttons",
+        key: "decision",
+        to: { kind: "run_channel" },
+        text: "Das Deployment ist bereit",
+        buttons: [{ label: "Release", style: "primary" }],
+        choosers: { kind: "members", memberIds: [annasId] },
+      },
+    ],
+  });
+  await call(annasPage, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(annasPage, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
+  await call(annasPage, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+
+  // A disabled button takes no click: the browser gives it to what lies behind it.
+  const request = history(page).locator('[data-testid="message"]', { hasText: "Das Deployment ist bereit" });
+  await expect(request).toHaveAttribute("data-starts-thread", "true");
+  const requestId = (await request.getAttribute("data-message-id")) ?? "";
+  const button = request.getByTestId("message-button");
+  await expect(button).toBeDisabled();
+  await history(page).evaluate((element) =>
+    element.addEventListener("click", () => element.setAttribute("data-probe", "tapped"), { once: true }),
+  );
+  const box = await button.boundingBox();
+  await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await expect(history(page)).toHaveAttribute("data-probe", "tapped");
+  await expectNoThreadToCome(page, request);
+  await request.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", requestId);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

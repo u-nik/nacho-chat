@@ -1047,7 +1047,7 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 	if same := into[openapi.Conversation](t, open(cy, adaMember, bobMember.Id), http.StatusOK); same.Id != group.Id {
 		t.Errorf("the group opened by another of its members is conversation %s, want %s", same.Id, group.Id)
 	}
-	if n := a.count(t, "select count(*) from conversations where space_id = $1 and kind in ('dm', 'group_dm')", acme.Id); n != 2 {
+	if n := a.count(t, "select count(*) from conversations where space_id = $1 and kind in ('dm', 'group_dm') and member_count > 1", acme.Id); n != 2 {
 		t.Errorf("%d direct conversations, want 2", n)
 	}
 
@@ -1056,7 +1056,6 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 		want    string
 	}{
 		"nobody":                      {[]uuid.UUID{}, "memberIds: required"},
-		"oneself":                     {[]uuid.UUID{adaMember}, "memberIds: invalid"},
 		"oneself among others":        {[]uuid.UUID{bobMember.Id, adaMember}, "memberIds: invalid"},
 		"somebody of another space":   {[]uuid.UUID{globex.Membership.MemberId}, "memberIds: invalid"},
 		"somebody who does not exist": {[]uuid.UUID{bobMember.Id, uuid.New()}, "memberIds: invalid"},
@@ -1103,6 +1102,27 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 	}
 	if same := into[openapi.Conversation](t, open(ada, bobMember.Id, cyMember.Id), http.StatusOK); same.Id != group.Id {
 		t.Errorf("the group with a deactivated member is conversation %s, want %s", same.Id, group.Id)
+	}
+}
+
+// Opening the conversation with oneself answers with the one there is, and creates it if it is missing. Who has one and
+// that it stays is tested in internal/chat.
+func TestOpeningTheConversationWithOneself(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	open := func() answer {
+		return a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"), object{"memberIds": []uuid.UUID{acme.Membership.MemberId}})
+	}
+	own := into[openapi.Conversation](t, open(), http.StatusOK)
+	if !isOwnChat(own) {
+		t.Errorf("opened %+v", own)
+	}
+	a.SQL(t, "delete from conversation_members where conversation_id = $1", own.Id)
+	a.SQL(t, "delete from conversations where id = $1", own.Id)
+	if created := into[openapi.Conversation](t, open(), http.StatusCreated); !isOwnChat(created) || created.Id == own.Id {
+		t.Errorf("created %+v", created)
 	}
 }
 
@@ -1153,7 +1173,7 @@ func TestEveryConversationSaysWhenItWasCreated(t *testing.T) {
 	if bootstrap.Conversations == nil {
 		t.Fatal("the bootstrap holds no conversations of the space")
 	}
-	shows("bootstrap", 4, bootstrap.Conversations.Items...)
+	shows("bootstrap", 4, slices.DeleteFunc(bootstrap.Conversations.Items, isOwnChat)...)
 	shows("updateChannel", 1, into[openapi.Conversation](t, a.patchChannel(t, ada, acme, release, object{"topic": "Next"}), http.StatusOK))
 }
 

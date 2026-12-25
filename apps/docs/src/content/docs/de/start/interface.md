@@ -61,6 +61,7 @@ Unter dem Namen des Space, neben deiner Rolle, ist ein Knopf mit deinem Status. 
 
 - Space-Leiste und Seitenleiste liegen in einer Schublade. Der Knopf oben links öffnet sie; ein Punkt daran sagt, dass anderswo etwas Ungelesenes wartet.
 - Threads und angeheftete Nachrichten liegen über der Unterhaltung. Die Zurück-Taste schließt sie.
+- Tippe auf eine Nachricht, die noch keine Antworten hat, um einen [Thread](../messages/threads.md) zu beginnen.
 - Halte eine Nachricht gedrückt, um ihre Aktionen zu öffnen.
 - <kbd>Enter</kbd> beginnt eine neue Zeile, der Knopf sendet. Mit angeschlossener Tastatur sendet <kbd>Enter</kbd> wie am Computer.
 

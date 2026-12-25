@@ -112,6 +112,9 @@ type notifyRun struct {
 	// only, if set, restricts the run to these of the members the message names, and to those who have not
 	// read it: the run after an edit.
 	only []uuid.UUID
+	// followers makes the run tell those who follow the thread of a reply that was also sent to its conversation. It
+	// comes last: whom the reply concerns in the conversation has been told by then, and is told once.
+	followers bool
 }
 
 // skips reports whether the run leaves out a member it read, whose read state is readSeq.
@@ -144,6 +147,10 @@ type candidate struct {
 type posted struct {
 	message dbgen.Message
 	direct  bool
+	// rootID and seq are where those the run tells have it unread (placeOf): in the thread of rootID, or without one in
+	// the conversation.
+	rootID *uuid.UUID
+	seq    int64
 	// everyone: the message addresses the whole conversation. connectedOnly: with <@here> alone, which
 	// means those who are connected right now.
 	everyone      bool
@@ -155,7 +162,7 @@ func (p posted) reason(c candidate) (string, bool) {
 	switch {
 	case c.named:
 		return noteMention, true
-	case p.message.ThreadRootID != nil:
+	case p.rootID != nil:
 		return noteThread, true
 	case p.everyone && (!p.connectedOnly || c.status != openapi.Offline):
 		return noteMention, true
@@ -216,7 +223,7 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 	now := w.service.now()
 	add := func(member candidate, readSeq int64) {
 		read.last = member.memberID
-		if run.skips(member.memberID, readSeq, read.about.message.Seq) {
+		if run.skips(member.memberID, readSeq, read.about.seq) {
 			return
 		}
 		if namedOnly || !member.named {
@@ -243,6 +250,10 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 			return fmt.Errorf("load conversation: %w", err)
 		}
 		read.about = posted{message: message, direct: !isChannel(conversation)}
+		read.about.rootID, read.about.seq = placeOf(message)
+		if run.followers {
+			read.about.rootID, read.about.seq = message.ThreadRootID, message.Seq
+		}
 		named := mentionsIn(message.Body)
 		if namedOnly && !named.named() {
 			return nil
@@ -252,12 +263,13 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		if namedOnly {
 			limit = max(limit, MaxMentionsPerMessage)
 		}
-		if message.ThreadRootID != nil {
+		if read.about.rootID != nil {
 			// An answer concerns those who follow its thread, and whom it names: they follow it by now
 			// (3.8). <@channel> and <@here> reach no further, nor does the level "all": answers do not count
 			// at the channel, and only who follows a thread has a read state there (docs/specification.md 3.14).
+			// One that was also sent to the conversation counts there, and has concerned the others there before.
 			rows, err := scope.Queries.ListThreadNotificationCandidates(ctx, dbgen.ListThreadNotificationCandidatesParams{
-				MessageID: message.ID, SpaceID: run.spaceID, RootID: *message.ThreadRootID,
+				MessageID: message.ID, SpaceID: run.spaceID, RootID: *read.about.rootID,
 				ConversationID: message.ConversationID, AuthorID: message.AuthorID, AfterID: after,
 				NamedOnly: namedOnly, MaxRows: limit,
 			})
@@ -359,7 +371,7 @@ func compareIDs(a, b uuid.UUID) int {
 func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted, members []told) error {
 	notifications := dbgen.AddNotificationsParams{
 		SpaceID: spaceID, MessageID: about.message.ID, ConversationID: about.message.ConversationID,
-		ThreadRootID: about.message.ThreadRootID, Seq: about.message.Seq,
+		ThreadRootID: about.rootID, Seq: about.seq,
 	}
 	byMember := make(map[uuid.UUID]told, len(members))
 	for _, member := range members {
@@ -483,7 +495,7 @@ func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.U
 			kind:         kind,
 			mail:         member.email && member.status != openapi.Online,
 			wake:         w.push && member.push && member.quietUntil == nil && member.status == openapi.Offline,
-			notFollowing: read.about.message.ThreadRootID != nil && !member.follows,
+			notFollowing: read.about.rootID != nil && !member.follows,
 		})
 	}
 	if len(members) == 0 {
@@ -508,19 +520,35 @@ func (w *NotifyWorker) Work(ctx context.Context, job *river.Job[NotifyArgs]) err
 		}
 		named = read.last
 	}
-	after := uuid.Nil
-	for range notifyPages {
-		read, err := w.work(ctx, run, after, false)
-		if err != nil {
+	last, err := w.workRest(ctx, run)
+	if err != nil {
+		return err
+	}
+	cut := last.full
+	if last.about.message.ConversationSeq != nil {
+		run.followers = true
+		if last, err = w.workRest(ctx, run); err != nil {
 			return err
 		}
-		if !read.full {
-			return nil
-		}
-		after = read.last
 	}
-	slog.WarnContext(ctx, "message concerns more members than one job tells", "spaceId", args.SpaceID, "messageId", args.MessageID)
+	if cut || last.full {
+		slog.WarnContext(ctx, "message concerns more members than one job tells", "spaceId", args.SpaceID, "messageId", args.MessageID)
+	}
 	return nil
+}
+
+// workRest tells whom the message concerns without naming them, page after page, and returns the last page it read;
+// that one is full if notifyPages were not enough.
+func (w *NotifyWorker) workRest(ctx context.Context, run notifyRun) (candidatePage, error) {
+	var read candidatePage
+	for range notifyPages {
+		next, err := w.work(ctx, run, read.last, false)
+		if err != nil || !next.full {
+			return next, err
+		}
+		read = next
+	}
+	return read, nil
 }
 
 // NotifyNamedWorker runs NotifyNamedArgs with the code of NotifyWorker: the page of whom the message names,

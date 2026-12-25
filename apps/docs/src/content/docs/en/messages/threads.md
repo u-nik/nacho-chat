@@ -9,12 +9,24 @@ A thread collects the replies to one message. It opens next to the conversation 
 
 ## Reply in a thread
 
-1. Point at the message and choose **Reply in thread**. On a phone, press and hold the message first.
+1. Point at the message and choose **Reply in thread**. On a phone or tablet, tap the message instead; if it already has replies, tap the line below it that shows them.
 2. Write in the field on the right and send.
 
 Below the message, everybody now sees how many replies there are and who wrote last. A click opens the thread. Threads have one level: you cannot start another thread from a reply.
 
-Replies do not appear in the channel and do not count as unread there. If the outcome matters to everybody, post it in the channel as well.
+Replies do not appear in the channel and do not count as unread there, unless you also send them there.
+
+## Send a reply to the channel as well
+
+If a reply matters to everybody, tick **Also send to** with the name of the channel above the field before you send it. In a direct message the box is called **Also send as a direct message**.
+
+- The box applies to this one reply. For the next one it is off again.
+- In the thread the reply is marked with **Also sent to the channel**.
+- In the channel it stands with **Replied to a thread:** and the beginning of the first message. A click on it opens the thread. **Show newer replies** appears below it once the thread has gone on.
+- It counts in the channel like any other message: it is unread there, and `@channel` and `@here` address the channel, not only those who follow the thread.
+- It stays one message. If you edit or delete it, it changes in both places.
+
+You decide this when you send: a reply cannot be sent to the channel later. Slash commands such as `/me` go only into the thread.
 
 ## Follow a thread
 
@@ -36,7 +48,7 @@ The list shows the threads you follow in this space, the one with the latest rep
 
 ## Good to know
 
-- `@channel` and `@here` in a reply reach only people who follow the thread.
+- `@channel` and `@here` in a reply reach only people who follow the thread, unless the reply also goes to the channel.
 - A muted channel also silences its threads.
 - If the first message is deleted, the thread and its replies stay.
 - When you leave a channel, you stop following its threads.

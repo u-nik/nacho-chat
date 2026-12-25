@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -144,6 +145,11 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		return nil, err
 	}
 
+	replied, err := s.repliedTo(ctx, scope, messages, narrowed)
+	if err != nil {
+		return nil, err
+	}
+
 	for i, message := range messages {
 		view := openapi.Message{
 			Id:             message.ID,
@@ -165,6 +171,11 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			CreatedAt:      message.CreatedAt,
 			Permalink:      s.public.Message(scope.Space.Slug, message.ConversationID.String(), message.ID.String()),
 			Label:          labelView(message),
+		}
+		if message.ConversationSeq != nil && message.ThreadRootID != nil {
+			view.ConversationPlace = &openapi.ConversationPlace{
+				Seq: *message.ConversationSeq, ThreadSeq: message.Seq, Root: replied[*message.ThreadRootID],
+			}
 		}
 		// A pod of the previous release deletes the message and leaves the mark.
 		if message.DeletedAt == nil {
@@ -230,6 +241,45 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 	return views, nil
 }
 
+// repliedTo returns the messages whose threads the given replies come from, as far as those also went to the
+// conversation: next to them, the history names what they answer (docs/specification.md 3.8).
+func (s *Service) repliedTo(ctx context.Context, scope *tenant.Scope, messages []dbgen.Message, narrowed bool) (map[uuid.UUID]openapi.RepliedMessage, error) {
+	var ids []uuid.UUID
+	for _, message := range messages {
+		if message.ConversationSeq != nil && message.ThreadRootID != nil && !slices.Contains(ids, *message.ThreadRootID) {
+			ids = append(ids, *message.ThreadRootID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	roots, err := scope.Queries.ListMessagesByIDs(ctx, dbgen.ListMessagesByIDsParams{SpaceID: scope.Space.ID, Ids: ids})
+	if err != nil {
+		return nil, fmt.Errorf("load roots of replies: %w", err)
+	}
+	// A root is no reply: this goes no deeper.
+	views, err := s.presentTo(ctx, scope, roots, narrowed)
+	if err != nil {
+		return nil, err
+	}
+	replied := make(map[uuid.UUID]openapi.RepliedMessage, len(views))
+	for i, view := range views {
+		// Its reactions show their emoji elsewhere.
+		emoji := []openapi.CustomEmojiRef{}
+		for _, ref := range *view.CustomEmoji {
+			if strings.Contains(view.Body, ref.Id.String()) {
+				emoji = append(emoji, ref)
+			}
+		}
+		replied[view.Id] = openapi.RepliedMessage{
+			Id: view.Id, Kind: view.Kind, Body: view.Body, Mentions: view.Mentions, GroupMentions: view.GroupMentions,
+			CustomEmoji: emoji, AttachmentCount: len(view.Attachments), DeletedAt: view.DeletedAt, Revision: view.Revision,
+			LastReplySeq: roots[i].LastReplySeq,
+		}
+	}
+	return replied, nil
+}
+
 // show turns one stored message into what the API hands out.
 func (s *Service) show(ctx context.Context, scope *tenant.Scope, message dbgen.Message) (openapi.Message, error) {
 	views, err := s.present(ctx, scope, []dbgen.Message{message})
@@ -289,7 +339,9 @@ func pageBounds(before, after *int64) error {
 }
 
 // readPage returns a page of a stream in the order it was said: the latest messages, those before a
-// sequence number or those after one. Deleted messages stand in it without text.
+// sequence number or those after one. Deleted messages stand in it without text. In a conversation, a reply that was
+// also sent there has its place there as its sequence number: a client puts the page in a row and asks for the next
+// one by it.
 func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream, before, after *int64, size int) ([]openapi.Message, error) {
 	spaceID := scope.Space.ID
 	var messages []dbgen.Message
@@ -309,24 +361,42 @@ func (s *Service) readPage(ctx context.Context, scope *tenant.Scope, from stream
 		})
 		slices.Reverse(messages)
 	case after != nil:
-		messages, err = scope.Queries.ListMessagesAfter(ctx, dbgen.ListMessagesAfterParams{
+		var rows []dbgen.ListMessagesAfterRow
+		rows, err = scope.Queries.ListMessagesAfter(ctx, dbgen.ListMessagesAfterParams{
 			SpaceID: spaceID, ConversationID: from.conversationID, After: *after, MaxRows: int32(size),
 		})
+		for _, row := range rows {
+			messages = append(messages, row.Message)
+		}
 	default:
-		messages, err = scope.Queries.ListMessagesBefore(ctx, dbgen.ListMessagesBeforeParams{
+		var rows []dbgen.ListMessagesBeforeRow
+		rows, err = scope.Queries.ListMessagesBefore(ctx, dbgen.ListMessagesBeforeParams{
 			SpaceID: spaceID, ConversationID: from.conversationID, Before: upTo, MaxRows: int32(size),
 		})
-		slices.Reverse(messages)
+		for _, row := range slices.Backward(rows) {
+			messages = append(messages, row.Message)
+		}
 	}
 	if err != nil {
 		return nil, fmt.Errorf("list messages: %w", err)
 	}
-	return s.present(ctx, scope, messages)
+	views, err := s.present(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
+	if from.rootID == nil {
+		for i, view := range views {
+			if view.ConversationPlace != nil {
+				views[i].Seq = view.ConversationPlace.Seq
+			}
+		}
+	}
+	return views, nil
 }
 
 // ListMessages returns a page of what was said in a conversation, in the order it was said: the latest
 // messages, those before a sequence number or those after one. Deleted messages stand in it without text;
-// answers in threads are not part of it.
+// answers in threads are part of it only where they were also sent to the conversation.
 func (s *Service) ListMessages(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, before, after *int64, limit *int) (openapi.MessageList, error) {
 	list := openapi.MessageList{Items: []openapi.Message{}}
 	size, err := page.Limit(limit)
@@ -355,6 +425,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
+	// AlsoInConversation gives an answer a place in the history of the conversation as well (docs/specification.md
+	// 3.8).
+	AlsoInConversation bool
 	// Label is how a message of an incoming webhook or of a workflow labels itself, next to its bot, and how the
 	// notice the application writes as a bot marks itself (3.26); nil for every other message. Whoever sends checked
 	// it (docs/specification.md 3.23, 3.25).
@@ -387,11 +460,11 @@ func labelView(message dbgen.Message) *openapi.MessageLabel {
 }
 
 // attachmentsIn returns the files a request names, none if it names none.
-func attachmentsIn(body openapi.MessageCreate) []uuid.UUID {
-	if body.Attachments == nil {
+func attachmentsIn(named *[]uuid.UUID) []uuid.UUID {
+	if named == nil {
 		return nil
 	}
-	return *body.Attachments
+	return *named
 }
 
 // minBodyLength is how much text a message needs: none if it carries files.
@@ -405,7 +478,7 @@ func minBodyLength(attachments int) int {
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
 func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, who, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body)})
+	return s.Send(ctx, who, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments)})
 }
 
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
@@ -460,10 +533,20 @@ func mayMention(ctx context.Context, scope *tenant.Scope, conversation dbgen.Con
 	return named, nil
 }
 
+// placeOf returns where a message counts as unread: at its place in the conversation, or in its thread, named by the
+// root. An answer that was also sent to the conversation counts there, for its mentions and for whom they notify.
+func placeOf(message dbgen.Message) (rootID *uuid.UUID, seq int64) {
+	if message.ConversationSeq != nil {
+		return nil, *message.ConversationSeq
+	}
+	return message.ThreadRootID, message.Seq
+}
+
 // recordMentions stores whom a message mentions. before is what its text mentioned until now, nil for a
 // new message. A group the text mentions anew stands for its members who belong to the conversation now;
 // one it mentioned before keeps the members it had then (docs/specification.md 3.21).
 func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Message, named mentioned, before *mentioned) error {
+	rootID, seq := placeOf(message)
 	fresh := named.groups
 	if before != nil {
 		// Never nil: the query would read no array as unknown and keep every row of a group.
@@ -481,8 +564,8 @@ func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Mess
 			SpaceID:        message.SpaceID,
 			MessageID:      message.ID,
 			ConversationID: message.ConversationID,
-			ThreadRootID:   message.ThreadRootID,
-			Seq:            message.Seq,
+			ThreadRootID:   rootID,
+			Seq:            seq,
 			AuthorID:       message.AuthorID,
 			GroupIds:       fresh,
 		})
@@ -495,8 +578,8 @@ func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Mess
 			SpaceID:        message.SpaceID,
 			MessageID:      message.ID,
 			ConversationID: message.ConversationID,
-			ThreadRootID:   message.ThreadRootID,
-			Seq:            message.Seq,
+			ThreadRootID:   rootID,
+			Seq:            seq,
 			AuthorID:       message.AuthorID,
 			MemberIds:      named.members,
 		})
@@ -509,8 +592,8 @@ func recordMentions(ctx context.Context, scope *tenant.Scope, message dbgen.Mess
 			SpaceID:        message.SpaceID,
 			MessageID:      message.ID,
 			ConversationID: message.ConversationID,
-			ThreadRootID:   message.ThreadRootID,
-			Seq:            message.Seq,
+			ThreadRootID:   rootID,
+			Seq:            seq,
 			AuthorID:       message.AuthorID,
 		})
 		if err != nil {
@@ -554,6 +637,9 @@ func preparePost(post Post) (prepared, error) {
 	text := fields.Text("body", post.Body, minBodyLength(len(post.Attachments)), MaxMessageLength)
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
+	}
+	if post.AlsoInConversation && post.ThreadRootID == nil {
+		fields.Add("alsoInConversation", apierror.FieldNotAllowed)
 	}
 	post.Actions = prepareActions(fields, post.Actions)
 	if err := fields.Err(); err != nil {
@@ -690,31 +776,40 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	}
 	var root *dbgen.Message
 	var seq int64
+	var conversationSeq *int64
+	if post.ThreadRootID == nil || post.AlsoInConversation {
+		if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
+			return openapi.Message{}, false, fmt.Errorf("assign sequence number: %w", err)
+		}
+	}
 	if post.ThreadRootID != nil {
+		if post.AlsoInConversation {
+			place := seq
+			conversationSeq = &place
+		}
 		if root, err = s.noteReply(ctx, scope, conversationID, *post.ThreadRootID, author); err != nil {
 			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureThreadGone, err)
 		}
 		seq = root.LastReplySeq
-	} else if seq, err = scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversationID}); err != nil {
-		return openapi.Message{}, false, fmt.Errorf("assign sequence number: %w", err)
 	}
 	via := scope.Via
 	if post.via != nil {
 		via = post.via
 	}
 	message, err := scope.Queries.CreateMessage(ctx, dbgen.CreateMessageParams{
-		SpaceID:        spaceID,
-		ID:             post.id,
-		ConversationID: conversationID,
-		Seq:            seq,
-		AuthorID:       author,
-		ClientID:       post.ClientID,
-		Body:           post.text,
-		Kind:           string(post.Kind),
-		ThreadRootID:   post.ThreadRootID,
-		LabelName:      post.labelName(),
-		LabelEmoji:     post.labelEmoji(),
-		Via:            via,
+		SpaceID:         spaceID,
+		ID:              post.id,
+		ConversationID:  conversationID,
+		Seq:             seq,
+		AuthorID:        author,
+		ClientID:        post.ClientID,
+		Body:            post.text,
+		Kind:            string(post.Kind),
+		ThreadRootID:    post.ThreadRootID,
+		LabelName:       post.labelName(),
+		LabelEmoji:      post.labelEmoji(),
+		Via:             via,
+		ConversationSeq: conversationSeq,
 	})
 	if err != nil {
 		return openapi.Message{}, false, fmt.Errorf("store message: %w", err)
@@ -744,10 +839,14 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if _, err := s.jobs.InsertTx(ctx, scope.Tx, NotifyArgs{SpaceID: spaceID, MessageID: message.ID}, nil); err != nil {
 		return openapi.Message{}, false, fmt.Errorf("queue notifications: %w", err)
 	}
-	if root == nil && via != nil {
-		// What an application says tells nothing about what the person has read.
+	if root != nil {
+		if err := s.followReply(ctx, scope, *root, message, post.named, post.unread); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
+	if place, passes := passesOnly(message, via); passes {
 		err = scope.Queries.PassOwnMessage(ctx, dbgen.PassOwnMessageParams{
-			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: seq,
+			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: place,
 		})
 		if err != nil {
 			return openapi.Message{}, false, fmt.Errorf("pass own message: %w", err)
@@ -759,10 +858,6 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		})
 		if err != nil {
 			return openapi.Message{}, false, fmt.Errorf("set read state: %w", err)
-		}
-	} else if root != nil {
-		if err := s.followReply(ctx, scope, *root, message, post.named, post.unread); err != nil {
-			return openapi.Message{}, false, err
 		}
 	}
 	result, err := s.show(ctx, scope, message)
@@ -778,6 +873,16 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		}
 	}
 	return result, true, nil
+}
+
+// passesOnly reports whether the read state of the sender in the conversation moves past the message only where nothing
+// before it was unread, and where the message stands there: what an application says, or somebody in a thread, tells
+// nothing about what they have read in the conversation.
+func passesOnly(message dbgen.Message, via *string) (int64, bool) {
+	if message.ConversationSeq != nil {
+		return *message.ConversationSeq, true
+	}
+	return message.Seq, message.ThreadRootID == nil && via != nil
 }
 
 // emitMessage tells the conversation about a message. The event goes to everybody there: what the message
@@ -837,12 +942,22 @@ func (s *Service) emitMessage(ctx context.Context, scope *tenant.Scope, kind ope
 // (docs/specification.md 5.8).
 func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *openapi.Message) error {
 	message.GroupMentions = []openapi.GroupRef{}
-	if len(message.Mentions) == 0 {
-		return nil
+	mentions := []*[]openapi.MemberRef{&message.Mentions}
+	if message.ConversationPlace != nil {
+		// A copy: the answer to the request keeps what its reader may see.
+		place := *message.ConversationPlace
+		place.Root.GroupMentions = []openapi.GroupRef{}
+		message.ConversationPlace = &place
+		mentions = append(mentions, &place.Root.Mentions)
 	}
-	ids := make([]uuid.UUID, 0, len(message.Mentions))
-	for _, ref := range message.Mentions {
-		ids = append(ids, ref.Id)
+	var ids []uuid.UUID
+	for _, refs := range mentions {
+		for _, ref := range *refs {
+			ids = append(ids, ref.Id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
 	}
 	inside, err := scope.Queries.ListMembersAmong(ctx, dbgen.ListMembersAmongParams{
 		SpaceID: scope.Space.ID, ConversationID: message.ConversationId, Ids: ids,
@@ -850,13 +965,15 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 	if err != nil {
 		return fmt.Errorf("check members of conversation: %w", err)
 	}
-	kept := make([]openapi.MemberRef, 0, len(message.Mentions))
-	for _, ref := range message.Mentions {
-		if slices.Contains(inside, ref.Id) {
-			kept = append(kept, ref)
+	for _, refs := range mentions {
+		kept := make([]openapi.MemberRef, 0, len(*refs))
+		for _, ref := range *refs {
+			if slices.Contains(inside, ref.Id) {
+				kept = append(kept, ref)
+			}
 		}
+		*refs = kept
 	}
-	message.Mentions = kept
 	return nil
 }
 
@@ -1108,7 +1225,9 @@ func (s *Service) announceRewrite(ctx context.Context, scope *tenant.Scope, mess
 	}
 	if message.ThreadRootID != nil {
 		// Whoever an answer mentions from now on follows its thread.
-		return s.followMentioned(ctx, scope, message, named, before)
+		if err := s.followMentioned(ctx, scope, message, named, before); err != nil || message.ConversationSeq == nil {
+			return err
+		}
 	}
 	return mentionCountsChanged(ctx, scope, message, before, named)
 }

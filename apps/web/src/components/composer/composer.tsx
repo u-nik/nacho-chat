@@ -11,10 +11,11 @@ import { StartFormDialog } from "@/components/workflows/start-form-dialog";
 import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
-import { isChannel } from "@/lib/conversations";
+import { isChannel, isOwnChat } from "@/lib/conversations";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ChannelWorkflow, Conversation, Space } from "@/types";
+import { AlsoInConversation } from "./also-in-conversation";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
@@ -55,12 +56,15 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
   const name = useConversationName(space)(conversation);
+  const ownChat = isOwnChat(conversation);
   const label =
     threadRootId !== null
       ? messages.thread.composer
       : isChannel(conversation)
         ? texts.channelLabel(name)
-        : texts.label(name);
+        : ownChat
+          ? messages.conversation.own.composer
+          : texts.label(name);
   // Whoever goes on writing has seen what the last start of a workflow failed on.
   const composer = useComposer(space, conversation, threadRootId, () => dismissStart());
   const workflow = useStartWorkflow(space, conversation.id);
@@ -92,9 +96,10 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
   // In a narrow window the suggestion list rises from the composer as a sheet over the history, the width of the
   // column; next to it, it is a popover at the caret's line.
   const sheet = !useWideLayout();
-  // There the placeholder is short, so that it fits on one line; the label keeps the name.
+  // There the placeholder is short, so that it fits on one line; the label keeps the name. That of the person's own chat
+  // is short anyway.
   const placeholder =
-    sheet && threadRootId === null
+    sheet && threadRootId === null && !ownChat
       ? // Next to the lightning the field is narrower still.
         startable.workflows.length > 0 || startable.error !== null
         ? texts.placeholderShort
@@ -182,6 +187,14 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             data-locked={locked}
             data-field={richShown ? "rich" : "text"}
           >
+            {inThread && (
+              <AlsoInConversation
+                channel={isChannel(conversation) ? name : null}
+                checked={composer.also.checked}
+                disabled={composer.also.disabled}
+                onChange={composer.also.change}
+              />
+            )}
             {richShown && (
               <FormatToolbar
                 field={rich}

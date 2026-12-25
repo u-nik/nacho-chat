@@ -112,7 +112,7 @@ type conversationsOut struct {
 type conversationOut struct {
 	ID         string `json:"id"`
 	URL        string `json:"url"`
-	Kind       string `json:"kind" jsonschema:"public or private for a channel, dm for a direct message between two, group_dm for one of several"`
+	Kind       string `json:"kind" jsonschema:"public or private for a channel, dm for a direct message between two or the person's own with nobody else in it, group_dm for one of several"`
 	Name       string `json:"name" jsonschema:"name of the channel, or who else is in the direct message"`
 	Topic      string `json:"topic,omitempty"`
 	Members    int    `json:"members"`
@@ -448,7 +448,7 @@ func findMembers(ctx context.Context, who *caller, in membersIn) (membersOut, er
 
 var readMessagesTool = tool{
 	name: "read_messages", title: "Read messages",
-	description: "Reads the messages of a conversation, oldest first: the newest ones, those before or after a position, or those around a message when given its link. Replies are not among them: read_thread reads them. Marks nothing as read.",
+	description: "Reads the messages of a conversation, oldest first: the newest ones, those before or after a position, or those around a message when given its link. Of the replies, only those that were also sent to the conversation are among them (replyTo): read_thread reads them all. Marks nothing as read.",
 	operations:  []string{"ListSpaces", "GetConversation", "ListMessages", "GetThread", "GetMessage", "ListChannels"},
 	scopes:      []openapi.Scope{readsSpaces, readsConversations, readsMessages},
 }
@@ -503,10 +503,13 @@ func readMessages(ctx context.Context, who *caller, in messagesIn) (messagesOut,
 	return out, nil
 }
 
-// positionOf returns where the message of a place stands in the history of its conversation; for a reply, where the message
-// it replies to does.
+// positionOf returns where the message of a place stands in the history of its conversation; for a reply that is only in
+// its thread, where the message it replies to does.
 func (c *caller) positionOf(ctx context.Context, at place) (int64, error) {
-	thread, _, err := c.threadOf(ctx, at)
+	thread, reply, err := c.threadOf(ctx, at)
+	if err == nil && reply != nil && reply.ConversationPlace != nil {
+		return reply.ConversationPlace.Seq, nil
+	}
 	return thread.Root.Seq, err
 }
 

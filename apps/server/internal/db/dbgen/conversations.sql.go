@@ -1008,8 +1008,19 @@ select c.id, c.name::text as name, c.created_at, c.member_count,
        newest.created_at as last_message_at
 from conversations c
 left join messages newest
-       on newest.space_id = c.space_id and newest.conversation_id = c.id
-      and newest.thread_root_id is null and newest.seq = c.last_seq
+       on newest.space_id = c.space_id
+      and newest.id = coalesce((select h.id
+                                from messages h
+                                where h.space_id = c.space_id
+                                  and h.conversation_id = c.id
+                                  and h.thread_root_id is null
+                                  and h.seq = c.last_seq),
+                               -- A reply that was also sent to the conversation.
+                               (select r.id
+                                from messages r
+                                where r.space_id = c.space_id
+                                  and r.conversation_id = c.id
+                                  and r.conversation_seq = c.last_seq))
 where c.space_id = $1
   and c.kind = 'private'
   and c.deleted_at is null

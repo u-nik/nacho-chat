@@ -24,7 +24,7 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 
 | Stufe | Wirkung |
 | --- | --- |
-| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. |
+| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, melden sich trotzdem. |
 | **Nur Erwähnungen** | Nur Erwähnungen und Antworten in Threads, denen du folgst. |
 | **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
 
