@@ -32,7 +32,7 @@ The call ends for everybody when the last person has left. The history then says
 
 - No sound: choose **Turn on sound** if the button is shown; some browsers wait for a click.
 - Microphone or camera is missing: allow both for the address of Nacho in the settings of the browser, then choose the right device under **Choose devices**.
-- No phone button: your installation does not offer calls, you use the desktop app, or the channel is archived or [shared with another space](../channels/shared-channels.md).
+- No phone button: your installation does not offer calls, you use the desktop app, the channel is archived or [shared with another space](../channels/shared-channels.md), or it is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself).
 
 ## Limits
 
