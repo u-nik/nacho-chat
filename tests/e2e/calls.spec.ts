@@ -205,6 +205,41 @@ test("a call does not ring during a pause, nor once the pause is over", async ({
   await page.getByTestId("call-leave").click();
 });
 
+test("a call after a pause rings also in a tab that hears late of its end", async ({ page, newSession }) => {
+  test.slow();
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openView(bensPage, "members");
+  await pauseFor(bensPage, "thirty_minutes");
+  await expectNotice(bensPage, "paused");
+  // From now on the tab waits for the account.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await bensPage.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  const other = await bensPage.context().newPage();
+  await other.goto(`/s/${space.slug}`);
+  await resume(other);
+
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  await postMessages(page, direct, ["Hörst du mich?"]);
+  await expect(conversationLink(bensPage, anna.name)).not.toHaveAttribute("data-unread", "0");
+  const ringing = bensPage.getByTestId("toast-call-ringing");
+  await expect(ringing).toHaveCount(0);
+  answer();
+  await expect(ringing).toBeVisible();
+  await page.getByTestId("call-leave").click();
+});
+
 test("the desktop app offers no calls: its notification and the entry lead to no call, and nothing rings", async ({
   page,
   newSession,
