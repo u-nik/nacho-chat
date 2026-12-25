@@ -9,7 +9,7 @@ Ein Thread sammelt die Antworten auf eine Nachricht. Er öffnet sich neben der U
 
 ## Im Thread antworten
 
-1. Zeig auf die Nachricht und wähle **Im Thread antworten**. Auf dem Telefon hältst du die Nachricht vorher gedrückt.
+1. Zeig auf die Nachricht und wähle **Im Thread antworten**. Auf dem Telefon oder Tablet tippst du stattdessen auf die Nachricht; hat sie schon Antworten, tippst du auf die Zeile darunter, die sie anzeigt.
 2. Schreib in das Feld rechts und sende.
 
 Unter der Nachricht sehen jetzt alle, wie viele Antworten es gibt und wer zuletzt geschrieben hat. Ein Klick öffnet den Thread. Threads haben eine Ebene: Aus einer Antwort lässt sich kein weiterer Thread beginnen.

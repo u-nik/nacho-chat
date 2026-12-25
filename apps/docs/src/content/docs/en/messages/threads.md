@@ -9,7 +9,7 @@ A thread collects the replies to one message. It opens next to the conversation 
 
 ## Reply in a thread
 
-1. Point at the message and choose **Reply in thread**. On a phone, press and hold the message first.
+1. Point at the message and choose **Reply in thread**. On a phone or tablet, tap the message instead; if it already has replies, tap the line below it that shows them.
 2. Write in the field on the right and send.
 
 Below the message, everybody now sees how many replies there are and who wrote last. A click opens the thread. Threads have one level: you cannot start another thread from a reply.

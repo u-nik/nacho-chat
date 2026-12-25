@@ -31,7 +31,12 @@ export function CallEntry({ message, space, conversation }: CallEntryProps) {
     );
   }
   return (
-    <div className="flex min-h-6 flex-wrap items-center gap-2" data-testid="call-entry" data-running="true">
+    <div
+      className="flex min-h-6 flex-wrap items-center gap-2"
+      data-own-taps
+      data-testid="call-entry"
+      data-running="true"
+    >
       <Phone aria-hidden="true" className="size-4 shrink-0 text-success" />
       <span>{texts.started}</span>
       <CallPeople people={conversation.call?.id === call.id ? conversation.call.present : call.present} />

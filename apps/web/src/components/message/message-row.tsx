@@ -36,8 +36,8 @@ import { PinnedMark } from "./pinned-mark";
 import { RepliedMark } from "./replied-mark";
 import { SavedMark } from "./saved-mark";
 import { ThreadSummary } from "./thread-summary";
-import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
+import { usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
 
 interface MessageRowProps {
@@ -136,11 +136,18 @@ export const MessageRow = memo(function MessageRow({
   const coarse = useCoarsePointer();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reacting, setReacting] = useState(false);
-  // On a touch screen, holding the message opens its menu.
-  const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
-  const pin = pinOf(message);
   // A reply that is in the conversation as well: its thread marks that, the history what it answers.
   const place = message.conversationPlace ?? null;
+  // On a touch screen, holding the message opens its menu, and a tap on one without a thread opens it, to write the first
+  // reply. A thread that exists opens through its line: the replies (ThreadSummary), or what a reply answers
+  // (RepliedMark). With a mouse, a click stays free for selecting text.
+  const touched = coarse && !editing && !deleted;
+  const startsThread = touched && openThread !== null && !archived && message.thread === null && place === null;
+  const press = usePress({
+    onHold: touched ? () => setMenuOpen(true) : null,
+    onTap: startsThread ? () => openThread(message) : null,
+  });
+  const pin = pinOf(message);
 
   // After editing, focus returns to where it began: to this message's menu.
   const wasEditing = useRef(editing);
@@ -207,7 +214,7 @@ export const MessageRow = memo(function MessageRow({
     <div
       ref={rowRef}
       className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
-      {...longPress}
+      {...press}
       data-testid="message"
       data-message-id={message.id}
       data-seq={message.seq}
@@ -220,6 +227,7 @@ export const MessageRow = memo(function MessageRow({
       data-highlighted={highlighted}
       data-live={live}
       data-pinned={pin !== null}
+      data-starts-thread={startsThread}
       data-also-sent={place !== null}
     >
       {grouped ? (
@@ -316,7 +324,7 @@ export const MessageRow = memo(function MessageRow({
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
         // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
         // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
-        <div className={ACTIONS} data-testid="message-actions">
+        <div className={ACTIONS} data-own-taps data-testid="message-actions">
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}

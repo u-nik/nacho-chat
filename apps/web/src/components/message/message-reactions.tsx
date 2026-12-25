@@ -26,7 +26,7 @@ export function MessageReactions({ message, spaceId, canReact, onToggle }: Messa
     return null;
   }
   return (
-    <ul aria-label={texts.label} className="flex flex-wrap gap-1 py-1" data-testid="reactions">
+    <ul aria-label={texts.label} className="flex flex-wrap gap-1 py-1" data-own-taps data-testid="reactions">
       {message.reactions.map((reaction) => {
         const reacted = reaction.reacted === true;
         return (

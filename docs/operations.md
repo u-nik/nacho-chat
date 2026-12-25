@@ -1620,7 +1620,7 @@ new ones wait until it is done. A pod of the release before that starts at the s
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
-The release that lets people save messages with a reminder (specification v0.112) needs no change of the values. Its
+The release that lets people save messages with a reminder (specification v0.113) needs no change of the values. Its
 migration `00072` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
 that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
 minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not

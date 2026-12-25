@@ -17,7 +17,7 @@ export function MessageLinkPreviews({ message, onRemove }: MessageLinkPreviewsPr
     return null;
   }
   return (
-    <ul className="flex flex-col gap-2 py-1" aria-label={texts.list} data-testid="message-link-previews">
+    <ul className="flex flex-col gap-2 py-1" aria-label={texts.list} data-own-taps data-testid="message-link-previews">
       {previews.map((preview) => (
         <li key={`${preview.position}:${preview.url}`}>
           <LinkPreviewCard preview={preview} onRemove={onRemove === null ? null : () => onRemove(preview)} />
