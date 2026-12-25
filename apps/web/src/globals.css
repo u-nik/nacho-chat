@@ -311,6 +311,10 @@
   --text-entry: 1rem;
   --text-entry--line-height: 1.5rem;
   --text-entry--font-weight: 400;
+  /* A message of up to three emoji and nothing else. */
+  --text-emoji: 2rem;
+  --text-emoji--line-height: 2.5rem;
+  --text-emoji--font-weight: 400;
 
   --radius-*: initial;
   --radius-control: 0.5rem;
