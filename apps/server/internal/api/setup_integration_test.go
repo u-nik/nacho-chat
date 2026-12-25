@@ -421,6 +421,7 @@ func newAppOf(t *testing.T, database *testenv.DB, change func(*api.Dependencies)
 		}),
 		CallPeople:            testCallPeople,
 		ConnectedApplications: true,
+		ClientErrorReports:    true,
 		Applications:          []auth.Application{namedApplication},
 	}
 	if change != nil {

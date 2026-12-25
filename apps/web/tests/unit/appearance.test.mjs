@@ -60,10 +60,10 @@ function fakeDocument() {
   };
 }
 
-// Runs the script in index.html's <head> as the browser would before the first paint.
+// Runs the script for the colors in index.html's <head> as the browser would before the first paint.
 function runHeadScript(document, entries) {
-  const script = html.match(/<script>\n([\s\S]*?)<\/script>/);
-  assert.ok(script, "index.html has an inline script in <head>");
+  const script = [...html.matchAll(/<script>\n([\s\S]*?)<\/script>/g)].find(([, code]) => code.includes("-theme`"));
+  assert.ok(script, "index.html has an inline script for the colors in <head>");
   const storage = new Map(Object.entries(entries));
   const localStorage = { getItem: (key) => storage.get(key) ?? null };
   vm.runInNewContext(script[1], { document, localStorage, JSON });

@@ -2,6 +2,7 @@ package web
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -100,7 +101,7 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		if strings.Contains(body, "__NACHO_") {
 			t.Errorf("%s: a marker is left in the document", target)
 		}
-		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false,"connectedApplications":false}</script>`) {
+		if !strings.Contains(body, `<script id="public-config" type="application/json">{"build":"dev","registration":true,"appName":"Nacho","linkPreviews":true,"outboundIntegrations":true,"captcha":false,"passwordSignIn":false,"providers":[],"calls":false,"connectedApplications":false,"clientErrorReports":false}</script>`) {
 			t.Errorf("%s: public configuration missing: %s", target, body)
 		}
 		policy := response.Header().Get("Content-Security-Policy")
@@ -127,6 +128,42 @@ func TestDocumentCarriesNonceAndPublicConfig(t *testing.T) {
 		}
 		if response.Header().Get("Cache-Control") != "no-store" {
 			t.Errorf("%s: the document may be cached, but its nonce is single-use", target)
+		}
+	}
+}
+
+// Where the installation takes reports, the browser sends what the policy of any document blocked to the route of api,
+// with the build of the document, in the way it knows; otherwise the headers name no such place.
+func TestTheBrowserReportsWhatThePolicyBlocked(t *testing.T) {
+	const address = "https://app.nacho.example/api/v1/csp-reports?build=dev"
+	dir := t.TempDir()
+	for name, content := range map[string]string{"index.html": document, "manifest.webmanifest": manifest} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, switchedOn := range []bool{true, false} {
+		site, err := NewSite(dir, urls.New(&url.URL{Scheme: "https", Host: "app.nacho.example"}), "https://files.nacho.example",
+			installation.Registration{}, "", Features{ClientErrorReports: switchedOn}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if body := serve(site, http.MethodGet, "/").Body.String(); !strings.Contains(body, fmt.Sprintf(`"clientErrorReports":%t}`, switchedOn)) {
+			t.Errorf("reports %t: public configuration %s", switchedOn, body)
+		}
+		for _, target := range []string{"/", "/s/acme/c/general", "/reset-password"} {
+			header := serve(site, http.MethodGet, target).Header()
+			policy := header.Get("Content-Security-Policy")
+			if named := strings.HasSuffix(policy, "; report-uri "+address+"; report-to csp"); named != switchedOn {
+				t.Errorf("%s, reports %t: policy %q", target, switchedOn, policy)
+			}
+			want := ""
+			if switchedOn {
+				want = `csp="` + address + `"`
+			}
+			if got := header.Get("Reporting-Endpoints"); got != want {
+				t.Errorf("%s, reports %t: Reporting-Endpoints %q, want %q", target, switchedOn, got, want)
+			}
 		}
 	}
 }
@@ -381,7 +418,7 @@ func TestCallsOpenTheMediaServerAndTheDevices(t *testing.T) {
 	if policy := response.Header().Get("Content-Security-Policy"); !strings.Contains(policy, want) {
 		t.Errorf("with calls: policy %q lacks %q", policy, want)
 	}
-	if body := response.Body.String(); !strings.Contains(body, `"calls":true,"connectedApplications":true}`) {
+	if body := response.Body.String(); !strings.Contains(body, `"calls":true,"connectedApplications":true,`) {
 		t.Errorf("with calls and connected applications: public configuration %s", body)
 	}
 	// The pages that take a link from an email reach the media server as little as the object store.

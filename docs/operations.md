@@ -244,8 +244,9 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `api` and `realtime` also take `serviceAnnotations`.
 - Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.files` and
   `.calls` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
-  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`). With a
-  controller other than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`, and the
+  routes for errors of the web client). With a controller other than Traefik, that is the place for its limit per IP
+  address (`signInRateLimit.enabled: false`).
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
 
@@ -720,6 +721,43 @@ appName: Example Chat   # one line, at most 40 characters
 
 An app that is already installed takes a new name when the browser next reads the manifest, which on some systems
 happens only after a while or never: there, whoever installed it installs it anew.
+
+## Errors of the web client
+
+Browsers report errors of the web client to `api` of the installation, without the message of an error, an address or
+anything a person wrote, and to nobody else (specification 4.4). `clientErrorReports.enabled: false` switches that off:
+
+```yaml
+clientErrorReports:
+  enabled: true
+```
+
+- `nacho_client_errors_total` counts them by build and kind (`uncaught`, `rejection`, `render`, `csp`); every build but
+  that of the pod that answers counts as `other`. The dashboard shows them in the row "Web client", and the alert
+  `NachoClientErrors` fires when the running build is much worse than those before it, and with more than 0.2 errors
+  per open connection and hour at any build.
+- Every report is a line in the log of `api`; `build` is the pod's there, `clientBuild` that of the client:
+  ```json
+  {"level":"WARN","msg":"error in the web client","build":"0.44.0","clientBuild":"0.44.0","kind":"render","name":"TypeError","stack":["assets/index-BxYz1234.js:12:3456"],"route":"/s/$slug/members","browser":"firefox 146"}
+  ```
+- A place in `stack` is one in the built files. The source behind it comes from the same build with source maps: the
+  names of the files are the same, which also shows that the build is the right one. In a checkout of the release
+  (`originalLine` counts from 0):
+  ```sh
+  cd apps/web && npm ci && npx vite build --sourcemap hidden
+  node -e 'const [file, line, column] = process.argv[1].split(":");
+    const map = JSON.parse(require("fs").readFileSync(`dist/${file}.map`, "utf8"));
+    console.log(new (require("module").SourceMap)(map).findEntry(line - 1, column - 1))' \
+    assets/index-BxYz1234.js:12:3456
+  ```
+- `kind: csp` is a violation of the content security policy, with the directive and what was blocked. A few are normal:
+  extensions put things into pages. Many with the same `blocked` after a change of `hosts` or `objectStore` mean that the
+  policy no longer fits the installation.
+- The routes need no session, so anybody can send made-up reports, within the limit per IP address before sign-in
+  (`signInRateLimit`) and those of `api` (specification 5.7). With another controller than Traefik, set the limit up
+  there for `/api/v1/client-errors` and `/api/v1/csp-reports` too, for example through `ingress.signInAnnotations`.
+  `api` tells the addresses of reports without a session apart only where `api.trustedProxies` names the proxies in
+  front of it (The brake per IP address); otherwise they share one limit.
 
 ## Link previews
 
@@ -1576,6 +1614,12 @@ people about passkeys: a pod of the release before knows none, asks an account w
 its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
 (specification, section 9). The same holds for as long as you go back to the release before.
 
+The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
+4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
+`/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
+the limit per IP address before sign-in (`signInRateLimit`); with another controller, set it up there in the same
+upgrade. To keep all of it away, set `clientErrorReports.enabled: false`: Errors of the web client, below.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1776,7 +1820,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
 | NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
 | NachoDatabaseDeadlocks | Nobody has to act at once: Nacho runs such a transaction once more. The log of the role has "a transaction ended in a deadlock and runs once more" at that time, unless it was a single statement of a job or of the job queue, which try again by themselves; an error next to it means that the second run failed as well. The log of PostgreSQL has "deadlock detected" with the statements of both transactions (`kubectl logs <pod> -c postgres`). It is a mistake in Nacho: please report it with these entries |
-| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address) |
+| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address). For `client_errors` and `stranger_errors`, web clients fail again and again, or somebody sends made-up reports (Errors of the web client) |
 | NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own. "nats not connected" with `Authorization Violation` in the log of a role: its credentials are not those of NATS; one of the two has not been restarted since the Secret `nacho-nats` changed (Rotating keys) |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
@@ -1791,6 +1835,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there (A volume is full, Runbook)? Otherwise the WAL fills the volume of the database |
+| NachoClientErrors | The lines "error in the web client" in the log of `api`, with the build, the browser and the place in the code; how to read them is in "Errors of the web client". If they began with a release, go back to the one before. If one browser or `ChunkLoadError` stands out, look at that browser, or at whether the files under `/assets/` reach people |
 | NachoVolumeFilling, NachoVolumeAlmostFull | A volume is full (Runbook): expand it before it is. `resource="inodes"` means that the number of files is what runs out; a larger volume brings more of them with ext4 |
 | NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password, one-time code or passkey, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. Two warnings of `api` carry the ID of the account, never the person: "counter of a passkey did not go up", which may be a copy of the passkey, and "secret of one-time codes cannot be opened", after a key was removed too early. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
 

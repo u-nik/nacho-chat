@@ -828,3 +828,170 @@ tests:
                 one-time code or passkey, on a locked account, or after too many failures from one IP address: someone is
                 guessing passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of
                 sign-ins (5.3).
+
+  # The build 1 fails at a low rate for two hours, then 2 replaces it: 100 people have the application open all the time.
+  - name: Errors of the web client that rise with a build
+    interval: 5m
+    input_series:
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 100x60
+      # 2 an hour, 0.02 per connection.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0 0 0 0 0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3 3 3 3 3 4 stale
+      # 12 an hour at each of two pods, together 0.24 with those of the policy and 0.12 without.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="2", kind="render"}
+        values: _x24 0+1x35
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-3", build="2", kind="csp"}
+        values: _x24 0+1x35
+      # Tabs that still run the old build, or anything made up.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="other", kind="uncaught"}
+        values: _x24 0+50x35
+      # A steeper rise, but too few to say anything: 12 an hour among 10 people.
+      - series: nacho_realtime_connections{namespace="few", pod="nacho-realtime-1"}
+        values: 10x60
+      - series: nacho_client_errors_total{namespace="few", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0x23 stale
+      - series: nacho_client_errors_total{namespace="few", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0+1x35
+      # The new build is the better one: the old one fails as before until its pods are gone, and is not reported for it.
+      - series: nacho_realtime_connections{namespace="better", pod="nacho-realtime-1"}
+        values: 1000x60
+      - series: nacho_client_errors_total{namespace="better", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+10x24 stale
+      - series: nacho_client_errors_total{namespace="better", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0x35
+    alert_rule_test:
+      - eval_time: 115m
+        alertname: NachoClientErrors
+      - eval_time: 150m
+        alertname: NachoClientErrors
+      - eval_time: 270m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, build: "2" }
+            exp_annotations:
+              summary: The web client 2 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.24 errors of the web client 2 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+
+  # What looks like a rise at a new build and is none, and a rollout of both roles.
+  - name: Errors of the web client around a rollout
+    interval: 5m
+    input_series:
+      # Every build fails 60 times an hour among 500 people. The build 1 runs for a quarter of an hour only.
+      - series: nacho_realtime_connections{namespace="short", pod="nacho-realtime-1"}
+        values: 500x60
+      - series: nacho_client_errors_total{namespace="short", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x3 stale
+      - series: nacho_client_errors_total{namespace="short", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x4 0+5x55
+      # The pod of 2 never gets ready, and the build 1 goes on.
+      - series: nacho_realtime_connections{namespace="hanging", pod="nacho-realtime-1"}
+        values: 500x60
+      - series: nacho_client_errors_total{namespace="hanging", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x60
+      - series: nacho_client_errors_total{namespace="hanging", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0x35
+      # 12 errors an hour among 100 people become 48 with the build 2, and the people move to a new pod of realtime at
+      # the same time.
+      - series: nacho_realtime_connections{namespace="both", pod="nacho-realtime-1"}
+        values: 100x24 stale
+      - series: nacho_realtime_connections{namespace="both", pod="nacho-realtime-2"}
+        values: _x24 100x35
+      - series: nacho_client_errors_total{namespace="both", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+1x24 stale
+      - series: nacho_client_errors_total{namespace="both", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0+4x35
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: NachoClientErrors
+      - eval_time: 165m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: both, build: "2" }
+            exp_annotations:
+              summary: The web client 2 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.33 errors of the web client 2 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+    promql_expr_test:
+      # What a build is compared with holds whole hours only: neither the last one of the build 1 nor the first of 2.
+      - expr: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both"}
+        eval_time: 115m
+        exp_samples:
+          - labels: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both", build="1"}
+            value: 0.12
+      - expr: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both"}
+        eval_time: 130m
+        exp_samples: []
+
+  # 500 people have the application open. The build 1 runs for a day off, on which nobody meets an error, and for two
+  # hours of work with 60 each. The build 2 is as good as it at work.
+  - name: Errors of the web client after a day off
+    interval: 5m
+    input_series:
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 500x360
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0x288 5+5x23 stale
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x313 0+5x47
+    alert_rule_test:
+      - eval_time: 28h
+        alertname: NachoClientErrors
+      - eval_time: 30h
+        alertname: NachoClientErrors
+
+  - name: Errors of the web client at one build
+    interval: 5m
+    input_series:
+      # Nothing to compare with: 60 an hour among 200 people.
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 200x36
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="rejection"}
+        values: 0+5x36
+      # As many, but only what the policy blocked.
+      - series: nacho_realtime_connections{namespace="extensions", pod="nacho-realtime-1"}
+        values: 200x36
+      - series: nacho_client_errors_total{namespace="extensions", pod="nacho-api-1", build="1", kind="csp"}
+        values: 0+5x36
+      # 3 errors an hour among 10 people, and what the policy blocked on top.
+      - series: nacho_realtime_connections{namespace="mixed", pod="nacho-realtime-1"}
+        values: 10x36
+      - series: nacho_client_errors_total{namespace="mixed", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 6 6 6 6 7 7 7 7 8 8 8 8 9
+      - series: nacho_client_errors_total{namespace="mixed", pod="nacho-api-1", build="1", kind="csp"}
+        values: 0+2x36
+      # As many among ten times the people.
+      - series: nacho_realtime_connections{namespace="large", pod="nacho-realtime-1"}
+        values: 2000x36
+      - series: nacho_client_errors_total{namespace="large", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x36
+      # Nobody gets past the sign-in: no connection is open at all.
+      - series: nacho_realtime_connections{namespace="closed", pod="nacho-realtime-1"}
+        values: 0x36
+      - series: nacho_client_errors_total{namespace="closed", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+2x36
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NachoClientErrors
+      - eval_time: 150m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, build: "1" }
+            exp_annotations:
+              summary: The web client 1 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.30 errors of the web client 1 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+          - exp_labels: { severity: warning, namespace: closed, build: "1" }
+            exp_annotations:
+              summary: The web client 1 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 24.00 errors of the web client 1 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).

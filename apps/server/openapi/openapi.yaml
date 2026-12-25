@@ -3970,6 +3970,42 @@ paths:
                 $ref: "#/components/schemas/Bootstrap"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/client-errors:
+    post:
+      operationId: createClientError
+      x-stability: internal
+      x-token: forbidden
+      security: []
+      tags: [system]
+      summary: Report an error of the web client
+      description: |
+        The web client reports an error nobody caught, reduced to what says where it is (specification 4.4): never its
+        message, an address, an ID or anything a person wrote. A body with an unknown field, or with a value of another
+        form than the one described, is refused as a whole with `invalid_request`, and nothing of it is noted. A report
+        becomes one line in the log and counts in a metric. Of the header `User-Agent` only the family of the browser
+        and its major version are kept. A session is not needed: errors before the sign-in count as well. `rate_limited`
+        beyond what a session may report, or, without one, the address the request comes from. `not_found` where the
+        installation takes no reports (`clientErrorReports.enabled`). The browser reports violations of the content
+        security policy by itself, in the forms of those standards, to `POST /api/v1/csp-reports`.
+      x-guest: allowed
+      x-error-codes: [origin_rejected, invalid_request, forbidden, not_found, rate_limited, internal]
+      parameters:
+        - name: User-Agent
+          in: header
+          description: Set by the browser.
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClientErrorReport"
+      responses:
+        "204":
+          description: The report is noted.
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -11822,6 +11858,46 @@ components:
       description: |
         The name of a setting of the web client: a lowercase letter, then up to 63 lowercase letters, digits and
         hyphens, for example `hotkeys-mac`.
+    ClientErrorReport:
+      type: object
+      description: An error of the web client without its message (specification 4.4).
+      # Read by hand (apps/server/internal/clienterrors): the generated type would pass over unknown fields.
+      x-go-type: json.RawMessage
+      x-go-type-import:
+        path: encoding/json
+      additionalProperties: false
+      required: [build, kind, name, stack]
+      properties:
+        build:
+          type: string
+          description: Build of the page.
+          pattern: "^[A-Za-z0-9._-]{1,64}$"
+        kind:
+          type: string
+          description: |
+            `uncaught` for an error nobody caught, `rejection` for a promise rejected the same way, `render` for an
+            error that an error boundary of the interface caught.
+          enum: [uncaught, rejection, render]
+        name:
+          type: string
+          description: Name of the error, such as `TypeError`; `NonError` for a thrown value that is no error.
+          pattern: "^[A-Za-z_$][A-Za-z0-9_$]{0,63}$"
+        stack:
+          type: array
+          description: |
+            Places in the files of the build, the innermost first, as `file:line:column`; `document` stands for the
+            script of the page itself. Frames elsewhere, such as in the browser, and the names of functions are left out.
+          maxItems: 30
+          items:
+            type: string
+            pattern: "^(document|assets/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}-[A-Za-z0-9_-]{8}\\.js):[0-9]{1,7}:[0-9]{1,7}$"
+        route:
+          type: string
+          description: |
+            Pattern of the route the page shows, such as `/s/$slug/c/$conversationId`, never the address; missing
+            before the client knows it.
+          maxLength: 128
+          pattern: "^(/(\\$[A-Za-z]+|[a-z]+(-[a-z]+)*))*/?$"
     ClientSetting:
       type: object
       description: |
