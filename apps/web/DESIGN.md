@@ -404,7 +404,8 @@ With a mouse, a message's actions (react, reply, menu) appear only on hover or w
 no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next to
 the text, in the same pill without its shadow. On a touch screen in the narrow layout, only the menu button stays there,
 at the top right of a row at least 44 px tall; react and reply are in the menu, which a long press on the message also
-opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover.
+opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover. On a touch screen, a tap on
+a message without replies opens its thread; nothing marks that, since the menu offers the same.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
