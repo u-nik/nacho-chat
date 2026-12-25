@@ -185,8 +185,14 @@ export function MessageEditor({
       save();
     }
   };
-  // Safari gives a clicked button no focus but the list behind it, which would look as if the person had moved on.
-  const keepFocus = (event: MouseEvent) => event.preventDefault();
+  // Safari gives a clicked button no focus but the list behind it, which would look as if the person had moved on. The
+  // focus stays in the field; if it was elsewhere before, for example in the history to copy something, the button has it.
+  const keepFocus = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (formRef.current?.contains(document.activeElement) !== true) {
+      event.currentTarget.focus();
+    }
+  };
   const fieldElement = () => (controller !== null ? rich.root.current : inputRef.current);
   const richShown = controller !== null;
   const toggle = <ModeToggle setting={mode} field={rich} size="icon" testId="message-editor-mode" />;

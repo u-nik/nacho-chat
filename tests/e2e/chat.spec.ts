@@ -988,6 +988,11 @@ test("whoever moves on while the change is being saved keeps their focus there",
     await expect(bodyAt(page, 1)).toHaveText(`Fassung ${index + 1}`);
     await expect(elsewhere).toBeFocused();
   }
+
+  // The reaction goes with its button: the focus stays in the message.
+  await page.keyboard.press("Space");
+  await expect(reaction(message, "👍")).toHaveCount(0);
+  await expect(message.locator(":focus")).toHaveCount(1);
 });
 
 test("saving and cancelling with the mouse lead back to the composer too, and the message leaves the focus alone afterwards", async ({
@@ -1010,6 +1015,9 @@ test("saving and cancelling with the mouse lead back to the composer too, and th
   await input.press("ArrowUp");
   await expect(field).toBeFocused();
   await page.keyboard.type(" mit Nachtrag");
+  // Also after a click into the history, for example to copy something there.
+  await page.getByTestId("history-start").click();
+  await expect(field).not.toBeFocused();
   await page.getByTestId("message-editor-save").click();
   await expect(bodyAt(page, 1)).toHaveText("Erste Fassung mit Nachtrag");
   await expect(input).toBeFocused();
