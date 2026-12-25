@@ -174,6 +174,30 @@ where d.space_id = @space_id
                        order by l.message_id
                        for update);
 
+-- name: ListThreadNoticesOfMember :many
+-- What notified the member in threads they do not follow, through a group, and is unread: in the Space, or with
+-- conversation_ids in these conversations.
+select message_id
+from notifications
+where space_id = @space_id
+  and member_id = @member_id
+  and not_following
+  and (@everything::boolean or conversation_id = any (@conversation_ids::uuid[]))
+order by message_id;
+
+-- name: DeleteNotices :exec
+-- The member has read these messages, which notified them in threads they do not follow.
+delete from notifications d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = @space_id
+                         and l.member_id = @member_id
+                         and l.message_id = any (@message_ids::uuid[])
+                       order by l.message_id
+                       for update);
+
 -- name: DeleteNotificationsOfMessage :exec
 delete from notifications d
 where d.space_id = @space_id

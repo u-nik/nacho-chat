@@ -43,7 +43,7 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 | **E-Mail** | Etwas ist nach 15 Minuten noch ungelesen, und du bist nicht in Nacho. Die E-Mail nennt, wo etwas wartet, nicht was geschrieben wurde. |
 | **Ton abspielen** | Zusätzlich zu einer Benachrichtigung. Anfangs aus. |
 
-Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen.
+Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen. Wenn du [Unterhaltungen als gelesen markierst](../channels/sidebar.md#alles-als-gelesen-markieren), schließen sich auch die Benachrichtigungen dazu, in jedem Browser, in dem Nacho in einem Tab offen ist.
 
 ## Benachrichtigungen in einem Browser einschalten
 

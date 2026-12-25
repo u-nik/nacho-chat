@@ -44,7 +44,7 @@ Choose **Threads** in the sidebar or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>
 
 ![The view of all followed threads, the latest reply first](../../../../assets/screenshots/en/messages/threads.webp)
 
-The list shows the threads you follow in this space, the one with the latest reply first. The entry in the sidebar is bold while one of them has something new.
+The list shows the threads you follow in this space, the one with the latest reply first. The entry in the sidebar is bold while one of them has something new. **Mark all as read** in the menu of the space [includes them](../channels/sidebar.md#mark-everything-as-read).
 
 ## Good to know
 

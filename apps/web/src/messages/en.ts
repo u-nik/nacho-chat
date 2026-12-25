@@ -597,6 +597,7 @@ export const en: Messages = {
     resize: "Width of the sidebar",
     newGroup: "New channel group",
     sectionFailed: "The section could not be changed",
+    sectionActions: (name) => `Actions for ${name}`,
     groups: {
       name: "Name of the group",
       emoji: "Choose an emoji for the name",
@@ -621,6 +622,19 @@ export const en: Messages = {
       tooLong: (max) => `At most ${max} characters.`,
       loadFailed: "Your channel groups could not be loaded.",
     },
+  },
+  markRead: {
+    item: "Mark as read",
+    allItem: "Mark all as read",
+    section: {
+      title: (name) => `Mark everything in “${name}” as read?`,
+      text: "Every conversation in it counts as read, muted ones too, with the threads you follow there. There is no way back.",
+    },
+    space: {
+      title: (name) => `Mark everything in ${name} as read?`,
+      text: "Every conversation counts as read, muted ones too, and every thread you follow. There is no way back.",
+    },
+    failed: "Nothing was marked as read",
   },
   conversation: {
     channelTitle: (name) => `#${name}`,
@@ -1398,6 +1412,7 @@ export const en: Messages = {
       "conversation.next": "Next conversation",
       "conversation.previousUnread": "Previous unread conversation",
       "conversation.nextUnread": "Next unread conversation",
+      "space.markRead": "Mark everything in the space as read",
       "threads.open": "Open threads",
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",

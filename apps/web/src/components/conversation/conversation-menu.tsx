@@ -1,4 +1,5 @@
 import {
+  CheckCheck,
   DoorOpen,
   Ellipsis,
   FolderInput,
@@ -41,12 +42,32 @@ import { webhookRights } from "@/lib/webhooks";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { useConversationUnread } from "./use-conversation-unread";
+import { useMarkRead } from "./use-mark-read";
 
 interface ConversationMenuProps {
   space: Space;
   conversation: Conversation;
   menu: ChannelMenu;
   actions: ChannelActions;
+}
+
+// Looks at what is unread each time the menu opens, and as long as it is open.
+function MarkReadItem({ space, conversation }: Pick<ConversationMenuProps, "space" | "conversation">) {
+  const messages = useMessages();
+  const markRead = useMarkRead(space);
+  if (!useConversationUnread(space, conversation)) {
+    return null;
+  }
+  return (
+    <>
+      <DropdownMenuItem onSelect={() => markRead.conversation(conversation)} data-testid="conversation-menu-mark-read">
+        <CheckCheck aria-hidden="true" />
+        {messages.markRead.item}
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
 }
 
 // The menu in a channel's header; it shows only what `channelMenu` allows this person on this channel. Whatever the
@@ -85,6 +106,7 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
           <Ellipsis aria-hidden="true" />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-w-xs" data-testid="conversation-menu-content">
+          <MarkReadItem space={space} conversation={conversation} />
           <DropdownMenuItem
             onSelect={() => setDialog("settings")}
             data-testid="conversation-menu-details"

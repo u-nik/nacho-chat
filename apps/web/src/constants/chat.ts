@@ -86,6 +86,10 @@ export const CHANNEL_SEARCH_DELAY_MS = 300;
 // rests before it becomes the query: a burst of typing is one call (specification 5.12).
 export const SEARCH_SETTLE_MS = 150;
 
+// This is how long something in a section of the sidebar is unread before its menu to mark it as read appears: while the
+// person reads along, every message is unread for a moment (READ_STATE_DELAY_MS and the call).
+export const SECTION_UNREAD_SETTLE_MS = 1500;
+
 // At most this often the composer says that someone is typing; for this long the others show it if nothing follows
 // (specification 5.8).
 export const TYPING_SIGNAL_INTERVAL_MS = 3000;

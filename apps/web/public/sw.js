@@ -10,6 +10,8 @@ const STATE = "state";
 const PAGE = 20;
 // At most this many of them are shown: the newest.
 const BATCH = 5;
+// At most this many pages of what is unread the worker reads to learn which notifications are out of date.
+const UNREAD_PAGES = 5;
 // How many notifications the worker remembers as known to this device.
 const KNOWN = 100;
 // How long an open window has to say whether it can open the message. After a click, the browser lets the worker
@@ -193,6 +195,49 @@ function inTurn(run) {
 async function closeAll() {
   for (const notification of await self.registration.getNotifications()) {
     notification.close();
+  }
+}
+
+// Which of these messages the API no longer lists as unread. What lies beyond the pages the worker reads may be unread.
+async function readOf(messageIds) {
+  const unlisted = new Set(messageIds);
+  let cursor = null;
+  for (let page = 0; page < UNREAD_PAGES; page += 1) {
+    const from = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const list = await getJSON(`/api/v1/notifications?limit=${BADGE_PAGE}${from}`);
+    if (!isList(list)) {
+      return new Set();
+    }
+    for (const item of list.items) {
+      unlisted.delete(item?.messageId);
+    }
+    if (typeof list.nextCursor !== "string") {
+      return unlisted;
+    }
+    cursor = list.nextCursor;
+  }
+  return new Set();
+}
+
+// The person has marked conversations as read, on this or another device: the notifications of what is read close. If the
+// worker cannot learn what is still unread, they stay.
+async function closeRead() {
+  const shown = (await self.registration.getNotifications()).filter((notification) =>
+    isId(notification.data?.messageId),
+  );
+  if (shown.length === 0) {
+    return;
+  }
+  let read;
+  try {
+    read = await readOf(shown.map((notification) => notification.data.messageId));
+  } catch {
+    return;
+  }
+  for (const notification of shown) {
+    if (read.has(notification.data.messageId)) {
+      notification.close();
+    }
   }
 }
 
@@ -619,8 +664,8 @@ function heardOf(data) {
 }
 
 // An open page hears every notification over its connection and hands it to the worker (`heard`), or only reports it
-// where the browser shows none (`seen`): a later push does not show it as new. It also says who is signed in and when
-// the person signs out.
+// where the browser shows none (`seen`): a later push does not show it as new. It also says who is signed in, when
+// what is shown may have been read (`read`) and when the person signs out.
 self.addEventListener("message", (event) => {
   const data = event.data;
   if (data === null || typeof data !== "object") {
@@ -647,6 +692,8 @@ self.addEventListener("message", (event) => {
     );
   } else if (data.type === "account" && isId(data.accountId)) {
     event.waitUntil(inTurn(() => meet(data.accountId)));
+  } else if (data.type === "read") {
+    event.waitUntil(inTurn(closeRead));
   } else if (data.type === "forget") {
     event.waitUntil(inTurn(forget));
   }

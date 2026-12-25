@@ -166,6 +166,7 @@ func (w world) bodies() map[string]struct {
 		"openDirectConversation": {body: object{"memberIds": []string{w.member.String()}}},
 		"updateConversation":     {body: object{"topic": "Taken over"}, header: ifMatch(w.channel.Etag)},
 		"putReadState":           {body: object{"lastReadSeq": 0}},
+		"markAllRead":            {body: object{}},
 		"createMessage":          {body: object{"clientId": uuid.NewString(), "body": "planted"}},
 		"updateMessage":          {body: object{"body": "rewritten"}},
 		"createReply":            {body: object{"clientId": uuid.NewString(), "body": "planted"}},

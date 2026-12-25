@@ -251,6 +251,20 @@ func (s *Server) PutReadState(ctx context.Context, request openapi.PutReadStateR
 	return openapi.PutReadState200JSONResponse(state), nil
 }
 
+func (s *Server) MarkAllRead(ctx context.Context, request openapi.MarkAllReadRequestObject) (openapi.MarkAllReadResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	if err := s.chat.MarkAllRead(ctx, who.Principal(), request.SpaceId, *request.Body); err != nil {
+		return nil, err
+	}
+	return openapi.MarkAllRead204Response{}, nil
+}
+
 func (s *Server) ListMessages(ctx context.Context, request openapi.ListMessagesRequestObject) (openapi.ListMessagesResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

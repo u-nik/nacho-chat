@@ -390,6 +390,46 @@ export function withReadState(
   );
 }
 
+// Whether something in these conversations is unread. A muted one counts here as well: marking as read empties it too.
+export function hasUnread(items: readonly Pick<Conversation, "membership">[]): boolean {
+  return items.some((conversation) => (conversation.membership?.unreadCount ?? 0) > 0);
+}
+
+// The list with these conversations read to the end; null: all of them.
+export function withAllRead(list: ConversationList, conversationIds: readonly string[] | null): ConversationList {
+  const chosen = conversationIds === null ? null : new Set(conversationIds);
+  return {
+    ...list,
+    items: list.items.map((entry) =>
+      hasUnread([entry]) && (chosen === null || chosen.has(entry.id))
+        ? positioned(entry, entry.lastSeq, entry.lastSeq)
+        : entry,
+    ),
+  };
+}
+
+// The list with what `withAllRead` read taken back, because the server refused it: `before` and `read` are the lists
+// before and after. A conversation whose read state something else has set since keeps it, and what has arrived since
+// stays unread.
+export function withReadTakenBack(
+  list: ConversationList,
+  before: ConversationList,
+  read: ConversationList,
+): ConversationList {
+  const states = new Map(before.items.map((entry, index) => [entry.id, { was: entry, set: read.items[index] }]));
+  return {
+    ...list,
+    items: list.items.map((entry) => {
+      const { was, set } = states.get(entry.id) ?? {};
+      if (was === set || was?.membership == null || entry.membership?.lastReadSeq !== set?.membership?.lastReadSeq) {
+        return entry;
+      }
+      const mentions = was.membership.mentionCount + (entry.membership?.mentionCount ?? 0);
+      return positioned(entry, entry.lastSeq, was.membership.lastReadSeq, mentions);
+    }),
+  };
+}
+
 // The level the member has chosen for a conversation, from the response to the member's own choice.
 export function withNotificationLevel(
   list: ConversationList | undefined,
@@ -481,6 +521,21 @@ export function spaceMentions(counts: UnreadCounts | undefined, spaceId: string)
 // How many of the threads the person follows in the Space have something unread.
 export function spaceThreads(counts: UnreadCounts | undefined, spaceId: string): number {
   return counts?.spaces.find((entry) => entry.spaceId === spaceId)?.threadCount ?? 0;
+}
+
+// Sets how many threads of a Space have something unread.
+export function withSpaceThreads(
+  counts: UnreadCounts | undefined,
+  spaceId: string,
+  threadCount: number,
+): UnreadCounts | undefined {
+  if (counts === undefined || spaceThreads(counts, spaceId) === threadCount) {
+    return counts;
+  }
+  return {
+    ...counts,
+    spaces: counts.spaces.map((entry) => (entry.spaceId === spaceId ? { ...entry, threadCount } : entry)),
+  };
 }
 
 // Whether nothing at all is unread in any Space: no message, no mention, no reply in a followed thread. Then no

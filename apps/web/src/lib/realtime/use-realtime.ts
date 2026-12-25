@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { type AnyRouter, useNavigate, useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { hasErrorCode } from "@/lib/api/errors";
+import { tellWorker } from "@/lib/browser-notifications";
 import { ACCOUNT_DELETION_MUTATION, accountQueries } from "@/lib/queries/account";
 import { reloadStart } from "@/lib/queries/bootstrap";
 import { reloadBadgeSoon } from "@/lib/queries/notifications";
@@ -101,6 +102,15 @@ export function useRealtime(): void {
         }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);
+        }
+        if (event.type === "hello" || event.type === "resync") {
+          // Conversations may have been marked as read while this page heard nothing.
+          void tellWorker({ type: "read" });
+        }
+        if (event.type === "threads.changed" && event.messageId === undefined) {
+          // Marked as read, on whichever device: what notified the person of it goes here as well.
+          void tellWorker({ type: "read" });
+          reloadBadgeSoon(queryClient);
         }
         if (event.type === "conversations.changed" || event.type === "memberships.changed" || event.type === "resync") {
           // Before this event, the server re-sorted what the connection hears.

@@ -62,6 +62,7 @@ function storage(state, broken) {
 // Message IDs in the order the messages were written: n(1) before n(2).
 const n = (index) => `00000000-0000-7000-8000-${String(index).padStart(12, "0")}`;
 const SPACE = "00000000-0000-7000-8000-0000000000a1";
+const OTHER_SPACE = "00000000-0000-7000-8000-0000000000a2";
 const CONVERSATION = "00000000-0000-7000-8000-0000000000c1";
 const ADA = "00000000-0000-7000-8000-0000000000ad";
 const BOB = "00000000-0000-7000-8000-0000000000b0";
@@ -161,7 +162,7 @@ function world({
       getNotifications: async () =>
         made.shown
           .filter((shown) => !made.closed.includes(shown.tag))
-          .map((shown) => ({ tag: shown.tag, close: () => made.closed.push(shown.tag) })),
+          .map((shown) => ({ tag: shown.tag, data: shown.data, close: () => made.closed.push(shown.tag) })),
     },
     clients: {
       claim: async () => {
@@ -636,6 +637,61 @@ test("if someone else signs in, nothing the device knew and shows belongs to the
   await worker.dispatch("message", { data: { type: "account", accountId: BOB } });
   assert.deepEqual(worker.state(), { account: BOB, started: false, floor: null, known: [], badged: false });
   assert.deepEqual(worker.made.closed, [n(2)]);
+});
+
+// A worker that shows notifications 1 to 3 and, of another Space, 4; `unread` is what the API lists afterwards.
+async function showing(unread) {
+  const other = { ...note(4), spaceId: OTHER_SPACE };
+  const routes = {
+    [LIST]: { items: [other, note(3), note(2), note(1)] },
+    ...Object.fromEntries([1, 2, 3].map((index) => [detail(index), note(index)])),
+    [`/api/v1/spaces/${OTHER_SPACE}/notifications/${n(4)}`]: other,
+    ...unread,
+  };
+  const worker = world({ state: knowing([]), routes });
+  await worker.dispatch("push");
+  assert.deepEqual(tags(worker), [n(1), n(2), n(3), n(4)]);
+  worker.made.fetched.length = 0;
+  return worker;
+}
+
+const UNREAD = `/api/v1/notifications?limit=${APP_BADGE_PAGE}`;
+
+test("what was marked as read on some device closes here; what is unread stays", async () => {
+  const worker = await showing({ [UNREAD]: { items: [note(2)], nextCursor: null } });
+  await worker.dispatch("message", { data: { type: "read" } });
+  assert.deepEqual(worker.made.closed, [n(1), n(3), n(4)]);
+  assert.deepEqual(worker.made.fetched, [UNREAD]);
+
+  // Nothing is on screen: the worker asks nothing.
+  const idle = world();
+  await idle.dispatch("message", { data: { type: "read" } });
+  assert.deepEqual(idle.made.fetched, []);
+});
+
+test("the worker reads on where one page does not hold all that is unread, up to a limit", async () => {
+  const worker = await showing({
+    [UNREAD]: { items: [note(9)], nextCursor: "a/b" },
+    [`${UNREAD}&cursor=a%2Fb`]: { items: [note(1)], nextCursor: null },
+  });
+  await worker.dispatch("message", { data: { type: "read" } });
+  assert.deepEqual(worker.made.closed, [n(2), n(3), n(4)]);
+
+  const endless = await showing({
+    [UNREAD]: { items: [note(9)], nextCursor: "more" },
+    [`${UNREAD}&cursor=more`]: { items: [note(8)], nextCursor: "more" },
+  });
+  await endless.dispatch("message", { data: { type: "read" } });
+  assert.equal(endless.made.fetched.length, 5);
+  assert.deepEqual(endless.made.closed, [], "what lies beyond may still be unread");
+});
+
+test("if the worker cannot learn what is unread, the notifications stay", async () => {
+  for (const unread of [{}, { [UNREAD]: 503 }, { [UNREAD]: { error: "odd" } }]) {
+    const worker = await showing(unread);
+    await worker.dispatch("message", { data: { type: "read" } });
+    assert.deepEqual(worker.made.closed, []);
+  }
 });
 
 const CLICKED = {

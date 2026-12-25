@@ -3251,7 +3251,8 @@ type ConversationUpdate struct {
 // client learns of it. If one is dropped, it is the first, and the member no longer hears what the
 // departure triggers there. Also when an edit changes in how many unread messages a member is
 // mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
-// the conversation; the client then reloads the counters as well.
+// the conversation; the client then reloads the counters as well. And when the member has marked
+// conversations as read (`markAllRead`): to them, once, together with `threads.changed`.
 type ConversationsChangedEvent struct {
 	SpaceId openapi_types.UUID            `json:"spaceId"`
 	Type    ConversationsChangedEventType `json:"type"`
@@ -5651,6 +5652,13 @@ type ReactionList struct {
 	NextCursor *string          `json:"nextCursor"`
 }
 
+// ReadAll defines model for ReadAll.
+type ReadAll struct {
+	// ConversationIds Only these conversations and the threads in them; without the field, everything in the Space. An
+	// empty list is `invalid_request`, more than `readAllConversations` (`x-limits`) are `too_long`.
+	ConversationIds *[]openapi_types.UUID `json:"conversationIds,omitempty"`
+}
+
 // ReadState defines model for ReadState.
 type ReadState struct {
 	LastReadSeq  int64 `json:"lastReadSeq"`
@@ -5660,7 +5668,8 @@ type ReadState struct {
 
 // ReadStateEvent The read state of the member has changed, on this or another device. Goes only to this member. Whoever
 // sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
-// where nothing before it was unread. `mentionCount` counts the mentions that are
+// where nothing before it was unread. `markAllRead` sends none either, also for a single conversation:
+// there, `conversations.changed` tells the devices. `mentionCount` counts the mentions that are
 // unread after the new state; it is missing in events from an older server.
 type ReadStateEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -6403,11 +6412,14 @@ type ThreadSummary struct {
 // state there is different, or there is a new reply in a thread they follow. The client reloads the
 // thread, the list of its threads, the threads it follows in the conversation (from which the history
 // marks unread replies) and the counters. Goes only to this member, on all devices.
+//
+// Without `conversationId` and `messageId`, which are there or missing together, it is about every thread of
+// the Space: the member has marked everything as read there, or in some of its conversations (`markAllRead`).
 type ThreadsChangedEvent struct {
-	ConversationId openapi_types.UUID `json:"conversationId"`
+	ConversationId *openapi_types.UUID `json:"conversationId,omitempty"`
 
 	// MessageId The root message of the thread.
-	MessageId openapi_types.UUID      `json:"messageId"`
+	MessageId *openapi_types.UUID     `json:"messageId,omitempty"`
 	SpaceId   openapi_types.UUID      `json:"spaceId"`
 	Type      ThreadsChangedEventType `json:"type"`
 }
@@ -8286,6 +8298,9 @@ type PutChannelGroupChannelJSONRequestBody = ChannelGroupEntry
 // PutSidebarSectionJSONRequestBody defines body for PutSidebarSection for application/json ContentType.
 type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
 
+// MarkAllReadJSONRequestBody defines body for MarkAllRead for application/json ContentType.
+type MarkAllReadJSONRequestBody = ReadAll
+
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
 
@@ -9444,6 +9459,9 @@ type ServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// MarkAllRead Mark everything as read
+	// (POST /api/v1/spaces/{spaceId}/read-all)
+	MarkAllRead(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListScheduledMessagesParams)
@@ -16261,6 +16279,32 @@ func (siw *ServerInterfaceWrapper) DeletePrivateChannel(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// MarkAllRead operation middleware
+func (siw *ServerInterfaceWrapper) MarkAllRead(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.MarkAllRead(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListScheduledMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListScheduledMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -18009,6 +18053,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/webhooks/{webhookId}/addresses", wrapper.CreateIncomingWebhookAddress)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflows", wrapper.ListChannelWorkflows)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/workflow-runs", wrapper.CreateWorkflowRun)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/read-all", wrapper.MarkAllRead)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state", wrapper.PutReadState)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/notification-level", wrapper.PutNotificationLevel)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", wrapper.ListMessages)
@@ -25765,6 +25810,40 @@ func (response DeletePrivateChanneldefaultJSONResponse) VisitDeletePrivateChanne
 	return err
 }
 
+type MarkAllReadRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *MarkAllReadJSONRequestBody
+}
+
+type MarkAllReadResponseObject interface {
+	VisitMarkAllReadResponse(w http.ResponseWriter) error
+}
+
+type MarkAllRead204Response struct {
+}
+
+func (response MarkAllRead204Response) VisitMarkAllReadResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type MarkAllReaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response MarkAllReaddefaultJSONResponse) VisitMarkAllReadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListScheduledMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListScheduledMessagesParams
@@ -27909,6 +27988,9 @@ type StrictServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(ctx context.Context, request DeletePrivateChannelRequestObject) (DeletePrivateChannelResponseObject, error)
+	// MarkAllRead Mark everything as read
+	// (POST /api/v1/spaces/{spaceId}/read-all)
+	MarkAllRead(ctx context.Context, request MarkAllReadRequestObject) (MarkAllReadResponseObject, error)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(ctx context.Context, request ListScheduledMessagesRequestObject) (ListScheduledMessagesResponseObject, error)
@@ -33032,6 +33114,39 @@ func (sh *strictHandler) DeletePrivateChannel(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePrivateChannelResponseObject); ok {
 		if err := validResponse.VisitDeletePrivateChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// MarkAllRead operation middleware
+func (sh *strictHandler) MarkAllRead(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request MarkAllReadRequestObject
+
+	request.SpaceId = spaceId
+
+	var body MarkAllReadJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.MarkAllRead(ctx, request.(MarkAllReadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "MarkAllRead")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(MarkAllReadResponseObject); ok {
+		if err := validResponse.VisitMarkAllReadResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

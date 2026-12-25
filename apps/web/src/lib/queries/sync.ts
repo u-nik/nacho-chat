@@ -9,13 +9,17 @@ import {
   pinned,
   spaceMentions,
   spaceMuted,
+  spaceThreads,
   spaceUnread,
   unreadTotal,
+  withAllRead,
   withConversation,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
   withReadState,
+  withReadTakenBack,
+  withSpaceThreads,
   withSpaceUnread,
 } from "@/lib/conversations";
 import { groupsToldBy, mentionedThroughGroups } from "@/lib/groups";
@@ -41,7 +45,7 @@ import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
 import { ownMemberIdIn, ownRoleIn } from "./spaces";
-import { threadQueries } from "./threads";
+import { threadKeys, threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
@@ -491,6 +495,53 @@ export function applyReadState(
   const next = withReadState(list, conversationId, lastReadSeq, mentionCount);
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);
+  }
+}
+
+// Shows these conversations as read, or all of the Space (null) with its threads, before the server has confirmed it.
+// Returns how to take it back. Only the server knows how many unread threads some of the conversations have: their
+// counter follows with the reload.
+export async function showAllRead(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationIds: readonly string[] | null,
+): Promise<() => void> {
+  const unreadKey = unreadQueries.counts().queryKey;
+  const setThreads = (count: number) =>
+    queryClient.setQueryData(unreadKey, (counts) => withSpaceThreads(counts, spaceId, count));
+  // A fetch in flight would bring back the counters from before.
+  await Promise.all(
+    [conversationQueries.list(spaceId).queryKey, unreadKey].map((queryKey) =>
+      queryClient.cancelQueries({ queryKey, exact: true }),
+    ),
+  );
+  const before = shownList(queryClient, spaceId);
+  const threads = conversationIds === null ? spaceThreads(queryClient.getQueryData(unreadKey), spaceId) : 0;
+  const read = before === undefined ? undefined : withAllRead(before, conversationIds);
+  if (read !== undefined) {
+    adoptList(queryClient, spaceId, read);
+  }
+  if (threads > 0) {
+    setThreads(0);
+  }
+  return () => {
+    const list = shownList(queryClient, spaceId);
+    if (list !== undefined && before !== undefined && read !== undefined) {
+      adoptList(queryClient, spaceId, withReadTakenBack(list, before, read));
+    }
+    if (threads > 0 && spaceThreads(queryClient.getQueryData(unreadKey), spaceId) === 0) {
+      setThreads(threads);
+    }
+  };
+}
+
+// The counters, the lists and the marks in the histories after everything was marked as read, or was not: as the server
+// has them. The event reloads them too, but only where there is a connection.
+export function reloadAllRead(queryClient: QueryClient, spaceId: string): void {
+  void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+  forgetThreads(queryClient, spaceId);
+  for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations(spaceId) })) {
+    reloadShownOrDrop(queryClient, queryKey);
   }
 }
 

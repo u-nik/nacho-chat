@@ -1,6 +1,6 @@
 ---
 title: Die Seitenleiste ordnen
-description: Wie du Channels in eigene Gruppen sortierst, Bereiche einklappst und schnell zwischen Unterhaltungen wechselst.
+description: Wie du Channels in eigene Gruppen sortierst, Bereiche einklappst, alles als gelesen markierst und schnell zwischen Unterhaltungen wechselst.
 ---
 
 Wenn du vielen Channels angehörst, halten eigene Gruppen die Seitenleiste übersichtlich, zum Beispiel „Projekte“ oder „☕ Team“. Nur du siehst sie.
@@ -28,6 +28,24 @@ Zeig auf ihre Überschrift und öffne das Menü mit den drei Punkten: **Umbenenn
 ## Bereiche einklappen
 
 Klick auf die Überschrift einer Gruppe, von **Channels** oder von **Direktnachrichten**. Ein eingeklappter Bereich zeigt, wie viel darin ungelesen ist. Der Zustand wird mit deinem Account gespeichert und ist auf allen Geräten gleich.
+
+## Alles als gelesen markieren
+
+Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
+
+| Was | Wo |
+| --- | --- |
+| Ein Channel | Öffne ihn, dann das Menü mit den drei Punkten in seiner Kopfzeile, und wähle **Als gelesen markieren**. |
+| Ein Bereich | Zeig auf die Überschrift einer Gruppe, öffne ihr Menü mit den drei Punkten und wähle **Als gelesen markieren**. **Channels** und **Direktnachrichten** zeigen dieses Menü auch, solange darin etwas ungelesen ist. |
+| Der ganze Space | Klick auf den Namen des Space und wähle **Alles als gelesen markieren**, oder drück <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd>. |
+
+![Die Rückfrage, bevor alles im Space als gelesen markiert wird](../../../../assets/screenshots/de/channels/mark-read.webp)
+
+- Bei einem Bereich und beim Space fragt Nacho vorher nach, denn rückgängig machen lässt es sich nicht.
+- Stumme Unterhaltungen gehören dazu, mit den Nachrichten, in denen du erwähnt wirst, ebenso die [Threads](../messages/threads.md), denen du dort folgst.
+- Was danach ankommt, ist wie gewohnt ungelesen.
+- Es gilt nur für dich, auf allen deinen Geräten, und nur für den Space, den du offen hast. Sonst erfährt niemand davon.
+- Ist nichts ungelesen, bieten die Menüs es nicht an.
 
 ## Mit der Tastatur wechseln
 

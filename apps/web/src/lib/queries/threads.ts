@@ -96,6 +96,8 @@ export const threadKeys = {
   replies: () => ["get", REPLIES_PATH] as const,
   // Every thread loaded individually.
   details: () => ["get", THREAD_PATH] as const,
+  // Those of one Space.
+  detailsOf: (spaceId: string) => ["get", THREAD_PATH, { params: { path: { spaceId } } }] as const,
   // The followed threads per conversation (threadQueries.inConversation), of one Space or of all; the lists of whole
   // Spaces are not among them.
   inConversations: (spaceId?: string) =>

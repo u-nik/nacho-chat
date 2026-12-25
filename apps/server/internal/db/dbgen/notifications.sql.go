@@ -131,6 +131,31 @@ func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificat
 	return err
 }
 
+const deleteNotices = `-- name: DeleteNotices :exec
+delete from notifications d
+where d.space_id = $1
+  and d.member_id = $2
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.message_id = any ($3::uuid[])
+                       order by l.message_id
+                       for update)
+`
+
+type DeleteNoticesParams struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// The member has read these messages, which notified them in threads they do not follow.
+func (q *Queries) DeleteNotices(ctx context.Context, arg DeleteNoticesParams) error {
+	_, err := q.db.Exec(ctx, deleteNotices, arg.SpaceID, arg.MemberID, arg.MessageIds)
+	return err
+}
+
 const deleteNotificationsLeftIn = `-- name: DeleteNotificationsLeftIn :exec
 delete from notifications d
 where d.space_id = $1
@@ -863,6 +888,50 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listThreadNoticesOfMember = `-- name: ListThreadNoticesOfMember :many
+select message_id
+from notifications
+where space_id = $1
+  and member_id = $2
+  and not_following
+  and ($3::boolean or conversation_id = any ($4::uuid[]))
+order by message_id
+`
+
+type ListThreadNoticesOfMemberParams struct {
+	SpaceID         uuid.UUID
+	MemberID        uuid.UUID
+	Everything      bool
+	ConversationIds []uuid.UUID
+}
+
+// What notified the member in threads they do not follow, through a group, and is unread: in the Space, or with
+// conversation_ids in these conversations.
+func (q *Queries) ListThreadNoticesOfMember(ctx context.Context, arg ListThreadNoticesOfMemberParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listThreadNoticesOfMember,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.Everything,
+		arg.ConversationIds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var message_id uuid.UUID
+		if err := rows.Scan(&message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, message_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

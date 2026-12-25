@@ -72,7 +72,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     held: history.held,
     sending: history.sending,
     onMarkedUnread: history.holdUnreadAt,
-    onMarkUnreadFailed: history.readOn,
+    onReleased: history.readOn,
   });
   const actions = useMessageActions({
     spaceId: space.id,

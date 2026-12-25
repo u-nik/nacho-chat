@@ -355,6 +355,15 @@ test("threads.changed names Space, conversation and root message", () => {
   assert.equal(parse({ ...event, spaceId: 5 }), null);
 });
 
+test("threads.changed without a thread is about all of the Space; half a thread is none", () => {
+  const event = { type: "threads.changed", spaceId: "s1" };
+  assert.deepEqual(parse({ ...event, more: 1 }), event);
+  assert.equal(parse({ type: "threads.changed" }), null);
+  assert.equal(parse({ ...event, messageId: "n1" }), null);
+  assert.equal(parse({ ...event, conversationId: "c1" }), null);
+  assert.equal(parse({ ...event, conversationId: null, messageId: null }), null);
+});
+
 test("a message must not lack any required field", () => {
   const broken = [
     message({ id: "" }),

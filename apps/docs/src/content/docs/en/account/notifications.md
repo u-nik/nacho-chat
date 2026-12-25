@@ -43,7 +43,7 @@ Open your profile and go to **Notifications**.
 | **Email** | Something is still unread after 15 minutes and you are not in Nacho. The email says where something is waiting, not what was written. |
 | **Play a sound** | In addition to a notification. Off at first. |
 
-While you are looking at Nacho, no notification appears; the numbers in the sidebar are enough.
+While you are looking at Nacho, no notification appears; the numbers in the sidebar are enough. When you [mark conversations as read](../channels/sidebar.md#mark-everything-as-read), the notifications about them close as well, in every browser that has Nacho open in a tab.
 
 ## Turn on notifications in a browser
 

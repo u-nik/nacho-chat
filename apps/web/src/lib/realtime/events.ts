@@ -466,6 +466,9 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, callId: record.callId }
         : null;
     case "threads.changed":
+      if (conversationId === undefined && record.messageId === undefined) {
+        return isId(spaceId) ? { type, spaceId } : null;
+      }
       return isId(spaceId) && isId(conversationId) && isId(record.messageId)
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
