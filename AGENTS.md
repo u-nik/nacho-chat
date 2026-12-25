@@ -73,8 +73,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   changes something they cover (the web client, what `api`, `realtime` or `worker` do, the `Dockerfile`, the chart,
   the backup, the local cluster, the browser tests) starts them once the pull request is open: `gh workflow run ci.yml
   --ref <branch>`, about half an hour. That run does not show among the checks of the pull request: whoever starts it
-  follows it to the end (`gh run watch`), links it in the description, and starts another one after a later push that
-  changes something they cover.
+  follows it to the end (`gh run watch <run> --exit-status`), links it in the description, and starts another one after
+  a later push that changes something they cover.
 - CI does not run the following, so they run locally. Whoever changes how NATS lets the roles in or what it allows
   them, how `api` serves the web client, when it reports ready, or the names of the client's built files runs `task
   test:rollout`. Whoever changes the copy outside the cluster or the way back from it runs `task
