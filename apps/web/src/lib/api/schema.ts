@@ -4212,7 +4212,8 @@ export interface paths {
         /**
          * What the notification of a reminder shows
          * @description As `getNotification`, for the reminder of a saved message: the title says that it is a reminder, who wrote and
-         *     where. Only while the reminder is due, and only for whoever saved the message; otherwise `not_found`.
+         *     where. Only while that notification applies, until the reminder changes or goes and for 30 days at most, and only
+         *     for whoever saved the message; otherwise `not_found`.
          */
         get: operations["getSavedMessageNotification"];
         put?: never;

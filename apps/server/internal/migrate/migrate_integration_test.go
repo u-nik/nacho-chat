@@ -744,7 +744,6 @@ func TestTheMigrationOfRepliesInTheConversationRunsAgainAfterAnInterruption(t *t
 	run("up again", 1)
 }
 
-// The application role gets what the migrations grant it and nothing else.
 // 00071 commits statement by statement and builds the wider key of notifications concurrently: a pod that dies halfway
 // leaves the column, an invalid index or the new key without a version behind, and the next one goes on from there, on
 // the way up as well as down.
@@ -850,6 +849,7 @@ func TestTheMigrationOfRemindersRunsAgainAfterAnInterruption(t *testing.T) {
 	up("up again", 1)
 }
 
+// The application role gets what the migrations grant it and nothing else.
 func TestApplicationRoleRights(t *testing.T) {
 	t.Parallel()
 	database := testenv.Database(t)

@@ -393,15 +393,17 @@ export async function cancelAlert(page: Page): Promise<void> {
 }
 
 /**
- * Chooses an entry of a menu within a menu. The pointer crosses over to it as a hand moves it: one that jumps there in a
- * single step leaves the menu's entry without moving towards the submenu, and the submenu closes.
+ * Chooses an entry of a menu within a menu. The pointer crosses over at the height of the entry that opened the submenu
+ * and only then moves down in it: on a slanted way it passes other entries of the menu, and one that rests on them for
+ * long enough closes the submenu.
  */
 export async function chooseInSubmenu(page: Page, entry: Locator): Promise<void> {
-  const box = await entry.boundingBox();
-  if (box === null) {
+  const opener = page.locator('[role="menuitem"][aria-haspopup="menu"][data-state="open"]');
+  const [from, to] = [await opener.boundingBox(), await entry.boundingBox()];
+  if (from === null || to === null) {
     throw new Error("the entry of the submenu is not shown");
   }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
+  await page.mouse.move(to.x + to.width / 2, from.y + from.height / 2, { steps: 10 });
   await entry.click();
 }
 

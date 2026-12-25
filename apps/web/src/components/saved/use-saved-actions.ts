@@ -1,4 +1,4 @@
-import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { toast } from "sonner";
 import { LIMITS } from "@/constants/limits";
@@ -9,7 +9,7 @@ import { reportMutationError } from "@/lib/queries/client";
 import { adoptSaved, dropSaved, reloadSaved, savedQueries } from "@/lib/queries/saved";
 import { useLocale, useMessages } from "@/messages";
 
-export const SAVED_MESSAGE_PATH = "/api/v1/spaces/{spaceId}/saved-messages/{messageId}";
+const SAVED_MESSAGE_PATH = "/api/v1/spaces/{spaceId}/saved-messages/{messageId}";
 
 export interface SavedActions {
   // Saves a message for the person alone; one they have saved already stays as it is.
@@ -25,22 +25,22 @@ interface Change {
   messageId: string;
   // Missing where the message is only saved.
   remindAt?: string | null;
+  // The entry as the person sees it, where they see one.
   etag?: string;
 }
 
-// The person's own saved messages: from the menu of a message and from the "Saved" view. The response is in the cache at
-// once; then what shows them reloads, after an error too. The changes of a Space go out one after the other: whoever
-// saves a message and picks a reminder before the first answer is there changes the entry that one brings.
-export function useSavedActions(spaceId: string): SavedActions {
-  const messages = useMessages();
-  const locale = useLocale();
-  const queryClient = useQueryClient();
-  const reload = () => reloadSaved(queryClient, spaceId);
-  const scope = { id: `saved:${spaceId}` };
+// The changes of a Space go out one after the other: whoever saves a message and picks a reminder before the first
+// answer is there changes the entry that one brings.
+function inTurn(spaceId: string) {
+  return { id: `saved:${spaceId}` };
+}
 
-  const { mutate: put } = useMutation({
+// Saves a message or sets its reminder. Without an ETag of the caller, that of the entry the history marks counts, as it
+// is when the request goes out: a change before it may just have brought the entry.
+export function putSaved(queryClient: QueryClient, spaceId: string) {
+  return {
     mutationKey: ["put", SAVED_MESSAGE_PATH],
-    scope,
+    scope: inTurn(spaceId),
     mutationFn: async ({ messageId, remindAt, etag }: Change) => {
       const marks = queryClient.getQueryData(savedQueries.marks(spaceId).queryKey);
       const seen = etag ?? marks?.items.find((mark) => mark.messageId === messageId)?.etag;
@@ -53,6 +53,19 @@ export function useSavedActions(spaceId: string): SavedActions {
       });
       return data;
     },
+  };
+}
+
+// The person's own saved messages: from the menu of a message and from the "Saved" view. The response is in the cache at
+// once; then what shows them reloads, after an error too.
+export function useSavedActions(spaceId: string): SavedActions {
+  const messages = useMessages();
+  const locale = useLocale();
+  const queryClient = useQueryClient();
+  const reload = () => reloadSaved(queryClient, spaceId);
+
+  const { mutate: put } = useMutation({
+    ...putSaved(queryClient, spaceId),
     onSuccess: (saved, { remindAt }) => {
       const texts = messages.saved;
       if (saved !== undefined) {
@@ -80,7 +93,7 @@ export function useSavedActions(spaceId: string): SavedActions {
 
   const { mutate: remove } = useMutation({
     mutationKey: ["delete", SAVED_MESSAGE_PATH],
-    scope,
+    scope: inTurn(spaceId),
     mutationFn: async (messageId: string) => {
       await api.DELETE(SAVED_MESSAGE_PATH, { params: { path: { spaceId, messageId } } });
     },

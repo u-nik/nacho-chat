@@ -276,6 +276,31 @@ func reread(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.
 	return saved
 }
 
+// A reply is spoken of as one in a thread, and one that was also sent to the channel as standing there, where its link
+// leads.
+func TestTheReminderOfAReplySaysWhereItStands(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	root := d.Say(t, ada, acme, general.Id, "a question")
+	also := true
+	for title, inConversation := range map[string]*bool{"Reminder: Ada in a thread in #general (Acme)": nil, "Reminder: Ada in #general (Acme)": &also} {
+		reply, _, err := d.Chat.CreateReply(t.Context(), ada.Principal(), acme.Id, general.Id, root.Id,
+			openapi.ReplyCreate{ClientId: uuid.New(), Body: "an answer", AlsoInConversation: inConversation})
+		if err != nil {
+			t.Fatal(err)
+		}
+		save(t, d, ada, acme, reply.Id, time.Now().Add(time.Hour))
+		passes(t, d, acme, reply.Author.Id, reply.Id)
+		shown, err := d.Chat.GetReminderNotification(t.Context(), ada.Principal(), acme.Id, reply.Id, "en")
+		if err != nil || shown.Title != title || shown.Permalink != reply.Permalink || (shown.ThreadRootId == nil) != (inConversation != nil) {
+			t.Errorf("the reminder shows %+v, %v; want the title %q and the link %s", shown, err, title, reply.Permalink)
+		}
+	}
+}
+
 // The entry names the job that reminds: whatever runs besides reminds nobody, and the one that does reminds once.
 func TestAReminderComesOnceWhateverItsJobsDo(t *testing.T) {
 	t.Parallel()

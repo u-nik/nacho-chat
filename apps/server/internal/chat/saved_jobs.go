@@ -136,9 +136,11 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 			return fmt.Errorf("hold saved message: %w", err)
 		}
 		mail := member.email && member.status != openapi.Online
+		// A reply that was also sent to the conversation is spoken of where it stands there, as when it notified.
+		rootID, seq := placeOf(message)
 		createdAt, err := scope.Queries.AddReminderNotification(ctx, dbgen.AddReminderNotificationParams{
 			SpaceID: args.SpaceID, MemberID: args.MemberID, MessageID: message.ID, ConversationID: message.ConversationID,
-			ThreadRootID: message.ThreadRootID, Seq: message.Seq, MailPending: mail,
+			ThreadRootID: rootID, Seq: seq, MailPending: mail,
 		})
 		if isNoRows(err) {
 			// No longer in the conversation: a pod of the previous release, which knows no entries, took them out of it.

@@ -13,7 +13,7 @@ import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
-import { tellReminder } from "./reminder";
+import { reminders } from "./reminders";
 import { tellScheduledFailures } from "./scheduled";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
@@ -60,6 +60,10 @@ export function useRealtime(): void {
       queryClient,
       (slug) => void navigate({ to: "/s/$slug/scheduled", params: { slug } }),
     );
+    const reminder = reminders(
+      queryClient,
+      (params) => void navigate({ to: "/s/$slug/c/$conversationId/m/$messageId", params }),
+    );
     const stop = connectRealtime(SOCKET_PATH, {
       onStatus: (status) => {
         setStatus(status);
@@ -83,11 +87,7 @@ export function useRealtime(): void {
         if (event.type === "notification.created") {
           announce(queryClient, event);
           if (event.kind === "reminder") {
-            void tellReminder(
-              queryClient,
-              event,
-              (params) => void navigate({ to: "/s/$slug/c/$conversationId/m/$messageId", params }),
-            );
+            reminder.tell(event);
           }
           // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
           reloadBadgeSoon(queryClient);
@@ -106,6 +106,9 @@ export function useRealtime(): void {
           if (message.author.id !== ownMemberIdIn(queryClient, event.spaceId)) {
             arrivedLive(message.id);
           }
+        }
+        if (event.type === "saved.changed") {
+          reminder.recheck(event.spaceId);
         }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);
@@ -141,6 +144,7 @@ export function useRealtime(): void {
     return () => {
       stop();
       stopTelling();
+      reminder.stop();
       signals.disconnected();
     };
   }, [queryClient, navigate, router, setStatus, setServerBuild]);

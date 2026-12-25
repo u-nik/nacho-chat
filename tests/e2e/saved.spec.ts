@@ -197,7 +197,7 @@ test("a reminder comes up at its time, though the message is read, and is done o
   const notice = third.getByTestId("toast-reminder");
   await expect(notice).toContainText(`Erinnerung: ${anna.name} in #${main.name} (${space.name})`);
   await expect(notice).toContainText(text);
-  await notice.getByRole("button").click();
+  await notice.getByRole("button", { name: "Zur Nachricht" }).click();
   await expect(third).toHaveURL(new RegExp(`/s/${space.slug}/c/${main.id}/m/${messageId}$`));
   await expect(messageAt(third, 1)).toHaveAttribute("data-anchor", "true");
   await signOut(third);
@@ -215,6 +215,8 @@ test("a reminder comes up at its time, though the message is read, and is done o
   await expectSaved(bensPage, 0, 0);
   await expect(message).toBeVisible();
   await expect(markOn(message)).toHaveCount(0);
+  // Nothing in this window still reminds of it.
+  await expect(bensPage.getByTestId("toast-reminder")).toHaveCount(0);
   await signOut(elsewhere);
 });
 

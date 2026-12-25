@@ -1,17 +1,16 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { type RecordForm, useRecordForm } from "@/components/form/use-record-form";
 import { type TimeField, useTimeField } from "@/components/scheduled/use-time-field";
-import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
 import { formatDue } from "@/lib/format";
 import { adoptSaved, reloadSaved, savedQueries } from "@/lib/queries/saved";
 import { inOneHour, schedulableInstant, type TimeDraft, timeDraft } from "@/lib/scheduling";
 import { useLocale, useMessages } from "@/messages";
 import type { SavedMessageMark } from "@/types";
-import { SAVED_MESSAGE_PATH } from "./use-saved-actions";
+import { putSaved } from "./use-saved-actions";
 
 // What the form works on: the person's entry, or that there is none yet (`etag` empty).
 type Entry = Pick<SavedMessageMark, "remindAt" | "due" | "etag">;
@@ -45,11 +44,13 @@ export function useReminderForm(spaceId: string, messageId: string): ReminderFor
   // Errors at the fields appear only after the first attempt to save.
   const [checked, setChecked] = useState(false);
 
-  const mutation = $api.useMutation("put", SAVED_MESSAGE_PATH, {
-    onSuccess: (saved, variables) => {
-      adoptSaved(queryClient, spaceId, saved);
-      const at = variables.body.remindAt ?? "";
-      toast.success(texts.reminderSet(formatDue(locale, at, new Date())), { testId: "toast-reminder-set" });
+  const mutation = useMutation({
+    ...putSaved(queryClient, spaceId),
+    onSuccess: (saved, { remindAt }) => {
+      if (saved !== undefined) {
+        adoptSaved(queryClient, spaceId, saved);
+      }
+      toast.success(texts.reminderSet(formatDue(locale, remindAt ?? "", new Date())), { testId: "toast-reminder-set" });
       closeDialog();
     },
     // On a conflict the reloaded state lets the form offer the choice.
@@ -98,11 +99,10 @@ export function useReminderForm(spaceId: string, messageId: string): ReminderFor
         return;
       }
       mutation.mutate({
-        params: {
-          path: { spaceId, messageId },
-          ...(form.etag === "" ? {} : { header: { "If-Match": form.etag } }),
-        },
-        body: { remindAt: at.toISOString() },
+        messageId,
+        remindAt: at.toISOString(),
+        // Without an entry in the form, one that is only just being saved counts (putSaved).
+        ...(form.etag === "" ? {} : { etag: form.etag }),
       });
     },
     busy,
