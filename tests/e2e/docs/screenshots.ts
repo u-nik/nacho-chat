@@ -83,7 +83,7 @@ picture("start/interface", async (stage) => {
       header && [header.left + header.width * 0.62, header.top + header.height / 2],
       list && [list.right - 40, list.top + 120],
       composer && [composer.left + composer.width * 0.62, composer.top + 20],
-      account && [account.left + account.width / 2, account.top - 58],
+      account && [account.left + account.width / 2, account.top - 24],
     ];
     places.forEach((place, index) => {
       const mark = document.createElement("div");
