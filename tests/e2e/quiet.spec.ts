@@ -210,6 +210,8 @@ function isoDay(days: number): string {
 
 test("a server from before the pauses changes nothing, and the page says so", async ({ page, newSession }) => {
   const { bensPage } = await spaceWithTwo(page, newSession);
+  await pauseFor(bensPage, "one_hour");
+  await expectNotice(bensPage, "paused");
   // During a rollout the change can reach a pod of the previous release: it answers with the account as it knows it.
   await bensPage.route(
     (url) => url.pathname === "/api/v1/account",
@@ -224,9 +226,11 @@ test("a server from before the pauses changes nothing, and the page says so", as
     },
   );
   const failed = bensPage.getByTestId("toast-quiet-time-failed");
-  await pauseFor(bensPage, "one_hour");
+  await pauseFor(bensPage, "two_hours");
   await expect(failed).toBeVisible();
   await expect(bensPage.getByTestId("toast-quiet-time")).toHaveCount(0);
+  // The pause from before goes on, here as well.
+  await expectNotice(bensPage, "paused");
 
   await bensPage.reload();
   await bensPage.getByTestId("account-menu").click();
@@ -237,4 +241,5 @@ test("a server from before the pauses changes nothing, and the page says so", as
   await expect(dialog).toHaveCount(0);
   await expect(failed).toBeVisible();
   await expect(bensPage.getByTestId("toast-quiet-time")).toHaveCount(0);
+  await expectNotice(bensPage, "paused");
 });

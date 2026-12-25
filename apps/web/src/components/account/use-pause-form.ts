@@ -37,7 +37,9 @@ export function usePauseForm(): PauseForm {
 
   const mutation = $api.useMutation("patch", "/api/v1/account", {
     onSuccess: (saved) => {
-      queryClient.setQueryData(accountKey, saved);
+      if (saved.quietTime !== undefined) {
+        queryClient.setQueryData(accountKey, saved);
+      }
       tellQuietTime(texts, locale, saved);
       closeDialog();
     },

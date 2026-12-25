@@ -26,8 +26,9 @@ export interface QuietTimeControl {
   pending: boolean;
 }
 
-// Says what became of the change of a pause. An `api` pod of an earlier release accepts the change and leaves out what it
-// does not know: its answer names no quiet time, and nothing was paused or resumed.
+// Says what became of the change of a pause. An `api` pod of an earlier release accepts the change and leaves out what
+// it does not know: its answer names no quiet time, and nothing was paused or resumed. The cache does not take such an
+// answer over: what it knows of a pause that runs is still right.
 export function tellQuietTime(texts: Messages["notify"]["quiet"], locale: Locale, saved: Account): void {
   if (saved.quietTime === undefined) {
     toast.error(texts.failed, { id: "quiet-time", duration: ERROR_TOAST_MS, testId: "toast-quiet-time-failed" });
@@ -40,8 +41,8 @@ export function tellQuietTime(texts: Messages["notify"]["quiet"], locale: Locale
   });
 }
 
-// The pause of the notifications as the account menu sets it (docs/specification.md 3.14). It belongs to the account and
-// applies on all its devices at once.
+// The pause of the notifications as the account menu sets it (docs/specification.md 3.14). It belongs to the account
+// and applies on all its devices at once.
 export function useQuietTime(): QuietTimeControl {
   const texts = useMessages().notify.quiet;
   const locale = useLocale();
@@ -52,7 +53,9 @@ export function useQuietTime(): QuietTimeControl {
   const { mutate, isPending } = $api.useMutation("patch", "/api/v1/account", {
     meta: { errorToast: texts.failed },
     onSuccess: (saved) => {
-      adoptResponse(queryClient, accountKey, saved, stampBefore.current);
+      if (saved.quietTime !== undefined) {
+        adoptResponse(queryClient, accountKey, saved, stampBefore.current);
+      }
       tellQuietTime(texts, locale, saved);
     },
     onError: async (error) => {
