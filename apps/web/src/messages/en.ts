@@ -190,7 +190,7 @@ export const en: Messages = {
   },
   accountDeleted: {
     title: "Your account is being deleted",
-    text: "You are signed out on all devices. In a few minutes your sign-in, your profile and your memberships are gone. What you wrote stays in the spaces, as “Deleted user”.",
+    text: "You are signed out on all devices. In a few minutes your sign-in, your profile and your memberships are gone. What you wrote stays in the spaces, as “Deleted user”; only the chats with yourself are deleted.",
   },
   loginFailed: {
     title: "Sign-in not completed",
@@ -366,8 +366,6 @@ export const en: Messages = {
     },
   },
   connection: {
-    connecting: "Connecting …",
-    open: "Connected",
     closed: "No connection. Nacho keeps trying.",
   },
   errors: {
@@ -648,6 +646,12 @@ export const en: Messages = {
       failed: "Joining did not work",
     },
     gone: "This conversation no longer exists for you.",
+    own: {
+      name: (name) => `${name} (you)`,
+      title: "This chat is yours alone",
+      text: "Keep notes and to-dos here, or links and files you want close at hand. Nobody but you reads along.",
+      composer: "Write a note",
+    },
     sharedWith: (space) => `Shared with ${space}`,
   },
   channel: {
@@ -1076,6 +1080,16 @@ export const en: Messages = {
     none: "No replies yet.",
     composer: "Reply in thread",
     resize: "Width of the thread column",
+    also: {
+      sendToChannel: "Also send to",
+      sendDirect: "Also send as a direct message",
+      goesToChannel: "Also goes to the channel",
+      goesDirect: "Also goes out as a direct message",
+      sentToChannel: "Also sent to the channel",
+      sentDirect: "Also sent as a direct message",
+      replied: "Replied to a thread:",
+      newer: "Show newer replies",
+    },
   },
   threads: {
     title: "Threads",
@@ -1095,6 +1109,7 @@ export const en: Messages = {
     running: "Call in progress",
     people: (count) => (plural.select(count) === "one" ? `${count} person` : `${count} people`),
     started: "started a call",
+    entry: "Call",
     summary: (minutes, people) =>
       people === 0
         ? "Call, nobody joined"
@@ -1170,12 +1185,14 @@ export const en: Messages = {
       failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
     empty: {
       title: "Nothing scheduled",
-      text: "“Send later” next to the send button schedules a message for later.",
+      text: "Hold the send button to schedule a message for later.",
     },
     inConversation: (count) => `${scheduledMessages(count)} in this conversation`,
     scheduledFor: (when) => `Scheduled for ${when}`,
     dueAt: (when) => `Was due ${when}`,
     reply: "Reply in a thread",
+    replyAndChannel: "Reply in a thread, also to the channel",
+    replyAndDirect: "Reply in a thread, also as a direct message",
     unknownConversation: "A conversation you no longer see",
     notSent: "Not sent",
     failures: {
@@ -1289,10 +1306,11 @@ export const en: Messages = {
     label: (name) => `Message to ${name}`,
     channelLabel: (name) => `Message to #${name}`,
     placeholderNarrow: "Write a message",
-    placeholderShort: "Message",
     hint: "Enter sends, Shift+Enter starts a new line.",
     hintTouch: "Enter starts a new line, “Send” sends.",
     send: "Send",
+    sendHold: "Send, hold to send later",
+    sendHoldHint: (keys) => (keys === null ? "Hold to send later." : `Hold or press ${keys} to send later.`),
     remaining: (count) => (plural.select(count) === "one" ? `${count} character left` : `${count} characters left`),
     tooLong: (count) =>
       plural.select(count) === "one" ? `${count} character too many` : `${count} characters too many`,
@@ -1368,6 +1386,7 @@ export const en: Messages = {
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
+      writing: "Writing",
       formatting: "Formatting",
       emoji: "Emoji",
       calls: "Calls",
@@ -1384,6 +1403,7 @@ export const en: Messages = {
       "emoji.skinTones": "Show the skin tones of an emoji",
       "pins.toggle": "Show or close pinned messages",
       "call.microphone": "Turn the microphone on or off in a call",
+      "message.sendLater": "Send a message later",
       "shortcuts.show": "Show keyboard shortcuts",
       "format.bold": "Bold",
       "format.italic": "Italic",
@@ -4010,7 +4030,7 @@ export const en: Messages = {
       button: "Delete account …",
       dialog: {
         title: "Delete account?",
-        text: "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”.",
+        text: "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”. The chats with yourself are deleted, with everything in them.",
         lastOwner:
           "You are the only owner of these spaces. Make someone else an owner there or delete the space first, then you can delete your account.",
         confirmLabel: (email: string) => `To confirm, enter your email address: ${email}`,

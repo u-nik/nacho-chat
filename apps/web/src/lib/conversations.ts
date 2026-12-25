@@ -14,7 +14,13 @@ export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
   return conversation.kind === "public" || conversation.kind === "private";
 }
 
-// A direct message is named after the others; whoever is left alone in it sees the whole group.
+// A person's conversation with nobody but themselves in it: everybody has one in every Space, and it stays
+// (docs/specification.md 3.6).
+export function isOwnChat(conversation: Pick<Conversation, "kind" | "participants">): boolean {
+  return conversation.kind === "dm" && conversation.participants.length === 1;
+}
+
+// A direct message is named after the others; whoever is alone in it sees themselves.
 export function otherParticipants(
   conversation: Pick<Conversation, "participants">,
   ownMemberId: string,
@@ -28,12 +34,13 @@ export function listNames(names: readonly string[], locale: string): string {
 }
 
 // The name under which a conversation appears: the channel's, for direct messages the other participants.
-// `deletedAccount` stands for someone whose account is deleted.
+// `deletedAccount` stands for someone whose account is deleted, `own` marks the person's name on their own chat.
 export function conversationName(
   conversation: Pick<Conversation, "kind" | "name" | "participants">,
   ownMemberId: string,
   locale: string,
   deletedAccount: string,
+  own: (name: string) => string,
 ): string {
   if (isChannel(conversation)) {
     return conversation.name;
@@ -41,7 +48,8 @@ export function conversationName(
   const names = otherParticipants(conversation, ownMemberId).map((participant) =>
     participant.name === "" ? deletedAccount : participant.name,
   );
-  return listNames(names, locale);
+  const name = listNames(names, locale);
+  return isOwnChat(conversation) ? own(name) : name;
 }
 
 interface CreationTexts {
@@ -313,23 +321,23 @@ function changed(
 }
 
 // A message with this sequence number exists: the conversation reaches at least that far. Whoever wrote it has read up
-// to there; one that an application wrote for them (`viaApplication`) says that only of itself, so what was unread
-// before it stays so (specification 3.30). `mentioned`: it mentions the person; this is counted once, when the message
-// is new to the list.
+// to there; one that an application wrote for them or that they wrote in a thread (`passesOnly`) says that only of
+// itself, so what was unread before it stays so (specification 3.8, 3.30). `mentioned`: it mentions the person; this is
+// counted once, when the message is new to the list.
 export function withMessageSeq(
   list: ConversationList | undefined,
   conversationId: string,
   seq: number,
   own: boolean,
   mentioned = false,
-  viaApplication = false,
+  passesOnly = false,
 ): ConversationList | undefined {
   return changed(list, conversationId, (conversation) => {
     const fresh = seq > conversation.lastSeq;
     const lastSeq = Math.max(conversation.lastSeq, seq);
     const read = conversation.membership?.lastReadSeq ?? 0;
     const mentions = (conversation.membership?.mentionCount ?? 0) + (fresh && mentioned && !own ? 1 : 0);
-    const passes = own && (!viaApplication || read === seq - 1);
+    const passes = own && (!passesOnly || read === seq - 1);
     return positioned(conversation, lastSeq, passes ? Math.max(read, seq) : read, mentions);
   });
 }
@@ -341,8 +349,8 @@ export type MessageCount =
   | { kind: "missing" }
   // No list that counts: the Space's counters themselves count on by that much.
   | { kind: "unlisted"; unread: number; mentions: number }
-  // No list, and only the server knows whether the message counts: the Space has muted conversations, or an application
-  // wrote it for the person.
+  // No list, and only the server knows whether the message counts: the Space has muted conversations, or the person's
+  // own message says nothing of what is before it.
   | { kind: "uncertain" };
 
 // How a new message enters a Space's counters. `list` is its list only while someone shows it; nobody reloads one that
@@ -355,10 +363,10 @@ export function countMessage(
   own: boolean,
   mentioned = false,
   mutedInSpace = 0,
-  viaApplication = false,
+  passesOnly = false,
 ): MessageCount {
   if (list === undefined) {
-    if (own ? viaApplication : mutedInSpace > 0) {
+    if (own ? passesOnly : mutedInSpace > 0) {
       return { kind: "uncertain" };
     }
     return { kind: "unlisted", unread: own ? 0 : 1, mentions: !own && mentioned ? 1 : 0 };
@@ -366,7 +374,7 @@ export function countMessage(
   if (!list.items.some((entry) => entry.id === conversationId)) {
     return { kind: "missing" };
   }
-  return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own, mentioned, viaApplication) ?? list };
+  return { kind: "listed", list: withMessageSeq(list, conversationId, seq, own, mentioned, passesOnly) ?? list };
 }
 
 // The read state may also go backwards: this makes a conversation unread again. The server sends `mentionCount` with

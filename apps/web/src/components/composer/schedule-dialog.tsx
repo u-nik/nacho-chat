@@ -9,7 +9,7 @@ interface ScheduleDialogProps {
   onOpenChange: (open: boolean) => void;
   schedule: ComposerSchedule;
   inThread: boolean;
-  // The message is scheduled: focus goes back to the text field, not to the menu button.
+  // The message is scheduled: Send, which opened the dialog, is disabled then and cannot take focus back.
   onScheduled: () => void;
   onCloseAutoFocus: (event: Event) => void;
 }

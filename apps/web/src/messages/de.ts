@@ -15,7 +15,6 @@ import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } fro
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
-import type { ConnectionStatus } from "@/lib/realtime/store";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
@@ -232,7 +231,7 @@ export const de = {
   },
   accountDeleted: {
     title: "Dein Account wird gelöscht",
-    text: "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“.",
+    text: "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“; nur die Chats mit dir selbst werden gelöscht.",
   },
   loginFailed: {
     title: "Anmeldung nicht abgeschlossen",
@@ -405,10 +404,8 @@ export const de = {
     },
   },
   connection: {
-    connecting: "Verbindung wird aufgebaut …",
-    open: "Verbunden",
     closed: "Keine Verbindung. Nacho versucht es erneut.",
-  } satisfies Record<ConnectionStatus, string>,
+  },
   errors: {
     call_ended: "Dieser Anruf ist beendet. Starte einen neuen, wenn ihr sprechen wollt.",
     call_full: "Dieser Anruf ist voll. Erst wenn jemand geht, kannst du dazukommen.",
@@ -698,6 +695,13 @@ export const de = {
       failed: "Der Beitritt hat nicht geklappt",
     },
     gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+    // The person's chat with nobody but themselves: its name, what it is for, and its composer.
+    own: {
+      name: (name: string) => `${name} (du)`,
+      title: "Dieser Chat gehört nur dir",
+      text: "Halte hier Notizen und To-dos fest oder leg Links und Dateien ab, die du griffbereit haben willst. Außer dir liest hier niemand mit.",
+      composer: "Etwas notieren",
+    },
     sharedWith: (space: string) => `Geteilt mit ${space}`,
   },
   channel: {
@@ -1148,6 +1152,19 @@ export const de = {
     none: "Noch keine Antworten.",
     composer: "Antwort im Thread",
     resize: "Breite der Thread-Spalte",
+    // A reply that also goes to the conversation.
+    also: {
+      // The channel's name follows.
+      sendToChannel: "Auch senden an",
+      sendDirect: "Auch als Direktnachricht senden",
+      goesToChannel: "Geht auch an den Channel",
+      goesDirect: "Geht auch als Direktnachricht",
+      sentToChannel: "Wurde auch an den Channel gesendet",
+      sentDirect: "Wurde auch als Direktnachricht gesendet",
+      // The text of the message it answers follows.
+      replied: "Hat auf einen Thread geantwortet:",
+      newer: "Neuere Antworten anzeigen",
+    },
   },
   threads: {
     title: "Threads",
@@ -1169,6 +1186,7 @@ export const de = {
     people: (count: number) => (plural.select(count) === "one" ? `${count} Person` : `${count} Personen`),
     // Der Eintrag im Verlauf: solange der Anruf läuft, und danach.
     started: "hat einen Anruf gestartet",
+    entry: "Anruf",
     summary: (minutes: number, people: number) =>
       people === 0
         ? "Anruf, niemand ist beigetreten"
@@ -1246,12 +1264,14 @@ export const de = {
       failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
     empty: {
       title: "Nichts geplant",
-      text: "Mit „Später senden“ neben dem Senden-Knopf planst du eine Nachricht für später.",
+      text: "Halte den Senden-Knopf gedrückt, um eine Nachricht für später zu planen.",
     },
     inConversation: (count: number) => `${scheduledMessages(count)} in dieser Konversation`,
     scheduledFor: (when: string) => `Geplant für ${when}`,
     dueAt: (when: string) => `Geplant war ${when}`,
     reply: "Antwort in einem Thread",
+    replyAndChannel: "Antwort in einem Thread, auch an den Channel",
+    replyAndDirect: "Antwort in einem Thread, auch als Direktnachricht",
     unknownConversation: "Eine Konversation, die du nicht mehr siehst",
     notSent: "Nicht gesendet",
     failures: {
@@ -1368,10 +1388,15 @@ export const de = {
     channelLabel: (name: string) => `Nachricht an #${name}`,
     // The placeholder on a phone: the field is too narrow for the name.
     placeholderNarrow: "Nachricht schreiben",
-    placeholderShort: "Nachricht",
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
     hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
+    sendHold: "Senden, gedrückt halten für später",
+    // Read out for the button; `keys` is the shortcut in words, null without one.
+    sendHoldHint: (keys: string | null) =>
+      keys === null
+        ? "Gedrückt halten, um später zu senden."
+        : `Gedrückt halten oder ${keys} drücken, um später zu senden.`,
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,
     emoji: "Emoji einfügen",
@@ -1452,6 +1477,7 @@ export const de = {
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
+      writing: "Schreiben",
       formatting: "Formatierung",
       emoji: "Emoji",
       calls: "Anrufe",
@@ -1468,6 +1494,7 @@ export const de = {
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "call.microphone": "Im Anruf das Mikrofon ein- oder ausschalten",
+      "message.sendLater": "Nachricht später senden",
       "shortcuts.show": "Tastenkürzel anzeigen",
       "format.bold": "Fett",
       "format.italic": "Kursiv",
@@ -4162,7 +4189,7 @@ export const de = {
       button: "Account löschen …",
       dialog: {
         title: "Account löschen?",
-        text: "Du wirst sofort auf allen Geräten abgemeldet. Deine Nachrichten und Dateien bleiben in den Spaces stehen; statt deines Namens steht dort „Gelöschter Nutzer“.",
+        text: "Du wirst sofort auf allen Geräten abgemeldet. Deine Nachrichten und Dateien bleiben in den Spaces stehen; statt deines Namens steht dort „Gelöschter Nutzer“. Die Chats mit dir selbst werden mit allem darin gelöscht.",
         lastOwner:
           "Du bist der einzige Owner dieser Spaces. Ernenne dort zuerst einen weiteren Owner oder lösche den Space, dann kannst du deinen Account löschen.",
         confirmLabel: (email: string) => `Gib zur Bestätigung deine E-Mail-Adresse ein: ${email}`,

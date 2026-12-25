@@ -4,7 +4,9 @@ package migrate_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -337,7 +339,7 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 
 // A pod of the release before 00066 waits for the migration lock in the database. The build of an index waits for it in
 // turn, while the pod that builds holds the lock: that one gives up after a while, the other gets on, and the next
-// attempt goes through. That one goes on with the indexes alone, also while something reads the other tables for long.
+// attempt goes through. That one goes on with the indexes and does not lock spaces again, which something reads for long.
 func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	t.Parallel()
 	database := testenv.Database(t)
@@ -405,24 +407,31 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	}
 	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
 	exec(owner, "begin")
-	exec(owner, "lock table spaces, messages in access share mode")
+	exec(owner, "lock table spaces in access share mode")
 	if err := migrate.Run(ctx, cfg); err != nil {
 		t.Errorf("the next attempt: %v", err)
 	}
 	exec(owner, "rollback")
 }
 
-// The builds of 00066 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066 and 00069 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
-	file, err := migrations.Files.ReadFile("00066_space_purge_indexes.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	limit := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
-	if limit == "" {
-		t.Fatal("the migration sets no limit")
+	var limit string
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql"} {
+		file, err := migrations.Files.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
+		if found == "" {
+			t.Fatalf("%s sets no limit", name)
+		}
+		if limit != "" && found != limit {
+			t.Fatalf("%s sets another limit: %s", name, found)
+		}
+		limit = found
 	}
 	ctx := context.Background()
 	conn := testenv.Database(t).Owner(t)
@@ -643,6 +652,100 @@ func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
+// 00068 commits statement by statement, and the index of 00069 is built concurrently: a pod that dies halfway leaves a
+// part of the schema or an invalid index behind, and the next one goes on from there. Pods that start together do so one
+// after the other, although the build waits for every transaction older than itself.
+func TestTheMigrationOfRepliesInTheConversationRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatalf("down to 67: %v", err)
+	}
+	// Whether the index is there and valid, and how many of the two columns are.
+	state := func() (index string, columns int) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, `select
+			coalesce((select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			          where indexrelid = to_regclass('messages_conversation_seq_key')), 'none'),
+			(select count(*) from information_schema.columns
+			 where (table_name, column_name) in (('messages', 'conversation_seq'), ('scheduled_messages', 'also_in_conversation')))`,
+		).Scan(&index, &columns); err != nil {
+			t.Fatal(err)
+		}
+		return index, columns
+	}
+	if index, columns := state(); index != "none" || columns != 0 {
+		t.Fatalf("after the way down: index %s, %d columns", index, columns)
+	}
+
+	// As far as a pod got that died while it built the index: a build gives up on a lock it does not get in time and
+	// leaves the index behind, as a connection that ends does.
+	owner := database.Owner(t)
+	for _, statement := range []string{"alter table messages add column conversation_seq bigint", "set lock_timeout = '200ms'"} {
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table messages in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create unique index concurrently messages_conversation_seq_key
+		on messages (space_id, conversation_id, conversation_seq) where conversation_seq is not null`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if index, _ := state(); index != "invalid" {
+		t.Fatalf("after the interruption the index is %s, want invalid", index)
+	}
+
+	run := func(what string, pods int) {
+		t.Helper()
+		failures := make(chan error, pods)
+		for range pods {
+			go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+		}
+		for range pods {
+			if err := <-failures; err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if index, columns := state(); index != "valid" || columns != 2 {
+			t.Errorf("%s: index %s, %d of the two columns", what, index, columns)
+		}
+	}
+	run("several pods after an interruption", 3)
+	// Once more from the top, as if the versions had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id in (68, 69)"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 68, true); err != nil {
+		t.Fatalf("up to 68 a second time: %v", err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 69, true); err != nil {
+		t.Fatalf("up to 69 a second time: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatalf("down again: %v", err)
+	}
+	run("up again", 1)
+}
+
 // The application role gets what the migrations grant it and nothing else.
 func TestApplicationRoleRights(t *testing.T) {
 	t.Parallel()
@@ -840,6 +943,72 @@ func TestTheMigrationNotesEndsAndRenewals(t *testing.T) {
 		}
 		if !right {
 			t.Error(what)
+		}
+	}
+}
+
+// Whoever was in a Space before 00070 gets the conversation with only themselves in it from the migration, under the
+// key the application looks it up by (chat.directKey: the SHA-256 of the member's ID). A bot, somebody of another Space
+// and whoever was removed get none.
+func TestTheMigrationGivesEveryPersonAConversationOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 69); err != nil {
+		t.Fatalf("down to 69: %v", err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space := uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	members := map[string]uuid.UUID{}
+	for _, member := range []struct{ name, role, status, kind string }{
+		{"owner", "owner", "active", "person"},
+		{"guest", "guest", "active", "person"},
+		{"deactivated", "member", "deactivated", "person"},
+		{"removed", "member", "removed", "person"},
+		{"bot", "member", "active", "bot"},
+	} {
+		members[member.name] = uuid.New()
+		exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, $3, $4, $5, $6)",
+			space, members[member.name], member.role, member.status, member.kind, member.name)
+	}
+	// A pod of the new release that starts again finds the conversations there and adds none.
+	for range 2 {
+		if _, err := provider.Up(ctx); err != nil {
+			t.Fatalf("up: %v", err)
+		}
+		if _, err := provider.DownTo(ctx, 69); err != nil {
+			t.Fatalf("down to 69: %v", err)
+		}
+	}
+	for name, want := range map[string]int{"owner": 1, "guest": 1, "deactivated": 1, "removed": 0, "bot": 0} {
+		member := members[name]
+		key := sha256.Sum256(member[:])
+		var own, all int
+		err := conn.QueryRowContext(ctx, `
+			select count(*) filter (where c.kind = 'dm' and c.dm_key = $3 and c.member_count = 1 and c.created_by = cm.member_id), count(*)
+			from conversation_members cm
+			join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+			where cm.space_id = $1 and cm.member_id = $2`, space, member, hex.EncodeToString(key[:])).Scan(&own, &all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if own != want || all != want {
+			t.Errorf("%s: %d own of %d conversations, want %d", name, own, all, want)
 		}
 	}
 }

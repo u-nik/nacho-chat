@@ -190,9 +190,10 @@ where d.space_id = @space_id
 -- notification that only the mention gave them goes, one that another reason still gives them takes that reason
 -- (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
 -- the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
--- conversation.
+-- conversation. A reply that was also sent to the conversation concerns those first, and then whoever follows its
+-- thread: the notification then moves to its place there.
 with left_over as (
-    select n.member_id,
+    select n.member_id, msg.thread_root_id as root_id, msg.seq as thread_seq,
            case
                when n.thread_root_id is not null then
                    case when exists (select 1
@@ -204,8 +205,15 @@ with left_over as (
                when @everyone::boolean then 'mention'
                when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
                    then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+               when exists (select 1
+                            from thread_subscriptions ts
+                            where ts.space_id = n.space_id
+                              and ts.root_id = msg.thread_root_id
+                              and ts.member_id = n.member_id)
+                   then 'thread'
            end as reason
     from notifications n
+    join messages msg on msg.space_id = n.space_id and msg.id = n.message_id
     join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
     left join conversation_members cm
       on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
@@ -225,7 +233,9 @@ dropped as (
       and l.reason is null
 )
 update notifications n
-set kind = l.reason
+set kind           = l.reason,
+    thread_root_id = case when l.reason = 'thread' then l.root_id else n.thread_root_id end,
+    seq            = case when l.reason = 'thread' then l.thread_seq else n.seq end
 from left_over l
 where n.space_id = @space_id
   and n.message_id = @message_id
@@ -234,7 +244,7 @@ where n.space_id = @space_id
   and l.reason <> n.kind;
 
 -- name: GetNotification :one
-select kind, conversation_id, thread_root_id, created_at
+select kind, conversation_id, thread_root_id, seq, created_at
 from notifications
 where space_id = @space_id
   and member_id = @member_id

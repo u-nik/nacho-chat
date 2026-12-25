@@ -47,6 +47,7 @@ export function SuggestionPopover({
         <div
           ref={sheetRef}
           className="absolute inset-x-0 bottom-full z-10 flex max-h-(--room-above) flex-col rounded-t-surface border-t border-border bg-surface shadow-raised"
+          data-closes-outside
           data-testid="suggestion-sheet"
         >
           {list}

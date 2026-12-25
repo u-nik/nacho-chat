@@ -23,6 +23,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | --- | --- |
 | <kbd>Enter</kbd> | Send the message |
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | New line |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | [Send the message later](../messages/schedule.md) |
 | <kbd>Mod</kbd>+<kbd>B</kbd> | Bold |
 | <kbd>Mod</kbd>+<kbd>I</kbd> | Italic |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> | Strikethrough |

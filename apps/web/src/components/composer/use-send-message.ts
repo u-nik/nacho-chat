@@ -29,8 +29,14 @@ export interface SendMentions {
 }
 
 export interface SendMessage {
-  // `attachments`: files that are already uploaded and go out with the message.
-  send: (body: string, mentioned?: SendMentions, attachments?: readonly OutgoingAttachment[]) => void;
+  // `attachments`: files that are already uploaded and go out with the message. `alsoInConversation`: a reply goes to
+  // the conversation as well.
+  send: (
+    body: string,
+    mentioned?: SendMentions,
+    attachments?: readonly OutgoingAttachment[],
+    alsoInConversation?: boolean,
+  ) => void;
   // The same text under the same ID: if the first attempt did arrive after all, the server answers with the stored
   // message.
   retry: (entry: OutgoingMessage) => void;
@@ -76,7 +82,12 @@ export function useSendMessage(
     },
   });
 
-  const post = (clientId: string, body: string, attachments: readonly OutgoingAttachment[]) => {
+  const post = (
+    clientId: string,
+    body: string,
+    attachments: readonly OutgoingAttachment[],
+    alsoInConversation: boolean,
+  ) => {
     const content = {
       clientId,
       body,
@@ -85,12 +96,15 @@ export function useSendMessage(
     if (threadRootId === null) {
       message.mutate({ params: { path: { spaceId, conversationId } }, body: content });
     } else {
-      reply.mutate({ params: { path: { spaceId, conversationId, messageId: threadRootId } }, body: content });
+      reply.mutate({
+        params: { path: { spaceId, conversationId, messageId: threadRootId } },
+        body: { ...content, ...(alsoInConversation && { alsoInConversation }) },
+      });
     }
   };
 
   return {
-    send: (body, mentioned, attachments = []) => {
+    send: (body, mentioned, attachments = [], alsoInConversation = false) => {
       const clientId = crypto.randomUUID();
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         queued(
@@ -103,15 +117,16 @@ export function useSendMessage(
           attachments,
           mentioned?.groupMentions,
           mentioned?.customEmoji,
+          alsoInConversation,
         ),
       );
-      post(clientId, body, attachments);
+      post(clientId, body, attachments, alsoInConversation);
     },
     retry: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>
         outbox === undefined ? outbox : retried(outbox, entry.clientId),
       );
-      post(entry.clientId, entry.body, entry.attachments);
+      post(entry.clientId, entry.body, entry.attachments, entry.alsoInConversation);
     },
     discard: (entry) => {
       queryClient.setQueryData<OutgoingMessage[]>(outboxKey, (outbox) =>

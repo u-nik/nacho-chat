@@ -34,7 +34,8 @@ func mainChannelName(language string) string {
 	return "general"
 }
 
-// SpaceCreated gives a new space its main channel, with the first owner in it.
+// SpaceCreated gives a new space its main channel, with the first owner in it, and the owner their own conversation
+// (openOwnChat).
 func (s *Service) SpaceCreated(ctx context.Context, change Change, ownerID uuid.UUID, language string) error {
 	id, err := uuid.NewV7()
 	if err != nil {
@@ -53,8 +54,10 @@ func (s *Service) SpaceCreated(ctx context.Context, change Change, ownerID uuid.
 	if err != nil {
 		return fmt.Errorf("create main channel: %w", err)
 	}
-	_, err = addMember(ctx, change.Queries, &conversation, ownerID)
-	return err
+	if _, err = addMember(ctx, change.Queries, &conversation, ownerID); err != nil {
+		return err
+	}
+	return openOwnChat(ctx, change.Queries, change.SpaceID, ownerID)
 }
 
 // MemberJoining locks the default channels before anything else of somebody who enters the space is
@@ -68,9 +71,12 @@ func (s *Service) MemberJoining(ctx context.Context, change Change) error {
 }
 
 // MemberJoined puts somebody who enters the space, for the first time or again, into its default
-// channels. Nobody is told channel by channel: the space hears that its members have changed, and a
-// channel everybody is in would tell it the same once more.
+// channels and gives them their own conversation (openOwnChat). Nobody is told channel by channel: the space hears
+// that its members have changed, and a channel everybody is in would tell it the same once more.
 func (s *Service) MemberJoined(ctx context.Context, change Change, memberID uuid.UUID) error {
+	if err := openOwnChat(ctx, change.Queries, change.SpaceID, memberID); err != nil {
+		return err
+	}
 	defaults, err := change.Queries.ListDefaultConversations(ctx, change.SpaceID)
 	if err != nil {
 		return fmt.Errorf("list default channels: %w", err)
@@ -109,10 +115,13 @@ func (s *Service) InvitedJoining(ctx context.Context, change Change, invitationI
 }
 
 // GuestJoined puts a guest who enters the space into the channels of their invitation, and into nothing
-// else. As in MemberJoined, nobody is told channel by channel: the space hears that its members have
-// changed, and the guests who now share a channel with the newcomer hear it on their own subject. The bots
-// of a channel hear of each who comes (docs/specification.md 3.26).
+// else but their own conversation (openOwnChat). As in MemberJoined, nobody is told channel by channel: the
+// space hears that its members have changed, and the guests who now share a channel with the newcomer hear
+// it on their own subject. The bots of a channel hear of each who comes (docs/specification.md 3.26).
 func (s *Service) GuestJoined(ctx context.Context, change Change, memberID uuid.UUID, channels GuestChannels) error {
+	if err := openOwnChat(ctx, change.Queries, change.SpaceID, memberID); err != nil {
+		return err
+	}
 	for _, channel := range channels {
 		conversation := dbgen.Conversation{SpaceID: change.SpaceID, ID: channel.ID, Kind: channel.Kind, LastSeq: channel.LastSeq}
 		added, err := addMember(ctx, change.Queries, &conversation, memberID)

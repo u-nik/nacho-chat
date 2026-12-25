@@ -20,6 +20,7 @@ import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover"
 import { HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
 import { safeLinkTarget } from "@/lib/markdown";
 import type { BlockKind, Format, FormatState } from "@/lib/rich-text/view";
+import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { RichField } from "./use-rich-field";
 
@@ -82,13 +83,16 @@ interface FormatToolbarProps {
   locked: boolean;
   // At the end of the row: the switch to the text field.
   end?: ReactNode;
+  // Out of sight, its shortcuts keep working; the one for a link needs the toolbar and asks for it.
+  shown?: boolean;
+  onNeeded?: () => void;
   testId: string;
 }
 
 // The toolbar of the rich-text field (specification 3.7): one tab stop, the arrow keys move between its buttons. Each
 // button shows whether its format applies at the caret, and says when it turns a format on or off. The shortcuts of the
 // central list work while the field has focus.
-export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps) {
+export function FormatToolbar({ field, locked, end, shown = true, onNeeded, testId }: FormatToolbarProps) {
   const messages = useMessages();
   const texts = messages.composer.format;
   const names = messages.hotkeys.names;
@@ -110,6 +114,7 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
     if (controller === null || locked) {
       return;
     }
+    onNeeded?.();
     controller.keepSelection();
     setAddress(view.formats.link ?? "");
     setLinkChecked(false);
@@ -175,118 +180,120 @@ export function FormatToolbar({ field, locked, end, testId }: FormatToolbarProps
   };
 
   return (
-    // In a narrow window the buttons wrap: nothing scrolls sideways (specification 3.16).
-    <div className="flex items-start gap-1 border-b border-border pb-1">
-      <Popover
-        open={linkOpen}
-        onOpenChange={(open) => {
-          if (!open) {
-            setLinkOpen(false);
-          }
-        }}
-      >
-        <div
-          role="toolbar"
-          aria-label={texts.toolbar}
-          aria-orientation="horizontal"
-          className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5"
-          onKeyDown={move}
-          data-testid={testId}
-        >
-          {ACTIONS.map((action, index) => {
-            const Icon = action.icon;
-            const on = pressed(action, view.formats);
-            const button = (
-              <Button
-                key={action.id}
-                ref={(element) => {
-                  buttons.current[index] = element;
-                }}
-                variant="ghost"
-                size="icon"
-                tabIndex={index === active ? 0 : -1}
-                aria-label={names[action.id]}
-                aria-pressed={on}
-                title={label(action)}
-                disabled={controller === null || locked}
-                // Focusable all the same, so that the toolbar keeps its stop for Tab.
-                aria-disabled={available(action, view.formats) ? undefined : true}
-                className="border border-transparent aria-pressed:border-control aria-pressed:bg-surface-raised"
-                // A click keeps focus and the selection in the field.
-                onMouseDown={(event) => event.preventDefault()}
-                onFocus={() => setActive(index)}
-                onClick={() => run(action)}
-                data-testid="format-button"
-                data-format={action.id}
-              >
-                <Icon aria-hidden="true" />
-              </Button>
-            );
-            return action.kind === "link" ? (
-              <PopoverAnchor asChild key={action.id}>
-                {button}
-              </PopoverAnchor>
-            ) : (
-              button
-            );
-          })}
-        </div>
-        <PopoverContent
-          align="start"
-          side="top"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            controller?.focus();
+    <>
+      {/* In a narrow window the buttons wrap: nothing scrolls sideways (specification 3.16). */}
+      <div className={cn("flex items-start gap-1 border-b border-border pb-1", !shown && "hidden")}>
+        <Popover
+          open={linkOpen}
+          onOpenChange={(open) => {
+            if (!open) {
+              setLinkOpen(false);
+            }
           }}
-          data-testid="format-link-dialog"
         >
-          <form
-            className="flex flex-col gap-2"
-            onSubmit={(event) => {
-              event.preventDefault();
-              // React passes a submit on through the portal: the composer's form around the toolbar would send.
-              event.stopPropagation();
-              const url = linkAddress(address);
-              setLinkChecked(true);
-              if (url !== null) {
-                applyLink(url);
-              }
-            }}
+          <div
+            role="toolbar"
+            aria-label={texts.toolbar}
+            aria-orientation="horizontal"
+            className="flex min-w-0 flex-1 flex-wrap items-center gap-0.5"
+            onKeyDown={move}
+            data-testid={testId}
           >
-            <FormField
-              label={texts.linkLabel}
-              error={linkChecked && linkAddress(address) === null ? texts.linkInvalid : null}
-              testId="format-link"
-            >
-              {(control) => (
-                <Input
-                  {...control}
-                  value={address}
-                  inputMode="url"
-                  autoComplete="url"
-                  placeholder={texts.linkPlaceholder}
-                  onChange={(event) => setAddress(event.target.value)}
-                  data-testid="format-link-input"
-                />
-              )}
-            </FormField>
-            <div className="flex justify-end gap-2">
-              {view.formats.link !== null && (
-                <Button variant="outline" size="sm" onClick={() => applyLink(null)} data-testid="format-link-remove">
-                  {texts.linkRemove}
+            {ACTIONS.map((action, index) => {
+              const Icon = action.icon;
+              const on = pressed(action, view.formats);
+              const button = (
+                <Button
+                  key={action.id}
+                  ref={(element) => {
+                    buttons.current[index] = element;
+                  }}
+                  variant="ghost"
+                  size="icon"
+                  tabIndex={index === active ? 0 : -1}
+                  aria-label={names[action.id]}
+                  aria-pressed={on}
+                  title={label(action)}
+                  disabled={controller === null || locked}
+                  // Focusable all the same, so that the toolbar keeps its stop for Tab.
+                  aria-disabled={available(action, view.formats) ? undefined : true}
+                  className="border border-transparent aria-pressed:border-control aria-pressed:bg-surface-raised"
+                  // A click keeps focus and the selection in the field.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onFocus={() => setActive(index)}
+                  onClick={() => run(action)}
+                  data-testid="format-button"
+                  data-format={action.id}
+                >
+                  <Icon aria-hidden="true" />
                 </Button>
-              )}
-              <Button type="submit" size="sm" data-testid="format-link-apply">
-                {texts.linkApply}
-              </Button>
-            </div>
-          </form>
-        </PopoverContent>
-      </Popover>
-      {end}
+              );
+              return action.kind === "link" ? (
+                <PopoverAnchor asChild key={action.id}>
+                  {button}
+                </PopoverAnchor>
+              ) : (
+                button
+              );
+            })}
+          </div>
+          <PopoverContent
+            align="start"
+            side="top"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              controller?.focus();
+            }}
+            data-testid="format-link-dialog"
+          >
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                // React passes a submit on through the portal: the composer's form around the toolbar would send.
+                event.stopPropagation();
+                const url = linkAddress(address);
+                setLinkChecked(true);
+                if (url !== null) {
+                  applyLink(url);
+                }
+              }}
+            >
+              <FormField
+                label={texts.linkLabel}
+                error={linkChecked && linkAddress(address) === null ? texts.linkInvalid : null}
+                testId="format-link"
+              >
+                {(control) => (
+                  <Input
+                    {...control}
+                    value={address}
+                    inputMode="url"
+                    autoComplete="url"
+                    placeholder={texts.linkPlaceholder}
+                    onChange={(event) => setAddress(event.target.value)}
+                    data-testid="format-link-input"
+                  />
+                )}
+              </FormField>
+              <div className="flex justify-end gap-2">
+                {view.formats.link !== null && (
+                  <Button variant="outline" size="sm" onClick={() => applyLink(null)} data-testid="format-link-remove">
+                    {texts.linkRemove}
+                  </Button>
+                )}
+                <Button type="submit" size="sm" data-testid="format-link-apply">
+                  {texts.linkApply}
+                </Button>
+              </div>
+            </form>
+          </PopoverContent>
+        </Popover>
+        {end}
+      </div>
       <div aria-live="polite" className="sr-only" data-testid="format-announcer">
         {announced !== null && <p key={announced.id}>{announced.text}</p>}
       </div>
-    </div>
+    </>
   );
 }

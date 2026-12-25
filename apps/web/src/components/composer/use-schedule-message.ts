@@ -14,8 +14,15 @@ import type { Space } from "@/types";
 const SCHEDULED_PATH = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages";
 
 export interface ScheduleMessage {
-  // `body` as the server stores it, `attachments` already uploaded. `onDone` runs once the server has accepted it.
-  schedule: (body: string, at: Date, attachments: readonly OutgoingAttachment[], onDone?: () => void) => void;
+  // `body` as the server stores it, `attachments` already uploaded. `alsoInConversation`: a reply goes to the
+  // conversation as well. `onDone` runs once the server has accepted it.
+  schedule: (
+    body: string,
+    at: Date,
+    attachments: readonly OutgoingAttachment[],
+    alsoInConversation: boolean,
+    onDone?: () => void,
+  ) => void;
   running: boolean;
   // What the last attempt failed on; text and files then stay in the composer.
   error: unknown;
@@ -26,7 +33,7 @@ export interface ScheduleMessage {
 
 // Schedules the composer's message for later, into the conversation or, with `threadRootId`, as a reply in that thread.
 // Text and files stay in the composer until the server has accepted it (`onScheduled`). A repeated attempt with the
-// same text and files carries the ID of the first: if that one did arrive, the server answers with the stored message.
+// same text, files and places carries the ID of the first: if that one did arrive, the server answers with the stored message.
 export function useScheduleMessage(
   space: Space,
   conversationId: string,
@@ -64,9 +71,10 @@ export function useScheduleMessage(
     },
   });
   return {
-    schedule: (body, at, attachments, onDone) => {
+    schedule: (body, at, attachments, alsoInConversation, onDone) => {
       const fileIds = attachments.map((file) => file.id);
-      attempt.current = nextAttempt(attempt.current, JSON.stringify([body, fileIds]), () => crypto.randomUUID());
+      const content = JSON.stringify([body, fileIds, alsoInConversation]);
+      attempt.current = nextAttempt(attempt.current, content, () => crypto.randomUUID());
       mutate(
         {
           params: { path: { spaceId: space.id, conversationId } },
@@ -75,6 +83,7 @@ export function useScheduleMessage(
             body,
             sendAt: at.toISOString(),
             ...(threadRootId === null ? {} : { threadRootId }),
+            ...(alsoInConversation ? { alsoInConversation } : {}),
             ...(fileIds.length > 0 ? { attachments: fileIds } : {}),
           },
         },

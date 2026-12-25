@@ -40,6 +40,10 @@ export const HIGHLIGHT_LENGTH_MAX = LIMITS.messageLength;
 // Up to this many emoji are shown large when a message holds nothing else (src/lib/large-emoji.ts).
 export const LARGE_EMOJI_MAX = 3;
 
+// This long after focus has left it, the composer goes back to one line: longer than between the two presses of a double
+// click, which would otherwise hit something else in the history above it.
+export const COMPOSER_REST_MS = 300;
+
 // The counter at the composer appears only when the limit comes into sight.
 export const COMPOSER_COUNTER_FROM = 0.9;
 
@@ -166,7 +170,7 @@ export const APP_BADGE_PAGE = 100;
 export const APP_BADGE_PACE_MS = 2000;
 
 // A finger or a pen held this long asks for more: on an emoji for its skin tones, as a right click does, on a message
-// for its menu. Whoever moves the finger further than LONG_PRESS_SLOP_PX meanwhile is scrolling.
+// for its menu, on Send, there with the mouse too, for sending later. Whoever moves the finger further than LONG_PRESS_SLOP_PX meanwhile is scrolling.
 export const LONG_PRESS_MS = 500;
 export const LONG_PRESS_SLOP_PX = 10;
 

@@ -10,6 +10,7 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { Button } from "@/components/ui/button";
+import { isChannel } from "@/lib/conversations";
 import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
@@ -21,6 +22,7 @@ import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
+import { AlsoSentMark } from "./also-sent-mark";
 import { MessageBody } from "./message-body";
 import { MessageButtons } from "./message-buttons";
 import { MessageEditor } from "./message-editor";
@@ -29,10 +31,12 @@ import { MessageLinkPreviews } from "./message-link-previews";
 import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
+import { NewerReplies } from "./newer-replies";
 import { PinnedMark } from "./pinned-mark";
+import { RepliedMark } from "./replied-mark";
 import { ThreadSummary } from "./thread-summary";
-import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
+import { usePress } from "./use-press";
 import { ViaMark } from "./via-mark";
 
 interface MessageRowProps {
@@ -128,8 +132,17 @@ export const MessageRow = memo(function MessageRow({
   const coarse = useCoarsePointer();
   const [menuOpen, setMenuOpen] = useState(false);
   const [reacting, setReacting] = useState(false);
-  // On a touch screen, holding the message opens its menu.
-  const longPress = useLongPress(() => setMenuOpen(true), coarse && !editing && !deleted);
+  // A reply that is in the conversation as well: its thread marks that, the history what it answers.
+  const place = message.conversationPlace ?? null;
+  // On a touch screen, holding the message opens its menu, and a tap on one without a thread opens it, to write the first
+  // reply. A thread that exists opens through its line: the replies (ThreadSummary), or what a reply answers
+  // (RepliedMark). With a mouse, a click stays free for selecting text.
+  const touched = coarse && !editing && !deleted;
+  const startsThread = touched && openThread !== null && !archived && message.thread === null && place === null;
+  const press = usePress({
+    onHold: touched ? () => setMenuOpen(true) : null,
+    onTap: startsThread ? () => openThread(message) : null,
+  });
   const pin = pinOf(message);
 
   // After editing, focus returns to where it began: to this message's menu.
@@ -197,7 +210,7 @@ export const MessageRow = memo(function MessageRow({
     <div
       ref={rowRef}
       className="group relative flex gap-3 px-4 py-1 transition-colors hover:bg-surface-raised data-[grouped=false]:pt-3 data-[highlighted=true]:animate-flash data-[live=true]:animate-rise md:px-6 pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none] max-md:pointer-coarse:min-h-touch max-md:pointer-coarse:pr-12"
-      {...longPress}
+      {...press}
       data-testid="message"
       data-message-id={message.id}
       data-seq={message.seq}
@@ -210,6 +223,8 @@ export const MessageRow = memo(function MessageRow({
       data-highlighted={highlighted}
       data-live={live}
       data-pinned={pin !== null}
+      data-starts-thread={startsThread}
+      data-also-sent={place !== null}
     >
       {grouped ? (
         <span className={GROUPED_TIME} data-testid="message-group-time">
@@ -220,6 +235,7 @@ export const MessageRow = memo(function MessageRow({
       )}
       <div className="flex min-w-0 max-w-3xl flex-1 flex-col">
         {pin !== null && <PinnedMark pin={pin} />}
+        {place !== null && openThread === null && <AlsoSentMark channel={isChannel(conversation)} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
             <span className="truncate text-label font-semibold" data-testid="message-author">
@@ -232,6 +248,9 @@ export const MessageRow = memo(function MessageRow({
             <ViaMark via={message.via} />
             <MessageTime at={message.createdAt} className="shrink-0 text-caption text-muted" />
           </p>
+        )}
+        {place !== null && openThread !== null && (
+          <RepliedMark spaceId={space.id} root={place.root} onOpen={() => openThread(message)} />
         )}
         {editing ? (
           <MessageEditor
@@ -292,12 +311,15 @@ export const MessageRow = memo(function MessageRow({
           onToggle={(emoji) => handlers.react(message, emoji)}
         />
         {openThread !== null && <ThreadSummary message={message} unread={unreadReplies} onOpen={openThread} />}
+        {place !== null && openThread !== null && place.root.lastReplySeq > place.threadSeq && (
+          <NewerReplies onOpen={() => openThread(message)} />
+        )}
       </div>
       {!editing && (
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
         // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
         // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
-        <div className={ACTIONS} data-testid="message-actions">
+        <div className={ACTIONS} data-own-taps data-testid="message-actions">
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}

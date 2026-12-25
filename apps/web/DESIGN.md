@@ -29,7 +29,7 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
 | `accent-foreground`      | Text and icons on `accent`                                         |
 | `danger`, `danger-hover` | Errors and irreversible actions                                    |
 | `danger-foreground`      | Text and icons on `danger`                                         |
-| `success`                | Confirmation, active connection                                    |
+| `success`                | Confirmation, presence, a call that is on                          |
 | `warning`                | Notice of a state that needs attention                             |
 | `focus`                  | Focus ring                                                         |
 | `tint-amber`             | The glow of the shell; a background only, never text or status     |
@@ -306,8 +306,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - Space icons in the rail are 40 px in `rounded-surface`. The active one has a mark at the left edge (4 × 24 px,
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
-- At the rail's foot, the connection's state sits in a 32 px box (connected: a filled dot in `success`), and below it
-  the account's avatar with one's presence in the open Space on its disc.
+- At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
+  connection shows only while it is missing, as a notice in `warning` across the top of the content.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
@@ -369,7 +369,8 @@ time in the avatar's place only while it is hovered, has focus or has its menu o
 `surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
 accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
 created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
-`surface-raised` above its title and text.
+`surface-raised` above its title and text. The chat with oneself has a title and a text of its own in both places, the text
+in `muted`.
 
 A message of one to three emoji and nothing else shows them in `text-emoji`, an emoji of the Space next to them as a
 picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
@@ -377,11 +378,14 @@ text, and a picture is 20 px.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the
-narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. Reaction chips
-are `text-caption` at 600; one's own leads with a check mark. "(edited)" ends the text's last line in `caption` and
-`muted`. A code block has 8 × 12 px padding and `text-code` on every line, `<pre>` included; a quote has a 4 px bar in
-`border`. A link preview is a row at most 480 px wide with 12 px padding: the text, and on its right the picture as an
-80 px square.
+narrow layout leaves out so that the row stays one line; hovered it gets `surface` with an inset border. A reply that
+was also sent to the conversation shows it in `caption` and `muted`: in the thread above the author's line, like a pin,
+with `MessageSquareShare` at 12 px; in the history below the author's line as "Replied to a thread:" and one line of the
+message it answers, underlined at 600, which together are the button into the thread. "Show newer replies" below such a
+message looks like a thread's summary. Reaction chips are `text-caption` at 600; one's own leads with a check mark.
+"(edited)" ends the text's last line in `caption` and `muted`. A code block has 8 × 12 px padding and `text-code` on
+every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
+padding: the text, and on its right the picture as an 80 px square.
 
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
@@ -400,7 +404,8 @@ With a mouse, a message's actions (react, reply, menu) appear only on hover or w
 no text; while invisible, they accept no click. Without a mouse (`pointer-fine` does not match), they always sit next to
 the text, in the same pill without its shadow. On a touch screen in the narrow layout, only the menu button stays there,
 at the top right of a row at least 44 px tall; react and reply are in the menu, which a long press on the message also
-opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover.
+opens and which in the narrow layout is a sheet from the bottom. Nothing depends on hover. On a touch screen, a tap on
+a message without replies opens its thread; nothing marks that, since the menu offers the same.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
@@ -414,12 +419,17 @@ their presence at the corner of the avatar; what was typed is bold (`font-bold`:
 the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
 The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, in a
-channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send with "Send later" as a
-split button. That button is `muted` on `surface-raised` while the
-message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
-channel with its "#"; in the narrow layout it is only "Write a message", next to the lightning only "Message". Editing
-a message is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save"
-(`primary`) on the right.
+channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send. Send is a `muted` icon
+without a surface while the message cannot be sent, and on `gradient-primary` once it can; held, it offers "Send later".
+At rest the box is one line high, whatever the field holds: of a longer text the first line shows (`first-line`). It
+grows only while someone writes (`useComposerActive`), without a transition. In a wide window the toolbar then appears
+above the line. In the narrow layout only the paper clip, the field and Send are there at rest; while someone writes, the
+field takes the full width with the buttons in a row below it, Send at its end, and its text starts where their icons do
+(`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
+conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
+begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
+while the checkbox is ticked or has focus. Editing a message is the same box with its files inside; below it, the hint
+on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

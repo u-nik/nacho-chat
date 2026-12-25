@@ -8,6 +8,7 @@ import {
   openChannelSettings,
   openMessageMenu,
 } from "../support/chat.ts";
+import { holdSend } from "../support/interaction.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
 import { picture, type Stage } from "./shot.ts";
@@ -83,7 +84,7 @@ picture("start/interface", async (stage) => {
       header && [header.left + header.width * 0.62, header.top + header.height / 2],
       list && [list.right - 40, list.top + 120],
       composer && [composer.left + composer.width * 0.62, composer.top + 20],
-      account && [account.left + account.width / 2, account.top - 58],
+      account && [account.left + account.width / 2, account.top - 24],
     ];
     places.forEach((place, index) => {
       const mark = document.createElement("div");
@@ -163,6 +164,9 @@ picture("messages/thread", async (stage) => {
   await message.getByTestId("thread-summary").click();
   await expect(page.getByTestId("thread")).toBeVisible();
   await expect(page.getByTestId("thread-replies")).toContainText(content.website.reviewReplies[2]);
+  // The box that sends a reply to the channel as well shows while somebody writes.
+  await page.getByTestId("thread").getByTestId("composer-input").click();
+  await expect(page.getByTestId("composer-also")).toBeVisible();
   return undefined;
 });
 
@@ -224,9 +228,8 @@ picture("messages/schedule", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.social);
   await type(page, content.scheduled[0]);
-  await page.getByTestId("composer-send-later").click();
-  await expect(page.getByTestId("composer-send-later-content")).toBeVisible();
-  return { parts: [page.getByTestId("composer-box"), page.getByTestId("composer-send-later-content")] };
+  const menu = await holdSend(page, page.getByTestId("composer"));
+  return { parts: [page.getByTestId("composer-box"), menu] };
 });
 
 picture("messages/scheduled", async (stage) => {

@@ -5,16 +5,28 @@ description: Wie du auf eine einzelne Nachricht antwortest, ohne die Unterhaltun
 
 Ein Thread sammelt die Antworten auf eine Nachricht. Er öffnet sich neben der Unterhaltung und hält eine Diskussion zusammen, die sonst zwischen anderen Nachrichten verstreut wäre.
 
-![Ein geöffneter Thread neben dem Channel, mit der ersten Nachricht und ihren Antworten](../../../../assets/screenshots/de/messages/thread.webp)
+![Ein geöffneter Thread neben dem Channel, mit der ersten Nachricht, ihren Antworten und über dem Feld dem Haken, der eine Antwort auch an den Channel sendet](../../../../assets/screenshots/de/messages/thread.webp)
 
 ## Im Thread antworten
 
-1. Zeig auf die Nachricht und wähle **Im Thread antworten**. Auf dem Telefon hältst du die Nachricht vorher gedrückt.
+1. Zeig auf die Nachricht und wähle **Im Thread antworten**. Auf dem Telefon oder Tablet tippst du stattdessen auf die Nachricht; hat sie schon Antworten, tippst du auf die Zeile darunter, die sie anzeigt.
 2. Schreib in das Feld rechts und sende.
 
 Unter der Nachricht sehen jetzt alle, wie viele Antworten es gibt und wer zuletzt geschrieben hat. Ein Klick öffnet den Thread. Threads haben eine Ebene: Aus einer Antwort lässt sich kein weiterer Thread beginnen.
 
-Antworten erscheinen nicht im Channel und zählen dort nicht als ungelesen. Wenn das Ergebnis alle angeht, schreib es auch in den Channel.
+Antworten erscheinen nicht im Channel und zählen dort nicht als ungelesen, außer du sendest sie auch dorthin.
+
+## Eine Antwort auch an den Channel senden
+
+Geht eine Antwort alle an, klick in das Feld und setz vor dem Senden darüber den Haken bei **Auch senden an** mit dem Namen des Channels. In einer Direktnachricht heißt er **Auch als Direktnachricht senden**.
+
+- Der Haken gilt für diese eine Antwort. Bei der nächsten ist er wieder aus.
+- Im Thread trägt die Antwort den Hinweis **Wurde auch an den Channel gesendet**.
+- Im Channel steht sie mit **Hat auf einen Thread geantwortet:** und dem Anfang der ersten Nachricht. Ein Klick darauf öffnet den Thread. Geht es im Thread weiter, erscheint darunter **Neuere Antworten anzeigen**.
+- Im Channel zählt sie wie jede andere Nachricht: Sie ist dort ungelesen, und `@channel` und `@here` richten sich an den Channel, nicht nur an alle, die dem Thread folgen.
+- Sie bleibt eine einzige Nachricht. Bearbeitest oder löschst du sie, ändert sie sich an beiden Stellen.
+
+Das entscheidest du beim Senden: Nachträglich lässt sich eine Antwort nicht an den Channel senden. Slash-Commands wie `/me` gehen nur in den Thread.
 
 ## Einem Thread folgen
 
@@ -36,7 +48,7 @@ Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuest
 
 ## Gut zu wissen
 
-- `@channel` und `@here` erreichen in einer Antwort nur diejenigen, die dem Thread folgen.
+- `@channel` und `@here` erreichen in einer Antwort nur diejenigen, die dem Thread folgen, außer die Antwort geht auch an den Channel.
 - Ein stummer Channel macht auch seine Threads stumm.
 - Wird die erste Nachricht gelöscht, bleiben der Thread und seine Antworten.
 - Verlässt du einen Channel, folgst du seinen Threads nicht mehr.

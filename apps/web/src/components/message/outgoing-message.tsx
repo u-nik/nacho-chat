@@ -3,15 +3,18 @@ import { Avatar } from "@/components/account/avatar";
 import { OutgoingAttachments } from "@/components/files/outgoing-attachments";
 import { Button } from "@/components/ui/button";
 import { describeError } from "@/lib/api/errors";
+import { isChannel } from "@/lib/conversations";
 import type { OutgoingRow } from "@/lib/messages";
 import type { OutgoingMessage as OutgoingEntry } from "@/lib/outbox";
 import { useMessages } from "@/messages";
-import type { Space } from "@/types";
+import type { Conversation, Space } from "@/types";
+import { AlsoSentMark } from "./also-sent-mark";
 import { MessageBody } from "./message-body";
 
 interface OutgoingMessageProps {
   row: OutgoingRow;
   space: Space;
+  conversation: Conversation;
   // Name and picture under which the person appears in the Space.
   author: { name: string; avatarUrl: string | null };
   onRetry: (entry: OutgoingEntry) => void;
@@ -20,7 +23,7 @@ interface OutgoingMessageProps {
 
 // A message that the server has not confirmed yet: "sending …" stands where its time will be. If sending fails, it
 // stays: with the reason below it, a retry and the option to discard it.
-export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: OutgoingMessageProps) {
+export function OutgoingMessage({ row, space, conversation, author, onRetry, onDiscard }: OutgoingMessageProps) {
   const messages = useMessages();
   const texts = messages.message;
   const { entry, grouped } = row;
@@ -39,6 +42,7 @@ export function OutgoingMessage({ row, space, author, onRetry, onDiscard }: Outg
         <Avatar id={space.membership.memberId} name={author.name} src={author.avatarUrl} />
       )}
       <div className="flex min-w-0 max-w-3xl flex-1 flex-col gap-1">
+        {entry.alsoInConversation && <AlsoSentMark channel={isChannel(conversation)} pending />}
         {(!grouped || failure === null) && (
           <p className="flex min-w-0 items-baseline gap-2">
             {!grouped && <span className="truncate text-label font-semibold">{author.name}</span>}

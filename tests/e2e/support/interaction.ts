@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { history } from "./chat.ts";
+import { clickOnMessage, history } from "./chat.ts";
 import { expectField } from "./composer.ts";
 
 /** The column with the open thread. */
@@ -33,8 +33,7 @@ export function threadInput(page: Page): Locator {
 /** Opens the thread of a message in the history through the button on it. */
 export async function openThread(page: Page, message: Locator): Promise<void> {
   const id = await message.getAttribute("data-message-id");
-  await message.hover();
-  await message.getByTestId("message-thread").click();
+  await clickOnMessage(message, "message-thread");
   await expect(thread(page)).toHaveAttribute("data-root-id", id ?? "");
   await expect(thread(page).getByTestId("thread-scroller")).toHaveAttribute("data-at-end", "true");
 }
@@ -52,6 +51,36 @@ export async function replyInThread(page: Page, text: string): Promise<Locator> 
   await expect(reply).toHaveAttribute("data-own", "true");
   await expect(thread(page).getByTestId("outgoing-message")).toHaveCount(0);
   return reply;
+}
+
+/**
+ * The choice in the open thread to send the next reply to the conversation as well. It shows while somebody writes there,
+ * and at rest only while it is ticked.
+ */
+export function alsoChoice(page: Page): Locator {
+  return thread(page).getByTestId("composer-also");
+}
+
+/** Replies in the open thread like `replyInThread`, and sends the reply to the conversation as well. */
+export async function replyToBoth(page: Page, text: string): Promise<Locator> {
+  await threadInput(page).click();
+  await alsoChoice(page).click();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "checked");
+  const reply = await replyInThread(page, text);
+  await expect(reply).toHaveAttribute("data-also-sent", "true");
+  // The choice holds for one reply: the next one makes it anew.
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+  return reply;
+}
+
+/** Holds the mouse on Send of this composer until "Send later" opens, and returns the menu. */
+export async function holdSend(page: Page, composer: Locator): Promise<Locator> {
+  await composer.getByTestId("composer-send").hover();
+  await page.mouse.down();
+  const menu = page.getByTestId("composer-send-later-content");
+  await expect(menu).toBeVisible();
+  await page.mouse.up();
+  return menu;
 }
 
 /** Searches in the open emoji picker and picks the emoji from the results. */
@@ -90,8 +119,7 @@ export async function afterDeferredWork(page: Page): Promise<void> {
 
 /** Reacts to a message through the emoji picker on it. */
 export async function react(page: Page, message: Locator, query: string, emoji: string): Promise<void> {
-  await message.hover();
-  await message.getByTestId("message-react").click();
+  await clickOnMessage(message, "message-react");
   await pickEmoji(page, query, emoji);
 }
 

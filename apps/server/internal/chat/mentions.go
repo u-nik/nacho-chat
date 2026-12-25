@@ -84,7 +84,7 @@ func without(some, others []uuid.UUID) []uuid.UUID {
 	return slices.DeleteFunc(slices.Clone(some), func(id uuid.UUID) bool { return slices.Contains(others, id) })
 }
 
-// mentionCountsChanged tells whoever an edit of a message of the history now mentions, or no longer, to
+// mentionCountsChanged tells whoever an edit of a message with a place in the history now mentions, or no longer, to
 // load their counters again; the edit itself reaches the conversation as message.updated, which says
 // nothing about counters. A member counts a message once, by name or with everybody: whom the message
 // addresses with everybody before and after the edit, nothing changes for.
@@ -105,8 +105,9 @@ func mentionCountsChanged(ctx context.Context, scope *tenant.Scope, message dbge
 			return nil
 		}
 	}
+	_, seq := placeOf(message)
 	changed, err := scope.Queries.ListMentionCountChanges(ctx, dbgen.ListMentionCountChangesParams{
-		SpaceID: message.SpaceID, ConversationID: message.ConversationID, AuthorID: message.AuthorID, Seq: message.Seq,
+		SpaceID: message.SpaceID, ConversationID: message.ConversationID, AuthorID: message.AuthorID, Seq: seq,
 		Everyone: before.everyone || after.everyone, MemberIds: members, ExceptIds: except, MaxRows: mentionCountEvents + 1,
 	})
 	if err != nil {

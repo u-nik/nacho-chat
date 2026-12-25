@@ -100,8 +100,10 @@ func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
 	const limit = time.Second
 	// Enough connections that nothing below waits for one instead of for a table.
 	a := newLimitedApp(t, 20, config.DatabaseTimeouts{Statement: limit})
-	ada, bob := a.person(t, "ada"), a.person(t, "bob")
-	acme, gone, bobs := a.space(t, ada, "acme"), a.space(t, ada, "gone"), a.space(t, ada, "bobs")
+	ada, bob, cem := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cem")
+	// The space that is removed is not ada's: her export reads each of her spaces in several transactions and is broken
+	// off if one goes in between.
+	acme, gone, bobs := a.space(t, ada, "acme"), a.space(t, cem, "gone"), a.space(t, ada, "bobs")
 	a.join(t, ada, bobs, bob, "member")
 	general := a.mainChannel(t, ada, acme)
 	a.say(t, ada, acme, general.Id, "hello")
@@ -172,7 +174,12 @@ func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
 	}
 	results := make(chan result, len(long))
 	for name, work := range long {
-		go func() { results <- result{name, work(context.Background())} }()
+		go func() {
+			// A call that fails the test ends this goroutine: without an answer, the test would wait until its time is up.
+			err := errors.New("ended without a result")
+			defer func() { results <- result{name, err} }()
+			err = work(context.Background())
+		}()
 	}
 	eventually(t, "everything to wait for a table", func() bool {
 		return a.count(t, `select count(distinct pid) from pg_locks

@@ -1,4 +1,4 @@
-import { Type } from "lucide-react";
+import { type LucideIcon, Type } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useMessages } from "@/messages";
 import type { ComposerModeSetting } from "./use-composer-mode";
@@ -9,12 +9,14 @@ interface ModeToggleProps {
   // The field of this composer or edit field: the one that shows after the switch takes focus.
   field: RichField;
   size: "icon" | "iconLg";
+  // Another icon where the usual one already stands for something else.
+  icon?: LucideIcon;
   testId: string;
 }
 
 // The switch between the rich-text field and the text field with Markdown (specification 3.7). It holds for the
 // account, in every composer and edit field.
-export function ModeToggle({ setting, field, size, testId }: ModeToggleProps) {
+export function ModeToggle({ setting, field, size, icon: Icon = Type, testId }: ModeToggleProps) {
   const texts = useMessages().composer.format;
   const { mode } = setting;
   return (
@@ -43,7 +45,7 @@ export function ModeToggle({ setting, field, size, testId }: ModeToggleProps) {
       data-mode={mode ?? "pending"}
       data-unavailable={field.failed && mode === "rich" ? "" : undefined}
     >
-      <Type aria-hidden="true" />
+      <Icon aria-hidden="true" />
     </Button>
   );
 }
