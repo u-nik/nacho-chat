@@ -461,6 +461,8 @@ export const de = {
     last_way_in: "Ohne diese Verbindung könntest du dich nicht mehr anmelden. Verbinde zuerst einen anderen Anbieter.",
     sign_in_expired: "Die Anmeldung hat zu lange gedauert. Bitte fang noch einmal an.",
     slug_taken: "Diese Adresse ist schon vergeben.",
+    space_purge_started:
+      "Der Space wird gerade endgültig entfernt und lässt sich nicht mehr wiederherstellen oder exportieren.",
     storage_occupied: "Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind.",
     temporarily_unavailable: "Der Server ist gerade stark ausgelastet. Bitte versuche es gleich noch einmal.",
     unauthenticated: "Du bist nicht mehr angemeldet.",
@@ -470,6 +472,8 @@ export const de = {
     workflow_bot_gone: "Der Bot dieses Workflows wurde entfernt. Der Workflow läuft nicht mehr.",
     workflow_draft: "Dieser Workflow ist ein Entwurf. Er läuft, sobald er veröffentlicht ist.",
     workflow_failing: "Dieser Workflow wurde abgeschaltet, weil seine Läufe immer wieder fehlschlugen.",
+    workflow_newer_version:
+      "Dieser Workflow stammt aus einer neueren Version von Nacho. Er läuft, sobald der Server aktualisiert ist.",
     workflow_no_access: "Der Bot dieses Workflows ist nicht mehr in diesem Channel.",
     network: "Der Server ist nicht erreichbar. Bitte prüfe deine Verbindung.",
     timeout: "Der Server hat zu lange nicht geantwortet.",
@@ -605,6 +609,8 @@ export const de = {
       title: (name: string) => `${name} ist gelöscht`,
       text: (date: string) =>
         `Der Space ist für niemanden mehr nutzbar und wird am ${date} endgültig entfernt. Bis dahin kann jeder Owner ihn wiederherstellen.`,
+      removing:
+        "Der Space wird gerade endgültig entfernt. Er lässt sich nicht mehr wiederherstellen und nicht mehr exportieren.",
       restore: "Wiederherstellen",
       restoring: "Wird wiederhergestellt …",
       export: "Vorher exportieren",
@@ -2762,6 +2768,8 @@ export const de = {
       bot_gone: "Sein Bot wurde aus dem Space entfernt. Der Workflow läuft nirgends mehr; entferne ihn.",
       no_access: "Sein Bot ist nicht mehr in diesem Channel. Füge den Bot wieder hinzu, dann läuft er wieder.",
       archived: "Der Channel ist archiviert.",
+      newer_version:
+        "Braucht eine neuere Version von Nacho: Er enthält einen Auslöser oder einen Schritt, den diese Version nicht kennt. Er bleibt, wie er ist, bis der Server aktualisiert ist.",
       integrations_off:
         "Er sendet Web-Requests, und diese Installation hat ausgehende Integrationen abgeschaltet. Er läuft erst wieder, wenn sie eingeschaltet sind.",
       unknown: "Er läuft gerade nicht.",
@@ -3482,6 +3490,8 @@ export const de = {
       unpublish: "Zum Entwurf machen",
       published: "Workflow veröffentlicht",
       unpublished: "Der Workflow ist wieder ein Entwurf",
+      notEditable:
+        "Er lässt sich hier nicht bearbeiten, weil diese Version nicht alles kennt, was er enthält. Wurde der Server gerade aktualisiert, lade die Seite neu.",
       publishInvalid: "Nicht veröffentlicht: Vervollständige, was unten markiert ist.",
       publishFailed: "Nicht veröffentlicht",
       unpublishFailed: "Der Workflow wurde nicht zum Entwurf gemacht",
@@ -3631,7 +3641,9 @@ export const de = {
         thread_gone: "Die Nachricht, in deren Thread die Antwort gehen sollte, gab es nicht mehr.",
         message_gone: "Die Nachricht, auf die reagiert werden sollte, war gelöscht.",
         invalid:
-          "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen zu lang oder leer war.",
+          "Der Schritt ließ sich so nicht ausführen, etwa weil sein Text mit den eingesetzten Variablen leer war.",
+        limit_exceeded:
+          "Eine Grenze war überschritten: Der Text war mit den eingesetzten Variablen länger als eine Nachricht, oder der Workflow hat mehr Schritte, Web-Requests oder verschachtelte Zweige, als ein Lauf haben darf.",
         invalid_input:
           "Ein Mitglied oder ein Channel aus dem Aufruf führte ins Leere: Es gibt ihn hier nicht, er ist nicht aktiv oder fehlte.",
         request_failed:

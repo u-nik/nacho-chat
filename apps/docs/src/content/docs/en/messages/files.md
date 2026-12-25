@@ -1,0 +1,50 @@
+---
+title: Files
+description: How to send files and pictures, what the check for viruses means, who can open a file and how to remove one.
+---
+
+![The composer with two attached files, each with its name and size](../../../../assets/screenshots/en/messages/files.webp)
+
+## Send files
+
+1. Choose **Attach files** (the paper clip), drag files into the conversation, or paste them from the clipboard.
+2. Wait until they are uploaded. Add a text if you like.
+3. Send the message.
+
+A message can consist of files alone. PNG, JPEG, GIF and WebP pictures are shown in the history, other files as a card with name, type and size. Click a picture or the download button of a card to open it in a new tab.
+
+## The check for viruses
+
+If your installation has a virus scanner, every file is checked before anybody can open it. Without one, every file shows **Not checked**.
+
+| Shown on the file | Meaning |
+| --- | --- |
+| **Being checked …** | The check is running, usually for a few seconds. The file cannot be opened yet. |
+| **Blocked** | The check found something. Nobody can open the file, and the sender is told the reason. |
+| **Not checked** | There is no scanner, or it cannot look inside, for example because an archive is encrypted. The file can be opened; do that only if you trust the sender. |
+
+## Who can open a file
+
+Exactly the people who can read the conversation it was sent in. A copied address does not work for anybody else.
+
+## Remove a file
+
+Open the menu with the three dots on the file and choose **Remove file**. The text and the other files stay. The person who sent it can do this, and so can owners and admins. If the message has neither text nor another file, delete the message instead.
+
+Deleting a message deletes its files too.
+
+## Limits
+
+| Limit | Value |
+| --- | --- |
+| Files per message | 10 |
+| Size of a file | 100 MB |
+| Files per person and hour in a space | 200 |
+| Storage of a space | 5 GB |
+| Storage of a space, deleted files included | 10 GB |
+
+When the 5 GB are full, nobody can upload until files or messages are deleted. A deleted file makes room there at once, but Nacho keeps it for another 30 days. If all files together, those included, reach the 10 GB, uploads work again only as old files are removed for good. Owners and admins see both under **Storage** in the [settings](../space/settings.md#storage).
+
+## Related
+
+- [Search](./search.md) finds files by their name, not by their content.

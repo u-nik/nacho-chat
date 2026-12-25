@@ -251,6 +251,16 @@ groups:
             In the last 24 hours the queue has discarded {{ $value }} {{ $labels.kind }} jobs after the last attempt.
             Nothing more happens on its own; what the job was supposed to do is in 5.9. The alert ends one day after the
             last discarded job.
+      - alert: NachoSpaceRemovalOverdue
+        # When healthy, worker begins within an hour of the deadline; it removes a million messages in a few minutes.
+        expr: max by (namespace) (nacho_space_purge_delay_seconds) > 24 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "A deleted Space is still there although its time is over"
+          description: >-
+            A deleted Space should have been removed for good {{ $value | humanizeDuration }} ago and still exists with
+            its messages (3.2). Its removal fails, does not run or is still under way (5.9).
       - alert: NachoScansFailing
         expr: |
           sum by (namespace) (rate(nacho_file_scans_total{result="error"}[15m])) > 0
@@ -448,3 +458,55 @@ groups:
             For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password, one-time
             code or passkey, on a locked account, or after too many failures from one IP address: someone is guessing
             passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of sign-ins (5.3).
+
+  - name: nacho.client
+    rules:
+      # Errors browsers reported of the web client of the running build, per open connection and hour: a version that
+      # only more people use does not look worse. Reports of tabs with another build than the pod that answers (other)
+      # stay out, they say nothing about either. The connections are summed before the average: while realtime rolls out,
+      # old and new pods would count for a full hour each.
+      - record: namespace_build_kind:nacho_client_errors_per_connection:rate1h
+        expr: >-
+          sum by (namespace, build, kind) (rate(nacho_client_errors_total{build!="other"}[1h])) * 3600
+          / on (namespace) group_left ()
+          clamp_min(avg_over_time((sum by (namespace) (nacho_realtime_connections))[1h:]), 1)
+      # The same of a build that runs and did an hour ago: the rate of an hour that lies only partly in its time is too
+      # low, and a build after it would look worse for that.
+      - record: namespace_build:nacho_client_errors_per_connection:settled1h
+        expr: >-
+          sum by (namespace, build) (namespace_build_kind:nacho_client_errors_per_connection:rate1h)
+          and on (namespace, build) nacho_client_errors_total
+          and on (namespace, build) nacho_client_errors_total offset 1h
+      - alert: NachoClientErrors
+        # Either more than a fixed number, or a multiple of what the builds before had in their worst hour of seven days,
+        # for a build whose pods still run and with enough errors for a rate to mean something. The first leaves out the
+        # reports on the content security policy: what an extension puts into the page causes them at any build. Before
+        # means that no pod runs the build any more; without one, the second case never applies. The worst hour, because
+        # open connections make next to no errors at night and on weekends: next to an average or a quantile with those
+        # in it, a working day looks bad. Almost none counts as 0.02.
+        expr: >-
+          (
+            sum by (namespace, build) (namespace_build_kind:nacho_client_errors_per_connection:rate1h{kind!="csp"}) > 0.2
+            and on (namespace, build) sum by (namespace, build) (increase(nacho_client_errors_total{kind!="csp"}[1h])) >= 20
+            or
+            sum by (namespace, build) (namespace_build_kind:nacho_client_errors_per_connection:rate1h)
+            > on (namespace) group_left () 3 * clamp_min(
+              max by (namespace) (
+                max_over_time(namespace_build:nacho_client_errors_per_connection:settled1h[7d])
+                unless on (namespace, build) nacho_client_errors_total
+              ),
+              0.02
+            )
+            and on (namespace, build) sum by (namespace, build) (increase(nacho_client_errors_total[1h])) >= 20
+          )
+          and on (namespace, build) nacho_client_errors_total
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The web client {{ $labels.build }} fails in people's browsers"
+          description: >-
+            For a quarter of an hour browsers have reported {{ $value | printf "%.2f" }} errors of the web client
+            {{ $labels.build }} per open connection and hour: more than 0.2, or more than three times what the builds
+            before it had in their worst hour of seven days. The log of api names each error with its place in the code
+            (4.4).

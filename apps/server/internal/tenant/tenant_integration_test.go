@@ -324,6 +324,7 @@ func tenantTables(t *testing.T, owner *pgx.Conn) []string {
 // The rules of the schema are the second line behind the checks of the application (docs/specification.md
 // 4.2). A new table with space_id that forgets them would be the hole, so the test finds tables itself.
 func TestEveryTenantTableIsGuardedByRowLevelSecurity(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	for _, table := range tenantTables(t, w.owner) {
@@ -364,6 +365,7 @@ func TestEveryTenantTableIsGuardedByRowLevelSecurity(t *testing.T) {
 // space_id is part of every key, so that a row cannot point into another space and big tables can be
 // partitioned by space later (AGENTS.md, docs/specification.md 5.5).
 func TestTenantTablesCarryTheSpaceInTheirKeys(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	tables := tenantTables(t, w.owner)
@@ -433,6 +435,7 @@ func rejectedByPolicy(err error) bool {
 }
 
 func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.database.AnyOrder()
 	ctx := context.Background()
@@ -735,6 +738,7 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 
 // The application may add to the audit log and read it, nothing else: the grants say so, whatever the rules allow.
 func TestAuditEntriesCannotBeChanged(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	for _, statement := range []string{
@@ -742,8 +746,6 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 		"delete from audit_events where space_id = $1",
 		"delete from memberships where space_id = $1",
 		"delete from invitations where space_id = $1",
-		// What was said stays, as a row without text if need be; only removing its conversation takes it along.
-		"delete from messages where space_id = $1",
 	} {
 		err := w.tenants.InSpaceAsSystem(ctx, w.acme, func(scope *tenant.Scope) error {
 			_, err := scope.Tx.Exec(ctx, statement, w.acme)
@@ -758,6 +760,7 @@ func TestAuditEntriesCannotBeChanged(t *testing.T) {
 // The application may lock where a connection reaches, as it does before it takes a Space out of one, for which PostgreSQL
 // asks for the right to change the row. It changes none: a Space only comes to a connection or goes.
 func TestTheSpacesOfAConnectionAreLockedButNeverChanged(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	for _, door := range []struct {
@@ -794,6 +797,7 @@ func TestTheSpacesOfAConnectionAreLockedButNeverChanged(t *testing.T) {
 }
 
 func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 
@@ -928,6 +932,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 }
 
 func TestATokenShowsItsInvitationAndTheSpaceWhileItIsOpen(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	w.database.AnyOrder()
 	ctx := context.Background()
@@ -1018,6 +1023,7 @@ func notFound(err error) bool {
 }
 
 func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	enter := func(account, space uuid.UUID, access tenant.Access) (authz.Member, error) {
@@ -1089,6 +1095,7 @@ func TestInSpaceLetsOnlyActiveMembersIn(t *testing.T) {
 
 // What a transaction was bound to ends with it: the next one on the same connection starts with nothing.
 func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	cfg, err := pgxpool.ParseConfig(db.DSN(w.database.App, "nacho-test-single"))
@@ -1140,6 +1147,7 @@ func TestTheBindingDoesNotOutliveItsTransaction(t *testing.T) {
 // Lock reads again what the transaction knew about the space and about who acts, as of the moment it
 // holds the lock: rights are checked against that, not against what was true before the wait.
 func TestLockReadsAgainWhoActs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const deleted = "update spaces set deleted_at = now(), purge_at = now() + interval '30 days' where id = $1"
 	gone := func(t *testing.T, _ *tenant.Scope, err error) {
@@ -1218,6 +1226,7 @@ func TestLockReadsAgainWhoActs(t *testing.T) {
 // Whoever holds the lock of a space keeps everybody else who asks for it waiting, and nobody who only adds
 // something to the space.
 func TestLockMakesChangesToASpaceTakeTurns(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	err := w.tenants.InSpace(ctx, tenant.Person(w.ada), w.acme, tenant.Live, func(scope *tenant.Scope) error {
@@ -1243,6 +1252,7 @@ func TestLockMakesChangesToASpaceTakeTurns(t *testing.T) {
 
 // A few questions go across spaces; functions answer them with numbers and ids, never with rows.
 func TestQuestionsAcrossSpaces(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	if _, err := w.owner.Exec(ctx, "update spaces set created_by = $1 where id = $2", w.ada, w.acme); err != nil {
@@ -1299,7 +1309,7 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 		if memberships, err := queries.CountOwnActiveMemberships(ctx); err != nil || memberships != 0 {
 			t.Errorf("memberships of nobody: %d, %v", memberships, err)
 		}
-		due, err := queries.SpacesDueForPurge(ctx, 10)
+		due, err := queries.SpacesDueForPurge(ctx, dbgen.SpacesDueForPurgeParams{MaxRows: 10})
 		if err != nil {
 			return err
 		}
@@ -1335,15 +1345,9 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	if n := removed(w.globex, w.globex); n != 1 {
 		t.Errorf("globex past its deadline: %d spaces removed, want 1", n)
 	}
-	for _, table := range []string{
-		"memberships", "invitations", "audit_events", "conversations", "conversation_members", "messages",
-		"reactions", "message_actions", "mentions", "thread_subscriptions", "notifications", "pinned_messages",
-		"calls", "call_participants", "call_joins",
-		"bots", "workflows", "workflow_channels", "workflow_runs", "workflow_run_steps", "workflow_capped_starts",
-		"shared_conversations", "channel_invitations", "external_members", "message_copies",
-	} {
-		if got := count(t, w.owner, "select count(*) from "+table+" where space_id = $1", w.globex); got != 0 {
-			t.Errorf("%d rows of %s are left of the removed space", got, table)
+	for column, got := range rowsOf(t, w.owner, w.globex) {
+		if got != 0 {
+			t.Errorf("%d rows are left that name the removed space in %s", got, column)
 		}
 	}
 	if err := w.tenants.InSpaceAsSystem(ctx, w.globex, func(*tenant.Scope) error { return nil }); !errors.Is(err, tenant.ErrSpaceGone) {
@@ -1351,8 +1355,90 @@ func TestQuestionsAcrossSpaces(t *testing.T) {
 	}
 }
 
+// The candidates of a search come from a function to which the policies do not apply (docs/specification.md 5.11). It
+// keeps to the space of the transaction by itself, whatever the caller asks for, and finds nothing without one.
+func TestTheCandidatesOfASearchStayInTheSpaceOfTheTransaction(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	ctx := context.Background()
+	// Every message says hello; one word is said in globex alone.
+	if _, err := w.owner.Exec(ctx, "update message_search set search = to_tsvector('simple', 'hello zebra') where space_id = $1", w.globex); err != nil {
+		t.Fatal(err)
+	}
+	indexed := func(spaceID uuid.UUID) []uuid.UUID {
+		t.Helper()
+		rows, err := w.owner.Query(ctx, "select message_id from message_search where space_id = $1 order by message_id desc", spaceID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil || len(ids) < 2 {
+			t.Fatalf("the search index of the space holds %v, %v", ids, err)
+		}
+		return ids
+	}
+	ask := func(queries *dbgen.Queries, words string, before uuid.UUID, most int32) []uuid.UUID {
+		t.Helper()
+		ids, err := queries.SearchCandidates(ctx, dbgen.SearchCandidatesParams{SearchLanguage: "en", Query: words, BeforeID: before, MaxRows: most})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ids
+	}
+	acme, globex := indexed(w.acme), indexed(w.globex)
+	for _, tc := range []struct {
+		name   string
+		space  uuid.UUID
+		words  string
+		before uuid.UUID
+		most   int32
+		want   []uuid.UUID
+	}{
+		{"a word of both spaces, in acme", w.acme, "hello", uuid.Max, 100, acme},
+		{"a word of both spaces, in globex", w.globex, "hello", uuid.Max, 100, globex},
+		{"a word of globex, in acme", w.acme, "zebra", uuid.Max, 100, nil},
+		{"a word of globex, in globex", w.globex, "zebra", uuid.Max, 100, globex},
+		{"the latest", w.acme, "hello", uuid.Max, 1, acme[:1]},
+		{"the ones before it", w.acme, "hello", acme[0], 100, acme[1:]},
+		{"before a message of globex, in acme", w.acme, "zebra", globex[0], 100, nil},
+	} {
+		err := w.tenants.InSpaceAsSystem(ctx, tc.space, func(scope *tenant.Scope) error {
+			if got := ask(scope.Queries, tc.words, tc.before, tc.most); !slices.Equal(got, tc.want) {
+				t.Errorf("%s: candidates %v, want %v", tc.name, got, tc.want)
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		for _, words := range []string{"hello", "zebra"} {
+			if got := ask(queries, words, uuid.Max, 100); len(got) != 0 {
+				t.Errorf("bound to no space, %q finds %v", words, got)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Nobody else may call it, and it finds its tables whatever the caller's search_path says.
+	var everybody, application bool
+	var settings []string
+	if err := w.owner.QueryRow(ctx, `
+		select has_function_privilege('public', p.oid, 'execute'), has_function_privilege($1, p.oid, 'execute'), p.proconfig
+		from pg_proc p where p.proname = 'nacho_search_candidates' and p.prosecdef`, db.AppRole).Scan(&everybody, &application, &settings); err != nil {
+		t.Fatal(err)
+	}
+	if everybody || !application || !slices.Contains(settings, "search_path=public, pg_temp") {
+		t.Errorf("everybody may call the function: %t, the application: %t, its settings: %q", everybody, application, settings)
+	}
+}
+
 // Invitations that ran out or were revoked long ago go, in batches; everything else stays.
 func TestClosedInvitationsAreRemovedAfterTheirTime(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	// revoked is nil for an invitation nobody took back.
@@ -1417,6 +1503,7 @@ func TestClosedInvitationsAreRemovedAfterTheirTime(t *testing.T) {
 // it runs. It passes over a row somebody holds instead of waiting for it and then removing an invitation that
 // has just become valid again.
 func TestCleanupPassesOverAnInvitationThatIsBeingRenewed(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	invitationID := id(t)
@@ -1465,6 +1552,7 @@ func TestCleanupPassesOverAnInvitationThatIsBeingRenewed(t *testing.T) {
 // What an account belongs to across spaces: the counters of the switcher come from it, and realtime reads
 // from it which events a connection gets. The view hands out ids and numbers of the asking account alone.
 func TestAnAccountSeesTheConversationsItBelongsTo(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	type row struct {
@@ -1583,6 +1671,7 @@ func (r *recorder) Publish(_ context.Context, batch []events.Event) {
 
 // Nobody hears of a change that did not happen: events go out after the commit, and not at all without one.
 func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	out := &recorder{committed: func() bool {
@@ -1635,6 +1724,7 @@ func TestEventsGoOutAfterTheCommitAndNotWithoutOne(t *testing.T) {
 // A transaction that ends in a deadlock runs once more, and only what the second run did counts: its events go out, those
 // of the first do not.
 func TestATransactionRunsOnceMoreAfterADeadlock(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	out := &recorder{committed: func() bool { return true }}
@@ -1665,6 +1755,7 @@ func TestATransactionRunsOnceMoreAfterADeadlock(t *testing.T) {
 // A bot acts in its space through InSpace like a member, without an account: the transaction knows its
 // space and nothing across spaces, and another space does not exist for it (docs/specification.md 3.22).
 func TestABotActsInItsSpaceAndNowhereElse(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	err := w.tenants.InSpace(ctx, tenant.Bot(w.botInAcme), w.acme, tenant.Live, func(scope *tenant.Scope) error {
@@ -1721,6 +1812,7 @@ func TestABotActsInItsSpaceAndNowhereElse(t *testing.T) {
 // The token a request presents is found without a space, and only while it counts: not revoked, not
 // expired, its bot a member and its space not deleted. Without its hash, nobody finds it.
 func TestATokenIsFoundByItsHashWhileItCounts(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	lookup := func() (dbgen.BotOfTokenRow, error) {
@@ -1780,6 +1872,7 @@ func TestATokenIsFoundByItsHashWhileItCounts(t *testing.T) {
 // The webhook an address names is found without a space, and only while it posts: not revoked, its bot a member and
 // in the channel, its channel and its space not deleted. Bound to nothing, a transaction sees no webhook.
 func TestAWebhookIsFoundWhileItPosts(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	lookup := func() (dbgen.IncomingWebhookOfRow, error) {
@@ -1841,6 +1934,7 @@ func TestAWebhookIsFoundWhileItPosts(t *testing.T) {
 // The address of a workflow started from a webhook is found without a space, and only while the activation has one
 // and its channel and its space are not deleted. Bound to nothing, a transaction sees no activation.
 func TestAWorkflowAddressIsFoundWhileItsChannelIsThere(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	var activation uuid.UUID
@@ -1901,6 +1995,7 @@ func TestAWorkflowAddressIsFoundWhileItsChannelIsThere(t *testing.T) {
 // uses left, its command there, its bot not removed, who ran the command still an active member with the same account,
 // the conversation and the space not deleted. Bound to nothing, a transaction sees no answer address.
 func TestACommandResponseIsFoundWhileItMayPost(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	lookup := func() (dbgen.CommandResponseOfRow, error) {

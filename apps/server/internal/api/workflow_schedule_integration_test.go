@@ -52,10 +52,7 @@ type scheduleJob struct {
 // scheduleJobs returns the jobs of the schedule of a workflow, oldest first.
 func (a *app) scheduleJobs(t *testing.T, workflow uuid.UUID) []scheduleJob {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	rows, err := a.owner.Query(context.Background(),
+	rows, err := a.Owner(t).Query(context.Background(),
 		"select id, state, args from river.river_job where kind = 'workflow_schedule' and args->>'workflowId' = $1 order by id", workflow.String())
 	if err != nil {
 		t.Fatal(err)
@@ -120,6 +117,7 @@ func (a *app) fire(t *testing.T, job int64) {
 // and one its bot left get none. The job run again starts nothing twice, and a job that names another space finds no
 // workflow there (docs/specification.md 3.25).
 func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
@@ -253,6 +251,7 @@ func TestAScheduleStartsARunInEachOfItsChannelsAtItsTime(t *testing.T) {
 // publishing enqueues it again, "once" plans nothing after it ran and is refused once its time has passed, and the
 // system switching a failing workflow off ends its schedule (docs/specification.md 3.25).
 func TestAScheduleFollowsItsWorkflow(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -377,6 +376,7 @@ func TestAScheduleFollowsItsWorkflow(t *testing.T) {
 // for, and plans the next time from then on: the times that passed meanwhile are not made up for
 // (docs/specification.md 3.25).
 func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -434,6 +434,7 @@ func TestALateScheduleRunsOnceAndPlansFromThen(t *testing.T) {
 // A job that waits its turn behind another start while the space is restored decides by the space as it is when its
 // turn comes, not as it was when the job began: it starts the run (docs/specification.md 3.25, 5.5).
 func TestAScheduleDecidesByTheSpaceAsItIsWhenItsTurnComes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -481,6 +482,7 @@ func TestAScheduleDecidesByTheSpaceAsItIsWhenItsTurnComes(t *testing.T) {
 // gave up shows no next time until it is published again; in a deleted space the job starts nothing but plans on, so
 // that the space, restored, runs its schedule on (docs/specification.md 3.25).
 func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -580,6 +582,7 @@ func TestAScheduleEndsOrWaitsWhereItCannotRun(t *testing.T) {
 // nowhere: its job starts nothing and the workflow shows no next run, but the job plans the next time, so that the
 // schedule runs on once integrations are on again (docs/specification.md 3.25).
 func TestAScheduleWaitsWhereIntegrationsAreOff(t *testing.T) {
+	t.Parallel()
 	a := newAppFrom(t, installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,

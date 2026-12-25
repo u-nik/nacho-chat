@@ -53,6 +53,7 @@ func (a *app) setStatus(t *testing.T, who *person, space openapi.Space, member u
 // docs/specification.md 3.5: owners see the private channels they do not belong to, with what it takes to
 // judge them and nothing of what was said there; admins and members do not see them at all.
 func TestOwnersListThePrivateChannelsTheyDoNotBelongTo(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -120,6 +121,7 @@ func TestOwnersListThePrivateChannelsTheyDoNotBelongTo(t *testing.T) {
 // docs/specification.md 3.5: an owner deletes a private channel only once none of its members is active in
 // the space; a channel with an active member is managed by its members.
 func TestOwnersDeleteOnlyPrivateChannelsWithoutAnActiveMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -222,6 +224,7 @@ func TestOwnersDeleteOnlyPrivateChannelsWithoutAnActiveMember(t *testing.T) {
 // docs/specification.md 3.5: before somebody goes, whoever acts learns how many private channels go with
 // them or are left without an active member: a number, without names.
 func TestTheMemberDetailCountsThePrivateChannelsLeftBehind(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -297,6 +300,7 @@ func TestTheMemberDetailCountsThePrivateChannelsLeftBehind(t *testing.T) {
 // Every route gets a test from another space (AGENTS.md): an owner elsewhere neither lists these channels
 // nor deletes them, not even through the path of a space of their own.
 func TestPrivateChannelsOfASpaceStayInIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

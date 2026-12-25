@@ -76,7 +76,7 @@ func (a *app) site(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	s.port = port
-	a.previews = outbound.New(outbound.Config{InternalHosts: []string{"localhost"}, ExtraPorts: []string{port}})
+	a.Previews = outbound.New(outbound.Config{InternalHosts: []string{"localhost"}, ExtraPorts: []string{port}})
 	return s
 }
 
@@ -114,10 +114,7 @@ func (a *app) settled(t *testing.T, message uuid.UUID) {
 func (a *app) previewStates(t *testing.T, message uuid.UUID) string {
 	t.Helper()
 	var states string
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	err := a.owner.QueryRow(t.Context(), "select coalesce(string_agg(state, ',' order by position), '') from link_previews where message_id = $1", message).Scan(&states)
+	err := a.Owner(t).QueryRow(t.Context(), "select coalesce(string_agg(state, ',' order by position), '') from link_previews where message_id = $1", message).Scan(&states)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +129,7 @@ func previewPath(space openapi.Space, conversation, message uuid.UUID, position 
 // its picture goes through the code of thumbnails and comes from the object store after the check of
 // who asks (docs/specification.md 3.20).
 func TestALinkShowsItsPreviewForEveryoneInTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
@@ -193,6 +191,7 @@ func TestALinkShowsItsPreviewForEveryoneInTheConversation(t *testing.T) {
 // A page without the tags a preview reads, a page the guard refuses after a redirect, an address on a port
 // outside the web and a page whose picture is too large: none of them shows more than it has.
 func TestALinkThatYieldsNothingShowsNothing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -221,6 +220,7 @@ func TestALinkThatYieldsNothingShowsNothing(t *testing.T) {
 
 // Code is no link, and neither is the installation itself; only the first three different links count.
 func TestOnlyTheFirstThreeLinksOutsideOfCodeGetAPreview(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -247,6 +247,7 @@ func TestOnlyTheFirstThreeLinksOutsideOfCodeGetAPreview(t *testing.T) {
 
 // Only whoever wrote the message removes a preview, and it stays removed, also when an edit keeps the link.
 func TestOnlyTheAuthorRemovesAPreviewAndItStaysRemoved(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -306,6 +307,7 @@ func TestOnlyTheAuthorRemovesAPreviewAndItStaysRemoved(t *testing.T) {
 // An edit drops the previews of links that are gone and fetches the new ones; what it keeps moves to the
 // place of its link.
 func TestAnEditDropsPreviewsOfLinksThatAreGoneAndFetchesNewOnes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -331,6 +333,7 @@ func TestAnEditDropsPreviewsOfLinksThatAreGoneAndFetchesNewOnes(t *testing.T) {
 // A Space can switch previews off: nothing is fetched any more, not even for links still waiting; what is
 // shown stays. Switched on again, new links get theirs.
 func TestASpaceCanSwitchPreviewsOff(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -366,6 +369,7 @@ func TestASpaceCanSwitchPreviewsOff(t *testing.T) {
 // The same address in the same Space is fetched once a day; another Space fetches it for itself: a shared
 // result would tell it what was posted elsewhere.
 func TestTheSameAddressIsFetchedOncePerSpaceAndDay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -398,6 +402,7 @@ func TestTheSameAddressIsFetchedOncePerSpaceAndDay(t *testing.T) {
 
 // A Space fetches at most 60 pages a minute; what goes beyond waits for the next minute.
 func TestASpaceFetchesAtMost60PagesAMinute(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -424,6 +429,7 @@ func TestASpaceFetchesAtMost60PagesAMinute(t *testing.T) {
 // The pictures of previews go with their message, and their objects 30 days later, like files; a picture
 // that another preview of the same address still shows stays.
 func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -441,13 +447,10 @@ func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
 	again := a.say(t, ada, acme, doomed.Id, "once more <"+pages.url("/again")+">")
 	a.settled(t, again.Id)
 	var shared, channelKey string
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	if err := a.owner.QueryRow(t.Context(), "select image_key from link_previews where message_id = $1", first.Id).Scan(&shared); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select image_key from link_previews where message_id = $1", first.Id).Scan(&shared); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.owner.QueryRow(t.Context(), "select image_key from link_previews where message_id = $1", inChannel.Id).Scan(&channelKey); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select image_key from link_previews where message_id = $1", inChannel.Id).Scan(&channelKey); err != nil {
 		t.Fatal(err)
 	}
 	if n := a.count(t, "select count(*) from link_previews where image_key = $1", shared); n != 2 || !a.stored(t, shared) {
@@ -524,6 +527,7 @@ func TestThePicturesOfPreviewsGoWithTheirMessage(t *testing.T) {
 
 // In an archived channel everything stays as it is, the previews too.
 func TestAPreviewInAnArchivedChannelStays(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -543,6 +547,7 @@ func TestAPreviewInAnArchivedChannelStays(t *testing.T) {
 
 // A link whose job the queue gave up waits for good, until an edit that keeps the link brings it another.
 func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -562,6 +567,7 @@ func TestAnEditBringsALinkStillWaitingAnotherJob(t *testing.T) {
 // that keeps the link: the page is fetched once. The second job comes back when the hold runs out, and if
 // the first job has gone away by then (given up by the queue), it takes the link over.
 func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -595,6 +601,7 @@ func TestASecondJobLeavesALinkHeldByAnotherAlone(t *testing.T) {
 // The purge of a channel waits for a job that shows a picture on one of its messages at that moment, and
 // notes that picture for removal as well: otherwise the object would stay until the Space goes.
 func TestThePurgeOfAChannelWaitsForAPictureBeingShown(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -649,6 +656,7 @@ func TestThePurgeOfAChannelWaitsForAPictureBeingShown(t *testing.T) {
 // A message whose link is longer than a preview keeps once it is escaped is sent all the same, without a
 // preview for that link.
 func TestALinkTooLongForAPreviewDoesNotStopTheMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

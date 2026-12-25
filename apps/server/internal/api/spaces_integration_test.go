@@ -52,6 +52,7 @@ func slugs(spaces []openapi.Space) []string {
 
 // The target of M1: two people in two spaces, cleanly apart.
 func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 
@@ -112,6 +113,7 @@ func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
 }
 
 func TestSpaceCreationChecksItsInput(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	a.space(t, ada, "acme")
@@ -153,6 +155,7 @@ func TestSpaceCreationChecksItsInput(t *testing.T) {
 }
 
 func TestSpaceLimits(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	for i := range 5 {
@@ -230,6 +233,7 @@ func TestSpaceLimits(t *testing.T) {
 // count, and others can reactivate the account elsewhere. So the list comes in pages like every other,
 // and no space is out of reach because the list ended before it.
 func TestSpacesAreListedInPagesLivingOnesFirst(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	seed := func(slug, name, role string, deleted bool) {
@@ -299,6 +303,7 @@ func TestSpacesAreListedInPagesLivingOnesFirst(t *testing.T) {
 // Members of a space are shown by name. An account without one, as Keycloak hands it over when the person
 // registered with an address only, neither creates a space nor joins one.
 func TestSpacesAreForPeopleWithAName(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -342,6 +347,7 @@ func TestSpacesAreForPeopleWithAName(t *testing.T) {
 }
 
 func TestSpaceSettingsAreChangedByThoseWhoManageIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -413,6 +419,7 @@ func TestSpaceSettingsAreChangedByThoseWhoManageIt(t *testing.T) {
 }
 
 func TestDeletedSpaceIsGoneForMembersAndCanBeRestoredByOwners(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
@@ -522,6 +529,7 @@ func TestDeletedSpaceIsGoneForMembersAndCanBeRestoredByOwners(t *testing.T) {
 
 // After the grace period nobody restores the space any more, and worker removes it with everything in it.
 func TestDeletedSpaceIsRemovedForGoodAfterTheGracePeriod(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, kept := a.space(t, ada, "acme"), a.space(t, ada, "kept")

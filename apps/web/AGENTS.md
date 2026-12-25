@@ -151,8 +151,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   arrived after `REQUEST_TIMEOUT_MS`, the error is `timeout`; if it breaks off, `network`, before as well as after the
   headers (only the exports pass `streamedRequest`: their body arrives bit by bit, and the deadline applies up to the
   headers). It turns every error response into an `ApiError` (`code`, `error`, `requestId`, `fields`, `status`). No
-  custom `fetch` calls, no handwritten paths, parameter or response types. The exception is the upload to the object
-  store's signed URL in `src/lib/files.ts`.
+  custom `fetch` calls, no handwritten paths, parameter or response types. The exceptions are the upload to the object
+  store's signed URL in `src/lib/files.ts` and the report of the script in `index.html`, which runs where this client
+  could not start.
 - Messages are rendered by `react-markdown` with `remark-gfm`, without HTML and only with the elements of the allowed
   subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`. Whoever needs to know where code is
   in a text asks `codeRanges` there (same parser, same syntax) and never interprets fences and backticks on their own.
@@ -241,8 +242,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and the object store; a new destination is allowed in the server, not by loosening the policy. eval is forbidden.
   Large libraries that only one view needs are loaded on demand with `import()`.
 - `api` renders public runtime values as JSON into `<script id="public-config" type="application/json">`.
-  `src/lib/public-config.ts` is the only place that reads them. No `VITE_*` variables for values that differ per
-  environment: one image serves every instance. Never put secrets there.
+  `src/lib/public-config.ts` is the only place that reads them, besides the script in `index.html` that reports an error
+  when the bundle cannot start. No `VITE_*` variables for values that differ per environment: one image serves every
+  instance. Never put secrets there.
 - The browser picks up new versions on its own: if the WebSocket connection or `GET /api/version` reports a different
   build, the page reloads, but never while the composer is not empty, mutations or uploads are running, dialogs are open
   or the composer has focus. At most one automatic reload per 30 minutes, so that mixed pods during a rollout do not
@@ -352,6 +354,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   changed the state in the meantime.
 - A render error takes down only its own area: sidebar, history, composer, thread and every floating layer each have
   their own `ErrorBoundary` (`Area`); `FormDialog` and `AlertDialogHost` bring their own.
+- The installation learns of errors through `src/lib/error-reporting.ts` alone (`docs/specification.md` 4.4): uncaught
+  errors and rejections get there by themselves, an error boundary passes on what it caught with `reportClientError`.
+  `src/lib/error-reports.ts` decides what leaves the page: name, places in the build and the route's pattern, never a
+  message, an address, an ID or a value. A new field needs its form in the API description and in
+  `apps/server/internal/clienterrors`, and a unit test with errors that carry content.
 - Every view sets the window title: `ContentPage` and `CenteredPage` do this through `usePageTitle`; it is built only in
   `src/lib/title.ts` (view, Space, app).
 - A missing connection is visible, one that is up is not: without a connection, the UI shows a notice

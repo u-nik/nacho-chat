@@ -221,6 +221,9 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 	if !cfg.OutboundIntegrations {
 		slog.Info("outbound integrations switched off")
 	}
+	if !cfg.ClientErrorReports {
+		slog.Info("reports of errors in the web client switched off")
+	}
 	if cfg.TrustedProxies == 0 {
 		slog.Info("no trusted proxies named: too many failures before sign-in from one address only hold it up")
 	}
@@ -253,6 +256,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		Calls:                 calls,
 		CallPeople:            cfg.Calls.MaxParticipants,
 		ConnectedApplications: cfg.MCP.Enabled,
+		ClientErrorReports:    cfg.ClientErrorReports,
 		Applications:          namedApplications(cfg.MCP),
 		ManageBucket:          cfg.ObjectStore.ManageBucket,
 		UploadOrigins:         cfg.ObjectStore.UploadOrigins,
@@ -459,9 +463,9 @@ func runWorker(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what an alert watches:
-	// the jobs the queue gave up on (5.9).
-	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool))
+	// What the role scales on: how many jobs wait (docs/specification.md 7.1). And what alerts watch: the jobs the
+	// queue gave up on, and for how long a deleted Space has been due for its final removal (5.9).
+	registry.MustRegister(worker.NewBacklog(pool), worker.NewDiscarded(pool), worker.NewSpacePurgeDelay(pool))
 	internal := ops.Server(ctx, cfg.InternalAddr, registry, database, nil)
 	slog.Info("worker started")
 

@@ -89,7 +89,7 @@ environment over the profile is in
 |---|---|
 | Addresses | `hosts`, `publicPort` |
 | Routing | `ingress` (annotations for every Ingress, per host name and before sign-in) or `gateway`; `signInRateLimit` for Traefik; `api.trustedProxies`, the number of proxies in front of `api` |
-| Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound`, `mcp` |
+| Settings of the installation | `registration`, `spaces`, `appName`, `smtp`, `push`, `linkPreviews`, `outboundIntegrations`, `outbound`, `mcp`, `clientErrorReports` |
 | Calls | `calls`: the chart's media server (`calls.enabled`) or an existing one (`calls.external`) |
 | Roles | `api`, `realtime`, `worker`, `autoscaling` |
 | Data stores | `postgres`, `objectStore`, `nats` / `externalNats`, `clamav`, each with its way outside the chart |

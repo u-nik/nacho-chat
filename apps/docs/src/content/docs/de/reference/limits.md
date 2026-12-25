@@ -1,0 +1,87 @@
+---
+title: Grenzen
+description: Alle Grenzen von Nacho an einem Ort – Nachrichten, Dateien, Channels, Spaces, Einladungen, Anrufe und Integrationen.
+---
+
+Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem Anruf kann ein Administrator deiner Installation ändern.
+
+## Nachrichten
+
+| Was | Grenze |
+| --- | --- |
+| Länge einer Nachricht | 10.000 Zeichen |
+| Erwähnte Personen je Nachricht | 50 |
+| Erwähnte Gruppen je Nachricht | 5 |
+| Verschiedene Emoji je Nachricht | 20 |
+| Angeheftete Nachrichten je Unterhaltung | 100 |
+| Geplante Nachrichten je Person und Space | 100 |
+| Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
+| Länge eines Suchbegriffs | 200 Zeichen |
+
+## Dateien und Bilder
+
+| Was | Grenze |
+| --- | --- |
+| Dateien je Nachricht | 10 |
+| Größe einer Datei | 100 MB |
+| Dateien je Person und Stunde in einem Space | 200 |
+| Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
+| Emoji je Space | 500 |
+| Größe eines Emoji | 256 KiB |
+
+## Channels und Direktnachrichten
+
+| Was | Grenze |
+| --- | --- |
+| Channels je Space | 1.000 |
+| Name eines Channels | 80 Zeichen |
+| Thema | 250 Zeichen |
+| Beschreibung | 1.000 Zeichen |
+| Personen in einer Direktnachricht | 8, dich eingeschlossen |
+| Gruppen in deiner Seitenleiste | 50 je Space |
+| Personen in einem Anruf | 50 |
+
+## Spaces und Personen
+
+| Was | Grenze |
+| --- | --- |
+| Spaces je Account | 50 |
+| Neue Spaces je Account und Tag | 5 |
+| Adresse eines Space | 2 bis 63 Zeichen |
+| Einen gelöschten Space wiederherstellen | innerhalb von 30 Tagen |
+| Einladungen je Space und Tag, per E-Mail und Link, erneutes Senden eingeschlossen | 200 |
+| Gültigkeit einer Einladung per E-Mail | 7 Tage |
+| Gültigkeit eines Einladungslinks | 1 bis 30 Tage, 1 bis 1.000 Personen |
+| Channels je Einladung eines Gasts | 1 bis 20 |
+| Gruppen je Space | 200 |
+| Personen je Gruppe | 1.000 |
+
+## Integrationen
+
+| Was | Grenze |
+| --- | --- |
+| Bots je Space | 50 |
+| Tokens je Bot | 10 |
+| Event-Abonnements je Bot | 5 |
+| Aufrufe von Event-Abonnements je Space und Minute | 600 |
+| Eigene Commands je Space | 100 |
+| Webhooks je Channel | 10 |
+| Workflows je Space | 50 |
+| Workflows je Channel | 20 |
+| [Verbundene Anwendungen](../integrations/ai-assistants.md) je Account | 50 |
+| Zugriff einer verbundenen Anwendung | endet nach 30 Tagen ohne Nutzung, spätestens nach 90 Tagen |
+
+Mehr zu Workflows steht in der [Workflow-Referenz](../integrations/workflow-reference.md#grenzen).
+
+## Anmeldung
+
+| Was | Grenze |
+| --- | --- |
+| Länge eines Passworts | mindestens 10 Zeichen |
+| Passkeys je Account | 20 |
+| Links in E-Mails zu Registrierung und Passwort | 30 Minuten, einmal |
+| Fehlgeschlagene Anmeldungen | nach 10 ist der Account für ein paar Minuten gesperrt |
+
+## „Das war zu viel in kurzer Zeit“
+
+Nacho begrenzt auch, wie schnell jemand sendet, sucht oder reagiert. Im Alltag merkst du davon nichts. Erscheint die Meldung, warte einen Moment und versuche es noch einmal. Skripte bekommen die Antwort `429` mit der Wartezeit.

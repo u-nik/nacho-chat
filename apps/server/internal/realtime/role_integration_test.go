@@ -26,6 +26,7 @@ import (
 // tells browsers to load again after a break in the connection to NATS, answers nothing but its path and counts what
 // it does.
 func TestTheRoleIsPutTogetherWhole(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 	base, err := url.Parse(origin)

@@ -273,6 +273,11 @@ spec:
             - name: NACHO_OUTBOUND_INTEGRATIONS
               value: "false"
             {{- end }}
+            {{- if and (eq $role "api") (not $.Values.clientErrorReports.enabled) }}
+            # Reports of errors in the web client are switched off for the installation (docs/specification.md 4.4).
+            - name: NACHO_CLIENT_ERROR_REPORTS
+              value: "false"
+            {{- end }}
             {{- if or (and (eq $role "worker") (or $.Values.linkPreviews.enabled $.Values.outboundIntegrations.enabled)) (eq $role "api") }}
             # How worker calls the pages of links and the addresses of event subscriptions, and api those of custom
             # slash commands, the challenge and the test event of a subscription (internal/outbound). api checks an

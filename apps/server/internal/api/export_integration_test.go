@@ -93,6 +93,7 @@ func (a *app) bulk(t *testing.T, space openapi.Space, conversation, author uuid.
 // in every space where the account is an active member, the membership and what it wrote, with its own
 // reactions and pins. What others wrote and spaces it does not belong to stay out (docs/specification.md 4.3).
 func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -288,6 +289,7 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 // about the account names it with the moment of its deletion. The member gets into the space for nothing
 // else.
 func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -337,6 +339,7 @@ func TestTheAccountExportHoldsADeletedSpaceUntilItIsRemoved(t *testing.T) {
 // channels and the conversations the owner belongs to, with pins, messages, reactions and files, and the
 // audit log, where the export itself stands. Only owners export, also from a deleted space (docs/specification.md 4.3).
 func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -487,6 +490,7 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 // An owner who loses the role while the export runs gets no further page: each page asks again whether the
 // account may export, and the file stays incomplete.
 func TestAnExportEndsWhenTheOwnerLosesTheRole(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

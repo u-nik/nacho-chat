@@ -1,0 +1,400 @@
+import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { type Browser, expect, type Page, test as setup } from "@playwright/test";
+import {
+  acceptInvitation,
+  createInvitationLink,
+  createSpace,
+  inviteGuestByEmail,
+  openView,
+  type SpaceSeed,
+  signUp,
+} from "../support/app.ts";
+import {
+  addToChannel,
+  archiveChannel,
+  type Conversation,
+  call,
+  conversationLink,
+  createChannel,
+  joinChannel,
+  type Message,
+  mainChannel,
+  openConversation,
+  openDirect,
+  ownMemberId,
+  postMessages,
+  postReplies,
+} from "../support/chat.ts";
+import { attach } from "../support/files.ts";
+import { addToGroup, createGroup } from "../support/groups.ts";
+import type { Person } from "../support/person.ts";
+import { connect, sendThrough } from "./application.ts";
+import { CONTENT, type Content, type Language, PEOPLE, type PersonKey } from "./content.ts";
+import { sessionFile, writeDemo } from "./state.ts";
+
+// Fills a Space with the people, channels and messages the pictures show (content.ts). Everything is created anew on
+// every run; earlier runs leave their Spaces behind in the local cluster.
+const HOURS = 60 * 60 * 1000;
+const LOGO = new URL("../../../apps/docs/src/assets/logo.svg", import.meta.url);
+
+function message(conversation: Conversation, id: string): string {
+  return `/api/v1/spaces/${conversation.spaceId}/conversations/${conversation.id}/messages/${id}`;
+}
+
+async function react(page: Page, conversation: Conversation, to: Message, emoji: string): Promise<void> {
+  await call(page, "PUT", `${message(conversation, to.id)}/reactions/${encodeURIComponent(emoji)}`);
+}
+
+/** A picture of a website, drawn by the browser, as a designer would share it. */
+async function websitePicture(browser: Browser, content: Content): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: { width: 1200, height: 675 } });
+  const page = await context.newPage();
+  await page.setContent(`<!doctype html><style>
+    body { margin: 0; font: 22px/1.5 system-ui, sans-serif; color: #18323a;
+      background: linear-gradient(160deg, #d9f3ec, #fdf3d7 60%, #ffd9c7); height: 100vh; }
+    nav { display: flex; justify-content: space-between; padding: 36px 64px; font-weight: 600; }
+    nav span { opacity: .7; margin-left: 36px; font-weight: 400; }
+    h1 { font-size: 76px; line-height: 1.1; margin: 90px 64px 24px; max-width: 15ch; letter-spacing: -0.02em; }
+    p { margin: 0 64px; max-width: 36ch; font-size: 26px; }
+  </style><nav><div>◭ ${content.space}</div><div><span>Portfolio</span><span>Team</span><span>Blog</span></div></nav>
+  <h1>${content.website.pictureTitle}</h1><p>${content.website.pictureText}</p>`);
+  const picture = await page.screenshot();
+  await context.close();
+  return picture;
+}
+
+async function logoPicture(browser: Browser): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: { width: 128, height: 128 } });
+  const page = await context.newPage();
+  await page.setContent(
+    `<style>body { margin: 0 } svg { display: block; width: 128px; height: 128px }</style>${readFileSync(LOGO, "utf8")}`,
+  );
+  const picture = await page.screenshot({ omitBackground: true });
+  await context.close();
+  return picture;
+}
+
+async function createLeaveWorkflow(
+  page: Page,
+  spaceId: string,
+  channel: Conversation,
+  leads: Conversation,
+  content: Content,
+): Promise<string> {
+  const { leave } = content;
+  const workflows = `/api/v1/spaces/${spaceId}/workflows`;
+  const requester = { kind: "variable", variable: "steps.request.member" };
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: leave.name,
+    emoji: "🌴",
+    description: leave.description,
+    timeZone: "Europe/Berlin",
+    bot: { name: leave.bot },
+    trigger: { kind: "manual" },
+    steps: [
+      {
+        id: randomUUID(),
+        type: "form",
+        key: "request",
+        title: leave.title,
+        intro: "",
+        fields: [
+          { key: "from", label: leave.from, type: "date", required: true },
+          { key: "to", label: leave.to, type: "date", required: true },
+          { key: "deputy", label: leave.deputy, type: "member", required: true },
+          { key: "note", label: leave.note, type: "long_text", hint: leave.noteHint },
+        ],
+      },
+      {
+        id: randomUUID(),
+        type: "send_buttons",
+        key: "decision",
+        to: { kind: "channel", conversationId: leads.id },
+        text: leave.ask,
+        buttons: [
+          { label: leave.approve, style: "primary" },
+          { label: leave.decline, style: "danger" },
+        ],
+        choosers: { kind: "everyone" },
+      },
+      {
+        id: randomUUID(),
+        type: "branch",
+        branches: [
+          {
+            name: leave.approvedBranch,
+            conditions: [{ variable: "steps.decision.button", operator: "equals", value: leave.approve }],
+            steps: [{ id: randomUUID(), type: "send_message", to: requester, text: leave.approved }],
+          },
+          {
+            name: leave.decline,
+            conditions: [{ variable: "steps.decision.button", operator: "equals", value: leave.decline }],
+            steps: [{ id: randomUUID(), type: "send_message", to: requester, text: leave.declined }],
+          },
+        ],
+        otherwise: [],
+      },
+    ],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${channel.id}`);
+  return workflow.id;
+}
+
+async function createStandupWorkflow(
+  page: Page,
+  spaceId: string,
+  channel: Conversation,
+  content: Content,
+  timeZone: string,
+): Promise<string> {
+  const workflows = `/api/v1/spaces/${spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(page, "POST", workflows, {
+    name: content.standup.name,
+    emoji: "☕",
+    timeZone,
+    bot: { name: "Standup" },
+    trigger: {
+      kind: "schedule",
+      repeat: "weekly",
+      time: "09:00",
+      weekdays: ["monday", "tuesday", "wednesday", "thursday", "friday"],
+    },
+    steps: [{ id: randomUUID(), type: "send_message", to: { kind: "run_channel" }, text: content.standup.text }],
+  });
+  await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(page, "PUT", `${workflows}/${workflow.id}/channels/${channel.id}`);
+  return workflow.id;
+}
+
+/** Sends a message through an incoming webhook, as a build server does. */
+async function reportBuild(page: Page, channel: Conversation, content: Content): Promise<void> {
+  const created = await call<{ url: string }>(
+    page,
+    "POST",
+    `/api/v1/spaces/${channel.spaceId}/conversations/${channel.id}/webhooks`,
+    { bot: { name: content.buildBot, description: content.buildDescription } },
+  );
+  const response = await page.request.post(created.url, {
+    data: { text: content.buildMessage, iconEmoji: "🚀" },
+  });
+  expect(response.ok(), `the webhook responds with ${response.status()}`).toBe(true);
+}
+
+/** The version a change of the settings names. */
+async function spaceVersion(page: Page, spaceId: string): Promise<string> {
+  const response = await page.request.get(`/api/v1/spaces/${spaceId}`);
+  return response.headers().etag ?? "";
+}
+
+setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, viewport, colorScheme }, testInfo) => {
+  const language = testInfo.project.metadata.language as Language;
+  const content = CONTENT[language];
+  const run = Date.now().toString(36);
+  const space: SpaceSeed = { name: content.space, slug: `aurora-studio-${language}-${run}` };
+  const partner: SpaceSeed = { name: content.partnerSpace, slug: `harbor-print-${language}-${run}` };
+
+  const people = Object.keys(PEOPLE) as PersonKey[];
+  const persons = Object.fromEntries(
+    people.map((key) => [
+      key,
+      { email: `${key}@${language}-${run}.example`, name: PEOPLE[key], password: randomUUID() } satisfies Person,
+    ]),
+  ) as Record<PersonKey, Person>;
+  const pages = Object.fromEntries(
+    await Promise.all(
+      people.map(async (key) => {
+        const context = await browser.newContext({
+          ...(baseURL === undefined ? {} : { baseURL }),
+          ...(locale === undefined ? {} : { locale }),
+          ...(timezoneId === undefined ? {} : { timezoneId }),
+          viewport,
+          colorScheme,
+        });
+        const page = await context.newPage();
+        await signUp(page, persons[key]);
+        // The link in the email leads to the cluster's own address; go on where the pictures are taken.
+        await page.goto("/");
+        await expect(page.getByTestId("start")).toBeVisible();
+        return [key, page] as const;
+      }),
+    ),
+  ) as Record<PersonKey, Page>;
+  const { anna, ben, clara, deniz, emma } = pages;
+  const path = (link: string) => new URL(link).pathname;
+
+  await createSpace(anna, partner);
+  await createSpace(anna, space);
+  const main = await mainChannel(anna, space);
+  const spaceId = main.spaceId;
+  await openView(anna, "invitations");
+  const link = await createInvitationLink(anna);
+  await Promise.all([ben, clara, deniz].map((page) => acceptInvitation(page, path(link), space)));
+
+  const team = [ben, clara, deniz];
+  const open: Record<string, Conversation> = {};
+  for (const key of ["website", "design", "support", "social", "archived"] as const) {
+    const { name, topic, description } = content.channels[key];
+    const channel = await createChannel(anna, space, name, { topic, description });
+    open[key] = channel;
+    await Promise.all(team.map((page) => joinChannel(page, space, channel)));
+  }
+  const { website, design, support, social, archived } = open as Record<
+    "website" | "design" | "support" | "social" | "archived",
+    Conversation
+  >;
+  const { name, topic, description } = content.channels.leads;
+  const leads = await createChannel(anna, space, name, { topic, description, private: true });
+  const members = {
+    anna: await ownMemberId(anna, space),
+    ben: await ownMemberId(ben, space),
+    clara: await ownMemberId(clara, space),
+    deniz: await ownMemberId(deniz, space),
+    emma: "",
+  };
+  await addToChannel(anna, leads, members.ben);
+
+  // Emma is a guest from the customer in one channel.
+  await openView(anna, "invitations");
+  const guestLink = await inviteGuestByEmail(anna, persons.emma.email, [website.name]);
+  await acceptInvitation(emma, path(guestLink), space);
+  members.emma = await ownMemberId(emma, space);
+  await call(anna, "PATCH", `/api/v1/spaces/${spaceId}/members/${members.ben}`, { role: "admin" });
+
+  const designTeam = await createGroup(anna, spaceId, content.groups.design.handle, content.groups.design.name);
+  const onCall = await createGroup(anna, spaceId, content.groups.support.handle, content.groups.support.name);
+  await addToGroup(anna, designTeam, members.clara);
+  await addToGroup(anna, designTeam, members.deniz);
+  await addToGroup(anna, onCall, members.ben);
+
+  const [welcome, closed] = await postMessages(anna, main, content.main);
+  await react(ben, main, welcome as Message, "👋");
+  await react(clara, main, welcome as Message, "👋");
+  await react(deniz, main, closed as Message, "👍");
+
+  const [morning, plan] = await postMessages(anna, website, [content.website.morning, content.website.plan]);
+  await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${website.id}/pins/${plan?.id}`);
+  await react(clara, website, morning as Message, "🎉");
+  await react(deniz, website, morning as Message, "🎉");
+  await react(ben, website, morning as Message, "👀");
+  const [review] = await postMessages(ben, website, [content.website.review]);
+  const [which, older, got] = content.website.reviewReplies;
+  await postReplies(clara, website, review as Message, [which]);
+  await postReplies(ben, website, review as Message, [older]);
+  await postReplies(clara, website, review as Message, [got]);
+  await postMessages(clara, website, [content.website.fix(`<@&${designTeam.id}>`)]);
+  await reportBuild(anna, website, content);
+
+  await openConversation(deniz, website.name);
+  await attach(deniz, [
+    {
+      name: content.website.pictureName,
+      mimeType: "image/png",
+      buffer: await websitePicture(browser, content),
+    },
+  ]);
+  await deniz.getByTestId("composer-input").fill(content.website.picture);
+  await deniz.getByTestId("composer-send").click();
+  await expect(deniz.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
+  const [thanks] = await postMessages(anna, website, [content.website.thanks(`<@${members.clara}>`)]);
+  await react(clara, website, thanks as Message, "👍");
+
+  const [colors] = await postMessages(clara, design, [content.design[0] as string]);
+  await postMessages(deniz, design, [content.design[1] as string]);
+  await react(anna, design, colors as Message, "😍");
+  await postMessages(clara, design, [content.website.formatted]);
+  const [question] = await postMessages(ben, support, [content.support[0] as string]);
+  await postReplies(clara, support, question as Message, [content.support[1] as string]);
+
+  const direct = await openDirect(anna, space, [members.clara]);
+  await postMessages(anna, direct, [content.direct[0] as string]);
+  await postMessages(clara, direct, [content.direct[1] as string]);
+  await postMessages(anna, direct, [content.direct[2] as string]);
+  const benDirect = await openDirect(ben, space, [members.anna]);
+  await postMessages(ben, benDirect, ["👍"]);
+  await openDirect(anna, space, [members.ben, members.deniz]);
+  await archiveChannel(anna, archived);
+
+  for (const [index, body] of content.scheduled.entries()) {
+    // The browser lives where it is ten o'clock (time.ts): nine o'clock tomorrow, and again some days later.
+    const sendAt = new Date(Math.ceil(Date.now() / HOURS) * HOURS + (22 + index * 72) * HOURS);
+    await call(anna, "POST", `/api/v1/spaces/${spaceId}/conversations/${website.id}/scheduled-messages`, {
+      clientId: randomUUID(),
+      body,
+      sendAt: sendAt.toISOString(),
+    });
+  }
+
+  await call(anna, "POST", `/api/v1/spaces/${spaceId}/custom-commands`, {
+    name: content.command.name,
+    usageHint: content.command.usage,
+    description: content.command.description,
+    url: "https://tools.example.com/nacho/invoices",
+    bot: { name: content.leave.bot === "Office" ? "Billing" : "Buchhaltung" },
+  });
+  const leaveWorkflow = await createLeaveWorkflow(anna, spaceId, main, leads, content);
+  const standupWorkflow = await createStandupWorkflow(anna, spaceId, design, content, timezoneId ?? "UTC");
+
+  await call(deniz, "POST", `/api/v1/spaces/${spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: leaveWorkflow,
+    clientId: randomUUID(),
+    answers: { from: "2027-04-12", to: "2027-04-16", deputy: members.clara, note: content.leave.fill.note },
+  });
+
+  // Anna opens the Space to applications, lets one act as her, and it writes for her.
+  await call(
+    anna,
+    "PATCH",
+    `/api/v1/spaces/${spaceId}`,
+    { settings: { membersMayConnectApps: true } },
+    await spaceVersion(anna, spaceId),
+  );
+  await sendThrough(await connect(anna), social, content.assistant.text);
+
+  // An emoji of the Space, drawn from Nacho's own picture.
+  await openView(anna, "emoji");
+  await anna.getByTestId("emoji-add").click();
+  await anna.getByTestId("add-emoji-file").setInputFiles({
+    name: `${content.emojiName}.png`,
+    mimeType: "image/png",
+    buffer: await logoPicture(browser),
+  });
+  await expect(anna.getByTestId("add-emoji-preview")).toBeVisible();
+  await anna.getByTestId("add-emoji-submit").click();
+  await expect(anna.locator(`[data-testid="emoji-row"][data-name="${content.emojiName}"]`)).toBeVisible();
+
+  // A group of Anna's own in the sidebar for the two project channels.
+  await anna.reload();
+  await expect(conversationLink(anna, website.name)).toBeVisible();
+  await anna.getByTestId("create-channel-group").click();
+  const form = anna.getByTestId("channel-group-create");
+  await form.getByTestId("channel-group-name-input").fill(content.sidebarGroup);
+  await form.getByTestId("channel-group-submit").click();
+  await expect(form).toHaveCount(0);
+  for (const channel of [design, website]) {
+    const section = anna.locator(`[data-testid="channel-group"][data-name="${content.sidebarGroup}"]`);
+    await section.getByTestId("channel-group-add").click();
+    await anna.locator(`[data-testid="channel-group-add-item"][data-name="${channel.name}"]`).click();
+    await expect(section.locator(`[data-testid="conversation-link"][data-name="${channel.name}"]`)).toBeVisible();
+    await anna.keyboard.press("Escape");
+  }
+
+  await Promise.all(
+    people.map(async (key) => {
+      await pages[key].context().storageState({ path: sessionFile(language, key) });
+      await pages[key].context().close();
+    }),
+  );
+  writeDemo(language, {
+    space,
+    spaceId,
+    partner,
+    members,
+    channels: { main, website, design, support, social, leads },
+    direct,
+    review: review as Message,
+    leaveWorkflow,
+    standupWorkflow,
+  });
+});

@@ -729,6 +729,7 @@ type Space struct {
 	GuestsMayMentionChannel  bool
 	MembersMayAddEmoji       bool
 	MembersMayConnectApps    bool
+	PurgeStartedAt           *time.Time
 }
 
 type SpaceIcon struct {

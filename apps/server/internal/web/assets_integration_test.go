@@ -71,6 +71,7 @@ func publishInBackground(t *testing.T, sites ...*Site) {
 // Two pods of different builds over one bucket: each answers for the files of the other, and a name no build
 // could have written never reaches the bucket.
 func TestTwoBuildsAnswerForEachOthersFilesThroughOneBucket(t *testing.T) {
+	t.Parallel()
 	bucket := &countingBucket{Bucket: testenv.ObjectStore(t, "https://app.nacho.example")}
 	shared := "assets/shared-" + randomHash(t) + ".js"
 	filesA := map[string]string{
@@ -125,6 +126,7 @@ func TestTwoBuildsAnswerForEachOthersFilesThroughOneBucket(t *testing.T) {
 // Against the object store: the period of an old build goes with all its files, what a newer build published
 // stays, the file both have included.
 func TestTheCleanupRemovesOnlyThePeriodsOfOldBuildsFromTheBucket(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, "https://app.nacho.example")
 	now := time.Now()
 	shared := "assets/shared-" + randomHash(t) + ".js"

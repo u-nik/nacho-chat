@@ -19,6 +19,7 @@ import (
 // Tenant separation will rest on row-level security; a role must refuse to start with a login that
 // bypasses it. That is a superuser, and it is the owner of the tables, whom policies do not bind.
 func TestAssertRestrictedRoleAcceptsOnlyTheApplicationRole(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 
@@ -43,6 +44,7 @@ func TestAssertRestrictedRoleAcceptsOnlyTheApplicationRole(t *testing.T) {
 // policy is void. All roles here belong to this test alone, because roles belong to the whole server and
 // other packages use the application role at the same time.
 func TestAssertRestrictedRoleRefusesEveryWayAroundRowLevelSecurity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 
@@ -149,6 +151,7 @@ func TestAssertRestrictedRoleRefusesEveryWayAroundRowLevelSecurity(t *testing.T)
 }
 
 func TestDSNQuotesEveryValue(t *testing.T) {
+	t.Parallel()
 	cfg := testenv.Admin(t)
 	cfg.Password = `wrong' host=elsewhere \`
 	pool, err := db.Open(context.Background(), cfg, "nacho'test")
@@ -164,6 +167,7 @@ func TestDSNQuotesEveryValue(t *testing.T) {
 
 // A pool from Open gives the queries of a traced request a span each, named after the query of sqlc.
 func TestOpenTracesTheQueriesOfATrace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	recorder := tracingtest.Record(t)
 	database := testenv.Database(t)

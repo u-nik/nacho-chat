@@ -25,6 +25,7 @@ func (a *app) edit(t *testing.T, who *person, space openapi.Space, conversation,
 // with <@channel> or <@here>. Who has read the message, who wrote it and whom it addresses before and after
 // hear nothing beyond the edit itself.
 func TestAnEditTellsWhoseMentionsItChanges(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -94,6 +95,7 @@ func TestAnEditTellsWhoseMentionsItChanges(t *testing.T) {
 
 // Beyond 500 members whose count an edit changes, the conversation hears it once instead of each of them.
 func TestAnEditThatChangesTheMentionsOfManyTellsTheConversationOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -124,6 +126,7 @@ func TestAnEditThatChangesTheMentionsOfManyTellsTheConversationOnce(t *testing.T
 // <@here> added by an edit ring nobody. Whom it no longer names loses the notification the mention alone
 // gave them; another reason keeps it, as that reason.
 func TestAnEditNotifiesWhomItNamesAnew(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -188,6 +191,7 @@ func TestAnEditNotifiesWhomItNamesAnew(t *testing.T) {
 
 // An edit takes no more names than a message.
 func TestAnEditNamesAtMostFiftyMembers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -209,6 +213,7 @@ func TestAnEditNamesAtMostFiftyMembers(t *testing.T) {
 // run stored any; a mention stored after it would come back. Whom the edit still names hears of it all the
 // same: no other job would tell them.
 func TestANotifyRunThatAnEditOvertakesReadsTheMessageAnew(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cem := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cem")
 	acme := a.space(t, ada, "acme")

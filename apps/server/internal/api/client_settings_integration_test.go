@@ -38,6 +38,7 @@ func (a *app) setting(t *testing.T, who *person, key string) openapi.ClientSetti
 // change the shortcuts at once do not overwrite each other unseen. The value comes back as it was sent, only without
 // spaces.
 func TestAClientSettingIsKeptWithItsVersion(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 
@@ -106,6 +107,7 @@ func TestAClientSettingIsKeptWithItsVersion(t *testing.T) {
 // A value is at most clientSettingBytes once written without spaces; an account keeps at most clientSettingsPerAccount
 // keys; a key has the form of the description.
 func TestClientSettingsHaveTheirLimits(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	// A string of n bytes in quotes is n+2 bytes of JSON.
@@ -171,6 +173,7 @@ func TestClientSettingsHaveTheirLimits(t *testing.T) {
 // What one account keeps is nobody else's: another account asks for the same key and gets its own, and the limit
 // counts per account. The access request carries the account's settings.
 func TestClientSettingsBelongToTheirAccount(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 

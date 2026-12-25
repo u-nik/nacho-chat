@@ -1,0 +1,16 @@
+{
+  "steps": [
+    {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "text": "Welcome to {{trigger.channel}}",
+      "to": {
+        "kind": "variable",
+        "variable": "trigger.member"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "kind": "member_joined"
+  }
+}

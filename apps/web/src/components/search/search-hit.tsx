@@ -76,6 +76,7 @@ export function SearchHit({ space, hit, conversation, conversationName, now }: S
             groupMentions={message.groupMentions}
             customEmoji={message.customEmoji}
             matches={matches}
+            inSentence={message.kind === "action"}
             // A long text shows its beginning; it appears in full in the conversation.
             className="max-h-48 overflow-hidden"
           />

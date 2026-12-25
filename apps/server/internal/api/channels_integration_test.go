@@ -61,6 +61,7 @@ func (a *app) patchChannel(t *testing.T, who *person, space openapi.Space, chann
 }
 
 func TestANewSpaceHasItsMainChannelNamedInTheLanguageOfItsCreator(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 
@@ -85,6 +86,7 @@ func TestANewSpaceHasItsMainChannelNamedInTheLanguageOfItsCreator(t *testing.T) 
 }
 
 func TestWhoComesAndGoesFollowsTheDefaultChannels(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -146,6 +148,7 @@ func TestWhoComesAndGoesFollowsTheDefaultChannels(t *testing.T) {
 }
 
 func TestOnlyWhoMayCreatesChannels(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -198,6 +201,7 @@ func TestOnlyWhoMayCreatesChannels(t *testing.T) {
 }
 
 func TestChannelNamesTopicsAndDescriptionsAreChecked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -259,6 +263,7 @@ func TestChannelNamesTopicsAndDescriptionsAreChecked(t *testing.T) {
 }
 
 func TestAPrivateChannelIsThereOnlyForItsMembers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -330,6 +335,7 @@ func TestAPrivateChannelIsThereOnlyForItsMembers(t *testing.T) {
 }
 
 func TestAPublicChannelShowsItselfToEverybodyAndItsMessagesToItsMembers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -388,6 +394,7 @@ func TestAPublicChannelShowsItselfToEverybodyAndItsMessagesToItsMembers(t *testi
 }
 
 func TestChannelsToBrowseAreListedByNameWithSearch(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -443,6 +450,7 @@ func TestChannelsToBrowseAreListedByNameWithSearch(t *testing.T) {
 }
 
 func TestReferencesToChannelsAreLookedUpTogetherAndShowOnlyWhatIsPublic(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -519,6 +527,7 @@ func TestReferencesToChannelsAreLookedUpTogetherAndShowOnlyWhatIsPublic(t *testi
 }
 
 func TestChangingAChannelGoesByRightsAndByTheVersionRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -646,6 +655,7 @@ func TestChangingAChannelGoesByRightsAndByTheVersionRead(t *testing.T) {
 }
 
 func TestArchivedChannelsStayReadableAndTakeNothingNew(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -705,6 +715,7 @@ func TestArchivedChannelsStayReadableAndTakeNothingNew(t *testing.T) {
 }
 
 func TestDefaultAndMainChannelsKeepTheirPlace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -802,6 +813,7 @@ func TestDefaultAndMainChannelsKeepTheirPlace(t *testing.T) {
 }
 
 func TestDeletingAChannelTakesItAwayAtOnceAndForGoodLater(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -862,6 +874,7 @@ func TestDeletingAChannelTakesItAwayAtOnceAndForGoodLater(t *testing.T) {
 }
 
 func TestMembersOfAChannelAreAddedAndRemovedByWhoMay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -949,6 +962,7 @@ func TestMembersOfAChannelAreAddedAndRemovedByWhoMay(t *testing.T) {
 }
 
 func TestAPrivateChannelWithoutMembersIsDeleted(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -995,6 +1009,7 @@ func TestAPrivateChannelWithoutMembersIsDeleted(t *testing.T) {
 }
 
 func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -1094,6 +1109,7 @@ func TestDirectConversationsAreOnePerGroupOfPeople(t *testing.T) {
 // The start of a channel says when it was created (specification 3.16): every route that shows a conversation
 // carries the moment, the same one each time, for whoever asks.
 func TestEveryConversationSaysWhenItWasCreated(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	since := time.Now().Add(-time.Minute)
@@ -1145,6 +1161,7 @@ func TestEveryConversationSaysWhenItWasCreated(t *testing.T) {
 // same moment. Both need the channel and the member. Taken in different orders, the two wait for each
 // other until the database ends one of them, and that one fails for no reason of its own.
 func TestWritingAndBeingRemovedAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

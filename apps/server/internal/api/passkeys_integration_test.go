@@ -34,6 +34,7 @@ func assertion(answer auth.PasskeyAssertion) object {
 }
 
 func TestPasskeysThroughHTTP(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
@@ -131,6 +132,7 @@ func TestPasskeysThroughHTTP(t *testing.T) {
 
 // An identity of a provider that waits for the password sign-in is linked once the passkey completes it.
 func TestAPasskeyCompletesTheSignInThatLinksAProvider(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	const password = "correct horse battery"
@@ -164,6 +166,7 @@ func TestAPasskeyCompletesTheSignInThatLinksAProvider(t *testing.T) {
 // A refused passkey counts for its address like a wrong password, and an address that failed too often gets no further
 // answer checked (docs/specification.md 5.3, "Brake per IP address"). What the brake refuses counts as a refused sign-in.
 func TestRefusedPasskeysAreBrakedPerAddress(t *testing.T) {
+	t.Parallel()
 	registry := prometheus.NewRegistry()
 	a := newAppOf(t, testenv.Database(t), func(deps *api.Dependencies) {
 		deps.Installation, deps.Providers, deps.Metrics = everybody, nil, registry
@@ -175,7 +178,7 @@ func TestRefusedPasskeysAreBrakedPerAddress(t *testing.T) {
 	authenticator := authtest.NewAuthenticator("https://" + passkeyHost)
 	into[openapi.CreatedPasskey](t, a.sendJSON(t, browser, http.MethodPost, "/api/v1/account/passkeys",
 		object{"setupToken": setup.SetupToken, "name": "Laptop", "credential": attestation(authenticator.Make(setup.Options.Challenge, setup.Options.User.Id))}), http.StatusOK)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 2, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 2, Every: time.Hour}}, nil))
 
 	// The installation of the tests names one proxy: the last entry of X-Forwarded-For is the browser's address.
 	other := a.browser(t)

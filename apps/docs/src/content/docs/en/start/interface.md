@@ -1,0 +1,68 @@
+---
+title: The interface
+description: What the parts of the window do, how the quick switcher works, what the markers in the sidebar mean and how the layout changes on a phone.
+---
+
+![The Nacho window with numbered areas from 1 to 6](../../../../assets/screenshots/en/start/interface.webp)
+
+## The areas of the window
+
+| No. | Area | What you do there |
+| --- | --- | --- |
+| 1 | Space rail | Switch between spaces, create a space, open your invitations. |
+| 2 | Sidebar | Open channels and direct messages, search, see your threads and scheduled messages. The name of the space at the top opens its menu. |
+| 3 | Header of the conversation | See members and topic, start a call, open pinned messages, choose notifications (bell) and open the menu of the channel. |
+| 4 | History | Read, react, reply. A thread opens to the right of it. |
+| 5 | Composer | Write, format and send, attach files, insert emoji. |
+| 6 | Account menu | Your profile, the keyboard shortcuts and **Sign out**. |
+
+The sidebar and the column of a thread can be made wider or narrower by dragging their edge.
+
+## The menu of the space
+
+Click the name of the space at the top of the sidebar.
+
+![The open menu of a space with members, groups, emoji, invitations, integrations, workflows, shared channels, settings and colors](../../../../assets/screenshots/en/space/menu.webp)
+
+What it lists depends on your role. Everybody finds **Members** and **Your colors in this space** there; **Invitations**, **Integrations** and **Settings** appear only if you may use them.
+
+## Jump anywhere with the quick switcher
+
+Press <kbd>Mod</kbd>+<kbd>K</kbd> or click **Jump to …** at the top of the sidebar, type part of a name and press <kbd>Enter</kbd>.
+
+![The quick switcher with matching conversations and people](../../../../assets/screenshots/en/start/quick-switcher.webp)
+
+It finds your conversations, other public channels, people in the space (which opens the direct message with them) and your other spaces.
+
+## What the markers mean
+
+| Marker | Meaning |
+| --- | --- |
+| Name in bold with a number | Unread messages, and how many. |
+| Highlighted number with an @ | Unread messages that mention you. |
+| Lock instead of # | The channel is private. |
+| Crossed-out bell | You muted the conversation. It does not count as unread. |
+| Box | The channel is archived: readable, but closed for new messages. |
+| Green dot on a picture | The person is online. |
+| Line with **New** in the history | Everything below it arrived since your last visit. |
+
+## Your status
+
+Under the name of the space, next to your role, is a button with your status. A click switches between **Active** and **Away**.
+
+- Active means online for as long as you do something in Nacho. After 10 minutes without activity others see you as away.
+- Away stays until you take it back, also after you sign out.
+- Your status applies to one space at a time. Nacho does not show anybody when you were last there.
+
+## On a phone or in a narrow window
+
+![Nacho on a phone: a channel with its header, the history and the composer](../../../../assets/screenshots/en/start/phone.webp)
+
+- The space rail and the sidebar are in a drawer. Open it with the button at the top left; a dot on it says that something unread is waiting elsewhere.
+- Threads and pinned messages cover the conversation. The back button closes them.
+- Press and hold a message to open its actions.
+- <kbd>Enter</kbd> starts a new line, the button sends. With a hardware keyboard attached, <kbd>Enter</kbd> sends as on a computer.
+
+## Use Nacho with the keyboard
+
+Every function can be reached without a mouse. Press <kbd>Mod</kbd>+<kbd>/</kbd> to see the shortcuts and change them; all of them are listed under [Keyboard shortcuts](../reference/shortcuts.md).

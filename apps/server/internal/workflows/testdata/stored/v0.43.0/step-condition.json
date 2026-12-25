@@ -1,0 +1,68 @@
+{
+  "steps": [
+    {
+      "conditions": [
+        {
+          "operator": "equals",
+          "value": "help",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "not_equals",
+          "value": "solved",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "contains",
+          "value": "outage",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "not_contains",
+          "value": "test",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "starts_with",
+          "value": "[ops]",
+          "variable": "trigger.message.text"
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000001",
+      "type": "condition"
+    },
+    {
+      "conditions": [
+        {
+          "operator": "ends_with",
+          "value": "?",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "is_empty",
+          "variable": "trigger.message.text"
+        },
+        {
+          "operator": "is_not_empty",
+          "variable": "trigger.emoji"
+        },
+        {
+          "memberId": "01900000-0000-7000-8000-0000000000a1",
+          "operator": "is",
+          "variable": "trigger.member"
+        },
+        {
+          "conversationId": "01900000-0000-7000-8000-0000000000c1",
+          "operator": "is_not",
+          "variable": "trigger.channel"
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000002",
+      "type": "condition"
+    }
+  ],
+  "trigger": {
+    "emoji": "👀",
+    "kind": "reaction_added"
+  }
+}

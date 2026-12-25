@@ -249,8 +249,8 @@ func ClamdAddress(t *testing.T) string {
 const objectStoreBucket = "nacho-test"
 
 // ObjectStore returns the bucket of the test run, prepared the way api prepares the one of the chart:
-// it exists, and pages of the given origins may upload into it. Browsers reach the object store of the
-// tests under the same address as the server does.
+// it exists, and pages of the given origins may upload into it, until the next test prepares it for its own: a test about
+// that takes NewBucket. Browsers reach the object store of the tests under the same address as the server does.
 func ObjectStore(t *testing.T, origins ...string) *storage.Store {
 	t.Helper()
 	store := storage.New(objectStore(t, objectStoreBucket))
@@ -263,7 +263,7 @@ func ObjectStore(t *testing.T, origins ...string) *storage.Store {
 }
 
 // NewBucket names a bucket in the object store of the test run that does not exist yet, for a test about who sets
-// it up.
+// it up, or about a setting of the bucket.
 func NewBucket(t *testing.T) storage.Config {
 	t.Helper()
 	suffix := make([]byte, 8)

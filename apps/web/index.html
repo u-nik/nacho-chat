@@ -7,6 +7,48 @@
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fcfaf6" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15120f" />
     <script>
+      // Errors from before the client runs (docs/specification.md 4.4): src/lib/error-reporting.ts takes them over when
+      // it starts. If it never does, because a script of the build did not load or this browser cannot read it, the page
+      // is empty and only this script is left to say so. tests/unit/early-errors.test.mjs runs it.
+      (() => {
+        const events = [];
+        let started = false;
+        const keep = (event) => {
+          events.push(event);
+        };
+        // Capturing: a script that did not load fires at its element, and that event does not bubble.
+        addEventListener("error", keep, true);
+        addEventListener("unhandledrejection", keep);
+        window.nachoEarlyErrors = () => {
+          started = true;
+          removeEventListener("error", keep, true);
+          removeEventListener("unhandledrejection", keep);
+          return events.splice(0);
+        };
+        addEventListener("load", () => {
+          try {
+            const missing = ({ target }) => target?.tagName === "SCRIPT" && target.src.startsWith(`${location.origin}/assets/`);
+            const failure = events.find((event) => event.error instanceof Error || missing(event));
+            const config = JSON.parse(document.getElementById("public-config").textContent);
+            if (started || !failure || !config.clientErrorReports || !navigator.onLine) {
+              return;
+            }
+            const thrown = failure.error ? failure.error.name : "ChunkLoadError";
+            const name = /^[A-Za-z_$][A-Za-z0-9_$]{0,63}$/.test(thrown) ? thrown : "Error";
+            const place = `${failure.filename}:${failure.lineno}:${failure.colno}`.replace(`${location.origin}/`, "");
+            const known = /^assets\/[A-Za-z0-9_][A-Za-z0-9_.-]{0,99}-[A-Za-z0-9_-]{8}\.js:[0-9]{1,7}:[0-9]{1,7}$/;
+            fetch("/api/v1/client-errors", {
+              method: "POST",
+              headers: { "Content-Type": "application/json", "X-Nacho-Csrf": "1" },
+              body: JSON.stringify({ build: config.build, kind: "uncaught", name, stack: known.test(place) ? [place] : [] }),
+            }).catch(() => {});
+          } catch {
+            // Nobody is left to tell.
+          }
+        });
+      })();
+    </script>
+    <script>
       // The colors this device applied last for the account, before the first paint: whoever reopens the app sees no
       // default colors flash (docs/specification.md 5.12). The same as applyTheme in src/lib/appearance.ts, which
       // writes what is read here; tests/unit/appearance.test.mjs runs both.

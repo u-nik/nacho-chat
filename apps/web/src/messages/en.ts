@@ -418,6 +418,7 @@ export const en: Messages = {
     last_way_in: "Without this link you could not sign in any more. Link another provider first.",
     sign_in_expired: "Signing in took too long. Please start again.",
     slug_taken: "This address is already taken.",
+    space_purge_started: "The space is being removed for good and can no longer be restored or exported.",
     storage_occupied: "The storage of this space is full until deleted files are removed for good.",
     temporarily_unavailable: "The server is very busy right now. Please try again in a moment.",
     unauthenticated: "You are no longer signed in.",
@@ -427,6 +428,7 @@ export const en: Messages = {
     workflow_bot_gone: "The bot of this workflow was removed. The workflow runs no more.",
     workflow_draft: "This workflow is a draft. It runs once it is published.",
     workflow_failing: "This workflow was switched off because its runs kept failing.",
+    workflow_newer_version: "This workflow was made with a newer version of Nacho. It runs once the server is updated.",
     workflow_no_access: "The bot of this workflow is no longer in this channel.",
     network: "The server cannot be reached. Please check your connection.",
     timeout: "The server took too long to answer.",
@@ -560,6 +562,7 @@ export const en: Messages = {
       title: (name) => `${name} is deleted`,
       text: (date) =>
         `Nobody can use the space any more, and it will be removed for good on ${date}. Until then every owner can restore it.`,
+      removing: "The space is being removed for good. It can no longer be restored or exported.",
       restore: "Restore",
       restoring: "Restoring …",
       export: "Export first",
@@ -2641,6 +2644,8 @@ export const en: Messages = {
       bot_gone: "Its bot was removed from the space. The workflow runs nowhere any more; remove it.",
       no_access: "Its bot is no longer in this channel. Add the bot again, and it runs again.",
       archived: "The channel is archived.",
+      newer_version:
+        "Needs a newer version of Nacho: it holds a trigger or a step this version does not know. It stays as it is until the server is updated.",
       integrations_off:
         "It sends web requests, and this installation has switched outbound integrations off. It runs again once they are on.",
       unknown: "It does not run at the moment.",
@@ -3350,6 +3355,8 @@ export const en: Messages = {
       unpublish: "Make a draft",
       published: "Workflow published",
       unpublished: "The workflow is a draft again",
+      notEditable:
+        "It cannot be edited here, because this version does not know everything it holds. If the server was just updated, reload the page.",
       publishInvalid: "Not published: complete what is marked below.",
       publishFailed: "Not published",
       unpublishFailed: "The workflow was not made a draft",
@@ -3492,7 +3499,9 @@ export const en: Messages = {
         thread_gone: "The message whose thread the reply was for was gone.",
         message_gone: "The message to react to had been deleted.",
         invalid:
-          "The step could not run as it stands, for example because its text was too long or empty once the variables were filled in.",
+          "The step could not run as it stands, for example because its text was empty once the variables were filled in.",
+        limit_exceeded:
+          "It went beyond a limit: the text was longer than a message once the variables were filled in, or the workflow has more steps, web requests or nested branches than one run may have.",
         invalid_input:
           "A member or a channel from the call led nowhere: it is not here, it is not active, or it was left out.",
         request_failed:

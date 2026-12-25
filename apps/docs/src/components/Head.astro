@@ -1,0 +1,10 @@
+---
+import Default from "@astrojs/starlight/components/Head.astro";
+import { entryPage, markdownPath } from "../lib/pages.ts";
+
+// Agents find the Markdown source of the page they read here, the way feeds are announced.
+const page = entryPage(Astro.locals.starlightRoute.entry.id);
+---
+
+<Default />
+{page && <link rel="alternate" type="text/markdown" href={markdownPath(page.locale, page.slug)} />}

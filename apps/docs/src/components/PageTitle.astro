@@ -1,0 +1,36 @@
+---
+import Default from "@astrojs/starlight/components/PageTitle.astro";
+import { entryPage, markdownPath } from "../lib/pages.ts";
+import { LANGUAGES } from "../lib/site.ts";
+
+// The description is the first paragraph of every page: what it is about, in a sentence or two.
+const { entry } = Astro.locals.starlightRoute;
+const page = entryPage(entry.id);
+---
+
+<Default />
+{entry.data.description && <p class="lead">{entry.data.description}</p>}
+{page && <p class="source"><a href={markdownPath(page.locale, page.slug)}>{LANGUAGES[page.locale].markdown}</a></p>}
+
+<style>
+  .lead {
+    margin-top: 0.75rem;
+    font-size: var(--sl-text-lg);
+    line-height: 1.6;
+    color: var(--sl-color-gray-2);
+  }
+
+  .source {
+    margin-top: 0.75rem;
+    font-size: var(--sl-text-xs);
+  }
+
+  .source a {
+    color: var(--sl-color-gray-3);
+    text-underline-offset: 0.2em;
+  }
+
+  .source a:hover {
+    color: var(--sl-color-text-accent);
+  }
+</style>
