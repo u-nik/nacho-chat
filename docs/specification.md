@@ -2,11 +2,22 @@
 
 Nacho ("Not another chat, obviously") is a multi-tenant chat platform. It is open source under the Apache License 2.0 and can be self-hosted; the maintainer will also offer it as a hosted service.
 
-Status: v0.108, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-25
+Status: v0.109, agreed except for section 10 and the points marked as proposed; milestones M0 to M5 implemented, as are the chart for existing clusters, guest access, shared channels, the emoji of a Space, the desktop client with its packages, the rich-text composer, calls, the built-in sign-in, which replaces Keycloak (5.3, #155), and connected applications (3.30, #166); the user documentation is there in English and German; the production environment of the hosted service is waiting for its cluster (9, 10) · As of: 2026-12-25
 
 This document describes what is built (sections 1 to 4) and how (sections 5 to 9). Section 10 collects what is still to be decided. Working rules for the implementation are in [`AGENTS.md`](../AGENTS.md) and [`apps/web/AGENTS.md`](../apps/web/AGENTS.md).
 
 ## Changes
+
+**v0.109** (user documentation in English and German, with screenshots, published to GitHub Pages). The request left the base, the structure and the hosting to the implementation (decision 46); all of it is proposed.
+
+- `apps/docs/` is the documentation for the people who use Nacho, at `https://u-nik.github.io/nacho-chat/`: 47 pages in English and German under `/en/` and `/de/`, with the same names; `/` leads to the language of the browser. What administrators need stays in `docs/operations.md`, in English.
+- One page covers one subject and stands on its own. The sections follow what somebody wants to do: first steps, messages, channels, account, running a Space, automation and integrations, reference (permissions, limits, shortcuts, troubleshooting, glossary).
+- For agents and scripts, every page also exists as Markdown under its address with `.md`, `/llms.txt` lists all pages with their descriptions, and `/<language>/llms-full.txt` holds the full text of a language. The rules for writing are in `apps/docs/AGENTS.md`.
+- The look takes the colors of the website, dark and light, and the pixel font only for the name in the header. The pages load nothing from third parties and set no cookies; the search runs in the browser.
+- The screenshots, 57 per language, are taken from the running stack: `task docs:screenshots` fills a new Space with invented people and messages in each language and photographs it (`tests/e2e/docs/`). They are committed; CI takes none.
+- `task docs:check`, part of `task check`: both languages have the same pages, pictures and levels of headings; every label in bold stands in the web client's texts; every picture has a description; every link and anchor within the built site leads somewhere. Links to other sites are not checked.
+- `.github/workflows/docs.yml` builds and publishes after every change under `apps/docs/` on `main` (7.5). Pages must be switched on once, with GitHub Actions as the source.
+- New dependencies, only for building the documentation: Astro, Starlight and what comes with them (6). Nothing of them reaches the server, the web client or the image.
 
 **v0.108** (integration tests in parallel, and in the package whose rule they test). The rules come from issue #207.
 
@@ -983,6 +994,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 | 43 | Shared channels | Two Spaces of one installation share a channel: each keeps a conversation of its own, linked to the other's, and jobs copy messages, files and reactions both ways; the people of the other Space are external members; one other Space per channel; owners and admins invite by a link for one use and accept it (3.27, 5.14) | confirmed in outline (issue #54: the model and the answers of the maintainer); the details marked as proposed in 3.27 |
 | 44 | Calls | Audio and video calls with screen sharing in every conversation, through a media server of the installation (an SFU, LiveKit) that the chart brings or that exists already; `api` decides who joins and hands out short-lived tokens, and the media server reports who is in a call; nothing is recorded, the media server can read the media, end-to-end encryption comes later (3.29, 5.15) | confirmed in outline (issue #55); plans and limits with issue #151; the details marked as proposed in 3.29 and 5.15 |
 | 45 | Connected applications | A person lets an application they use act in Nacho as them over the Model Context Protocol, at one endpoint for all their Spaces: signed in through the browser, for the Spaces they choose, reading or also writing, with a token that is valid at that endpoint alone. Nobody copies a token. A Space is closed to applications until an owner opens it; everybody sees "via …" on a message sent this way; private channels and direct messages are included, and the page that asks says so; an application without a document about itself is supported only through the values (3.30, 5.3) | confirmed (2026-12-22, issue #166); the details marked as proposed in 3.30 and 5.3 |
+| 46 | User documentation | A static site built with Astro and Starlight from Markdown in `apps/docs/`, in English and German, published to GitHub Pages from `main`; pictures from the running stack; every page also as Markdown, with `llms.txt` (6, 7.5). It describes `main`: whoever uses an earlier release may read about something they do not have yet | proposed; implemented this way in v0.109 |
 
 ## 1. Goal and scope
 
@@ -3478,6 +3490,7 @@ Calls (3.29) go through a media server of the installation, an SFU (selective fo
 | Observability | OpenTelemetry, metrics, alert rules, dashboards | Nacho brings no stack of its own (4.4) |
 | Tasks | Taskfile (`task up`, `task check`) | One entry point for local and CI tasks |
 | Calls (since v0.70) | LiveKit as the media server (SFU) with its built-in TURN server, Apache-2.0; `livekit-client` in the browser (5.12) | Open source, one binary, one UDP port for all calls and TURN over TLS built in; tokens and reports are plain JWTs and its API two HTTP calls, so the server needs no SDK (5.15) |
+| User documentation (since v0.109) | Astro with Starlight, on GitHub Pages | Markdown files next to the code they describe, reviewed in the same pull request; static pages with languages, search, light and dark and keyboard operation built in, without a server and without JavaScript of our own beyond the entry page. Pages belongs to the repository, so publishing needs no further account and no secret. Docusaurus was considered: a React application in the browser for pages of text; VitePress has the same strengths, but its languages and its Markdown for agents need more code of our own |
 
 **Versions**, set with M0. The exact versions are in `apps/server/go.mod`, the `package-lock.json` files, `.infra/Chart.yaml`, `.infra/files/image-values.yaml` and `Taskfile.yml`. Where Dependabot raises the minor version as well (7.5), the table names only the major one (since v0.93).
 
@@ -3497,6 +3510,7 @@ Calls (3.29) go through a media server of the installation, an SFU (selective fo
 | Prometheus, only `promtool` | 3.16 (since M5) |
 | Rust, Tauri | 1.92 or later, 2 (since v0.67, only the desktop client) |
 | LiveKit server, `livekit-client` | 1, 2 (since v0.70) |
+| Astro, Starlight, only for the user documentation | 7.3, 0.43 (since v0.109). Astro 7.4 needs a newer Node than the 22.18 this repository asks for; the vulnerabilities fixed there concern an endpoint of its Node server and tag names from input, neither of which a static site has |
 
 **Added during implementation** and not yet named above:
 
@@ -3533,6 +3547,7 @@ Calls (3.29) go through a media server of the installation, an SFU (selective fo
 | Desktop: checks | Biome as in the web client; rustfmt and Clippy | The first-run screen follows the web client's rules; the usual checks for Rust (`task desktop:check`, 7.5) |
 | Desktop: packages | The bundlers of `@tauri-apps/cli` (`tauri build`), which fetch their tools themselves while building: WiX and NSIS checked against hashes in the CLI, linuxdeploy from Tauri's own releases at a fixed commit and its AppImage plugin from linuxdeploy's moving `continuous` release, unchecked (since v0.71) | One build per system and package type the systems expect, without `tauri-action`: no third-party code in the job of `release.yml` that writes to the repository (7.5) |
 | Browser tests | Playwright | Isolated browser contexts per person |
+| User documentation | Astro, `@astrojs/starlight`, `@astrojs/markdown-satteri` and, for `task docs:check`, `@astrojs/check` (each MIT); Pagefind (MIT) for the search comes with Starlight; Biome as in the web client; the font Press Start 2P (OFL-1.1), served from the site | Only for building `apps/docs/`, in a `package-lock.json` of its own. The pictures are WebP already, encoded by the browser that takes them, and Astro passes them through; its optional image library `sharp`, whose libvips is under the LGPL, is installed along but not used, and nothing of it is published (since v0.109) |
 | Local mailbox | Mailpit | Accepts every email and has an API for the tests; part of `dev/manifests/`, not of the chart (7.2) |
 | Metrics | prometheus/client_golang | The library for the format that the observability stack collects (4.4) |
 | IDs | google/uuid | UUIDv7, sortable by time, for primary keys |
@@ -3737,6 +3752,7 @@ Running PostgreSQL as a plain StatefulSet with backups by dump is not enough her
   - Not checked are the images of others that the chart names: only their makers can fix them, and an update brings the fix. The tools that only build or test are not checked either.
 - **Updates** (since v0.93). Dependabot opens pull requests once a week (`.github/dependabot.yml`): for the Go modules, the npm packages, the crates, the actions of the workflows and the images named by digest (7.6), minor and patch versions together per area, every major version by itself, and the images all together, because a new digest under the same tag counts as neither (proposed). Their titles are Conventional Commits: `fix(deps)` for what ships, so that the update reaches installations with a release, `build` and `ci` for the rest (proposed). What the versions in section 6 decide, Dependabot leaves alone: the major versions of Node, TypeScript and PostgreSQL and the minor versions of Go and `kubectl`. It does not update the versions in `Taskfile.yml`, in the workflows and under `dev/`, Go's in `go.mod` and the chart of NATS in `.infra/Chart.yaml`: those are raised by hand. Its pull requests start none of the unattended agents, which take issues only (`docs/repository.md`).
 - The hosted service through ArgoCD: its desired state is in the repository of its environment (`docs/operations.md`); proposed: a private repository of the maintainer (7.6).
+- The user documentation (since v0.109, `.github/workflows/docs.yml`): a push to `main` that touches `apps/docs/`, or a run by hand, builds the site and publishes it to GitHub Pages; the job that publishes alone may write to Pages, and forks and other branches publish nothing. A pull request checks it with `task check` (`task docs:check`). The screenshots are taken by hand against the local cluster (`task docs:screenshots`) and committed, because they need the whole stack.
 - The desktop client (since v0.67, 3.16; in CI since v0.71, `.github/workflows/desktop.yml`): on every pull request that touches `apps/desktop/`, the web client's end of the bridge (`apps/web/src/lib/desktop*.ts`), the desktop workflows or `Taskfile.yml`, on `main` and manually, `task desktop:check` (Biome, rustfmt, Clippy, the unit tests) runs and `task desktop:build` builds the packages on hosted runners for macOS, Windows and Linux: much of the app is `cfg(target_os)`, so a check on one system misses the others. The packages stay as workflow artifacts for 14 days, to be tried by hand. The workflow is no required check: with its path filter, a pull request that does not touch the app would wait for it forever. CI pins its Rust and keeps Cargo's registry and `target/` per system and architecture in its cache. `task check` does not run `task desktop:check`, because it needs Rust and, on Linux, the libraries of WebKitGTK; nobody has to run it locally before pushing (AGENTS.md). Signing, notarization, updates and tests of the window follow with #148; until then the app is checked by hand before every release, with the list in `apps/desktop/README.md`.
 
 ### 7.6 Self-hosting, hosted service and distribution
@@ -3780,9 +3796,10 @@ The root holds only these folders and the files that are started from there.
 apps/server/     Go: roles api, realtime, worker; migrations; openapi/openapi.yaml
 apps/web/        React client
 apps/desktop/    Desktop client (Tauri, Rust): first-run screen, a window onto an installation's web client
+apps/docs/       User documentation in English and German, published to GitHub Pages
 .infra/          Helm chart
 dev/             local only: kind configuration, values, manifests and scripts for the local cluster and the test installations
-tests/           Tests against the running stack; browser tests in tests/e2e/, sets of values in tests/chart/
+tests/           Tests against the running stack; browser tests in tests/e2e/, the documentation's screenshots in tests/e2e/docs/, sets of values in tests/chart/
 docs/            Specification, domain documentation, operations guide with an example of the values, setup of the repository, changelog
 .claude/skills/  nacho-review: check before every PR, with the patterns flagged so far
 .github/         CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known vulnerabilities and the security policy

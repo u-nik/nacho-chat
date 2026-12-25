@@ -1,0 +1,172 @@
+/*
+  The look of Nacho's website, turned down for reading: its violet, yellow and teal, square corners, and the pixel font
+  for the name alone. Everything else is the system's font and Starlight's layout.
+*/
+
+@font-face {
+  font-family: "Press Start 2P";
+  src: url("/nacho-chat/fonts/press-start-2p-latin.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #f1eaff;
+  --sl-color-gray-2: #dcd0f5;
+  --sl-color-gray-3: #a893d1;
+  --sl-color-gray-4: #6d4f9c;
+  --sl-color-gray-5: #3d2163;
+  --sl-color-gray-6: #1f0d33;
+  --sl-color-black: #14081f;
+
+  --sl-color-accent-low: #3a2a08;
+  --sl-color-accent: #ffd23f;
+  --sl-color-accent-high: #ffd23f;
+  --sl-color-text-invert: #14081f;
+
+  --sl-color-bg-nav: #1a0a29;
+  --sl-color-bg-sidebar: #1a0a29;
+  --sl-color-bg-inline-code: #26123f;
+  --sl-color-hairline-light: #3d2163;
+  --sl-color-hairline: #2b1547;
+  --sl-color-hairline-shade: #2b1547;
+
+  --nacho-link: #3ce0c0;
+  --nacho-link-hover: #ffd23f;
+  --nacho-frame: #3d2163;
+
+  --sl-text-h1: 2rem;
+  --sl-text-h2: 1.5rem;
+  --sl-text-h3: 1.2rem;
+  --sl-text-h4: 1.05rem;
+  --sl-content-width: 46rem;
+}
+
+:root[data-theme="light"] {
+  --sl-color-white: #1f0d33;
+  --sl-color-gray-1: #2b1547;
+  --sl-color-gray-2: #372352;
+  --sl-color-gray-3: #665085;
+  --sl-color-gray-4: #9a86b8;
+  --sl-color-gray-5: #cfc2e3;
+  --sl-color-gray-6: #ece5f6;
+  --sl-color-gray-7: #f7f3fc;
+  --sl-color-black: #ffffff;
+
+  --sl-color-accent-low: #e9dcfa;
+  --sl-color-accent: #6a26ad;
+  --sl-color-accent-high: #4b1680;
+  --sl-color-text-invert: #ffffff;
+
+  --sl-color-bg-nav: #f7f3fc;
+  --sl-color-bg-sidebar: #fbf9fe;
+  --sl-color-bg-inline-code: #f0eaf8;
+  --sl-color-hairline-light: #dcd0ec;
+  --sl-color-hairline: #e6ddf2;
+  --sl-color-hairline-shade: #dcd0ec;
+
+  --nacho-link: #6a26ad;
+  --nacho-link-hover: #a3231f;
+  --nacho-frame: #cfc2e3;
+}
+
+@media (min-width: 50em) {
+  :root {
+    --sl-text-h1: 2.25rem;
+    --sl-text-h2: 1.6rem;
+    --sl-text-h3: 1.25rem;
+    --sl-text-h4: 1.05rem;
+  }
+}
+
+/* The name in the header: the one place for the pixel font. */
+.site-title {
+  font-family: "Press Start 2P", var(--__sl-font-mono);
+  font-size: 0.75rem;
+  font-weight: 400;
+  gap: 0.75rem;
+}
+
+.site-title img {
+  image-rendering: pixelated;
+}
+
+/* Headings carry a pixel in the color of the brand instead of a line. */
+.sl-markdown-content h2::before {
+  content: "";
+  display: inline-block;
+  width: 0.4em;
+  height: 0.4em;
+  margin-inline-end: 0.5em;
+  vertical-align: 0.15em;
+  background: var(--sl-color-accent);
+}
+
+.sl-markdown-content a:not(:where(.not-content *)) {
+  color: var(--nacho-link);
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:not(:where(.not-content *)):hover {
+  color: var(--nacho-link-hover);
+}
+
+/* Bold names a label of the user interface (apps/docs/AGENTS.md). */
+.sl-markdown-content strong {
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+
+.sl-markdown-content img:not(:where(.not-content *)) {
+  border: 1px solid var(--nacho-frame);
+  border-radius: 0.25rem;
+}
+
+/* The picture of a phone keeps about the size of one. */
+.sl-markdown-content img[src*="/phone."] {
+  max-width: 20rem;
+}
+
+/* Tables are for looking things up: the full width, and lines only between rows. */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  display: table;
+  width: 100%;
+  font-size: var(--sl-text-sm);
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)) {
+  vertical-align: top;
+}
+
+@media (max-width: 50em) {
+  .sl-markdown-content table:not(:where(.not-content *)) {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
+.sl-markdown-content kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--sl-color-gray-4);
+  border-bottom-width: 2px;
+  border-radius: 0.2rem;
+  font-family: var(--__sl-font-mono);
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.starlight-aside {
+  border-radius: 0.25rem;
+}
+
+.starlight-aside--note {
+  --sl-color-asides-text-accent: var(--nacho-link);
+  --sl-color-asides-border: var(--nacho-link);
+  background: var(--sl-color-gray-6);
+}
+
+.starlight-aside--tip {
+  --sl-color-asides-text-accent: var(--sl-color-accent);
+  --sl-color-asides-border: var(--sl-color-accent);
+  background: var(--sl-color-gray-6);
+}

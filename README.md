@@ -6,7 +6,8 @@ cluster, and will also be available as a hosted service. What is built and how i
 
 Status: milestones M0 to M5 are implemented (specification 9), as is the chart for existing clusters. There is no
 release yet; with the first one, the Helm chart is published as an OCI artifact under `ghcr.io/u-nik/nacho-chat/`
-(specification 7.6). How to install and run it: [Operations](docs/operations.md).
+(specification 7.6). How to install and run it: [Operations](docs/operations.md). How to use it: the
+[user documentation](https://u-nik.github.io/nacho-chat/) in English and German.
 
 ## Structure
 
@@ -15,9 +16,10 @@ release yet; with the first one, the Helm chart is published as an OCI artifact 
 | `apps/server/` | Go: one program with the roles `api`, `realtime`, `worker`, and the command `migrate` |
 | `apps/web/` | Web client (React, Vite); served by `api` |
 | `apps/desktop/` | Desktop client (Tauri, Rust): a window onto an installation's web client, with a number on the icon, notifications and `nacho://` links; [its README](apps/desktop/README.md) |
+| `apps/docs/` | User documentation in English and German (Astro, Starlight), published to GitHub Pages; the rules for writing are in [its AGENTS.md](apps/docs/AGENTS.md) |
 | `.infra/` | Helm chart for every installation: local, hosted, self-hosted |
 | `dev/` | Local only: kind, Traefik, values, manifests (mailbox, development secrets), scripts, and under `dev/install/` what the installations of `task test:install:…` run outside the chart |
-| `tests/e2e/` | Browser tests against the running stack |
+| `tests/e2e/` | Browser tests against the running stack; under `docs/`, the screenshots of the user documentation |
 | `tests/chart/` | Sets of values the chart checks render (`task chart:check`); under `install/`, what `task test:install:…` changes to install them in kind |
 | `docs/` | Specification; [Operations](docs/operations.md), the guide for every installation, with an example of its values; [Repository](docs/repository.md), how this repository is set up on GitHub |
 
@@ -99,6 +101,18 @@ pull request: on GitHub's runners, the browser tests split over several of them.
 checks of the pull request, so its description links it. The workflow "CI gap" fails every morning on which the last
 passed run on `main` is more than three days old and `main` has moved on since (specification 7.5). The workflow
 "Vulnerabilities" checks `main` every Monday for what has become known since the last commit.
+
+## User documentation
+
+| Command | Effect |
+|---|---|
+| `task docs:dev` | The site with hot reload at http://localhost:4321/nacho-chat/ |
+| `task docs:check` | Both languages alike, labels as in the web client, build, links; part of `task check` |
+| `task docs:screenshots` | Takes the screenshots again from the cluster from `task up`, in both languages |
+
+A change on `main` under `apps/docs/` publishes the site (`.github/workflows/docs.yml`). Once per repository, Pages must
+be switched on with GitHub Actions as the source: Settings → Pages, or
+`gh api --method POST repos/<owner>/<repository>/pages --field build_type=workflow`.
 
 ## Agentic worker
 

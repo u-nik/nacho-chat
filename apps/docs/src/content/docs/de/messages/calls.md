@@ -1,0 +1,41 @@
+---
+title: Anrufe
+description: Wie du in einem Channel oder einer Direktnachricht sprichst, die Kamera nutzt und den Bildschirm teilst, und was du tust, wenn Ton oder Bild fehlen.
+---
+
+In jeder Unterhaltung ist ein Anruf möglich: mit Ton, Kamera und geteiltem Bildschirm, direkt im Browser. Alle, die zur Unterhaltung gehören, können ihn starten und beitreten, auch Gäste. Aufgezeichnet wird nichts.
+
+![Ein laufender Anruf über dem Verlauf mit drei Personen und den Knöpfen für Mikrofon, Kamera, Bildschirm und Verlassen](../../../../assets/screenshots/de/messages/call.webp)
+
+## Einen Anruf starten oder beitreten
+
+1. Öffne die Unterhaltung und klick auf den Hörer in der Kopfzeile (**Anruf starten**). Läuft schon ein Anruf, heißt der Knopf **Dem Anruf beitreten**.
+2. Erlaube dem Browser, dein Mikrofon zu verwenden.
+
+Du kommst mit eingeschaltetem Mikrofon und ausgeschalteter Kamera dazu. In einer Direktnachricht sehen die anderen, dass du anrufst, mit einem Knopf zum Beitreten, oder bekommen eine Benachrichtigung; in einem Channel nur die, die dort über jede Nachricht benachrichtigt werden wollen. Im Verlauf steht ein Eintrag mit den Personen im Anruf, über den alle beitreten können.
+
+## Während des Anrufs
+
+| Knopf | Was er tut |
+| --- | --- |
+| **Mikrofon ausschalten** | Schaltet dich stumm. <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Leertaste</kbd> tut dasselbe von überall in Nacho. |
+| **Kamera einschalten** | Zeigt deine Kamera. |
+| **Bildschirm teilen** | Zeigt ein Fenster, einen Tab oder den ganzen Bildschirm. Immer nur eine Person. |
+| **Geräte wählen** | Wählt Mikrofon, Kamera und, wo der Browser es erlaubt, den Lautsprecher. |
+| **Anruf verlassen** | Beendet den Anruf für dich. |
+
+Du kannst in anderen Unterhaltungen lesen und schreiben, während der Anruf weiterläuft. Ein Streifen über dem Inhalt führt zurück. Schließt du den Tab oder meldest dich ab, verlässt du den Anruf.
+
+Für alle endet der Anruf, wenn die letzte Person gegangen ist. Im Verlauf steht dann, wie lange er gedauert hat und wie viele dabei waren.
+
+## Wenn etwas nicht funktioniert
+
+- Kein Ton: Wähle **Ton einschalten**, wenn der Knopf da ist; manche Browser warten auf einen Klick.
+- Mikrofon oder Kamera fehlt: Erlaube beides für die Adresse von Nacho in den Einstellungen des Browsers und wähle dann das richtige Gerät unter **Geräte wählen**.
+- Kein Hörer in der Kopfzeile: Deine Installation bietet keine Anrufe an, du benutzt die Desktop-App, oder der Channel ist archiviert oder [mit einem anderen Space geteilt](../channels/shared-channels.md).
+
+## Grenzen
+
+- Ein Anruf je Unterhaltung zur selben Zeit.
+- Bis zu 50 Personen in einem Anruf; eine Installation kann einen anderen Wert festlegen.
+- Die Desktop-App bietet noch keine Anrufe. Nimm den Browser.

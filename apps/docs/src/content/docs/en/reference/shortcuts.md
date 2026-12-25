@@ -1,0 +1,60 @@
+---
+title: Keyboard shortcuts
+description: All shortcuts with their default keys, and how to assign other keys and use them on all your devices.
+---
+
+<kbd>Mod</kbd> stands for <kbd>Ctrl</kbd> on Windows and Linux and for <kbd>⌘ Command</kbd> on the Mac, where <kbd>Alt</kbd> is <kbd>⌥ Option</kbd>.
+
+## Navigation
+
+| Shortcut | Effect |
+| --- | --- |
+| <kbd>Mod</kbd>+<kbd>K</kbd> | Open the quick switcher |
+| <kbd>Alt</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next conversation |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>↑</kbd> / <kbd>↓</kbd> | Previous or next unread conversation |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | Open threads |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Open search |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Show or close pinned messages |
+| <kbd>Mod</kbd>+<kbd>/</kbd> | Show keyboard shortcuts |
+
+## Write
+
+| Shortcut | Effect |
+| --- | --- |
+| <kbd>Enter</kbd> | Send the message |
+| <kbd>Shift</kbd>+<kbd>Enter</kbd> | New line |
+| <kbd>Mod</kbd>+<kbd>B</kbd> | Bold |
+| <kbd>Mod</kbd>+<kbd>I</kbd> | Italic |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd> | Strikethrough |
+| <kbd>Mod</kbd>+<kbd>E</kbd> | Code |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>U</kbd> | Link |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>7</kbd> | Numbered list |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>8</kbd> | Bulleted list |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>9</kbd> | Quote |
+| <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> | Code block |
+
+## Calls and emoji
+
+| Shortcut | Effect |
+| --- | --- |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Space</kbd> | Turn the microphone on or off in a call |
+| <kbd>Alt</kbd>+<kbd>Enter</kbd> | Show the skin tones of the selected emoji in the emoji picker |
+
+## Assign other keys
+
+1. Press <kbd>Mod</kbd>+<kbd>/</kbd>.
+2. Choose **Change** next to the shortcut.
+3. Press the new combination, or two keys one after the other within a second.
+
+![The dialog with all shortcuts, the current keys and the buttons Change and Reset](../../../../assets/screenshots/en/account/shortcuts.webp)
+
+- <kbd>Backspace</kbd> while recording removes a shortcut, <kbd>Esc</kbd> cancels.
+- **Reset** brings back the default.
+- A shortcut of one key needs <kbd>Ctrl</kbd> or <kbd>⌘ Command</kbd>, so that it does not fire while you type.
+- A combination that is already in use is refused; Nacho names the shortcut that has it.
+
+<kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> cannot be changed.
+
+## On several devices
+
+Shortcuts of your own apply only on the device where you set them. Switch on **Use my shortcuts on all my devices** to keep them with your account. The Mac and all other systems are stored separately, because their keys differ.
