@@ -50,6 +50,7 @@ import {
 import { expectField, writeMarkdown } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { react, reaction } from "./support/interaction.ts";
 import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
@@ -952,14 +953,12 @@ test("whoever moves on while the change is being saved keeps their focus there",
   const space = await createSpace(page);
   const main = await mainChannel(page, space);
   await expectConversation(page, main.name);
-  await sendMessage(page, "Erste Fassung");
+  const message = await sendMessage(page, "Fassung 0");
+  await react(page, message, "daumen", "👍");
   const input = page.getByTestId("composer-input");
   const editor = page.getByTestId("message-editor");
 
-  let release = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  let held = Promise.resolve();
   await page.route(
     (url) => MESSAGE_PATH.test(url.pathname),
     async (route) => {
@@ -969,17 +968,25 @@ test("whoever moves on while the change is being saved keeps their focus there",
       await route.fallback();
     },
   );
-  await input.press("ArrowUp");
-  await expect(page.getByTestId("message-editor-input")).toBeFocused();
-  await page.keyboard.type(" mit Nachtrag");
-  await page.keyboard.press("Enter");
-  await expect(editor).toHaveAttribute("data-saving", "true");
-  const elsewhere = page.getByTestId("history-scroller");
-  await elsewhere.focus();
-  release();
-  await expect(editor).toHaveCount(0);
-  await expect(bodyAt(page, 1)).toHaveText("Erste Fassung mit Nachtrag");
-  await expect(elsewhere).toBeFocused();
+  // Elsewhere in the history, and on the message itself.
+  const places = [page.getByTestId("history-scroller"), reaction(message, "👍")];
+  for (const [index, elsewhere] of places.entries()) {
+    let release = () => {};
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await input.press("ArrowUp");
+    await expect(page.getByTestId("message-editor-input")).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type(String(index + 1));
+    await page.keyboard.press("Enter");
+    await expect(editor).toHaveAttribute("data-saving", "true");
+    await elsewhere.focus();
+    release();
+    await expect(editor).toHaveCount(0);
+    await expect(bodyAt(page, 1)).toHaveText(`Fassung ${index + 1}`);
+    await expect(elsewhere).toBeFocused();
+  }
 });
 
 test("an owner deletes the message of a member; only whoever wrote it can edit it", async ({

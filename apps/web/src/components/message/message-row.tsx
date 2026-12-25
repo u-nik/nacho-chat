@@ -148,12 +148,12 @@ export const MessageRow = memo(function MessageRow({
   });
   const pin = pinOf(message);
 
-  // After editing, focus returns to where it began: to the composer or to this message's menu. Whoever has gone on
-  // elsewhere while the change was on its way stays there.
+  // After editing, focus returns to where it began: to the composer or to this message's menu. With the field, the focus
+  // in it is gone; whoever has gone on elsewhere while the change was on its way, also to a reaction here, stays there.
   const wasEditing = useRef(editing);
   const editOver = useEffectEvent(() => {
     const active = document.activeElement;
-    const lost = active === null || active === document.body || rowRef.current?.contains(active) === true;
+    const lost = active === null || active === document.body;
     if (lost && !handlers.returnEditFocus(message)) {
       menuRef.current?.focus();
     }

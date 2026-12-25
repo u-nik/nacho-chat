@@ -58,7 +58,7 @@ Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefo
 - **Bearbeiten** öffnet deine Nachricht zum Ändern, ohne zeitliche Grenze. Andere sehen daneben **(bearbeitet)**; frühere Fassungen werden nicht aufbewahrt.
 - **Löschen …** entfernt Text und Dateien für alle. An ihrer Stelle bleibt die Zeile **Nachricht gelöscht**, damit Antworten ihren Zusammenhang behalten.
 
-Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Stehen schon viele neuere Nachrichten darunter, bewirkt die Taste nichts; nimm dann das Menü.
+Deine letzte Nachricht korrigierst du ohne Maus: Drück <kbd>↑</kbd> im leeren Feld am unteren Rand. In einem Thread öffnet die Taste deine letzte Antwort. <kbd>Enter</kbd> speichert, <kbd>Esc</kbd> bricht ab, und du schreibst im Feld am unteren Rand weiter. Die Taste reicht nur bis zu dem, was am Ende der Unterhaltung geladen ist; für eine ältere Nachricht nimm das Menü.
 
 Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
 
