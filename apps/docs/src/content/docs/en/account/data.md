@@ -8,8 +8,8 @@ description: How to download everything Nacho stores about you, how to delete yo
 Open your profile, go to **Your data** and choose **Download data**. You get a JSON file with
 
 - your profile, your picture and your settings,
-- your current sessions, the browsers in which you signed in with your password in the last 90 days, and those that receive web push,
-- the names of your passkeys,
+- your current sessions, when you signed in with your password in a browser in the last 90 days (not which browser it was), and the browsers that receive web push,
+- the names of your passkeys and the providers you linked,
 - the applications you connected,
 - for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, and your scheduled messages.
 

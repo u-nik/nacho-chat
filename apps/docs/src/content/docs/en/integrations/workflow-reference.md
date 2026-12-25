@@ -144,6 +144,7 @@ The body is a JSON object whose values are texts. Members and channels go in by 
 | `404 not_found` | Wrong or replaced address, or the workflow does not run in this channel |
 | `409 conversation_archived` | The channel is archived |
 | `429 rate_limited` | Too many calls; wait the seconds in `Retry-After` |
+| `503 temporarily_unavailable` | Nacho cannot start it at the moment, for example during an update; try again after the seconds in `Retry-After` |
 
 With the header `Idempotency-Key`, a repeated call returns the run of the first one and starts no second.
 

@@ -24,9 +24,9 @@ An installation can restrict who may register, for example to addresses of one c
 
 ## Use a provider instead of a password
 
-If your installation offers it, the sign-in page shows buttons for providers such as Google, Microsoft or the sign-in of your company. Click one and confirm there. Nacho never sees that password.
+If your installation offers it, the sign-in page shows buttons for providers such as Google, Microsoft or the sign-in of your company. Click one and confirm there. Nacho never sees that password. With some providers, such as Microsoft, Nacho first sends a link to your address. Open it in the same browser.
 
-If you already have an account with the same address, Nacho asks you to confirm once that it is yours, with your password or a link by email. Open that link in the browser in which you began. If somebody else began it, choose **This was not me** on its page. After you confirm, both ways lead into the same account. You can add and remove providers later: [Sign-in and security](../account/security.md).
+If you already have an account with the same address, Nacho asks you to confirm once that it is yours: sign in with your password in the same browser. If you use neither one-time codes nor a passkey, Nacho also sends you a link by email. Open it in the browser in which you began. If somebody else began it, choose **This was not me** on the page of the link. After you confirm, both ways lead into the same account. You can add and remove providers later: [Sign-in and security](../account/security.md).
 
 ## Sign in
 

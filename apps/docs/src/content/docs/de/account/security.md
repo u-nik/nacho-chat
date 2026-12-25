@@ -31,7 +31,7 @@ Mit Einmalcodes fragt die Anmeldung nach dem Passwort noch nach einem sechsstell
 4. Gib den **Code aus der App** ein und wähle **Einschalten**.
 5. Sichere die [Wiederherstellungscodes](#wiederherstellungscodes).
 
-**Ausschalten** beendet den Schutz.
+**Ausschalten** beendet den Schutz, außer du hast einen Passkey: Dann fragt die Anmeldung nach ihm.
 
 ## Passkeys
 
@@ -48,7 +48,7 @@ Du kannst bis zu 20 Passkeys hinzufügen, im Browser und nicht in der Desktop-Ap
 
 ## Wiederherstellungscodes
 
-Mit deinem ersten Passkey und jedes Mal, wenn du Einmalcodes einrichtest, bekommst du zehn Wiederherstellungscodes. Jeder gilt ein einziges Mal und ersetzt die App oder den Passkey, wenn du dein Gerät verlierst.
+Mit deinem ersten Passkey und jedes Mal, wenn du Einmalcodes einrichtest, bekommst du zehn Wiederherstellungscodes. Ein neuer Satz macht die Codes ungültig, die du vorher hattest. Jeder gilt ein einziges Mal und ersetzt die App oder den Passkey, wenn du dein Gerät verlierst.
 
 :::note
 Die Wiederherstellungscodes werden nur einmal angezeigt. Sichere sie mit **Kopieren** oder **Herunterladen**, an einem anderen Ort als auf diesem Gerät. Sind Gerät und Codes weg, können nur noch die Administratoren deiner Installation helfen.

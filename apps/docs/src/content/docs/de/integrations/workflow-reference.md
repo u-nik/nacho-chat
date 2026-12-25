@@ -144,6 +144,7 @@ Der Inhalt ist ein JSON-Objekt, dessen Werte Texte sind. Mitglieder und Channels
 | `404 not_found` | Falsche oder ersetzte Adresse, oder der Workflow läuft in diesem Channel nicht |
 | `409 conversation_archived` | Der Channel ist archiviert |
 | `429 rate_limited` | Zu viele Aufrufe; warte die Sekunden aus `Retry-After` |
+| `503 temporarily_unavailable` | Nacho kann ihn gerade nicht starten, etwa während einer Aktualisierung; versuche es nach den Sekunden aus `Retry-After` noch einmal |
 
 Mit dem Header `Idempotency-Key` liefert ein wiederholter Aufruf den Lauf des ersten und startet keinen zweiten.
 

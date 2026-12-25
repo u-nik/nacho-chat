@@ -26,7 +26,7 @@ Hast du dich immer über einen Anbieter wie Google oder Microsoft angemeldet, ni
 
 ### Das Gerät mit meinen Einmalcodes oder meinem Passkey ist weg
 
-Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Fragt Nacho nach einem Passkey, wähle zuerst **Stattdessen einen Wiederherstellungscode nutzen**. Hast du auch die Codes nicht mehr, kann nur der Administrator deiner Installation Einmalcodes und Passkeys von deinem Account nehmen.
+Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Fragt Nacho nach einem Passkey, wähle zuerst **Stattdessen einen Wiederherstellungscode nutzen** oder, wenn du auch Einmalcodes nutzt, **Stattdessen einen Einmalcode nutzen**: Das Feld dort nimmt auch einen Wiederherstellungscode. Hast du auch die Codes nicht mehr, kann nur der Administrator deiner Installation Einmalcodes und Passkeys von deinem Account nehmen.
 
 ### Eine Einladung gilt nicht mehr
 
@@ -73,7 +73,7 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 - Eine Datei darf höchstens 100 MB groß sein, und eine Nachricht trägt höchstens 10.
 - „Der Speicherplatz dieses Space ist voll“: Zuerst müssen Dateien oder Nachrichten gelöscht werden.
-- „Der Speicher dieses Space ist voll, bis gelöschte Dateien endgültig entfernt sind“: Hier hilft nur Abwarten. [Warum](../messages/files.md#grenzen)
+- „Gelöschte Dateien belegen noch den Speicher dieses Space“: Hier hilft nur Abwarten. [Warum](../messages/files.md#grenzen)
 - Ist sie da, lässt sich aber nicht öffnen, läuft die Virenprüfung noch oder hat sie gesperrt: [Dateien](../messages/files.md#die-prüfung-auf-viren).
 
 ### Die Suche findet eine Nachricht nicht

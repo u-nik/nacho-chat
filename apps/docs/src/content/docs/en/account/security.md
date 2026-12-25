@@ -31,7 +31,7 @@ With one-time codes, signing in asks for a six-digit code from an app on your ph
 4. Enter the **Code from the app** and choose **Turn on**.
 5. Save the [recovery codes](#recovery-codes).
 
-**Turn off** ends the protection.
+**Turn off** ends the protection, unless you have a passkey: signing in then asks for that.
 
 ## Passkeys
 
@@ -48,7 +48,7 @@ You can add up to 20 passkeys, in the browser and not in the desktop app. If you
 
 ## Recovery codes
 
-With your first passkey, and whenever you set up one-time codes, you get ten recovery codes. Each works a single time and takes the place of the app or the passkey if you lose your device.
+With your first passkey, and whenever you set up one-time codes, you get ten recovery codes. A new set makes the codes you had before invalid. Each works a single time and takes the place of the app or the passkey if you lose your device.
 
 :::note
 The recovery codes are shown only once. Save them with **Copy** or **Download**, somewhere other than on that device. If you lose the device and the codes, only the administrator of your installation can help.

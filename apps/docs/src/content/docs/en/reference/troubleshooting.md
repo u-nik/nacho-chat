@@ -26,7 +26,7 @@ If you always signed in through a provider such as Google or Microsoft, use its 
 
 ### I lost the device with my one-time codes or my passkey
 
-Enter one of your recovery codes instead of the six digits. If Nacho asks for a passkey, choose **Use a recovery code instead** first. If you no longer have the codes, only the administrator of your installation can take the one-time codes and passkeys off your account.
+Enter one of your recovery codes instead of the six digits. If Nacho asks for a passkey, first choose **Use a recovery code instead** or, if you use one-time codes as well, **Use a one-time code instead**: the field there also takes a recovery code. If you no longer have the codes, only the administrator of your installation can take the one-time codes and passkeys off your account.
 
 ### An invitation is no longer valid
 
@@ -73,7 +73,7 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 
 - A file may be at most 100 MB large, and a message carries at most 10.
 - “This space has run out of storage”: files or messages have to be deleted first.
-- “The storage of this space is full until deleted files are removed for good”: only time helps here. [Why](../messages/files.md#limits)
+- “Deleted files still fill the storage of this space”: only time helps here. [Why](../messages/files.md#limits)
 - If it is there but cannot be opened, the virus check has not finished or has blocked it: [Files](../messages/files.md#the-check-for-viruses).
 
 ### The search does not find a message

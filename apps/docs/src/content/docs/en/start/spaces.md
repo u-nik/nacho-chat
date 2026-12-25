@@ -41,7 +41,7 @@ A number on an icon counts the unread messages there, a highlighted number with 
 1. Open the menu behind the name of the space and choose **Members**.
 2. Open the menu in your own row and choose **Leave space**.
 
-What you wrote stays in the space, except in a private channel in which nobody is left without you: it is deleted with everything in it. The last owner cannot leave: make somebody else an owner first, or [delete the space](../space/export-and-deletion.md#delete-a-space).
+What you wrote stays in the space, except in a private channel in which nobody is left without you: it is deleted with everything in it. The last owner cannot leave: make somebody else an owner first, or [delete the space](../space/export-and-deletion.md#delete-a-space). You come back only with a new [invitation](../space/invitations.md#invite-somebody-back).
 
 ## Limits
 

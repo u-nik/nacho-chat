@@ -24,9 +24,9 @@ Eine Installation kann einschränken, wer sich registrieren darf, zum Beispiel a
 
 ## Anbieter statt Passwort
 
-Wenn deine Installation das anbietet, zeigt die Anmeldeseite Knöpfe für Anbieter wie Google, Microsoft oder die Anmeldung deiner Firma. Klick auf einen und bestätige dort. Nacho sieht das Passwort nicht.
+Wenn deine Installation das anbietet, zeigt die Anmeldeseite Knöpfe für Anbieter wie Google, Microsoft oder die Anmeldung deiner Firma. Klick auf einen und bestätige dort. Nacho sieht das Passwort nicht. Bei manchen Anbietern, etwa Microsoft, schickt Nacho zuerst einen Link an deine Adresse. Öffne ihn im selben Browser.
 
-Hast du mit derselben Adresse schon einen Account, lässt Nacho dich einmal bestätigen, dass er dir gehört, mit deinem Passwort oder einem Link per E-Mail. Öffne den Link in dem Browser, in dem du angefangen hast. War es jemand anderes, wähle auf seiner Seite **Das war ich nicht**. Nach dem Bestätigen führen beide Wege in denselben Account. Anbieter kannst du später hinzufügen und wieder entfernen: [Anmeldung und Sicherheit](../account/security.md).
+Hast du mit derselben Adresse schon einen Account, lässt Nacho dich einmal bestätigen, dass er dir gehört: Melde dich im selben Browser mit deinem Passwort an. Nutzt du weder Einmalcodes noch einen Passkey, schickt Nacho dir außerdem einen Link per E-Mail. Öffne ihn in dem Browser, in dem du angefangen hast. War es jemand anderes, wähle auf der Seite des Links **Das war ich nicht**. Nach dem Bestätigen führen beide Wege in denselben Account. Anbieter kannst du später hinzufügen und wieder entfernen: [Anmeldung und Sicherheit](../account/security.md).
 
 ## Anmelden
 
