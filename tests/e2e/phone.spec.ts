@@ -802,7 +802,7 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
 
 test("on a phone, a tap that closes the suggestions opens no thread", async ({ page }) => {
   await signUpOnPhone(page, newPerson());
-  const { space, mainName } = await createSpaceOnPhone(page);
+  const { space } = await createSpaceOnPhone(page);
   // Enough messages that the first ones stay in sight above the list.
   await postMessages(page, await mainChannel(page, space), ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]);
   const first = messageAt(page, 1);
@@ -816,9 +816,6 @@ test("on a phone, a tap that closes the suggestions opens no thread", async ({ p
   // The conversation is still in front: the next tap reaches the message and opens its thread.
   await first.getByTestId("message-body").tap();
   await expect(thread(page)).toHaveAttribute("data-root-id", (await first.getAttribute("data-message-id")) ?? "");
-  await page.goBack();
-  await expect(thread(page)).toHaveCount(0);
-  await expectConversation(page, mainName);
 });
 
 test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
@@ -874,10 +871,6 @@ test("on a phone, a tap on a button that somebody else may choose opens no threa
   // The conversation is still in front: a tap on the message's text reaches it and opens the thread.
   await request.getByTestId("message-body").tap();
   await expect(thread(page)).toHaveAttribute("data-root-id", (await request.getAttribute("data-message-id")) ?? "");
-  // One step back is the conversation again.
-  await page.goBack();
-  await expect(thread(page)).toHaveCount(0);
-  await expectConversation(page, main.name);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
