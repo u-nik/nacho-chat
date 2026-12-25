@@ -75,6 +75,7 @@ The release notes say the same. Signing, notarization and updates follow with #1
 | `src-tauri/src/bridge.js`           | The app's end of the bridge to the page (`apps/web/src/lib/desktop.ts` is the other)                     |
 | `src-tauri/src/commands.rs`         | What the pages may ask of the app; `capabilities/` and `build.rs` grant it                               |
 | `src-tauri/src/menu.rs`, `texts.rs` | Menu, tray and their texts in German and English                                                         |
+| `src-tauri/icons/`                  | The app's icon: `npx tauri icon` on the logo as a PNG of 1024 pixels, cut like the web's `icon-512.png`  |
 
 ## By hand, before every release
 
