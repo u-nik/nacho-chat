@@ -53,13 +53,15 @@ where space_id = @space_id
 
 -- name: MarkFileUploaded :one
 -- The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
--- (SumFileSizes) has lapsed and can no longer be confirmed.
+-- (SumFileSizes) has lapsed and can no longer be confirmed. The content of a file that a forwarded message brought is on
+-- its way without anybody's doing (specification 3.32).
 update files
 set status     = 'scanning',
     media_type = @media_type
 where space_id = @space_id
   and id = @id
   and status = 'uploading'
+  and original_id is null
   and created_at > @uploading_since
   and deleted_at is null
 returning *;

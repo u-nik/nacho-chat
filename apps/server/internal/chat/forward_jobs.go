@@ -11,15 +11,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
-// QueueForwards is the queue of the jobs of forwarded messages: a worker of the release before them does not work it, so
-// it takes none of them and fails none as unknown during a rollout; they wait for a new worker.
+// QueueForwards is the queue of the jobs somebody waits for: the files of a forwarded message, and the copies of a
+// deleted one, whose text an open page shows until it hears that they are cleared. A worker of the release before them
+// does not work the queue, so during a rollout it fails none as unknown; they wait for a new worker.
 const QueueForwards = "forwards"
 
 const (
@@ -35,8 +38,12 @@ const (
 
 	// ForwardsSweepInterval is how often worker looks for copies whose original is gone and that no job has cleared.
 	ForwardsSweepInterval = time.Hour
-	// forwardsSweepRows is how many of them one run clears at most.
+	// forwardsSweepRows is how many of them one run clears at most, and for how many messages it queues the copying of
+	// their files again.
 	forwardsSweepRows = 1000
+	// forwardedFilesWait is how long a file waits for its content before the sweep queues a job of its own for it: longer
+	// than the first one may take.
+	forwardedFilesWait = 6 * time.Hour
 )
 
 // ForwardFilesArgs copies the content of the files of a forwarded message within the object store. The transaction that
@@ -70,6 +77,8 @@ type forwardedFile struct {
 	row dbgen.ListForwardedFilesToCopyRow
 	// thumbnail is where the thumbnail lies, nil without one.
 	thumbnail *string
+	// arrived: the content is in place, whatever became of the thumbnail.
+	arrived bool
 	// lost: the content is nowhere to be had.
 	lost bool
 }
@@ -94,10 +103,11 @@ func (w *ForwardFilesWorker) Work(ctx context.Context, job *river.Job[ForwardFil
 		file, err := s.copyForwardedFile(ctx, row)
 		if err != nil {
 			failed = errors.Join(failed, err)
-			if job.Attempt < job.MaxAttempts {
+			if !queue.LastAttempt(ctx, job.JobRow) {
 				continue
 			}
-			file.lost = true
+			// The content of a file whose thumbnail failed is there: it gets a new one (releaseForwardedFile).
+			file.lost = !file.arrived
 		}
 		files = append(files, file)
 	}
@@ -125,8 +135,12 @@ func (s *Service) copyForwardedFile(ctx context.Context, row dbgen.ListForwarded
 		file.lost = true
 		return file, nil
 	}
-	if err != nil || row.ThumbnailKey == nil {
+	if err != nil {
 		return file, err
+	}
+	file.arrived = true
+	if row.ThumbnailKey == nil {
+		return file, nil
 	}
 	thumbnail := thumbnailOf(row.ObjectKey, *row.ThumbnailKey)
 	err = s.copyObject(ctx, *row.ThumbnailKey, *thumbnail)
@@ -200,7 +214,7 @@ func (s *Service) releaseForwardedFile(ctx context.Context, scope *tenant.Scope,
 		return false, fmt.Errorf("release forwarded file: %w", err)
 	}
 	if released.ThumbnailKey == nil && previewable(released) {
-		// The original was forwarded before its own thumbnail was there.
+		// The original was forwarded before its own thumbnail was there, or that could not be copied.
 		args := FileThumbnailArgs{SpaceID: scope.Space.ID, FileID: released.ID}
 		if _, err := s.jobs.InsertTx(ctx, scope.Tx, args, &river.InsertOpts{Queue: QueueImages}); err != nil {
 			return false, fmt.Errorf("queue preview: %w", err)
@@ -319,14 +333,14 @@ func (s *Service) clearCopies(ctx context.Context, scope *tenant.Scope, ids []uu
 }
 
 // ForwardsSweepArgs clears the copies whose original is gone and that nobody has cleared: a pod of the release before
-// them deleted it, the channel was deleted while somebody forwarded from it, or the queue gave the job up. The job is
-// periodic and carries nothing.
+// them deleted it, the channel was deleted while somebody forwarded from it, or the queue gave the job up. It also queues
+// again the copying of files the queue gave up without a word to the message. The job is periodic and carries nothing.
 type ForwardsSweepArgs struct{}
 
 func (ForwardsSweepArgs) Kind() string { return "forwards_sweep" }
 
 func (ForwardsSweepArgs) InsertOpts() river.InsertOpts {
-	return river.InsertOpts{Queue: QueueForwards}
+	return river.InsertOpts{Queue: queue.Maintenance}
 }
 
 type ForwardsSweepWorker struct {
@@ -344,6 +358,9 @@ func (w *ForwardsSweepWorker) Timeout(*river.Job[ForwardsSweepArgs]) time.Durati
 
 func (w *ForwardsSweepWorker) Work(ctx context.Context, _ *river.Job[ForwardsSweepArgs]) error {
 	s := w.service
+	if err := s.queueForwardedFiles(ctx); err != nil {
+		return err
+	}
 	var left []dbgen.ForwardsLeftBehindRow
 	// The question runs across spaces, so the schema answers it through a function of its own.
 	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
@@ -377,4 +394,46 @@ func (w *ForwardsSweepWorker) Work(ctx context.Context, _ *river.Job[ForwardsSwe
 	}
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
+}
+
+// queueForwardedFiles queues a job for every message whose forwarded files have waited for their content long enough: the
+// queue gave the first one up before that could say so, because its last attempt was killed or could not reach the
+// database. A message gets one such job at a time. The first is not among them: it is queued with its message, whose
+// transaction locks no job (AGENTS.md); two at once would copy the same content and settle it once.
+func (s *Service) queueForwardedFiles(ctx context.Context) error {
+	queued := 0
+	// The question runs across spaces, so the schema answers it through a function of its own.
+	err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		queued = 0
+		// They come in the order of the key of the job (AGENTS.md).
+		waiting, err := queries.ForwardedFilesWaiting(ctx, dbgen.ForwardedFilesWaitingParams{CreatedBefore: s.now().Add(-forwardedFilesWait), MaxRows: forwardsSweepRows})
+		if err != nil || len(waiting) == 0 {
+			return err
+		}
+		once := river.InsertOpts{UniqueOpts: river.UniqueOpts{
+			ByArgs: true,
+			ByState: []rivertype.JobState{
+				rivertype.JobStateAvailable, rivertype.JobStatePending, rivertype.JobStateRunning,
+				rivertype.JobStateRetryable, rivertype.JobStateScheduled,
+			},
+		}}
+		params := make([]river.InsertManyParams, len(waiting))
+		for i, row := range waiting {
+			params[i] = river.InsertManyParams{Args: ForwardFilesArgs{SpaceID: row.SpaceID, MessageID: row.MessageID}, InsertOpts: &once}
+		}
+		results, err := s.jobs.InsertManyTx(ctx, tx, params)
+		for _, result := range results {
+			if !result.UniqueSkippedAsDuplicate {
+				queued++
+			}
+		}
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("queue forwarded files again: %w", err)
+	}
+	if queued > 0 {
+		slog.WarnContext(ctx, "copying of forwarded files queued again", "messages", queued)
+	}
+	return nil
 }

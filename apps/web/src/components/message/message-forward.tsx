@@ -24,6 +24,8 @@ function ForwardPlace({ space, message, forwarded }: PlaceProps) {
   const asked = useQuery({
     ...messageQueries.detail(space.id, message.conversationId, message.id),
     enabled: open,
+    // Once: a row that scrolls back into view does not ask again.
+    staleTime: Number.POSITIVE_INFINITY,
     // The generic text says enough if the answer fails; the next row with it does not ask again.
     retry: false,
     retryOnMount: false,

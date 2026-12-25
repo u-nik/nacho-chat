@@ -955,6 +955,7 @@ export const en: Messages = {
     send: "Forward",
     sending: "Forwarding …",
     sent: (name) => `Forwarded to ${name}`,
+    onlyComment: "Only your comment was sent: the server is being updated. Forward the message again in a moment.",
     show: "Show",
     message: "Forwarded message",
     block: (author) => `Forwarded message from ${author}`,

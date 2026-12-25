@@ -545,6 +545,7 @@ set status     = 'scanning',
 where space_id = $2
   and id = $3
   and status = 'uploading'
+  and original_id is null
   and created_at > $4
   and deleted_at is null
 returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
@@ -558,7 +559,8 @@ type MarkFileUploadedParams struct {
 }
 
 // The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
-// (SumFileSizes) has lapsed and can no longer be confirmed.
+// (SumFileSizes) has lapsed and can no longer be confirmed. The content of a file that a forwarded message brought is on
+// its way without anybody's doing (specification 3.32).
 func (q *Queries) MarkFileUploaded(ctx context.Context, arg MarkFileUploadedParams) (File, error) {
 	row := q.db.QueryRow(ctx, markFileUploaded,
 		arg.MediaType,

@@ -1623,11 +1623,13 @@ pod takes stays in the thread although its author wanted it in the channel as we
 The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32, v0.116)
 runs its jobs in a queue of its own, `forwards`, which a `worker` of the release before does not work: files forwarded
 during the rollout are copied by the first new `worker`. Until the rollout of `api` has finished, a message forwarded
-through an old pod arrives with its comment alone, and an old pod shows a forwarded message without what it forwards
-(specification, section 9). The default pool of `worker` grows from 35 to 36 connections: with an external PostgreSQL
-whose `max_connections` was set to exactly what the formula gives, raise it by one per `worker` pod, the one a rollout
-adds included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to it;
-otherwise `worker` says at its start that its pool is smaller than its queues need.
+through an old pod arrives with its comment alone, and an old pod shows a forwarded message without what it forwards,
+with the copied files as if whoever forwarded had attached them. If an original is deleted through an old pod, old pods
+serve the files of its copies until the first hourly `forwards_sweep` of a new `worker`; new pods do not (specification,
+section 9). The default pool of `worker` grows from 35 to 36 connections: with an external PostgreSQL whose
+`max_connections` was set to exactly what the formula gives, raise it by one per `worker` pod, the one a rollout adds
+included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to it; otherwise
+`worker` says at its start that its pool is smaller than its queues need.
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

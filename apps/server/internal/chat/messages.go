@@ -138,7 +138,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 	if err != nil {
 		return nil, err
 	}
-	previews, err := linkPreviewsOf(ctx, scope, messages)
+	previews, err := s.linkPreviewsOf(ctx, scope, messages, forwards)
 	if err != nil {
 		return nil, err
 	}

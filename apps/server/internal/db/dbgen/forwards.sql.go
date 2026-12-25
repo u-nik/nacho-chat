@@ -241,6 +241,41 @@ func (q *Queries) ForwardGone(ctx context.Context, arg ForwardGoneParams) (bool,
 	return gone, err
 }
 
+const forwardedFilesWaiting = `-- name: ForwardedFilesWaiting :many
+select f.space_id::uuid as space_id, f.message_id::uuid as message_id
+from nacho_forwarded_files_waiting($1, $2) f
+`
+
+type ForwardedFilesWaitingParams struct {
+	CreatedBefore time.Time
+	MaxRows       int32
+}
+
+type ForwardedFilesWaitingRow struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+func (q *Queries) ForwardedFilesWaiting(ctx context.Context, arg ForwardedFilesWaitingParams) ([]ForwardedFilesWaitingRow, error) {
+	rows, err := q.db.Query(ctx, forwardedFilesWaiting, arg.CreatedBefore, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ForwardedFilesWaitingRow
+	for rows.Next() {
+		var i ForwardedFilesWaitingRow
+		if err := rows.Scan(&i.SpaceID, &i.MessageID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const forwardsLeftBehind = `-- name: ForwardsLeftBehind :many
 select f.space_id::uuid as space_id, f.message_id::uuid as message_id
 from nacho_forwards_left_behind($1) f

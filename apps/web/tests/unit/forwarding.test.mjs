@@ -107,20 +107,30 @@ test("without a comment the original is passed on with its author, with one the 
 });
 
 test("what is in a private place, or comes from one, asks for the warning", () => {
-  const open = { kind: "public" };
+  const open = { id: "c-open", kind: "public" };
+  const closed = (kind) => ({ id: "c-closed", kind });
+  const target = { id: "c-target" };
   const plain = message();
-  assert.equal(leavesPrivatePlace(plain, open), false);
+  assert.equal(leavesPrivatePlace(plain, open, target), false);
   for (const kind of ["private", "dm", "group"]) {
-    assert.equal(leavesPrivatePlace(plain, { kind }), true, kind);
+    assert.equal(leavesPrivatePlace(plain, closed(kind), target), true, kind);
+    // Where it is, everybody can read it already.
+    assert.equal(leavesPrivatePlace(plain, closed(kind), { id: "c-closed" }), false, kind);
   }
   // What is passed on is as private as where it comes from, not as where it was found.
   const silent = (place) => message({ body: "", forwarded: copy({ place }) });
-  assert.equal(leavesPrivatePlace(silent("private"), open), true);
-  assert.equal(leavesPrivatePlace(silent("channel"), { kind: "dm" }), false);
-  assert.equal(leavesPrivatePlace(silent(null), open), true);
+  assert.equal(leavesPrivatePlace(silent("private"), open, target), true);
+  assert.equal(leavesPrivatePlace(silent("channel"), closed("dm"), target), false);
+  assert.equal(leavesPrivatePlace(silent(null), open, target), true);
   // From another Space, nothing is known but where it was found.
-  assert.equal(leavesPrivatePlace(silent("other_space"), open), false);
-  assert.equal(leavesPrivatePlace(silent("other_space"), { kind: "private" }), true);
+  assert.equal(leavesPrivatePlace(silent("other_space"), open, target), false);
+  assert.equal(leavesPrivatePlace(silent("other_space"), closed("private"), target), true);
   // A comment belongs to the conversation it was written in.
-  assert.equal(leavesPrivatePlace(message({ body: "Lies das", forwarded: copy({ place: "private" }) }), open), false);
+  const commented = message({ body: "Lies das", forwarded: copy({ place: "private" }) });
+  assert.equal(leavesPrivatePlace(commented, open, target), false);
+  // Back to where it comes from, it reaches nobody new; a comment on it does.
+  const origin = { conversationId: "c-target", messageId: "n0", permalink: "" };
+  const known = copy({ place: "private", origin });
+  assert.equal(leavesPrivatePlace(message({ body: "", forwarded: known }), open, target), false);
+  assert.equal(leavesPrivatePlace(message({ body: "Lies das", forwarded: known }), closed("dm"), target), true);
 });

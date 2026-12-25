@@ -38,8 +38,8 @@ export function ForwardForm({ space, conversation, message }: ForwardFormProps) 
   const name = nameOf(target);
   // Deleted or emptied while the dialog is open.
   const gone = !canForward(message);
-  // In the conversation it is in and in the chat with oneself, nobody reads it who could not before.
-  const warned = leavesPrivatePlace(message, conversation) && target.id !== conversation.id && !isOwnChat(target);
+  // Nobody else reads the chat with oneself.
+  const warned = leavesPrivatePlace(message, conversation, target) && !isOwnChat(target);
   return (
     <form
       onSubmit={(event) => {

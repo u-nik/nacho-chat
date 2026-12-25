@@ -352,6 +352,117 @@ func TestTheOriginOfAForwardedMessageStaysWithThoseWhoReadIt(t *testing.T) {
 	}
 }
 
+// What an account downloads about itself is what it wrote (docs/specification.md 3.1): of a message it forwarded it says
+// that it did and when the original was written, not what somebody else said, nor where that stands if the person cannot
+// read it there.
+func TestTheExportOfAnAccountLeavesOutWhatOthersSaid(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	general := a.mainChannel(t, ada, acme)
+	secret := a.channel(t, ada, acme, "merger", object{"private": true})
+	a.addTo(t, ada, acme, secret.Id, cyMember.Id)
+	original := a.say(t, ada, acme, secret.Id, "we buy them")
+	adas := a.forward(t, ada, acme, general.Id, original.Id, "")
+	bobs := a.forward(t, bob, acme, general.Id, adas.Id, "")
+	cys := a.forward(t, cy, acme, general.Id, original.Id, "")
+
+	own := func(who *person, message openapi.Message) *openapi.ExportedForward {
+		t.Helper()
+		got := a.call(t, who, http.MethodGet, "/api/v1/account/export", nil)
+		if who != ada && (bytes.Contains(got.body, []byte("we buy them")) || bytes.Contains(got.body, []byte(acme.Membership.MemberId.String()))) {
+			t.Errorf("the export of %s has what ada said, or names her: %s", who.name, got.body)
+		}
+		for _, space := range into[openapi.AccountExport](t, got, http.StatusOK).Spaces {
+			for _, exported := range space.Messages {
+				if exported.Id == message.Id && exported.Forwarded != nil {
+					return exported.Forwarded
+				}
+			}
+		}
+		t.Fatalf("the export of %s does not say that they forwarded", who.name)
+		return nil
+	}
+	if got := own(ada, adas); got.Body != "we buy them" || got.AuthorId == nil || got.MessageId == nil || *got.MessageId != original.Id {
+		t.Errorf("ada, who said it, exports %+v", got)
+	}
+	if got := own(bob, bobs); got.MessageId != nil || got.ConversationId != nil || got.AuthorId != nil || !got.CreatedAt.Equal(original.CreatedAt) {
+		t.Errorf("bob, who does not read the original, exports %+v", got)
+	}
+	if got := own(cy, cys); got.MessageId == nil || got.ConversationId == nil || *got.ConversationId != secret.Id {
+		t.Errorf("cy, who reads the original, exports %+v", got)
+	}
+	if got := a.call(t, ada, http.MethodDelete, conversationPath(acme, secret.Id, "/members/"+cyMember.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove from the channel: status %d, body %q", got.status, got.body)
+	}
+	if got := own(cy, cys); got.MessageId != nil || got.ConversationId != nil {
+		t.Errorf("cy, who was taken out of the channel of the original, exports %+v", got)
+	}
+}
+
+// A guest reads who said what somebody forwards to them, as for every message in front of them (docs/specification.md
+// 3.3), without a picture and without the place; and forwards what they read themselves.
+func TestAGuestReadsAndForwardsAMessage(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	w := a.guestWorld(t)
+	plan := a.say(t, w.ada, w.space, w.backroom.Id, "the plan: "+mention(w.kimMember)+" and "+mention(w.member))
+	sent := a.forward(t, w.ada, w.space, w.shared.Id, plan.Id, "for you")
+	raw := a.call(t, w.gil, http.MethodGet, messagePath(w.space, w.shared.Id, sent.Id), nil)
+	got := into[openapi.Message](t, raw, http.StatusOK).Forwarded
+	if got == nil || !strings.HasPrefix(got.Body, "the plan: ") || got.AuthorName == "" || got.Origin != nil || *got.Place != openapi.ForwardPlaceChannel {
+		t.Fatalf("the guest reads %+v", got)
+	}
+	// Named is only whom the guest sees.
+	if len(got.Mentions) != 1 || got.Mentions[0].Id != w.kimMember {
+		t.Errorf("the block names %+v to the guest, want kim alone", got.Mentions)
+	}
+	for _, hidden := range []string{w.backroom.Id.String(), plan.Id.String()} {
+		if bytes.Contains(raw.body, []byte(hidden)) {
+			t.Errorf("the guest learns of %s: %s", hidden, raw.body)
+		}
+	}
+	if answered := a.tryForward(t, w.gil, w.space, w.shared.Id, w.planned, ""); !answered.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a guest forwards what they do not read: status %d, body %q", answered.status, answered.body)
+	}
+	if answered := a.tryForward(t, w.gil, w.space, w.backroom.Id, w.said.Id, ""); answered.status == http.StatusCreated {
+		t.Error("a guest forwards into a channel they are not in")
+	}
+	if own := a.forward(t, w.gil, w.space, w.shared.Id, w.said.Id, "once more").Forwarded; own.Origin == nil || own.Origin.ConversationId != w.shared.Id {
+		t.Errorf("a guest forwards %+v", own)
+	}
+}
+
+// A keyword starts a workflow where somebody writes it, not where they pass on a text that has it (docs/specification.md
+// 3.25, 3.32).
+func TestAKeywordInAForwardedMessageStartsNoWorkflow(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	support := a.channel(t, ada, acme, "support", nil)
+	runbook := a.running(t, ada, acme, support.Id, "Runbook", object{
+		"trigger": keywords(false, "outage"),
+		"steps":   []object{sendStep("see the runbook", object{"kind": "thread"})},
+	})
+	original := a.say(t, ada, acme, a.mainChannel(t, ada, acme).Id, "an outage last year")
+	a.forward(t, ada, acme, support.Id, original.Id, "for the records")
+	a.forward(t, ada, acme, support.Id, original.Id, "")
+	a.workflowsDone(t)
+	if n := a.runsOf(t, runbook.Id); n != 0 {
+		t.Errorf("%d runs after a keyword in what was forwarded, want none", n)
+	}
+	a.forward(t, ada, acme, support.Id, original.Id, "the same outage")
+	a.workflowsDone(t)
+	if n := a.runsOf(t, runbook.Id); n != 1 {
+		t.Errorf("%d runs after a keyword in the comment, want 1", n)
+	}
+}
+
 // What cannot be forwarded, by whom, and where to (docs/specification.md 3.32).
 func TestWhatCannotBeForwarded(t *testing.T) {
 	t.Parallel()
@@ -754,6 +865,11 @@ func TestAllCopiesGoWithTheOriginal(t *testing.T) {
 		}
 	}
 	check("before any job has run,")
+	for _, message := range exported[openapi.SpaceExport](t, a, ada, spacePath(acme, "/export"), "nacho-acme").Messages {
+		if got := message.Forwarded; got != nil && (!got.OriginalDeleted || got.Body != "" || len(got.Withheld) != 0 || got.ConversationId != nil || len(message.Files) != 0) {
+			t.Errorf("before any job has run, the export has %+v with the files %+v", *got, message.Files)
+		}
+	}
 	if n := a.count(t, "select count(*) from message_forwards where cleared_at is null"); n != 33 {
 		t.Errorf("%d copies are not cleared yet, want all 33: more than ten are for a job", n)
 	}
@@ -920,6 +1036,30 @@ func TestAForwardedMessageForgetsTheNameOfADeletedAccount(t *testing.T) {
 	if n := a.count(t, "select count(*) from message_forwards where author_account_id is not null or author_name = 'Mia'"); n != 0 {
 		t.Error("globex still holds the name or the ID of the account")
 	}
+}
+
+// So does the name of somebody of the other space whose words were forwarded here: the copy that goes back there names
+// them, by the account their stand-in stands for.
+func TestAForwardedMessageForgetsTheNameBehindAStandIn(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	s := a.sharing(t)
+	a.say(t, s.tim, s.globex, s.copy.Id, "I was here")
+	here := a.copied(t, s.ada, s.acme, s.launch.Id, "what tim said, in acme", saying("I was here"))
+	a.forward(t, s.ada, s.acme, s.launch.Id, here.Id, "so he said")
+	a.copied(t, s.bob, s.globex, s.copy.Id, "the block in globex", func(message openapi.Message) bool {
+		return message.Body == "so he said" && message.Forwarded != nil && message.Forwarded.AuthorName == "Tim"
+	})
+	a.holdDeletions(t)
+	if deleted := a.deleteAccount(t, s.tim, s.tim.email); deleted.status != http.StatusNoContent {
+		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
+	}
+	if err := a.finishDeletion(t, s.tim); err != nil {
+		t.Fatalf("finish deletion: %v", err)
+	}
+	eventually(t, "globex forgets the name", func() bool {
+		return a.count(t, "select count(*) from message_forwards where author_name = 'Tim' or author_account_id is not null") == 0
+	})
 }
 
 // An application that reads for a person sees what a message forwards, and never where from.

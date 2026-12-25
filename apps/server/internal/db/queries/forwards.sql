@@ -87,6 +87,10 @@ limit @max_rows;
 select f.space_id::uuid as space_id, f.message_id::uuid as message_id
 from nacho_forwards_left_behind(@max_rows) f;
 
+-- name: ForwardedFilesWaiting :many
+select f.space_id::uuid as space_id, f.message_id::uuid as message_id
+from nacho_forwarded_files_waiting(@created_before, @max_rows) f;
+
 -- name: LockForwardingMessages :many
 -- The messages that carry a copy, for clearing it.
 select *

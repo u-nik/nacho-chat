@@ -144,12 +144,19 @@ select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.b
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from (
-    select x.message_id
+    select x.message_id, g.message_id is not null as gone
     from message_search x
     join messages h on h.space_id = x.space_id and h.id = x.message_id
     join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
     join conversation_members cm
       on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $5
+    left join message_forwards g
+      on g.space_id = h.space_id and g.message_id = h.id and g.cleared_at is null and g.original_id is not null
+     and not exists (
+         select 1
+         from messages o
+         join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
+         where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null)
     where x.space_id = $6
       and x.search @@ websearch_to_tsquery(nacho_search_config($1), $2)
       and x.message_id = any ($7::uuid[])
@@ -161,11 +168,15 @@ from (
       and (not $12::boolean or exists (
           select 1 from files f
           where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+      and (g.message_id is null or (
+          not $12 and
+          to_tsvector(nacho_search_config($1), regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
+              @@ websearch_to_tsquery(nacho_search_config($1), $2)))
     order by x.message_id desc
     limit $13
 ) hit
 join messages m on m.space_id = $6 and m.id = hit.message_id
-left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
+left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id and not hit.gone
 order by m.id desc
 `
 
@@ -301,12 +312,19 @@ select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.b
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from (
-    select x.message_id
+    select x.message_id, g.message_id is not null as gone
     from message_search x
     join messages h on h.space_id = x.space_id and h.id = x.message_id
     join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
     join conversation_members cm
       on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $5
+    left join message_forwards g
+      on g.space_id = h.space_id and g.message_id = h.id and g.cleared_at is null and g.original_id is not null
+     and not exists (
+         select 1
+         from messages o
+         join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
+         where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null)
     where x.space_id = $6
       and x.search @@ websearch_to_tsquery(nacho_search_config($1), $2)
       and x.message_id < $7
@@ -318,11 +336,15 @@ from (
       and (not $12::boolean or exists (
           select 1 from files f
           where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+      and (g.message_id is null or (
+          not $12 and
+          to_tsvector(nacho_search_config($1), regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
+              @@ websearch_to_tsquery(nacho_search_config($1), $2)))
     order by x.message_id desc
     limit $13
 ) hit
 join messages m on m.space_id = $6 and m.id = hit.message_id
-left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id
+left join message_forwards w on w.space_id = m.space_id and w.message_id = m.id and not hit.gone
 order by m.id desc
 `
 
@@ -350,7 +372,8 @@ type SearchMessagesRow struct {
 // Messages whose text or file names match the query, the newest first; only from conversations the member
 // belongs to. before_id is the last message of the previous page. marked is the text, and that of a message it
 // forwards, with the words that matched between the two characters from mark_start and mark_end; it is only produced for
-// the rows of the page. Under row-level security it cannot use the index of the words (specification 5.11): for a
+// the rows of the page. The index still has the text and the files of a copy whose original was deleted until a job
+// clears it (specification 3.32); such a message (gone) is a hit only for its own text. Under row-level security it cannot use the index of the words (specification 5.11): for a
 // word that hardly occurs it reads the whole Space. It is for what the candidates of the index leave open.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,

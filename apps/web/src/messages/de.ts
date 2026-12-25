@@ -1016,6 +1016,8 @@ export const de = {
     send: "Weiterleiten",
     sending: "Wird weitergeleitet …",
     sent: (name: string) => `Weitergeleitet an ${name}`,
+    onlyComment:
+      "Nur dein Kommentar wurde gesendet: Der Server wird gerade aktualisiert. Leite die Nachricht gleich noch einmal weiter.",
     show: "Anzeigen",
     // Stands for a message without a comment where the copy has neither text nor files.
     message: "Weitergeleitete Nachricht",

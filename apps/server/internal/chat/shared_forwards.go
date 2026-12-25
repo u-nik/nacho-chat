@@ -44,7 +44,7 @@ func readSourceForward(ctx context.Context, scope *tenant.Scope, link dbgen.Shar
 		if err != nil {
 			return nil, fmt.Errorf("load author of forwarded message: %w", err)
 		}
-		source.author, source.account = author.Name, author.AccountID
+		source.author, source.account = author.Name, author.NamedAccount
 	}
 	gone, err := scope.Queries.ForwardGone(ctx, dbgen.ForwardGoneParams{SpaceID: scope.Space.ID, MessageID: message.ID})
 	if err != nil {
@@ -142,7 +142,8 @@ func (s *Service) matchForward(ctx context.Context, scope *tenant.Scope, message
 	return true, s.announceForwards(ctx, scope, []dbgen.Message{touched})
 }
 
-// forgetForwardAuthor takes the name of a deleted account out of what messages of the space forward from another one.
+// forgetForwardAuthor takes the name of a deleted account out of what messages of the space forward from another one. It
+// goes on until none names the account any more, also one that was copied meanwhile.
 func (s *Service) forgetForwardAuthor(ctx context.Context, spaceID, accountID uuid.UUID) error {
 	for {
 		var ids []uuid.UUID
@@ -151,6 +152,9 @@ func (s *Service) forgetForwardAuthor(ctx context.Context, spaceID, accountID uu
 			ids, err = scope.Queries.ListForwardsNaming(ctx, dbgen.ListForwardsNamingParams{SpaceID: spaceID, AccountID: accountID, MaxRows: forwardsBatch})
 			if err != nil {
 				return fmt.Errorf("list copies that name the account: %w", err)
+			}
+			if len(ids) == 0 {
+				return nil
 			}
 			held, err := scope.Queries.LockForwardingMessages(ctx, dbgen.LockForwardingMessagesParams{SpaceID: spaceID, Ids: ids})
 			if err != nil {
@@ -169,7 +173,7 @@ func (s *Service) forgetForwardAuthor(ctx context.Context, spaceID, accountID uu
 			}
 			return s.announceForwards(ctx, scope, changed)
 		})
-		if err != nil || len(ids) < forwardsBatch {
+		if err != nil || len(ids) == 0 {
 			return err
 		}
 	}

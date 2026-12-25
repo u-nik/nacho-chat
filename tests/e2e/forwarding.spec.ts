@@ -217,10 +217,10 @@ test("forwarding works with the keyboard alone, and a failure keeps the comment"
   await expect(comment).toBeFocused();
 
   // The space is full: the reason stands in the dialog, and nothing is lost.
-  guard.allowStatus(409, MESSAGES_PATH);
+  guard.allowStatus(429, MESSAGES_PATH);
   await page.route(
     (url) => MESSAGES_PATH.test(url.pathname),
-    (route) => (route.request().method() === "POST" ? route.fulfill(apiError(409, "limit_reached")) : route.fallback()),
+    (route) => (route.request().method() === "POST" ? route.fulfill(apiError(429, "limit_reached")) : route.fallback()),
   );
   await page.keyboard.press("Enter");
   await expect(dialog(page).getByTestId("forward-error")).toContainText("Speicher");

@@ -91,6 +91,30 @@ create function nacho_forwards_left_behind(max_rows integer)
 revoke all on function nacho_forwards_left_behind(integer) from public;
 grant execute on function nacho_forwards_left_behind(integer) to nacho_app;
 
+-- Across all Spaces: the messages that forward a file whose content has been on its way since before created_before. Not
+-- those of a copy a shared channel brought (without original_id): the sync of the channel copies its files (00033).
+-- +goose StatementBegin
+create function nacho_forwarded_files_waiting(created_before timestamptz, max_rows integer)
+    returns table (space_id uuid, message_id uuid)
+    language sql stable security definer
+    set search_path = public, pg_temp
+    as $$
+        select distinct f.space_id, f.message_id
+        from files f
+        join message_forwards w on w.space_id = f.space_id and w.message_id = f.message_id and w.original_id is not null
+        where f.status = 'uploading'
+          and f.arrived is null
+          and f.created_at < created_before
+          and f.original_id is not null
+          and f.deleted_at is null
+        order by f.space_id, f.message_id
+        limit max_rows
+    $$;
+-- +goose StatementEnd
+
+revoke all on function nacho_forwarded_files_waiting(timestamptz, integer) from public;
+grant execute on function nacho_forwarded_files_waiting(timestamptz, integer) to nacho_app;
+
 -- As in 00033, and where a copy that came with a shared channel names the account.
 -- +goose StatementBegin
 create or replace function nacho_spaces_with_stand_ins_of(account uuid)
@@ -193,5 +217,6 @@ create or replace function nacho_spaces_with_stand_ins_of(account uuid)
     $$;
 -- +goose StatementEnd
 
+drop function nacho_forwarded_files_waiting(timestamptz, integer);
 drop function nacho_forwards_left_behind(integer);
 drop table message_forwards;

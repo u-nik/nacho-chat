@@ -4034,17 +4034,18 @@ type ExportedFormAnswers struct {
 
 // ExportedForward defines model for ExportedForward.
 type ExportedForward struct {
-	// AuthorId Member ID of who wrote the original; `null` for somebody of another Space.
+	// AuthorId Member ID of who wrote the original; `null` for somebody of another Space. In the export of an account
+	// (`getAccountExport`), `null` for everybody but the person.
 	AuthorId *openapi_types.UUID `json:"authorId"`
 
-	// AuthorName The name of somebody of another Space; `null` where `authorId` is set.
+	// AuthorName The name of somebody of another Space; `null` for a member of this one, and in the export of an account.
 	AuthorName *string `json:"authorName"`
 
-	// Body Empty once the original is deleted.
+	// Body Empty once the original is deleted, and in the export of an account if somebody else wrote it.
 	Body string `json:"body"`
 
-	// ConversationId Where the original stands, only if the export contains that conversation; `null` otherwise, and once the
-	// original is deleted.
+	// ConversationId Where the original stands, only if the export contains that conversation, and in the export of an account
+	// only if the person belongs to it; `null` otherwise, and once the original is deleted.
 	ConversationId *openapi_types.UUID `json:"conversationId"`
 
 	// CreatedAt When the original was written.
@@ -4060,7 +4061,7 @@ type ExportedForward struct {
 	MessageId       *openapi_types.UUID `json:"messageId"`
 	OriginalDeleted bool                `json:"originalDeleted"`
 
-	// Via The connected application the original came through; `null` without one, and once it is deleted.
+	// Via The connected application the original came through; `null` without one, and where `body` is left out.
 	Via      *string        `json:"via"`
 	Withheld []WithheldFile `json:"withheld"`
 }
@@ -6685,12 +6686,12 @@ type WithheldFile struct {
 	Name string `json:"name"`
 
 	// Reason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
-	// not copy the content. A client that does not know a value shows the name alone.
+	// not copy the content. A client takes a value it does not know for `lost`.
 	Reason WithheldFileReason `json:"reason"`
 }
 
 // WithheldFileReason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
-// not copy the content. A client that does not know a value shows the name alone.
+// not copy the content. A client takes a value it does not know for `lost`.
 type WithheldFileReason string
 
 // Workflow A trigger and steps that a Space sets up without code and switches on in the channels where they should

@@ -140,6 +140,7 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: closeLapsedUploads",
 		"internal/chat/file_jobs.go: queueWaitingScans",
 		"internal/chat/forward_jobs.go: ForwardsSweepWorker.Work",
+		"internal/chat/forward_jobs.go: queueForwardedFiles",
 		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",

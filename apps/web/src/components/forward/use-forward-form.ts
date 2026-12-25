@@ -52,6 +52,12 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
   const mutation = $api.useMutation("post", "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages", {
     onSuccess: (sent, variables) => {
       applyMessage(queryClient, variables.params.path.spaceId, sent, true);
+      closeDialog();
+      if (sent.forwarded == null) {
+        // A pod of the previous release, during an update: it knows only the comment.
+        toast.error(texts.onlyComment, { testId: "toast-forward-only-comment" });
+        return;
+      }
       const name = target === null ? "" : nameOf(target);
       toast.success(texts.sent(target !== null && isChannel(target) ? `#${name}` : name), {
         testId: "toast-forwarded",
@@ -64,7 +70,6 @@ export function useForwardForm(space: Space, message: Message, target: Conversat
             }),
         },
       });
-      closeDialog();
     },
   });
   const busy = mutation.isPending || mutation.isSuccess;
