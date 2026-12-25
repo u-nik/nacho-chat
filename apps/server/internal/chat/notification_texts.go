@@ -237,6 +237,14 @@ func digestLetter(language, space, link string, lines []digestLine, more bool) m
 	}
 }
 
+// ownPlace names the conversation a person has with nobody but themselves (openOwnChat) as the web client does.
+func ownPlace(language, name string) string {
+	if language == locale.German {
+		return name + " (du)"
+	}
+	return name + " (you)"
+}
+
 // directPlace names a direct message by the others in it.
 func directPlace(language string, others []string) string {
 	const shown = 3

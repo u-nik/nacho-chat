@@ -87,7 +87,7 @@ export function useRealtime(): void {
         if (event.type === "notification.created") {
           announce(queryClient, event);
           if (event.kind === "reminder") {
-            reminder.tell(event);
+            void reminder.tell(event);
           }
           // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
           reloadBadgeSoon(queryClient);
@@ -108,10 +108,11 @@ export function useRealtime(): void {
           }
         }
         if (event.type === "saved.changed") {
-          reminder.recheck(event.spaceId);
+          void reminder.recheck(event.spaceId);
         }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);
+          void reminder.recheck();
         }
         if (event.type === "conversations.changed" || event.type === "memberships.changed" || event.type === "resync") {
           // Before this event, the server re-sorted what the connection hears.
@@ -131,6 +132,7 @@ export function useRealtime(): void {
       onReconnected: () => {
         reloadAfterInterruption(queryClient);
         void recheckBlocked(queryClient);
+        void reminder.recheck();
       },
       onRejected: () => {
         queryClient.fetchQuery({ ...accountQueries.current(), staleTime: 0 }).catch((error: unknown) => {

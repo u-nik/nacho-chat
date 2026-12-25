@@ -489,7 +489,8 @@ Tailwind's other radii and shadows are disabled.
   `prefers-reduced-motion`. Their look comes from the tokens (`src/components/ui/sonner.tsx`), not from the library's
   theme.
 - Toasts appear at the top center. Pages end at the bottom edge with their buttons, and the chat composer sits there; a
-  toast would lie over both and would stay as long as the mouse pointer rests on it.
+  toast would lie over both and would stay as long as the mouse pointer rests on it. The buttons stand beside the text;
+  where there are two of them and the text is a whole sentence, as for a reminder, they stand below it.
 
 ## What `check-design.mjs` checks
 

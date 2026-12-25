@@ -127,6 +127,7 @@ test("a message is saved for oneself alone, and its deletion takes the entry alo
 test("a reminder comes up at its time, though the message is read, and is done on another device", async ({
   page,
   newSession,
+  guard,
 }) => {
   test.setTimeout(300_000);
   // No test clock: the server reminds on its own, real clock, and the page has to agree with it about "in a minute".
@@ -193,13 +194,18 @@ test("a reminder comes up at its time, though the message is read, and is done o
   });
   expect(shown?.actions, "a reminder has nothing to mark as read").toBeUndefined();
 
-  // An open window says it too, whatever it shows, with the way to the message.
+  // An open window says it too, until the person puts it aside. Where the pointer rests on it, its time does not pass.
+  await bensPage.getByTestId("toast-reminder").hover();
+  await elsewhere.getByTestId("toast-reminder").getByRole("button", { name: "Schließen" }).click();
+  await expect(elsewhere.getByTestId("toast-reminder")).toHaveCount(0);
+  // Whatever it shows, with the way to the message.
   const notice = third.getByTestId("toast-reminder");
   await expect(notice).toContainText(`Erinnerung: ${anna.name} in #${main.name} (${space.name})`);
   await expect(notice).toContainText(text);
   await notice.getByRole("button", { name: "Zur Nachricht" }).click();
   await expect(third).toHaveURL(new RegExp(`/s/${space.slug}/c/${main.id}/m/${messageId}$`));
   await expect(messageAt(third, 1)).toHaveAttribute("data-anchor", "true");
+  guard.allowSignedOut();
   await signOut(third);
 
   // A click opens the message, wherever Ben is.
@@ -208,14 +214,16 @@ test("a reminder comes up at its time, though the message is read, and is done o
   await clickNotification(worker, shown as ShownNotification);
   await expect(bensPage).toHaveURL(new RegExp(`/s/${space.slug}/c/${main.id}/m/${messageId}$`));
 
-  // Done on the other device: the counter and the mark are gone here as well.
+  // Done on the other device: the counter, the mark and what still reminds of it are gone here as well. The window learns
+  // the last from the answer that there is no reminder any more.
+  guard.allowStatus(404, `/api/v1/spaces/${main.spaceId}/saved-messages/${messageId}/notification`);
+  await expect(bensPage.getByTestId("toast-reminder")).toBeVisible();
   await savedRow(elsewhere, text).getByTestId("saved-done").click();
   await expect(elsewhere.getByTestId("saved-empty")).toBeVisible();
   await expectSaved(elsewhere, 0, 0);
   await expectSaved(bensPage, 0, 0);
   await expect(message).toBeVisible();
   await expect(markOn(message)).toHaveCount(0);
-  // Nothing in this window still reminds of it.
   await expect(bensPage.getByTestId("toast-reminder")).toHaveCount(0);
   await signOut(elsewhere);
 });
@@ -226,7 +234,7 @@ test("a reminder picked while the message is being saved is set; one from an out
   guard,
 }) => {
   const { bensPage, main } = await spaceWithTwo(page, newSession);
-  const [said] = await postMessages(page, main, [`Später ${unique()}`]);
+  const [said, next] = await postMessages(page, main, [`Später ${unique()}`, `Danach ${unique()}`]);
   const message = messageAt(bensPage, said?.seq ?? 0);
   const path = `/api/v1/spaces/${main.spaceId}/saved-messages/${said?.id}`;
 
@@ -251,6 +259,41 @@ test("a reminder picked while the message is being saved is set; one from an out
   await expect(markOn(message)).toHaveAttribute("data-remind-at", /./);
   await expectSaved(bensPage, 1, 0);
 
+  // So it is with a time of one's own: the server has the entry already, but its answer is on its way, and the window
+  // hears of it no other way.
+  const lists = /\/saved-message(s|-marks)(\?|$)/;
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await bensPage.route(lists, async (route) => {
+    await answered;
+    await route.continue();
+  });
+  await bensPage.route(
+    `**/saved-messages/${next?.id}`,
+    async (route) => {
+      const response = await route.fetch();
+      await answered;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  const second = messageAt(bensPage, next?.seq ?? 0);
+  await openMessageMenu(bensPage, second);
+  await bensPage.getByTestId("message-save").click();
+  await chooseReminder(bensPage, second, bensPage.getByTestId("reminder-custom"));
+  const dialog = bensPage.getByTestId("reminder-dialog");
+  const at = await fieldsAt(bensPage, { ahead: 2 * HOUR_MS });
+  await pickTime(bensPage, dialog, at);
+  answer();
+  await expect(dialog).toBeHidden();
+  await expect.poll(async () => Date.parse((await markOn(second).getAttribute("data-remind-at")) ?? "")).toBe(
+    Date.parse(at.iso),
+  );
+  await bensPage.unroute(lists);
+  await expectSaved(bensPage, 2, 0);
+
   // Another device sets another time, and the view has not loaded it yet.
   await bensPage.getByTestId("nav-saved").click();
   const row = savedRow(bensPage, said?.body ?? "");
@@ -259,7 +302,6 @@ test("a reminder picked while the message is being saved is set; one from an out
   const loading = new Promise<void>((resolve) => {
     load = resolve;
   });
-  const lists = /\/saved-message(s|-marks)(\?|$)/;
   await bensPage.route(lists, async (route) => {
     await loading;
     await route.continue();

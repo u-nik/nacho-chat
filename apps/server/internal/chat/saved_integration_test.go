@@ -525,6 +525,33 @@ func TestAReminderIsSaidByEmail(t *testing.T) {
 	}
 }
 
+// A note to oneself can be saved as well. Nobody else is in that conversation, so the e-mail names it after its reader, as
+// the web client does.
+func TestTheReminderOfANoteToOneself(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	note := d.Say(t, bob, acme, own(t, d, bob, acme, bobMember.Id).Id, "buy cheese")
+	save(t, d, bob, acme, note.Id, time.Now().Add(time.Hour))
+	passes(t, d, acme, bobMember.Id, note.Id)
+	if refs := told(t, d, bob); len(refs) != 1 || refs[0].MessageId != note.Id || refs[0].Kind != openapi.NotificationKindReminder {
+		t.Fatalf("notifications = %+v, want the reminder of the note", refs)
+	}
+	d.SQL(t, "update notifications set created_at = created_at - interval '16 minutes'")
+	err := chat.NewDigestWorker(d.Chat, d.Presence, d.Outbox).Work(t.Context(), &river.Job[chat.DigestArgs]{
+		JobRow: &rivertype.JobRow{ID: 1}, Args: chat.DigestArgs{SpaceID: acme.Id, MemberID: bobMember.Id},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "– " + bobMember.Name + " (you): 1 reminder\n"
+	if sent := d.Outbox.To("bob@example.com"); len(sent) != 1 || !strings.Contains(sent[0].Body, want) {
+		t.Errorf("e-mails = %+v, want one with %q", sent, want)
+	}
+}
+
 // Changes need the version that was read; a call that asks for what is there finds it done.
 func TestAChangedReminderNeedsTheVersionThatWasRead(t *testing.T) {
 	t.Parallel()
