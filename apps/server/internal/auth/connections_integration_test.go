@@ -66,6 +66,7 @@ func (f *fixture) left(t *testing.T, connections ...uuid.UUID) (kept []uuid.UUID
 
 // Whoever unlinks a provider no longer trusts it: what was allowed in a sign-in through it ends, the rest stays.
 func TestUnlinkingAProviderEndsTheConnectionsAllowedThroughIt(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	account, session := f.register(t, "both@example.com", "correct horse battery")
@@ -87,6 +88,7 @@ func TestUnlinkingAProviderEndsTheConnectionsAllowedThroughIt(t *testing.T) {
 // A provider that ends one sign-in ends no application, as signing out does not; one that ends everything of a person
 // ends what they allowed in a sign-in through it.
 func TestAProviderThatEndsAPersonEndsTheirConnections(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	account, _ := f.register(t, "both@example.com", "correct horse battery")
@@ -115,6 +117,7 @@ func TestAProviderThatEndsAPersonEndsTheirConnections(t *testing.T) {
 }
 
 func TestTheOperatorEndsConnectionsWithTheSessions(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	account, _ := f.register(t, "ada@example.com", "correct horse battery")
 	other, _ := f.register(t, "other@example.com", "correct horse battery")
@@ -130,6 +133,7 @@ func TestTheOperatorEndsConnectionsWithTheSessions(t *testing.T) {
 
 // The hourly job removes what has run out, a bounded number at a time, and leaves the rest.
 func TestConnectionsThatRanOutAreRemoved(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	account, _ := f.register(t, "ada@example.com", "correct horse battery")

@@ -1,0 +1,39 @@
+---
+title: Glossar
+description: Die Begriffe von Nacho in je ein bis zwei Sätzen, mit Links zu den Seiten, die sie erklären.
+---
+
+Die Begriffe sind nach dem Alphabet sortiert.
+
+| Begriff | Bedeutung |
+| --- | --- |
+| Account | Du, mit einer Anmeldung für alle Spaces einer Installation. [Account anlegen](../start/account.md) |
+| Admin | Eine Rolle, die Mitglieder, Channels, Einstellungen und Integrationen verwaltet. [Mitglieder und Rollen](../space/members-and-roles.md) |
+| Audit-Protokoll | Die Liste, wer was in einem Space geändert hat, sichtbar für Owner. [Audit-Protokoll](../space/audit-log.md) |
+| Bot | Ein Mitglied ohne Account, als das ein Programm oder ein Workflow handelt. [Bots](../integrations/bots.md) |
+| Channel | Eine Unterhaltung zu einem Thema, öffentlich oder privat. [Channels](../channels/channels.md) |
+| Command | Eine Abkürzung, die mit einem Schrägstrich beginnt, etwa `/join`. [Slash-Commands](../messages/slash-commands.md) |
+| Direktnachricht | Eine Unterhaltung zwischen dir und ein bis sieben anderen. [Direktnachrichten](../channels/direct-messages.md) |
+| Eingabefeld | Das Feld, in dem du Nachrichten schreibst. [Nachrichten schreiben](../messages/write.md) |
+| Erwähnung | Ein Name mit `@` in einer Nachricht, der die Person benachrichtigt. [Erwähnungen](../messages/mentions.md) |
+| Event-Abonnement | Lässt Nacho eine Adresse von euch aufrufen, sobald etwas passiert. [Event-Abonnements](../integrations/event-subscriptions.md) |
+| Gast | Eine Person von außen, die nur die für sie gewählten Channels sieht. [Gäste](../space/guests.md) |
+| Geteilter Channel | Ein Channel, den zwei Spaces gemeinsam benutzen. [Geteilte Channels](../channels/shared-channels.md) |
+| Gruppe | Mehrere Mitglieder unter einem Namen, um sie zusammen zu erwähnen. [Gruppen](../space/groups.md) – nicht zu verwechseln mit den Gruppen in deiner [Seitenleiste](../channels/sidebar.md) |
+| Haupt-Channel | Der Channel, dem jedes Mitglied angehört und in dem der Space öffnet. [Einen Channel verwalten](../channels/manage.md#standard-channels-und-der-haupt-channel) |
+| Installation | Ein Nacho-Server mit eigener Adresse, auf dem es viele Spaces geben kann. |
+| Lauf | Ein Durchgang eines Workflows, vom Start bis zum Ende. [Einen Workflow bauen](../integrations/workflows.md#nachsehen-was-passiert-ist) |
+| Mitglied | Alle in einem Space; auch der Name der üblichen Rolle. [Mitglieder und Rollen](../space/members-and-roles.md) |
+| Owner | Die Rolle mit allen Rechten, auch dem, den Space zu löschen. [Mitglieder und Rollen](../space/members-and-roles.md) |
+| Pin | Hält eine Nachricht für alle in der Unterhaltung griffbereit. [Angeheftete Nachrichten](../messages/pins.md) |
+| Reaktion | Ein Emoji an einer Nachricht. [Reaktionen](../messages/reactions.md) |
+| Schnellwechsler | Öffnet jede Unterhaltung und Seite nach ein paar Buchstaben. [Die Oberfläche](../start/interface.md#mit-dem-schnellwechsler-überallhin) |
+| Secret | Ein Schlüssel, mit dem dein System prüft, dass ein Aufruf von Nacho kommt. [Die Signatur prüfen](../integrations/custom-commands.md#die-signatur-prüfen) |
+| Space | Der Ort eines Teams oder einer Firma, mit eigenen Mitgliedern, Channels und Einstellungen. [Spaces](../start/spaces.md) |
+| Standard-Channel | Ein Channel, zu dem alle hinzugefügt werden, die dem Space beitreten. [Einen Channel verwalten](../channels/manage.md#standard-channels-und-der-haupt-channel) |
+| Thread | Die Antworten auf eine Nachricht. [Threads](../messages/threads.md) |
+| Token | Ein Schlüssel, mit dem ein Programm als Bot handelt. [Bots](../integrations/bots.md#ein-token-erzeugen) |
+| Unterhaltung | Ein Channel oder eine Direktnachricht. |
+| Verbundene Anwendung | Eine Anwendung, etwa ein KI-Assistent, die in Nacho als die Person handelt, die sie verbunden hat. [Einen KI-Assistenten verbinden](../integrations/ai-assistants.md) |
+| Webhook | Eine Adresse, über die ein anderes System in einen Channel schreibt. [Webhooks](../integrations/webhooks.md) |
+| Workflow | Schritte, die von selbst ablaufen, sobald etwas sie startet. [Einen Workflow bauen](../integrations/workflows.md) |

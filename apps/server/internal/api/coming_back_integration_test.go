@@ -49,6 +49,7 @@ func (a *app) staysOut(t *testing.T, what string, who *person, space openapi.Spa
 // docs/specification.md 3.4: whoever was removed or left comes back only through an invitation made after that, by
 // link or by e-mail, whoever made the older one. The end in one space means nothing for another.
 func TestWhoWentComesBackOnlyThroughANewerInvitation(t *testing.T) {
+	t.Parallel()
 	for name, ends := range map[string]func(ada, bob *person) *person{
 		"removed": func(ada, _ *person) *person { return ada },
 		"left":    func(_, bob *person) *person { return bob },
@@ -137,6 +138,7 @@ func TestWhoWentComesBackOnlyThroughANewerInvitation(t *testing.T) {
 // During a rollout a pod of the previous release ends memberships without noting when: updated_at is the end then,
 // also where an older end is still noted because such a pod brought the member back.
 func TestAnEndByThePreviousReleaseCountsAsWell(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -155,6 +157,7 @@ func TestAnEndByThePreviousReleaseCountsAsWell(t *testing.T) {
 // A removal waits for its turn in the space. An invitation that somebody makes meanwhile is older than the end, even
 // though the removal began first.
 func TestAnInvitationMadeWhileARemovalWaitsIsOlderThanTheEnd(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -192,6 +195,7 @@ func TestAnInvitationMadeWhileARemovalWaitsIsOlderThanTheEnd(t *testing.T) {
 // The other way round: a link made and an invitation renewed by requests that waited for the removal are from after the
 // end, although their transactions began before it.
 func TestAnInvitationThatWaitsForARemovalIsNewerThanTheEnd(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -247,6 +251,7 @@ func TestAnInvitationThatWaitsForARemovalIsNewerThanTheEnd(t *testing.T) {
 // The end date of a guest deactivates them and opens no way back of its own: no invitation helps a deactivated
 // member, and once they are removed the rule for everybody applies.
 func TestTheEndDateOfAGuestOpensNoWayBack(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, gil := a.person(t, "ada"), a.person(t, "gil")
 	acme := a.space(t, ada, "acme")
@@ -275,6 +280,7 @@ func TestTheEndDateOfAGuestOpensNoWayBack(t *testing.T) {
 // Whoever removes a member learns how many open invitations that member created and can revoke them along with it, all
 // or nothing, each on record like one revoked by hand (docs/specification.md 3.4).
 func TestRemovingAMemberCanRevokeWhatTheyInvited(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, fay, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "fay"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")

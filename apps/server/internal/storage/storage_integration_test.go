@@ -75,6 +75,7 @@ func fetch(t *testing.T, address string) (*http.Response, []byte) {
 }
 
 func TestABrowserUploadsExactlyWhatWasSignedAndDownloadsItAsItIsHandedOut(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	key := randomKey(t, "spaces/test/")
@@ -139,6 +140,7 @@ func TestABrowserUploadsExactlyWhatWasSignedAndDownloadsItAsItIsHandedOut(t *tes
 }
 
 func TestAnUploadAddressTakesOnePutAndNeverReplacesTheObject(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	key := randomKey(t, "spaces/test/")
@@ -179,6 +181,7 @@ func TestAnUploadAddressTakesOnePutAndNeverReplacesTheObject(t *testing.T) {
 }
 
 func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	prefix := randomKey(t, "spaces/") + "/"
@@ -218,6 +221,7 @@ func TestTheServerStoresReadsListsAndRemovesObjects(t *testing.T) {
 
 // Create never replaces an object, and a listing goes on after any key without removing what it has seen.
 func TestCreateKeepsWhatIsThereAndAListingGoesOnAfterAKey(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	prefix := randomKey(t, "marks/") + "/"
@@ -250,6 +254,7 @@ func TestCreateKeepsWhatIsThereAndAListingGoesOnAfterAKey(t *testing.T) {
 // store looks at the condition of an upload once all of it has arrived, not only when it starts. The bound on what a
 // space occupies rests on this (docs/specification.md 5.10).
 func TestAnEmptyObjectKeepsOutAnUploadThatWasUnderWay(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	key := randomKey(t, "spaces/test/")
@@ -305,7 +310,12 @@ func TestAnEmptyObjectKeepsOutAnUploadThatWasUnderWay(t *testing.T) {
 }
 
 func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
-	store := testenv.ObjectStore(t, origin)
+	t.Parallel()
+	// In a bucket of its own: every test that prepares the shared one puts its own origin in place.
+	store := storage.New(testenv.NewBucket(t))
+	if err := store.Prepare(testContext(t), []string{origin}); err != nil {
+		t.Fatalf("prepare bucket: %v", err)
+	}
 	target := strings.SplitN(store.UploadURL("spaces/test/cors", 1).URL, "?", 2)[0]
 	preflight := func(from string) *http.Response {
 		request, err := http.NewRequestWithContext(testContext(t), http.MethodOptions, target, nil)
@@ -333,6 +343,7 @@ func TestOnlyPagesOfTheApplicationMayUpload(t *testing.T) {
 // Copy puts the same bytes under a new key of another Space's prefix and leaves the original as it is; copying what
 // is not there fails.
 func TestCopyPutsTheSameBytesUnderANewKey(t *testing.T) {
+	t.Parallel()
 	store := testenv.ObjectStore(t, origin)
 	ctx := testContext(t)
 	from, to := randomKey(t, "spaces/")+"/a", randomKey(t, "spaces/")+"/b"

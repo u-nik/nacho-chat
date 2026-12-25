@@ -77,6 +77,8 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   // The step between password and second factor is over: the sign-in starts again.
   sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
+  // The final removal of a deleted Space has begun; the list shows it once it has reloaded.
+  space_purge_started: { tone: "warning", retryable: false },
   // Deleted files still fill the storage of the Space; only their final removal, days later, makes room.
   storage_occupied: { tone: "warning", retryable: false },
   // The database broke off a statement that took too long: a moment later the call can succeed.
@@ -88,6 +90,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   workflow_bot_gone: { tone: "warning", retryable: false },
   workflow_draft: { tone: "warning", retryable: false },
   workflow_failing: { tone: "warning", retryable: false },
+  workflow_newer_version: { tone: "warning", retryable: false },
   workflow_no_access: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },

@@ -58,6 +58,7 @@ func (a *app) rename(t *testing.T, who *person, name string) {
 // that names the member there. Nobody who shares no space with the person hears of it, nor does a space in
 // which the person is locked out.
 func TestANewNameOrPictureReachesTheSpacesOfThePerson(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -127,6 +128,7 @@ func TestANewNameOrPictureReachesTheSpacesOfThePerson(t *testing.T) {
 // who may not invite learns nothing about who is being invited. The account an invitation by e-mail is for
 // hears of it too, and nobody with another address.
 func TestInvitationsReachWhoMaySeeThemAndWhomTheyAreFor(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve, fay, gus := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve"), a.person(t, "fay"), a.person(t, "gus")
 	acme := a.space(t, ada, "acme")
@@ -236,6 +238,7 @@ func (a *app) notifyRestore(t *testing.T, space openapi.Space, restoredBy uuid.U
 // A restored space comes back for every active member, not only for the owner who restored it: their accounts
 // hear of it through worker, and their connections listen to the space again.
 func TestARestoredSpaceComesBackForItsMembers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
@@ -278,6 +281,7 @@ func TestARestoredSpaceComesBackForItsMembers(t *testing.T) {
 // The job goes through the members a page at a time and leaves out whoever restored the space, who heard of it
 // already. A space that has been deleted again has nobody to tell.
 func TestTheMembersOfARestoredSpaceHearOfItAPageAtATime(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

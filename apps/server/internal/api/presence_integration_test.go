@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"testing"
-	"time"
 
 	"github.com/coder/websocket"
 	"github.com/google/uuid"
@@ -22,7 +21,7 @@ func (b *tab) says(t *testing.T, signal object) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	if err := b.conn.Write(ctx, websocket.MessageText, payload); err != nil {
 		t.Fatalf("%s sends a signal: %v", b.who.name, err)
@@ -68,6 +67,7 @@ func typing(space openapi.Space, conversation uuid.UUID) object {
 }
 
 func TestWhoTypesIsShownToWhoHasTheConversationInFrontAndNobodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -138,6 +138,7 @@ func TestWhoTypesIsShownToWhoHasTheConversationInFrontAndNobodyElse(t *testing.T
 }
 
 func TestTheStatusOfAMemberIsForTheMembersOfTheirSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

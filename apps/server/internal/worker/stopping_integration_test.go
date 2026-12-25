@@ -222,7 +222,7 @@ func finishes(context.Context, string) error { return nil }
 
 // A rollout: the pod that stops cancels the job it is on, and another works it at once. The job had its last attempt
 // and keeps it, whatever it says went wrong.
-func TestAJobOfAStoppingPodIsWorkedByAnotherAtOnce(t *testing.T) {
+func TestAJobOfAStoppingPodIsWorkedByAnotherAtOnce(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	log := captureLog(t)
 	database := testenv.Database(t)
 	old := startPod(t, database, func(ctx context.Context, _ string) error {
@@ -252,6 +252,7 @@ func TestAJobOfAStoppingPodIsWorkedByAnotherAtOnce(t *testing.T) {
 
 // What is nearly done gets to its end: the pod waits before it cancels, and takes nothing new meanwhile.
 func TestAStoppingPodLetsAJobFinishAndTakesNoOther(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	release := make(chan struct{})
 	old := startPod(t, database, func(ctx context.Context, _ string) error {
@@ -279,7 +280,7 @@ func TestAStoppingPodLetsAJobFinishAndTakesNoOther(t *testing.T) {
 
 // A job that does not listen to its context holds up no pod. It stands as running until its time is over, and then
 // another pod takes it up; the log says once which one it was.
-func TestAJobThatIgnoresTheStopIsTakenUpLater(t *testing.T) {
+func TestAJobThatIgnoresTheStopIsTakenUpLater(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	log := captureLog(t)
 	database := testenv.Database(t)
 	release := make(chan struct{})
@@ -324,6 +325,7 @@ func TestAJobThatIgnoresTheStopIsTakenUpLater(t *testing.T) {
 // A crash: the jobs of a pod that is gone stand as running, and the queue takes them up once their pod must be dead. A
 // job that may still run is left alone, also with the margin after its time.
 func TestAJobOfADeadPodIsTakenUpAgain(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	alone := map[string]int64{
 		"quick, just begun":        queueJob(t, database, quickArgs{Name: "quick, just begun"}, 5),

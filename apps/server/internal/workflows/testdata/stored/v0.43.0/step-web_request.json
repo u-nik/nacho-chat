@@ -1,0 +1,48 @@
+{
+  "steps": [
+    {
+      "data": [
+        {
+          "key": "Title",
+          "text": "{{trigger.message.text}}"
+        },
+        {
+          "key": "by",
+          "text": "{{trigger.member}}"
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000001",
+      "key": "ticket",
+      "outputs": [
+        "number",
+        "link"
+      ],
+      "type": "web_request",
+      "url": "https://tickets.example.com/new?source=chat"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000002",
+      "text": "Ticket {{steps.ticket.number}}: {{steps.ticket.link}}",
+      "to": {
+        "kind": "thread"
+      },
+      "type": "send_message"
+    },
+    {
+      "data": [],
+      "id": "01900000-0000-7000-8000-000000000003",
+      "key": "",
+      "outputs": [],
+      "type": "web_request",
+      "url": "https://tickets.example.com/seen"
+    }
+  ],
+  "trigger": {
+    "includeReplies": true,
+    "keywords": [
+      "outage",
+      "down for everyone"
+    ],
+    "kind": "message_posted"
+  }
+}

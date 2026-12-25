@@ -84,6 +84,7 @@ func (a *app) security(t *testing.T, client *http.Client) securityState {
 }
 
 func TestAccountSecurityThroughHTTP(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	browser := a.registered(t, "grace@example.com", "correct horse battery", 0)

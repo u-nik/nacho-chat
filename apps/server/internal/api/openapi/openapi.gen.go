@@ -1784,6 +1784,7 @@ const (
 	WorkflowInactiveReasonDraft           WorkflowInactiveReason = "draft"
 	WorkflowInactiveReasonFailing         WorkflowInactiveReason = "failing"
 	WorkflowInactiveReasonIntegrationsOff WorkflowInactiveReason = "integrations_off"
+	WorkflowInactiveReasonNewerVersion    WorkflowInactiveReason = "newer_version"
 	WorkflowInactiveReasonNoAccess        WorkflowInactiveReason = "no_access"
 )
 
@@ -1799,6 +1800,8 @@ func (e WorkflowInactiveReason) Valid() bool {
 	case WorkflowInactiveReasonFailing:
 		return true
 	case WorkflowInactiveReasonIntegrationsOff:
+		return true
+	case WorkflowInactiveReasonNewerVersion:
 		return true
 	case WorkflowInactiveReasonNoAccess:
 		return true
@@ -1832,6 +1835,7 @@ const (
 	WorkflowRunFailureError             WorkflowRunFailure = "error"
 	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
 	WorkflowRunFailureInvalidInput      WorkflowRunFailure = "invalid_input"
+	WorkflowRunFailureLimitExceeded     WorkflowRunFailure = "limit_exceeded"
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureMessageGone       WorkflowRunFailure = "message_gone"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
@@ -1852,6 +1856,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureInvalid:
 		return true
 	case WorkflowRunFailureInvalidInput:
+		return true
+	case WorkflowRunFailureLimitExceeded:
 		return true
 	case WorkflowRunFailureMentionNotAllowed:
 		return true
@@ -2884,8 +2890,8 @@ type ChannelWorkflow struct {
 	SendsMessageText bool `json:"sendsMessageText"`
 
 	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-	// its bot is in the channel, the channel is not archived, and it has no web request step where the
-	// installation switched outbound integrations off.
+	// its bot is in the channel, the channel is not archived, it has no web request step where the
+	// installation switched outbound integrations off, and this version of the server knows all of it.
 	Startable bool `json:"startable"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
@@ -2902,6 +2908,9 @@ type ChannelWorkflow struct {
 type ChannelWorkflowList struct {
 	Items []ChannelWorkflow `json:"items"`
 }
+
+// ClientErrorReport An error of the web client without its message (specification 4.4).
+type ClientErrorReport = json.RawMessage
 
 // ClientSetting A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
 // stores the value as it came, without spaces, and never reads it.
@@ -3316,8 +3325,9 @@ type CreatedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -3332,8 +3342,9 @@ type CreatedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -5023,7 +5034,9 @@ type Message struct {
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
 // (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
-// Choosing, expiring and closing count as a change of the message (`revision`).
+// Choosing, expiring and closing count as a change of the message (`revision`). How many there are of something
+// and how long it is was checked when the workflow was saved: a message of a workflow from before a release
+// that lowered a limit can be above it.
 type MessageActions struct {
 	Buttons []MessageButton `json:"buttons"`
 
@@ -5703,8 +5716,9 @@ type SavedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -5719,8 +5733,9 @@ type SavedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -6046,6 +6061,11 @@ type SpaceDeletion struct {
 
 	// PurgeAt From then on the Space is finally removed.
 	PurgeAt time.Time `json:"purgeAt"`
+
+	// PurgeStartedAt When the final removal began; `null` before. From then on the Space can neither be restored nor
+	// exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+	// earlier release; a client then takes it as `null`.
+	PurgeStartedAt *time.Time `json:"purgeStartedAt"`
 }
 
 // SpaceDeletionRequest defines model for SpaceDeletionRequest.
@@ -6419,8 +6439,9 @@ type Workflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -6435,8 +6456,9 @@ type Workflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
@@ -6684,8 +6706,11 @@ type WorkflowHookStarted struct {
 }
 
 // WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
-// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space),
+// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off)
+// and `newer_version` (a later release of the server saved it with a trigger or a step this one does not know,
+// as during an update or after going back to an older release; also for a draft and one that was switched
+// off, in the place of that reason). It stays as it is until the server is updated.
 // In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
 // archived). A client that does not know a value shows the workflow as inactive.
 type WorkflowInactiveReason string
@@ -6842,8 +6867,10 @@ type WorkflowRunDetail struct {
 // leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
 // and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
 // it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
-// be executed as it stands, for example a text that is empty or longer than `messageLength` once its
-// placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+// be executed as it stands, for example a text that is empty once its placeholders are filled.
+// `limit_exceeded`: a limit of the server stopped it: a text longer than `messageLength` once its placeholders
+// are filled, or a workflow with more steps, more web requests or deeper branches than one run may have, which
+// fails before its step acts. `request_failed`: the call of a step `web_request` got no usable answer: a status
 // other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
 // after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
 // server could not execute the step for another reason, after several attempts. A client that does not know a
@@ -7585,6 +7612,12 @@ type GetBootstrapParams struct {
 	SpaceId *openapi_types.UUID `form:"spaceId,omitempty" json:"spaceId,omitempty"`
 }
 
+// CreateClientErrorParams defines parameters for CreateClientError.
+type CreateClientErrorParams struct {
+	// UserAgent Set by the browser.
+	UserAgent *string `json:"User-Agent,omitempty"`
+}
+
 // GetInvitationIconParams defines parameters for GetInvitationIcon.
 type GetInvitationIconParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -8053,6 +8086,9 @@ type PutAccountPasswordJSONRequestBody = PasswordChange
 
 // CreateRecoveryCodesJSONRequestBody defines body for CreateRecoveryCodes for application/json ContentType.
 type CreateRecoveryCodesJSONRequestBody = PasswordConfirmation
+
+// CreateClientErrorJSONRequestBody defines body for CreateClientError for application/json ContentType.
+type CreateClientErrorJSONRequestBody = ClientErrorReport
 
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
@@ -8897,6 +8933,9 @@ type ServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request, token InvitationToken)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
@@ -10122,6 +10161,47 @@ func (siw *ServerInterfaceWrapper) GetChannelInvitationPreview(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChannelInvitationPreview(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateClientError operation middleware
+func (siw *ServerInterfaceWrapper) CreateClientError(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateClientErrorParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "User-Agent" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("User-Agent")]; found {
+		var UserAgent string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "User-Agent", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "User-Agent", valueList[0], &UserAgent, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "User-Agent", Err: err})
+			return
+		}
+
+		params.UserAgent = &UserAgent
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateClientError(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17810,6 +17890,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}/icon", wrapper.GetInvitationIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bootstrap", wrapper.GetBootstrap)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/client-errors", wrapper.CreateClientError)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.ListChannels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
@@ -19192,6 +19273,40 @@ type GetChannelInvitationPreviewdefaultJSONResponse struct {
 }
 
 func (response GetChannelInvitationPreviewdefaultJSONResponse) VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateClientErrorRequestObject struct {
+	Params CreateClientErrorParams
+	Body   *CreateClientErrorJSONRequestBody
+}
+
+type CreateClientErrorResponseObject interface {
+	VisitCreateClientErrorResponse(w http.ResponseWriter) error
+}
+
+type CreateClientError204Response struct {
+}
+
+func (response CreateClientError204Response) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateClientErrordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateClientErrordefaultJSONResponse) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -27283,6 +27398,9 @@ type StrictServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(ctx context.Context, request GetChannelInvitationPreviewRequestObject) (GetChannelInvitationPreviewResponseObject, error)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(ctx context.Context, request CreateClientErrorRequestObject) (CreateClientErrorResponseObject, error)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(ctx context.Context, request GetInvitationRequestObject) (GetInvitationResponseObject, error)
@@ -28722,6 +28840,39 @@ func (sh *strictHandler) GetChannelInvitationPreview(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetChannelInvitationPreviewResponseObject); ok {
 		if err := validResponse.VisitGetChannelInvitationPreviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateClientError operation middleware
+func (sh *strictHandler) CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams) {
+	var request CreateClientErrorRequestObject
+
+	request.Params = params
+
+	var body CreateClientErrorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateClientError(ctx, request.(CreateClientErrorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateClientError")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateClientErrorResponseObject); ok {
+		if err := validResponse.VisitCreateClientErrorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

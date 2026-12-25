@@ -93,6 +93,7 @@ func notFound(err error) bool {
 // A person adds a passkey after confirming it with the password, and signs in with the password and the passkey; its
 // recovery codes take its place, and without it the password alone signs in again.
 func TestAPasskeyIsTheSecondFactor(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "keyed@example.com")
@@ -174,6 +175,7 @@ func TestAPasskeyIsTheSecondFactor(t *testing.T) {
 // What an authenticator answers holds only for the challenge of this sign-in, for this account and this installation,
 // and only with a counter that goes up. Everything else is refused alike and counts toward the lockout.
 func TestAnAnswerOfAPasskeyThatDoesNotHold(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who, other := f.owner(t, "keyed@example.com"), f.owner(t, "other@example.com")
@@ -338,6 +340,7 @@ func TestAnAnswerOfAPasskeyThatDoesNotHold(t *testing.T) {
 
 // An authenticator that keeps no counter, as those that copy a passkey to other devices, reports 0 each time.
 func TestAPasskeyWithoutACounterSignsInAgainAndAgain(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "synced@example.com")
@@ -361,6 +364,7 @@ func TestAPasskeyWithoutACounterSignsInAgainAndAgain(t *testing.T) {
 
 // One answer sent many times at once signs in once: the challenge is used up in the transaction that starts the session.
 func TestOneAnswerSentAtOnceSignsInOnce(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "burst@example.com")
@@ -396,6 +400,7 @@ func TestOneAnswerSentAtOnceSignsInOnce(t *testing.T) {
 
 // A second factor set up while a sign-in checks the password counts for that sign-in: it was there before the session.
 func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	for factor, insert := range map[string]string{
@@ -446,6 +451,7 @@ func TestASignInAsksForTheFactorAddedMeanwhile(t *testing.T) {
 // A passkey counts on the same counters as a one-time code: refused ones from a known browser on that browser's, even
 // while the account is locked, and the one that passes makes the browser known anew.
 func TestAPasskeyCountsOnTheBrowserToo(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	who := f.owner(t, "ada@example.com")
 	known := f.signInFrom(t, "", who.address)
@@ -496,6 +502,7 @@ func (f *builtInFixture) refusePasskeys(t *testing.T, ctx context.Context, who o
 // Adding a passkey needs the password first, and an answer to the challenge made for this session, account and
 // installation.
 func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who, other := f.owner(t, "keyed@example.com"), f.owner(t, "other@example.com")
@@ -631,6 +638,7 @@ func TestAddingAPasskeyNeedsThePasswordAndItsOwnChallenge(t *testing.T) {
 // Whoever has one-time codes and a passkey signs in with either. The recovery codes belong to both: adding the second
 // leaves them, and they go with the last.
 func TestOneTimeCodesAndPasskeysSideBySide(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "both@example.com")
@@ -686,6 +694,7 @@ func TestOneTimeCodesAndPasskeysSideBySide(t *testing.T) {
 // The email alone does not pass over a passkey either: a link to set a password signs nobody in, and a provider's
 // identity is linked only after the sign-in.
 func TestNoEmailPassesOverAPasskey(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	who := f.owner(t, "guarded@example.com")
@@ -722,6 +731,7 @@ func TestNoEmailPassesOverAPasskey(t *testing.T) {
 
 // An account has at most twenty passkeys, also when the last ones are added at once.
 func TestAnAccountHasAtMostTwentyPasskeys(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "collector@example.com")
@@ -770,6 +780,7 @@ func TestAnAccountHasAtMostTwentyPasskeys(t *testing.T) {
 
 // The passkeys of an account go with it, and used challenges once they would have run out anyway.
 func TestPasskeysAndUsedChallengesGo(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	who := f.owner(t, "leaving@example.com")

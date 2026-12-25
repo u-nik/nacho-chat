@@ -48,6 +48,7 @@ func (a *app) readState(t *testing.T, who *person, space openapi.Space, conversa
 }
 
 func TestWhatIsSaidStandsInARowWithItsAuthorAndItsAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -107,6 +108,7 @@ func TestWhatIsSaidStandsInARowWithItsAuthorAndItsAddress(t *testing.T) {
 }
 
 func TestAMessageSentTwiceIsStoredOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -195,6 +197,7 @@ func TestAMessageSentTwiceIsStoredOnce(t *testing.T) {
 }
 
 func TestMessagesAreCheckedAndStoredTheWayTheyAreShown(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -257,6 +260,7 @@ func TestMessagesAreCheckedAndStoredTheWayTheyAreShown(t *testing.T) {
 }
 
 func TestTheHistoryIsReadInPagesFromEitherEnd(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -310,6 +314,7 @@ func TestTheHistoryIsReadInPagesFromEitherEnd(t *testing.T) {
 }
 
 func TestOnlyItsAuthorEditsAMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -372,6 +377,7 @@ func TestOnlyItsAuthorEditsAMessage(t *testing.T) {
 }
 
 func TestDeletedMessagesLeaveTheirPlaceWithoutTheirText(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -459,47 +465,24 @@ func TestDeletedMessagesLeaveTheirPlaceWithoutTheirText(t *testing.T) {
 	}
 }
 
-func TestTheReadStateBelongsToTheMemberAndCountsWhatIsNew(t *testing.T) {
+// The routes of the read state; what counts as unread is tested in internal/chat.
+func TestTheReadStateIsSetAndCountedThroughItsRoutes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
-	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
-	bobMember := a.join(t, ada, acme, bob, "member")
+	a.join(t, ada, acme, bob, "member")
 	general := a.mainChannel(t, ada, acme)
 	town := a.channel(t, ada, acme, "town", nil)
 	for i := 1; i <= 3; i++ {
 		a.say(t, ada, acme, general.Id, fmt.Sprintf("m%d", i))
 	}
-	membership := func(who *person, conversation uuid.UUID) openapi.ConversationMembership {
-		t.Helper()
-		got := a.conversation(t, who, acme, conversation)
-		if got.Membership == nil {
-			t.Fatalf("%s is no member of %s", who.name, got.Name)
-		}
-		return *got.Membership
-	}
 
-	// Whoever says something has read up to there; everybody else has that much to read.
-	if got := membership(ada, general.Id); got.LastReadSeq != 3 || got.UnreadCount != 0 {
-		t.Errorf("the one who spoke = %+v", got)
-	}
-	if got := membership(bob, general.Id); got.LastReadSeq != 0 || got.UnreadCount != 3 {
-		t.Errorf("the one who listened = %+v", got)
-	}
 	if got := into[openapi.ReadState](t, a.readState(t, bob, acme, general.Id, 2), http.StatusOK); got.LastReadSeq != 2 || got.UnreadCount != 1 {
 		t.Errorf("after reading two = %+v", got)
 	}
-	if got := membership(bob, general.Id); got.LastReadSeq != 2 || got.UnreadCount != 1 {
-		t.Errorf("stored after reading two = %+v", got)
-	}
-	if got := membership(ada, general.Id); got.LastReadSeq != 3 {
-		t.Errorf("bob reading moved the read state of ada to %d", got.LastReadSeq)
-	}
-	// Marking as unread is going back, down to the beginning.
-	if got := into[openapi.ReadState](t, a.readState(t, bob, acme, general.Id, 0), http.StatusOK); got.LastReadSeq != 0 || got.UnreadCount != 3 {
-		t.Errorf("after marking everything unread = %+v", got)
-	}
-	if got := into[openapi.ReadState](t, a.readState(t, bob, acme, general.Id, 3), http.StatusOK); got.UnreadCount != 0 {
-		t.Errorf("after reading everything = %+v", got)
+	if got := a.unread(t, bob, acme); got.UnreadCount != 1 {
+		t.Errorf("counts of the space after reading two = %+v", got)
 	}
 	// Nobody has read what was not said yet.
 	for _, seq := range []int64{4, -1} {
@@ -514,75 +497,17 @@ func TestTheReadStateBelongsToTheMemberAndCountsWhatIsNew(t *testing.T) {
 			t.Errorf("read state of %s: status %d, body %q", name, got.status, got.body)
 		}
 	}
-	if got := membership(bob, general.Id); got.LastReadSeq != 3 {
-		t.Errorf("refused requests moved the read state to %d", got.LastReadSeq)
-	}
 	// A channel one has not joined has no read state.
 	if got := a.readState(t, bob, acme, town.Id, 0); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("read state in a channel not joined: status %d, body %q", got.status, got.body)
 	}
-	// A deleted message was a message: it does not come back as unread, and the count does not shrink.
-	said := a.say(t, ada, acme, general.Id, "m4")
-	if got := a.call(t, ada, http.MethodDelete, messagePath(acme, general.Id, said.Id), nil); got.status != http.StatusNoContent {
-		t.Fatalf("delete: status %d", got.status)
-	}
-	if got := membership(bob, general.Id); got.UnreadCount != 1 {
-		t.Errorf("unread after the only new message was deleted = %d, want 1: the place is still there", got.UnreadCount)
-	}
-
-	// The counts per space add up what is unread in the conversations one belongs to.
-	globex := a.space(t, bob, "globex")
-	a.join(t, bob, globex, cy, "member")
-	a.say(t, bob, acme, general.Id, "bob speaks, so he has read")
-	if got := a.call(t, bob, http.MethodPut, conversationMemberPath(acme, town.Id, bobMember.Id), nil); got.status != http.StatusCreated {
-		t.Fatalf("join: status %d", got.status)
-	}
-	unread := func(who *person) map[uuid.UUID]int64 {
-		t.Helper()
-		counts := into[openapi.UnreadCounts](t, a.call(t, who, http.MethodGet, "/api/v1/account/unread", nil), http.StatusOK)
-		found := map[uuid.UUID]int64{}
-		for _, entry := range counts.Spaces {
-			if _, twice := found[entry.SpaceId]; twice {
-				t.Errorf("space %s is counted twice", entry.SpaceId)
-			}
-			found[entry.SpaceId] = entry.UnreadCount
-		}
-		return found
-	}
-	if got := unread(ada); len(got) != 1 || got[acme.Id] != 1 {
-		t.Errorf("unread of ada = %v, want the one message of bob", got)
-	}
-	if got := unread(bob); len(got) != 2 || got[acme.Id] != 0 || got[globex.Id] != 0 {
-		t.Errorf("unread of bob = %v, want nothing in his two spaces", got)
-	}
-	a.say(t, ada, acme, town.Id, "t1")
-	a.say(t, ada, acme, town.Id, "t2")
-	a.say(t, ada, acme, general.Id, "g6")
-	if got := unread(bob); len(got) != 2 || got[acme.Id] != 3 || got[globex.Id] != 0 {
-		t.Errorf("unread of bob = %v, want 3 in acme, from two conversations, and 0 in globex", got)
-	}
-	if got := unread(ada); len(got) != 1 || got[acme.Id] != 0 {
-		t.Errorf("unread of ada after she spoke = %v, want nothing", got)
-	}
-	if got := unread(cy); len(got) != 1 || got[globex.Id] != 0 {
-		t.Errorf("unread of cy = %v, want globex alone", got)
-	}
-	// A space one is locked out of counts nothing, and neither does one that is deleted.
-	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, bobMember.Id), object{"status": "deactivated"}); got.status != http.StatusOK {
-		t.Fatalf("deactivate: status %d", got.status)
-	}
-	if got := unread(bob); len(got) != 1 || got[globex.Id] != 0 {
-		t.Errorf("unread of bob while deactivated in acme = %v, want globex alone", got)
-	}
-	if got := a.call(t, bob, http.MethodPut, spacePath(globex, "/deletion"), object{"slug": globex.Slug}); got.status != http.StatusCreated {
-		t.Fatalf("delete the space: status %d, body %q", got.status, got.body)
-	}
-	if got := unread(bob); len(got) != 0 {
-		t.Errorf("unread of bob without any space = %v", got)
+	if got := a.conversation(t, bob, acme, general.Id).Membership; got == nil || got.LastReadSeq != 2 {
+		t.Errorf("after refused requests the conversation says %+v, want it read up to 2", got)
 	}
 }
 
 func TestBootstrapIsTheFirstPageOfEverythingTheClientStartsWith(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

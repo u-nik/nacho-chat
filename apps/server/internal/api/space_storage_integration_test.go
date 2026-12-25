@@ -95,6 +95,7 @@ func (a *app) tryAnnounce(t *testing.T, who *person, space openapi.Space, conver
 // The quota lets go of a deleted file at once, its object stays for 30 days: without a bound for both together,
 // uploading and deleting in turn would fill the object store (docs/specification.md 3.11).
 func TestUploadingAndDeletingInTurnEndsAtWhatASpaceMayOccupy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, other := a.space(t, ada, "acme"), a.space(t, ada, "other")
@@ -190,6 +191,7 @@ func TestUploadingAndDeletingInTurnEndsAtWhatASpaceMayOccupy(t *testing.T) {
 }
 
 func TestParallelUploadsDoNotGetPastWhatASpaceMayOccupy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -228,6 +230,7 @@ func TestParallelUploadsDoNotGetPastWhatASpaceMayOccupy(t *testing.T) {
 // What nobody confirmed counts as long as its content may lie in the object store. The cleanup finds out, and makes
 // sure that what has not arrived by then never does.
 func TestAnUploadNobodyConfirmedCountsAsLongAsItMayBeThere(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -304,6 +307,7 @@ func (s *refusingStore) Create(ctx context.Context, key, contentType string, dat
 }
 
 func TestUploadsTheStoreWillNotLetCloseCountAndHoldUpNoOther(t *testing.T) {
+	t.Parallel()
 	for name, with := range map[string]error{
 		"refused": &storage.Error{Operation: "create object", Status: http.StatusConflict, Code: "ConditionalRequestConflict"},
 		"held up": fmt.Errorf("create object: %w", context.DeadlineExceeded),
@@ -340,6 +344,7 @@ func TestUploadsTheStoreWillNotLetCloseCountAndHoldUpNoOther(t *testing.T) {
 
 // Nobody uploads into a full space until its deleted files are gone: a run takes all that are due, not only one batch.
 func TestARunRemovesMoreDeletedFilesThanABatch(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, other := a.space(t, ada, "acme"), a.space(t, ada, "other")
@@ -364,6 +369,7 @@ func TestARunRemovesMoreDeletedFilesThanABatch(t *testing.T) {
 
 // A blocked file is nobody's to download, but its object stays all the same.
 func TestABlockedFileCountsLikeEveryOther(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -395,6 +401,7 @@ func (a *app) thumbnailed(t *testing.T, who *person, space openapi.Space, conver
 // A thumbnail lies in the object store as well, and can be larger than the image: it counts toward what the space
 // occupies, though not toward its quota, and an image whose thumbnail would not fit any more stays without one.
 func TestThumbnailsCountTowardWhatASpaceMayOccupy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -431,6 +438,7 @@ func TestThumbnailsCountTowardWhatASpaceMayOccupy(t *testing.T) {
 
 // Two thumbnails made at the same time do not each see the room that is left for one.
 func TestParallelThumbnailsDoNotGetPastWhatASpaceMayOccupy(t *testing.T) {
+	t.Parallel()
 	picture := pngOf(t, 300, 200)
 	size := int64(len(picture))
 	probe := newApp(t)
@@ -463,6 +471,7 @@ func TestParallelThumbnailsDoNotGetPastWhatASpaceMayOccupy(t *testing.T) {
 
 // A run that fails after it stored the thumbnail has noted its size already: the next one does not count it twice.
 func TestAThumbnailTriedAgainCountsOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -487,6 +496,7 @@ func TestAThumbnailTriedAgainCountsOnce(t *testing.T) {
 // The copies of the files of a shared channel are the space's as well, but another space sends them: they count, and
 // nothing holds them up (3.27). What the space uploads itself is refused then.
 func TestTheCopiesOfASharedChannelCountWithoutBeingRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	a.quota(t, s.globex, 10)
@@ -535,6 +545,7 @@ func (s *brokenCopyStore) Copy(ctx context.Context, from, to string) error {
 // The copy of a file of a shared channel is no upload whose address runs out: however long its job takes, the cleanup
 // puts nothing under its key, which the next run of the job would take for the copied object.
 func TestTheCleanupLeavesACopyThatIsStillUnderWay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	store := &brokenCopyStore{Store: a.store, started: make(chan struct{}), resume: make(chan struct{})}
@@ -563,6 +574,7 @@ func TestTheCleanupLeavesACopyThatIsStillUnderWay(t *testing.T) {
 }
 
 func TestOnlyOwnersAndAdminsReadWhatASpaceTakesUp(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, kim, mia := a.person(t, "ada"), a.person(t, "kim"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")

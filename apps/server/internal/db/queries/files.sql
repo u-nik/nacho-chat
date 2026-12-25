@@ -176,8 +176,22 @@ where d.space_id = @space_id
                order by l.id
                for no key update);
 
+-- name: MarkFilesOfMessagesDeleted :exec
+-- The files of messages that are about to go for good with their channel or their Space.
+update files d
+set deleted_at = now()
+where d.space_id = @space_id
+  and d.id in (select f.id
+               from files f
+               where f.space_id = @space_id
+                 and f.message_id = any (@message_ids::uuid[])
+                 and f.deleted_at is null
+               order by f.id
+               for no key update);
+
 -- name: MarkFilesOfConversationDeleted :exec
--- The files of a deleted channel, before it is removed for good.
+-- What is left of the files of a deleted channel once its messages are gone, before it is removed for good: those that
+-- were uploaded and not sent.
 update files d
 set deleted_at = now()
 where d.space_id = @space_id

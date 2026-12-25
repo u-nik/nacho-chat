@@ -69,6 +69,7 @@ func listener(t *testing.T, conn *nats.Conn, backlog int) *Listener {
 
 // The events of one change go to several subjects; a browser must see them in the order they happened.
 func TestWhatIsPublishedArrivesInItsOrderAcrossSubjects(t *testing.T) {
+	t.Parallel()
 	space, conversation, member := uuid.New(), uuid.New(), uuid.New()
 	publisher := NewPublisher(testenv.NATS(t), prometheus.NewRegistry())
 	l := listener(t, testenv.NATS(t), 1024)
@@ -103,6 +104,7 @@ func TestWhatIsPublishedArrivesInItsOrderAcrossSubjects(t *testing.T) {
 }
 
 func TestWhatCannotBePublishedIsCountedAndHoldsNothingUp(t *testing.T) {
+	t.Parallel()
 	conn := testenv.NATS(t)
 	publisher := NewPublisher(conn, prometheus.NewRegistry())
 	l := listener(t, testenv.NATS(t), 16)
@@ -126,6 +128,7 @@ func TestWhatCannotBePublishedIsCountedAndHoldsNothingUp(t *testing.T) {
 }
 
 func TestStoppingEndsOneSubscriptionAndLeavesTheOthers(t *testing.T) {
+	t.Parallel()
 	publish := testenv.NATS(t)
 	l := listener(t, testenv.NATS(t), 1024)
 	kept, stopped := &heard{}, &heard{}
@@ -171,6 +174,7 @@ func TestStoppingEndsOneSubscriptionAndLeavesTheOthers(t *testing.T) {
 
 // While the connection to NATS is down nothing arrives, and nothing is kept for later.
 func TestAfterABreakTheProcessHearsThatItMayHaveMissedSomething(t *testing.T) {
+	t.Parallel()
 	conn := testenv.NATS(t)
 	var former int
 	conn.SetReconnectHandler(func(*nats.Conn) { former++ })
@@ -208,14 +212,16 @@ func TestAfterABreakTheProcessHearsThatItMayHaveMissedSomething(t *testing.T) {
 }
 
 func TestMoreThanTheProcessCanTakeIsDroppedAndReportedOnce(t *testing.T) {
+	t.Parallel()
 	publish := testenv.NATS(t)
 	l := listener(t, testenv.NATS(t), 8)
 	gaps := make(chan struct{}, 64)
 	l.OnGap(func() { gaps <- struct{}{} })
-	release := make(chan struct{})
+	held, release := make(chan struct{}, 64), make(chan struct{})
 	var received int
 	var mu sync.Mutex
 	handle := func(string, []byte) {
+		held <- struct{}{}
 		<-release
 		mu.Lock()
 		defer mu.Unlock()
@@ -228,8 +234,17 @@ func TestMoreThanTheProcessCanTakeIsDroppedAndReportedOnce(t *testing.T) {
 	}
 	settle(t, l)
 
-	// The handler is stuck on the first event; of the rest only what fits waits.
-	for i := range 200 {
+	// The handler is stuck on the first event; of the rest only what fits waits. The rest comes once the handler has the
+	// first: before that, it would take a place among those that wait.
+	if err := publish.Publish("test.flood.a", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-held:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the first event did not reach the handler")
+	}
+	for i := range 199 {
 		if err := publish.Publish([]string{"test.flood.a", "test.flood.b"}[i%2], []byte("x")); err != nil {
 			t.Fatal(err)
 		}
@@ -296,6 +311,7 @@ func forward(t *testing.T, addr string) {
 // A pod that starts while NATS is away serves browsers all the same, and they hear nothing. Once NATS is
 // there they have to load again, and nothing but the Listener can know to tell them.
 func TestAProcessThatStartedWithoutNATSHearsOfItsFirstConnection(t *testing.T) {
+	t.Parallel()
 	// A port nobody listens on yet.
 	door, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

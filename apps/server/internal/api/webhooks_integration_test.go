@@ -62,6 +62,7 @@ func (a *app) postHook(t *testing.T, address, text string) openapi.IncomingWebho
 // A webhook posts into its channel as its bot, with one call and nothing but its address: no session, no token, no
 // CSRF header, no origin. The answer names the message and where to find it (docs/specification.md 3.23).
 func TestAWebhookPostsIntoItsChannelAsItsBot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -134,6 +135,7 @@ func TestAWebhookPostsIntoItsChannelAsItsBot(t *testing.T) {
 // A wrong secret, an unknown webhook and an address that is no address at all get the same answer, and nothing
 // else under /hooks/ falls through to the web client.
 func TestAWrongSecretAndAnUnknownWebhookAnswerTheSame(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -183,6 +185,7 @@ func TestAWrongSecretAndAnUnknownWebhookAnswerTheSame(t *testing.T) {
 // Revoking ends a webhook for good; reissuing gives it a new address and ends the old one. Both are in the audit
 // log, without the address.
 func TestRevokingEndsAWebhookAndReissuingReplacesItsAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -245,6 +248,7 @@ func TestRevokingEndsAWebhookAndReissuingReplacesItsAddress(t *testing.T) {
 // An archived channel refuses what a webhook posts; taking the bot out of the channel stops the webhook until the
 // bot is back; deleting the channel or removing the bot ends it.
 func TestAWebhookStopsWithItsChannelAndItsBot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -307,6 +311,7 @@ func TestAWebhookStopsWithItsChannelAndItsBot(t *testing.T) {
 
 // The body is bounded, the text checked like that of any message, username and iconEmoji like a name and an emoji.
 func TestAWebhookChecksWhatItIsSent(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -366,6 +371,7 @@ func TestAWebhookChecksWhatItIsSent(t *testing.T) {
 // The same Idempotency-Key again returns the message of the first call and posts nothing; another key, or another
 // webhook with the same key, posts anew.
 func TestTheSameIdempotencyKeyPostsOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -394,13 +400,14 @@ func TestTheSameIdempotencyKeyPostsOnce(t *testing.T) {
 // Every webhook may post 10 times at once and then once a second; past that the answer is 429 with Retry-After,
 // for that webhook alone.
 func TestAWebhookIsBraked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	general := a.mainChannel(t, ada, acme)
 	alerts := a.webhook(t, ada, acme, general.Id, object{"bot": object{"name": "Alerts"}})
 	other := a.webhook(t, ada, acme, general.Id, object{"botId": alerts.Webhook.Bot.Id})
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Webhooks: {Burst: 3, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Webhooks: {Burst: 3, Every: time.Hour}}, nil))
 
 	for i := range 3 {
 		a.postHook(t, alerts.Url, "call "+strconv.Itoa(i))
@@ -423,6 +430,7 @@ func TestAWebhookIsBraked(t *testing.T) {
 // @channel and @here need the permission of the webhook, and only who may use them grants it. Members are
 // mentioned like in any message.
 func TestAWebhookMentionsEverybodyOnlyWithItsPermission(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -463,6 +471,7 @@ func TestAWebhookMentionsEverybodyOnlyWithItsPermission(t *testing.T) {
 // Owners and admins manage the webhooks of the channels they see, and members where the space lets them manage
 // bots. A private channel one is not in does not exist for them.
 func TestWhoManagesBotsManagesWebhooks(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -518,6 +527,7 @@ func TestWhoManagesBotsManagesWebhooks(t *testing.T) {
 // A webhook takes either an existing bot or a new one; a new one counts toward the bots of the space. A channel has
 // at most 10 webhooks that are not revoked.
 func TestAWebhookTakesABotAndAChannelHasAtMostTen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -573,6 +583,7 @@ func TestAWebhookTakesABotAndAChannelHasAtMostTen(t *testing.T) {
 // A webhook posts into its own channel of its own space and nowhere else; a bot or a channel of another space is
 // not there.
 func TestAWebhookStaysInItsSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

@@ -391,6 +391,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, spaces.NewPurgeWorker(tenants, jobs)); err != nil {
 		return nil, err
 	}
+	if err := add(set, spaces.NewRemovalWorker(tenants, jobs)); err != nil {
+		return nil, err
+	}
 	if err := add(set, spaces.NewInvitationCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}

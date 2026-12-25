@@ -18,12 +18,13 @@ import (
 // A person who acts too often in a short time is braked, with the time until the next action; another
 // person and another kind of action are not (docs/specification.md 5.7).
 func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, mia, "member")
 	channel := a.mainChannel(t, ada, acme)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{
 		ratelimit.Messages: {Burst: 2, Every: time.Hour},
 		ratelimit.Search:   {Burst: 1, Every: time.Hour},
 	}, nil))
@@ -65,11 +66,12 @@ func TestFrequentActionsAreBrakedPerAccountAndKind(t *testing.T) {
 // end to search in the browser, and for a large space that is one look at it, not a hundred actions
 // (docs/specification.md 5.7).
 func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	a.join(t, ada, acme, a.person(t, "mia"), "member")
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{
 		ratelimit.Members:     {Burst: 1, Every: time.Hour},
 		ratelimit.MemberPages: {Burst: 3, Every: time.Hour},
 	}, nil))
@@ -100,11 +102,12 @@ func TestReadingTheMemberListToTheEndIsOneLookAtIt(t *testing.T) {
 // member_pages. Refreshing it or opening it again reloads every page loaded so far, and that must not use up
 // what the pickers and mentions draw on (docs/specification.md 5.7).
 func TestTheAuditLogCountsInTheBucketsOfTheMemberList(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	a.channel(t, ada, acme, "news", nil)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{
 		ratelimit.Members:     {Burst: 1, Every: time.Hour},
 		ratelimit.MemberPages: {Burst: 1, Every: time.Hour},
 	}, nil))
@@ -128,6 +131,7 @@ func TestTheAuditLogCountsInTheBucketsOfTheMemberList(t *testing.T) {
 // a space, whatever became of them: taking one back does not give its place back. Waiting helps, so the
 // answer is rate_limited and says how long: until the oldest of the 200 is an hour old.
 func TestAMemberAnnouncesAtMostTwoHundredFilesAnHour(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -157,6 +161,7 @@ func TestAMemberAnnouncesAtMostTwoHundredFilesAnHour(t *testing.T) {
 
 // A space has at most 1000 channels; archived ones count, deleted ones do not.
 func TestASpaceHasAtMostAThousandChannels(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

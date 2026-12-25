@@ -1,0 +1,265 @@
+// What the people in the screenshots are called and write, in the language of the documentation.
+export type Language = "en" | "de";
+
+export const PEOPLE = {
+  anna: "Anna Berger",
+  ben: "Ben Okafor",
+  clara: "Clara Weiss",
+  deniz: "Deniz Yılmaz",
+  emma: "Emma Lund",
+} as const;
+
+export type PersonKey = keyof typeof PEOPLE;
+
+export interface Content {
+  space: string;
+  partnerSpace: string;
+  channels: {
+    website: { name: string; topic: string; description: string };
+    design: { name: string; topic: string; description: string };
+    support: { name: string; topic: string; description: string };
+    social: { name: string; topic: string; description: string };
+    leads: { name: string; topic: string; description: string };
+    archived: { name: string; topic: string; description: string };
+  };
+  groups: { design: { handle: string; name: string }; support: { handle: string; name: string } };
+  sidebarGroup: string;
+  main: string[];
+  website: {
+    morning: string;
+    plan: string;
+    review: string;
+    reviewReplies: [string, string, string];
+    fix: (group: string) => string;
+    picture: string;
+    pictureName: string;
+    pictureTitle: string;
+    pictureText: string;
+    thanks: (clara: string) => string;
+    formatted: string;
+  };
+  design: string[];
+  support: string[];
+  direct: string[];
+  search: string;
+  scheduled: [string, string];
+  composer: { bold: string; rest: string };
+  offerName: string;
+  emojiName: string;
+  buildBot: string;
+  buildMessage: string;
+  buildDescription: string;
+  command: { name: string; usage: string; description: string };
+  leave: {
+    name: string;
+    bot: string;
+    description: string;
+    title: string;
+    from: string;
+    to: string;
+    note: string;
+    noteHint: string;
+    deputy: string;
+    ask: string;
+    approve: string;
+    decline: string;
+    approved: string;
+    declined: string;
+    approvedBranch: string;
+    fill: { note: string };
+  };
+  standup: { name: string; text: string };
+  /** The application Anna has connected, and what it writes for her. */
+  assistant: { name: string; text: string };
+}
+
+const en: Content = {
+  space: "Aurora Studio",
+  partnerSpace: "Harbor Print",
+  channels: {
+    website: {
+      name: "website-relaunch",
+      topic: "Launch on March 3 – plan in the pins",
+      description: "Everything about the new website, from the first draft to the launch.",
+    },
+    design: { name: "design", topic: "Drafts, feedback, inspiration", description: "Show early, show often." },
+    support: { name: "support", topic: "Questions from customers", description: "Whoever is free takes the next one." },
+    social: { name: "lunch", topic: "Who eats where?", description: "" },
+    leads: { name: "leads", topic: "", description: "Planning among the leads." },
+    archived: { name: "summer-party", topic: "", description: "Planning of last summer's party." },
+  },
+  groups: {
+    design: { handle: "design-team", name: "Design team" },
+    support: { handle: "on-call", name: "On call" },
+  },
+  sidebarGroup: "Projects",
+  main: [
+    "Welcome to our Space! 👋 Everything that concerns all of us goes here.",
+    "Good morning, everybody. The office is closed on Friday, see you on Monday.",
+  ],
+  website: {
+    morning: "Good morning! The new landing page is up on the test server, please have a look. 🎉",
+    plan: "Launch plan:\n1. Texts are final by Wednesday\n2. Test on phones on Thursday\n3. Launch on Monday at 9:00",
+    review:
+      "I went through it. Two things before we launch:\n- the header is cut off on small phones\n- the link to the imprint is missing",
+    reviewReplies: [
+      "Which phone did you test on?",
+      "An older one, 360 pixels wide. From 390 on it looks right.",
+      "Got it, that is the menu. I'll fix it today.",
+    ],
+    fix: (group) =>
+      `The header is my part. ${group}, does somebody have five minutes for a second look this afternoon?`,
+    picture: "This is how it looks now:",
+    pictureName: "landing-page.png",
+    pictureTitle: "Good design takes time. Ours, not yours.",
+    pictureText: "Aurora Studio designs websites that load fast and read well.",
+    thanks: (clara) => `Thank you! ${clara} please tell me when it's done, then I'll write to the customer.`,
+    formatted:
+      "The menu had a fixed width:\n```\n.menu {\n  max-width: 100%;\n}\n```\nWith `max-width` it fits **every** phone.",
+  },
+  design: [
+    "New colors for the spring campaign, what do you think?",
+    "I like the second one. More contrast would help on the buttons.",
+  ],
+  support: [
+    "A customer asks whether the invoice can go to a second address.",
+    "Yes, under *Billing*, *Recipients*. I'll answer them.",
+  ],
+  direct: [
+    "Do you have a moment for the offer to Harbor Print?",
+    "Sure, right after the meeting. I'll call you.",
+    "Great, the draft is in the folder.",
+  ],
+  search: "header",
+  scheduled: [
+    "Reminder: the texts for the website are due today.",
+    "Good morning! The new website goes live at 9:00. Please test the forms once.",
+  ],
+  composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  offerName: "offer.pdf",
+  emojiName: "nacho",
+  buildBot: "Build server",
+  buildMessage: "Build 128 of **website** has passed and is on the test server.",
+  buildDescription: "Reports finished builds",
+  command: { name: "invoice", usage: "[number]", description: "Shows the state of an invoice" },
+  leave: {
+    name: "Request leave",
+    bot: "Office",
+    description: "Asks for the dates and hands the request to the leads.",
+    title: "Request leave",
+    from: "First day",
+    to: "Last day",
+    note: "Note",
+    noteHint: "What the others should know",
+    deputy: "Who stands in for you",
+    ask: "{{steps.request.member}} would like to take leave from {{steps.request.from}} to {{steps.request.to}}. {{steps.request.deputy}} stands in.",
+    approve: "Approve",
+    decline: "Decline",
+    approved: "Your leave from {{steps.request.from}} to {{steps.request.to}} is approved. Enjoy!",
+    declined: "Your leave from {{steps.request.from}} does not work out. {{steps.decision.member}} will get in touch.",
+    approvedBranch: "Approved",
+    fill: { note: "I can be reached for the launch." },
+  },
+  standup: { name: "Standup", text: "Good morning! What are you working on today, and what is in your way?" },
+  assistant: {
+    name: "Assistant",
+    text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
+  },
+};
+
+const de: Content = {
+  space: "Aurora Studio",
+  partnerSpace: "Hafendruck",
+  channels: {
+    website: {
+      name: "website-relaunch",
+      topic: "Start am 3. März – Plan unter Angeheftet",
+      description: "Alles zur neuen Website, vom ersten Entwurf bis zum Start.",
+    },
+    design: { name: "design", topic: "Entwürfe, Feedback, Ideen", description: "Früh zeigen, oft zeigen." },
+    support: { name: "support", topic: "Fragen von Kunden", description: "Wer Zeit hat, nimmt die nächste." },
+    social: { name: "mittagessen", topic: "Wer isst wo?", description: "" },
+    leads: { name: "leitung", topic: "", description: "Planung in der Leitung." },
+    archived: { name: "sommerfest", topic: "", description: "Planung des letzten Sommerfests." },
+  },
+  groups: {
+    design: { handle: "design-team", name: "Design-Team" },
+    support: { handle: "bereitschaft", name: "Bereitschaft" },
+  },
+  sidebarGroup: "Projekte",
+  main: [
+    "Willkommen in unserem Space! 👋 Hierher gehört alles, was uns alle betrifft.",
+    "Guten Morgen zusammen. Am Freitag ist das Büro geschlossen, wir sehen uns am Montag.",
+  ],
+  website: {
+    morning: "Guten Morgen! Die neue Startseite liegt auf dem Testserver, schaut bitte einmal drüber. 🎉",
+    plan: "Plan für den Start:\n1. Texte bis Mittwoch fertig\n2. Test auf Telefonen am Donnerstag\n3. Start am Montag um 9:00 Uhr",
+    review:
+      "Ich bin sie durchgegangen. Zwei Dinge vor dem Start:\n- der Kopf ist auf kleinen Telefonen abgeschnitten\n- der Link zum Impressum fehlt",
+    reviewReplies: [
+      "Mit welchem Telefon hast du getestet?",
+      "Ein älteres, 360 Pixel breit. Ab 390 sieht es richtig aus.",
+      "Verstanden, das ist das Menü. Ich behebe es heute.",
+    ],
+    fix: (group) =>
+      `Der Kopf ist meine Baustelle. ${group}, hat heute Nachmittag jemand fünf Minuten für einen zweiten Blick?`,
+    picture: "So sieht es jetzt aus:",
+    pictureName: "startseite.png",
+    pictureTitle: "Gutes Design braucht Zeit. Unsere, nicht deine.",
+    pictureText: "Aurora Studio gestaltet Websites, die schnell laden und sich gut lesen.",
+    thanks: (clara) => `Danke! ${clara} sag mir bitte Bescheid, wenn es fertig ist, dann schreibe ich dem Kunden.`,
+    formatted:
+      "Das Menü hatte eine feste Breite:\n```\n.menu {\n  max-width: 100%;\n}\n```\nMit `max-width` passt es auf **jedes** Telefon.",
+  },
+  design: [
+    "Neue Farben für die Frühjahrskampagne, was meint ihr?",
+    "Mir gefällt die zweite. Bei den Buttons hilft mehr Kontrast.",
+  ],
+  support: [
+    "Eine Kundin fragt, ob die Rechnung an eine zweite Adresse gehen kann.",
+    "Ja, unter *Abrechnung*, *Empfänger*. Ich antworte ihr.",
+  ],
+  direct: [
+    "Hast du einen Moment für das Angebot an Hafendruck?",
+    "Klar, gleich nach der Besprechung. Ich rufe dich an.",
+    "Super, der Entwurf liegt im Ordner.",
+  ],
+  search: "Kopf",
+  scheduled: [
+    "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
+    "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
+  ],
+  composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  offerName: "angebot.pdf",
+  emojiName: "nacho",
+  buildBot: "Build-Server",
+  buildMessage: "Build 128 von **website** ist durchgelaufen und liegt auf dem Testserver.",
+  buildDescription: "Meldet fertige Builds",
+  command: { name: "rechnung", usage: "[Nummer]", description: "Zeigt den Stand einer Rechnung" },
+  leave: {
+    name: "Urlaub beantragen",
+    bot: "Büro",
+    description: "Fragt nach den Tagen und gibt den Antrag an die Leitung.",
+    title: "Urlaub beantragen",
+    from: "Erster Tag",
+    to: "Letzter Tag",
+    note: "Notiz",
+    noteHint: "Was die anderen wissen sollten",
+    deputy: "Wer dich vertritt",
+    ask: "{{steps.request.member}} möchte vom {{steps.request.from}} bis zum {{steps.request.to}} Urlaub nehmen. Vertretung: {{steps.request.deputy}}.",
+    approve: "Genehmigen",
+    decline: "Ablehnen",
+    approved: "Dein Urlaub vom {{steps.request.from}} bis zum {{steps.request.to}} ist genehmigt. Schöne Tage!",
+    declined:
+      "Dein Urlaub ab {{steps.request.from}} klappt leider nicht. {{steps.decision.member}} meldet sich bei dir.",
+    approvedBranch: "Genehmigt",
+    fill: { note: "Für den Start bin ich erreichbar." },
+  },
+  standup: { name: "Standup", text: "Guten Morgen! Woran arbeitet ihr heute, und was steht euch im Weg?" },
+  assistant: {
+    name: "Assistent",
+    text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",
+  },
+};
+
+export const CONTENT: Record<Language, Content> = { en, de };

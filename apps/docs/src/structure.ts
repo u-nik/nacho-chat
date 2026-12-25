@@ -1,0 +1,92 @@
+import { LOCALES, type Locale } from "./lib/site.ts";
+
+// The order of the documentation: the sidebar, llms.txt and the check of the content (scripts/check-content.ts) all
+// read it from here. A page is a file of this name below src/content/docs/<language>/.
+interface Section {
+  label: Record<Locale, string>;
+  pages: string[];
+}
+
+export const SECTIONS: Section[] = [
+  {
+    label: { en: "Getting started", de: "Erste Schritte" },
+    pages: ["start/overview", "start/account", "start/spaces", "start/interface", "start/apps"],
+  },
+  {
+    label: { en: "Messages", de: "Nachrichten" },
+    pages: [
+      "messages/write",
+      "messages/threads",
+      "messages/mentions",
+      "messages/reactions",
+      "messages/files",
+      "messages/search",
+      "messages/pins",
+      "messages/schedule",
+      "messages/slash-commands",
+      "messages/calls",
+    ],
+  },
+  {
+    label: { en: "Channels and direct messages", de: "Channels und Direktnachrichten" },
+    pages: [
+      "channels/channels",
+      "channels/manage",
+      "channels/direct-messages",
+      "channels/sidebar",
+      "channels/shared-channels",
+    ],
+  },
+  {
+    label: { en: "Your account", de: "Dein Account" },
+    pages: ["account/profile", "account/notifications", "account/security", "account/data"],
+  },
+  {
+    label: { en: "Manage a space", de: "Einen Space verwalten" },
+    pages: [
+      "space/members-and-roles",
+      "space/invitations",
+      "space/guests",
+      "space/groups",
+      "space/settings",
+      "space/emoji",
+      "space/audit-log",
+      "space/export-and-deletion",
+    ],
+  },
+  {
+    label: { en: "Automation and integrations", de: "Automatisierung und Integrationen" },
+    pages: [
+      "integrations/overview",
+      "integrations/workflows",
+      "integrations/workflow-reference",
+      "integrations/ai-assistants",
+      "integrations/bots",
+      "integrations/webhooks",
+      "integrations/custom-commands",
+      "integrations/event-subscriptions",
+    ],
+  },
+  {
+    label: { en: "Reference", de: "Nachschlagen" },
+    pages: [
+      "reference/permissions",
+      "reference/limits",
+      "reference/shortcuts",
+      "reference/troubleshooting",
+      "reference/glossary",
+      "reference/self-hosting",
+    ],
+  },
+];
+
+// Every page in reading order, the start page first.
+export const PAGES = ["index", ...SECTIONS.flatMap(({ pages }) => pages)];
+
+export function sidebar() {
+  return SECTIONS.map(({ label, pages }) => ({
+    label: label.en,
+    translations: Object.fromEntries(LOCALES.map((locale) => [locale, label[locale]])),
+    items: pages.map((slug) => ({ slug })),
+  }));
+}

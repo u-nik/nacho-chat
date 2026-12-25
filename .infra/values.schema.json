@@ -1351,6 +1351,18 @@
         "enabled"
       ]
     },
+    "clientErrorReports": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
     "mcp": {
       "type": "object",
       "properties": {

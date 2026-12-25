@@ -52,6 +52,7 @@ func (a *app) collapse(t *testing.T, who *person, space openapi.Space, member uu
 // A member collapses and expands both sections; every tab of theirs hears each change and nobody else, and the same
 // state again tells nobody.
 func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -127,6 +128,7 @@ func TestAMemberCollapsesTheSectionsOfTheirSidebar(t *testing.T) {
 // Only the member collapses their sections: not another member, not an owner or admin; and nobody from another space
 // reaches them, not even with their own membership there.
 func TestTheSectionsOfASidebarAreTheirsAlone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -179,6 +181,7 @@ func TestTheSectionsOfASidebarAreTheirsAlone(t *testing.T) {
 // The sections belong to the membership like the groups: being deactivated keeps them and changes nothing meanwhile,
 // leaving, being removed and the deletion of the account take them away.
 func TestTheSectionsOfASidebarGoWithTheMembership(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -234,6 +237,7 @@ func TestTheSectionsOfASidebarGoWithTheMembership(t *testing.T) {
 
 // The information an account is owed holds the sections in each space; the export of a space does not.
 func TestTheAccessRequestHoldsTheSectionsOfTheSidebarAndTheSpaceExportDoesNot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

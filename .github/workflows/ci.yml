@@ -48,6 +48,7 @@ jobs:
           node-version: 22
           cache: npm
           cache-dependency-path: |
+            apps/docs/package-lock.json
             apps/web/package-lock.json
             tests/e2e/package-lock.json
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
@@ -74,6 +75,9 @@ jobs:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: task test:integration
+        env:
+          # Tests of one package at once (dev/scripts/integration.sh), for the four processors of this runner.
+          NACHO_TEST_PARALLEL: 8
 
   # The base image and what is compiled into the program (docs/specification.md 7.5); `task check` above looks at the
   # libraries by their lock files.

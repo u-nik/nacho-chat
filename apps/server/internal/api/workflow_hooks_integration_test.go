@@ -70,6 +70,7 @@ func failure(run openapi.WorkflowRunDetail) string {
 // member by ID and by email address, written in another case, and a channel. The step sends them into the channel;
 // the answer is 202 with the run (docs/specification.md 3.25).
 func TestAWebhookStartsAWorkflowWithItsVariables(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -151,6 +152,7 @@ func TestAWebhookStartsAWorkflowWithItsVariables(t *testing.T) {
 // Once a run has started, its variables hold the member a call named by address, never the address: the call looks it
 // up and hands the run the member.
 func TestARunKeepsTheMemberNotTheAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -177,6 +179,7 @@ func TestARunKeepsTheMemberNotTheAddress(t *testing.T) {
 // that does, and the run fails before its first step with invalid_input. An address nobody has, one whose account is
 // only in another space and that of a deactivated member lead nowhere alike.
 func TestAValueThatLeadsNowhereFailsTheRunAndTheCallSaysNothing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "eve")
@@ -245,6 +248,7 @@ func TestAValueThatLeadsNowhereFailsTheRunAndTheCallSaysNothing(t *testing.T) {
 // The call checks the form of what it hands over, the lengths and that every required variable is there: each gap is
 // invalid_request with the field, named by its key, and starts nothing.
 func TestTheCallChecksTheFormOfWhatItHandsOver(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -313,6 +317,7 @@ func TestTheCallChecksTheFormOfWhatItHandsOver(t *testing.T) {
 // archived channel says so; a new address ends the old one, and so do switching off and a trigger that is no longer
 // webhook.
 func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -464,6 +469,7 @@ func TestAnAddressThatDoesNotRunAnswersLikeOneThatDoesNotExist(t *testing.T) {
 // The same Idempotency-Key at the same address returns the first run and starts nothing; another key, or none,
 // starts another.
 func TestARepeatedIdempotencyKeyReturnsTheFirstRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -507,6 +513,7 @@ func TestARepeatedIdempotencyKeyReturnsTheFirstRun(t *testing.T) {
 
 // A text a call hands over mentions nobody, whatever it holds: <@channel> reaches nobody.
 func TestATextFromACallMentionsNobody(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -536,6 +543,7 @@ func TestATextFromACallMentionsNobody(t *testing.T) {
 
 // Each address takes 10 calls at once and then one a second, in a class of its own; a wrong secret costs it nothing.
 func TestAWorkflowAddressIsBraked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -543,7 +551,7 @@ func TestAWorkflowAddressIsBraked(t *testing.T) {
 	ops := a.channel(t, ada, acme, "ops", nil)
 	braked, address := a.hooked(t, ada, acme, general.Id, "Braked", object{"trigger": fromHook()})
 	other := into[openapi.WorkflowChannel](t, a.call(t, ada, http.MethodPut, workflowPath(acme, braked.Id, "/channels/", ops.Id.String()), nil), http.StatusOK)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.WorkflowHooks: {Burst: 3, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.WorkflowHooks: {Burst: 3, Every: time.Hour}}, nil))
 
 	// A wrong secret first: it is not counted.
 	for range 5 {
@@ -567,6 +575,7 @@ func TestAWorkflowAddressIsBraked(t *testing.T) {
 
 // Beyond the caps of unfinished runs the call is 429, and the history counts it.
 func TestTheCapsApplyToTheCallOfAnAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -586,6 +595,7 @@ func TestTheCapsApplyToTheCallOfAnAddress(t *testing.T) {
 // The address of one space never starts a workflow of another, and nobody outside a space gives one of its
 // activations a new address.
 func TestAnAddressOfOneSpaceNeverStartsAWorkflowOfAnother(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve, mia := a.person(t, "ada"), a.person(t, "eve"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -626,6 +636,7 @@ func TestAnAddressOfOneSpaceNeverStartsAWorkflowOfAnother(t *testing.T) {
 // A step that needs a member the call left out fails the run with invalid_input; a comparison holds such a member as
 // none of those it names, and the run goes on to that step.
 func TestAStepThatNeedsAMemberLeftOutFailsTheRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -653,6 +664,7 @@ func TestAStepThatNeedsAMemberLeftOutFailsTheRun(t *testing.T) {
 // The run checks what a call handed over once, before its first step: a first step that waits does not check it again
 // when the wait ends, so that a member deactivated during the wait does not fail the run as invalid_input there.
 func TestTheInputIsCheckedOnceBeforeAFirstWait(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -678,6 +690,7 @@ func TestTheInputIsCheckedOnceBeforeAFirstWait(t *testing.T) {
 // a member's run can fail at a step, here with an empty text. If only the second counted, the 404 after a row of them
 // would tell whoever holds the address that the address is a member's (docs/specification.md 3.25).
 func TestARunFromAWebhookSwitchesNothingOff(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -717,6 +730,7 @@ func TestARunFromAWebhookSwitchesNothingOff(t *testing.T) {
 // again, which a direct message to the member who left could not. Here the message is sent as the first attempt
 // would have sent it, before the worker takes the run.
 func TestAFirstStepThatSentItsMessageIsNotRefusedLater(t *testing.T) {
+	t.Parallel()
 	for _, to := range []struct {
 		name string
 		to   object

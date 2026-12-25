@@ -1,4 +1,5 @@
 import { Component, type ReactNode } from "react";
+import { reportClientError } from "@/lib/error-reporting";
 
 interface ErrorBoundaryProps {
   fallback: (error: unknown, reset: () => void) => ReactNode;
@@ -16,6 +17,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
     return { failed: true, error };
+  }
+
+  override componentDidCatch(error: unknown) {
+    reportClientError("render", error);
   }
 
   reset = () => {

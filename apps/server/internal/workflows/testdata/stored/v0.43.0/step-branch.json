@@ -1,0 +1,112 @@
+{
+  "steps": [
+    {
+      "buttons": [
+        {
+          "label": "Yes",
+          "style": "plain"
+        },
+        {
+          "label": "No",
+          "style": "plain"
+        }
+      ],
+      "choosers": {
+        "kind": "everyone"
+      },
+      "expiresInHours": 168,
+      "id": "01900000-0000-7000-8000-000000000001",
+      "key": "ask",
+      "text": "May it go out?",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_buttons"
+    },
+    {
+      "branches": [
+        {
+          "conditions": [
+            {
+              "operator": "equals",
+              "value": "Yes",
+              "variable": "steps.ask.button"
+            }
+          ],
+          "name": "Approved",
+          "steps": [
+            {
+              "id": "01900000-0000-7000-8000-000000000003",
+              "text": "{{steps.ask.member}} approved it",
+              "to": {
+                "kind": "run_channel"
+              },
+              "type": "send_message"
+            },
+            {
+              "branches": [
+                {
+                  "conditions": [
+                    {
+                      "memberId": "01900000-0000-7000-8000-0000000000a1",
+                      "operator": "is",
+                      "variable": "steps.ask.member"
+                    }
+                  ],
+                  "name": "By the owner",
+                  "steps": []
+                },
+                {
+                  "conditions": [
+                    {
+                      "memberId": "01900000-0000-7000-8000-0000000000a1",
+                      "operator": "is_not",
+                      "variable": "trigger.member"
+                    }
+                  ],
+                  "name": "By whoever started it",
+                  "steps": []
+                }
+              ],
+              "id": "01900000-0000-7000-8000-000000000004",
+              "otherwise": [
+                {
+                  "amount": 1,
+                  "id": "01900000-0000-7000-8000-000000000005",
+                  "type": "delay",
+                  "unit": "hours"
+                }
+              ],
+              "type": "branch"
+            }
+          ]
+        },
+        {
+          "conditions": [
+            {
+              "operator": "equals",
+              "value": "No",
+              "variable": "steps.ask.button"
+            }
+          ],
+          "name": "Refused",
+          "steps": []
+        }
+      ],
+      "id": "01900000-0000-7000-8000-000000000002",
+      "otherwise": [],
+      "type": "branch"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000006",
+      "text": "Done",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "kind": "manual"
+  }
+}

@@ -20,6 +20,7 @@ import (
 // Two transactions that lock two rows the other way round: PostgreSQL ends one of them, which runs once more. Neither
 // caller notices, and the metric has counted it.
 func TestTwoTransactionsInACircleBothGoThrough(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	database := testenv.Database(t)

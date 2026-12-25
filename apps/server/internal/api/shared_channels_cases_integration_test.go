@@ -38,7 +38,7 @@ func (h heldScanner) Scan(ctx context.Context, r io.Reader) (clamav.Result, erro
 // it.
 func (a *app) holdScans() chan struct{} {
 	release := make(chan struct{})
-	a.scanner = heldScanner{release: release, scanner: a.scanner}
+	a.Scanner = heldScanner{release: release, scanner: a.Scanner}
 	return release
 }
 
@@ -79,6 +79,7 @@ func attachmentNamed(t *testing.T, message openapi.Message, name string) openapi
 // A file that the scan releases only after its message was copied reaches the copy then: the copy first comes
 // without it, and gets it as a file of its own once the original is released.
 func TestAFileReleasedAfterItsMessageWasCopiedReachesTheCopyThen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	release := a.holdScans()
 	s := a.sharing(t)
@@ -110,6 +111,7 @@ func TestAFileReleasedAfterItsMessageWasCopiedReachesTheCopyThen(t *testing.T) {
 // A file removed from a message of a shared channel goes from the copy as well: the copy keeps its other file, and
 // nobody of the other space retrieves the removed one any more.
 func TestAFileRemovedFromASharedMessageGoesFromTheCopy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	plan := a.upload(t, s.ada, s.acme, s.launch.Id, "plan.txt", []byte("the plan for the launch"))
@@ -142,6 +144,7 @@ func TestAFileRemovedFromASharedMessageGoesFromTheCopy(t *testing.T) {
 // Several files of a copy change at once, whatever order the message has them in: two get the thumbnails that came after
 // they were copied, and one goes.
 func TestTheFilesOfACopyChangeTogether(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	first := a.upload(t, s.ada, s.acme, s.launch.Id, "first.png", pngOf(t, 40, 30))
@@ -177,6 +180,7 @@ func TestTheFilesOfACopyChangeTogether(t *testing.T) {
 // A file the scan blocks never reaches the other space: the copy gets the released file of its message and nothing
 // of the blocked one, not even a record.
 func TestABlockedFileIsNeverCopiedToTheOtherSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	// Held, so that the blocked file is still in the scan when it is sent, as a browser sends it.
 	release := a.holdScans()
@@ -213,6 +217,7 @@ func TestABlockedFileIsNeverCopiedToTheOtherSpace(t *testing.T) {
 // invitation can no longer be accepted, and a copy accepted anyway, or before the channel was archived, ends once the
 // space that shared the channel looks at it (shared_start). Neither side stays shared.
 func TestAChannelArchivedOrMadeMainMeanwhileIsNotShared(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, bob, "globex")
@@ -279,6 +284,7 @@ func TestAChannelArchivedOrMadeMainMeanwhileIsNotShared(t *testing.T) {
 // Once either space ends a shared channel, nothing written in either conversation is copied any more: no job is
 // even queued for it, nor for an edit of a message from before.
 func TestNothingIsCopiedAfterASharedChannelEnded(t *testing.T) {
+	t.Parallel()
 	type side struct {
 		who          *person
 		space        openapi.Space
@@ -325,6 +331,7 @@ func TestNothingIsCopiedAfterASharedChannelEnded(t *testing.T) {
 // Deleting a space ends its shared channels as if it ended them itself: the other space's side ends and keeps what
 // was said, and restoring the space does not bring the connection back.
 func TestDeletingASpaceEndsItsSharedChannelsForGood(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	a.say(t, s.ada, s.acme, s.launch.Id, "before the deletion")
@@ -365,6 +372,7 @@ func TestDeletingASpaceEndsItsSharedChannelsForGood(t *testing.T) {
 // An invitation into a channel is accepted once and only by another space: a used or revoked one is gone, and a
 // space that presents an invitation of its own is told the same, which leaves the invitation open for another space.
 func TestAChannelInvitationIsAcceptedOnceAndOnlyByAnotherSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.acceptedSharing(t)
 	eve := a.person(t, "eve")
@@ -425,6 +433,7 @@ func TestAChannelInvitationIsAcceptedOnceAndOnlyByAnotherSpace(t *testing.T) {
 // so that the two take turns. When it locked the member first, each waited for the other, and PostgreSQL ended one of
 // them (#200).
 func TestARemovalThatEndsSharedDirectMessagesTakesTurnsWithTheirNotifications(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newApp(t)
 	s := a.sharing(t)
@@ -490,6 +499,7 @@ func (a *app) shareAnother(t *testing.T, s sharing, name string, who *person, sp
 // Two who had a direct message while their spaces shared a channel go on in the same one when the spaces share again:
 // the side that did not open it links the one it has.
 func TestASharedDirectMessageIsTakenUpAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var adaHere openapi.MemberRef
@@ -531,6 +541,7 @@ func TestASharedDirectMessageIsTakenUpAgain(t *testing.T) {
 
 // Who comes back takes their stand-in's place in every channel the spaces share.
 func TestAMemberWhoComesBackTakesTheStandInsPlaceInEveryChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	plans, plansHere := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
@@ -581,6 +592,7 @@ func TestAMemberWhoComesBackTakesTheStandInsPlaceInEveryChannel(t *testing.T) {
 
 // Who took part from two spaces has two stand-ins in the space that shared its channels, and is forgotten as both.
 func TestEveryStandInOfADeletedAccountIsForgotten(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eve := a.person(t, "eve")
@@ -609,6 +621,7 @@ func TestEveryStandInOfADeletedAccountIsForgotten(t *testing.T) {
 // A space that is deleted ends every channel it shares in one transaction, with one other space or several, and the
 // direct messages it shares with their people.
 func TestDeletingASpaceEndsEveryChannelItShares(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	eve := a.person(t, "eve")
@@ -647,6 +660,7 @@ func TestDeletingASpaceEndsEveryChannelItShares(t *testing.T) {
 // Whoever is the last in several private channels takes all of them along when they are removed from the space, with
 // what was to be sent there and what they share.
 func TestEveryPrivateChannelGoesWithItsLastMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	_, plans := a.shareAnother(t, s, "plans", s.bob, s.globex, s.timMember)
@@ -687,6 +701,7 @@ func TestEveryPrivateChannelGoesWithItsLastMember(t *testing.T) {
 // A copy that waits for its conversation while its author gets another name does not write the old one back: it changes
 // no stand-in without the lock of the space, and reads the author again instead.
 func TestACopyThatWaitedDoesNotBringAnOldNameBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newApp(t)
 	s := a.sharing(t)
@@ -724,6 +739,7 @@ func TestACopyThatWaitedDoesNotBringAnOldNameBack(t *testing.T) {
 // A stand-in whose last channel its person took over is marked as gone, also when that person left the space again
 // before the job was done.
 func TestAStandInWithoutAChannelIsGoneAlsoWhenItsPersonLeftAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	var timHere openapi.MemberRef
@@ -752,6 +768,7 @@ func TestAStandInWithoutAChannelIsGoneAlsoWhenItsPersonLeftAgain(t *testing.T) {
 // Somebody taken out of a channel while the job that puts them in their stand-in's place waits for the space does not get
 // back in: the job lists the channels before it waits, and takes the place only where the stand-in still is.
 func TestNobodyTakesThePlaceOfAStandInThatHasLeft(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	a := newApp(t)
 	s := a.sharing(t)
@@ -812,6 +829,7 @@ func TestNobodyTakesThePlaceOfAStandInThatHasLeft(t *testing.T) {
 // A message names two people whose accounts are being deleted, its author and who reacted: its next copy forgets both,
 // whichever of their stand-ins came first.
 func TestACopyForgetsEverybodyWhoseAccountGoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	dan, zoe := a.person(t, "dan"), a.person(t, "zoe")
