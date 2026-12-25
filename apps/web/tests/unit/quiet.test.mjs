@@ -62,13 +62,14 @@ test("the page looks at the clock until the change has come, at least once a min
 });
 
 test("the time zone follows the browser until the person has chosen one", () => {
-  const follows = (account) => followsBrowserZone(account, "Europe/Berlin");
+  const follows = (account) => followsBrowserZone({ name: "Anna", ...account }, "Europe/Berlin");
   assert.equal(follows({ timeZone: null, timeZoneChosen: false }), true);
   assert.equal(follows({ timeZone: "Asia/Tokyo", timeZoneChosen: false }), true);
   assert.equal(follows({ timeZone: "Europe/Berlin", timeZoneChosen: false }), false);
   assert.equal(follows({ timeZone: "Asia/Tokyo", timeZoneChosen: true }), false);
+  assert.equal(follows({ name: "", timeZone: null, timeZoneChosen: false }), false, "the name comes first");
   assert.equal(follows({}), false, "a pod of an earlier release says nothing about it");
-  assert.equal(followsBrowserZone({ timeZone: null, timeZoneChosen: false }, ""), false);
+  assert.equal(followsBrowserZone({ name: "Anna", timeZone: null, timeZoneChosen: false }, ""), false);
 });
 
 test("a chosen time zone is named where the browser is in another one", () => {

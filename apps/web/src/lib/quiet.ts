@@ -43,12 +43,13 @@ export function quietCheckDelay(at: number, now: number): number {
 }
 
 // Whether the account goes by the time zone of the browser, and does not know it yet: only as long as its person has
-// chosen none. A pod of an earlier release says nothing about it.
+// chosen none. Not before it has a name: the first page asks for that, and saving the zone at the same moment would make
+// the name one for an outdated account. A pod of an earlier release says nothing about zones.
 export function followsBrowserZone(
-  account: { timeZone?: string | null; timeZoneChosen?: boolean },
+  account: { name: string; timeZone?: string | null; timeZoneChosen?: boolean },
   zone: string,
 ): boolean {
-  return account.timeZoneChosen === false && zone !== "" && account.timeZone !== zone;
+  return account.name !== "" && account.timeZoneChosen === false && zone !== "" && account.timeZone !== zone;
 }
 
 // The time zone the person has chosen, if it is not the one the browser is in; otherwise null.

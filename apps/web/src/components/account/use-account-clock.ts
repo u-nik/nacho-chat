@@ -10,8 +10,8 @@ import type { Account } from "@/types";
 
 // What the account does by the clock (docs/specification.md 3.14). Pauses and working hours begin and end by
 // themselves, which no event says: the account loads again then. And its time zone follows the browser until the person
-// chooses one: the tab names its own when it starts and when it comes to the front. Nothing waits for that, and nothing
-// reports it: if it fails, the next time brings it.
+// chooses one: the tab names its own when it starts, or once the account has a name, and when it comes to the front.
+// Nothing waits for that, and nothing reports it: if it fails, the next time brings it.
 export function useAccountClock(account: Account): void {
   const queryClient = useQueryClient();
   const accountKey = accountQueries.current().queryKey;
@@ -60,10 +60,14 @@ export function useAccountClock(account: Account): void {
       mutate({ params: { header: { "If-Match": account.etag } }, body: { timeZone: zone, timeZoneChosen: false } });
     }
   });
+  const named = account.name !== "";
   useEffect(() => {
+    if (!named) {
+      return;
+    }
     follow();
     const onVisible = () => follow();
     document.addEventListener("visibilitychange", onVisible);
     return () => document.removeEventListener("visibilitychange", onVisible);
-  }, []);
+  }, [named]);
 }
