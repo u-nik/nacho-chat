@@ -1311,7 +1311,7 @@ In detail (proposed, implemented this way in M2):
 - It looks only among the messages loaded up to the end of the history or the thread. If what is loaded ends earlier, or none of one's own is among it, nothing happens: the key loads nothing.
 - While a message sent in this composer is still on its way to the server, nothing happens either, instead of the one before it opening; one that could not be sent does not count (proposed).
 - The message opens in the same field as through "Edit" in its menu, scrolled into view, with the cursor at the end. Saving and Escape return the focus to the composer. Whoever has moved the focus elsewhere while the change was on its way keeps it there, also when the edit began in the menu (proposed).
-- If an edit is open already in this history or thread, the key leads back into it, with what was typed there. If its message is no longer among the loaded ones, nothing happens, so that what was typed there is not lost (proposed).
+- If an edit is open already in this history or thread, the key leads back into it, with what was typed there; in a thread also into the message that starts it. This, too, holds only where what is loaded reaches the end. If the message of the open edit is no longer among the loaded ones, nothing happens, so that what was typed there is not lost (proposed).
 - Pressing it again does not lead on to older messages: there, the key moves the cursor in the text.
 
 In detail (proposed, implemented this way in M2):

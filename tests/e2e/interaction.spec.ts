@@ -388,6 +388,19 @@ test("arrow up in a thread's empty composer opens one's last reply, not a messag
   await input.press("ArrowUp");
   await expect(input).toBeFocused();
   await expect(editor).toHaveCount(0);
+  // While she is editing it there, the key leads back into its field, with what she typed.
+  const root = thread(page).getByTestId("thread-root").getByTestId("message");
+  await openMessageMenu(page, root);
+  await page.getByTestId("message-edit").click();
+  await expect(root.getByTestId("message-editor-input")).toBeFocused();
+  await page.keyboard.type(" an Ben");
+  await input.click();
+  await input.press("ArrowUp");
+  await expect(root.getByTestId("message-editor-input")).toBeFocused();
+  await expectField(root.getByTestId("message-editor-input")).toHaveValue("Annas Frage an Ben");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(input).toBeFocused();
 
   const reply = await replyInThread(page, "Annas Antwor");
   await openThread(bensPage, messageAt(bensPage, 1));
@@ -416,14 +429,14 @@ test("arrow up in a thread's empty composer opens one's last reply, not a messag
 
   // At the upper edge of the column her reply has no room to grow upwards. The whole field is in view all the same, and
   // stays there when the composer goes back to one line.
-  const [root] = await storedMessages(page, main);
-  if (root === undefined) {
+  const [stored] = await storedMessages(page, main);
+  if (stored === undefined) {
     throw new Error("the message was not created");
   }
   const composer = thread(page).getByTestId("composer");
   await input.fill("");
   await postUntilAtEdge(reply, thread(page).getByTestId("thread-scroller"), async () => {
-    const [posted] = await postReplies(bensPage, main, root, ["Noch eine"]);
+    const [posted] = await postReplies(bensPage, main, stored, ["Noch eine"]);
     await expect(replyAt(page, posted?.seq ?? 0)).toBeInViewport();
   });
   await input.press("ArrowUp");
@@ -434,7 +447,7 @@ test("arrow up in a thread's empty composer opens one's last reply, not a messag
   await expect(input).toBeFocused();
 
   // Further up, the thread scrolls there.
-  await postReplies(bensPage, main, root, numbered(30, "Antwort"));
+  await postReplies(bensPage, main, stored, numbered(30, "Antwort"));
   await expect(reply).not.toBeInViewport();
   await input.press("ArrowUp");
   await expect(reply.getByTestId("message-editor-input")).toBeFocused();

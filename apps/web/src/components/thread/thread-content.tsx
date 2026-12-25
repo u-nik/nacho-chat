@@ -101,7 +101,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     lastAuthor([thread.root, ...thread.replies], ownMemberId) ??
     conversation.participants.find((participant) => participant.id === ownMemberId) ??
     account;
-  // Among the replies up to the end of the thread. The message it hangs on is only led back to: while its edit is open.
+  // Only up to the end of the thread, and among its replies. The message it hangs on is only led back to: while its edit
+  // is open.
   const editLast: EditLast = (returnFocus) => {
     const actor = { memberId: ownMemberId, role: space.membership.role };
     const openId = actions.edit?.messageId ?? null;
