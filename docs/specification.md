@@ -11,7 +11,7 @@ This document describes what is built (sections 1 to 4) and how (sections 5 to 9
 **v0.109** (a tap on a message opens its thread). The rule comes from the maintainer; the details marked as proposed were decided during implementation.
 
 - On a touch screen, a tap on a message that has no replies yet opens its thread, where the first reply is written. Before, a phone reached that only through the message's menu, which its button or a long press opens. A message that has replies opens its thread through the line that shows them, as before (3.16, 5.12).
-- Links, buttons, files, link previews and reactions keep their own tap, and a tap that closes a popover or the suggestions at the composer does nothing else (proposed). With a mouse, a click on a message opens nothing (proposed): it stays free for selecting text, and the button to reply appears on hover (3.16).
+- Links, buttons, files, link previews, reactions and the entry of a running call keep their own tap, and a tap that closes a popover or the suggestions at the composer does nothing else (proposed). With a mouse, a click on a message opens nothing (proposed): it stays free for selecting text, and the button to reply appears on hover (3.16).
 
 **v0.103** (messages of up to three emoji are shown large). The rule comes from the maintainer; the details marked as proposed were decided during implementation.
 

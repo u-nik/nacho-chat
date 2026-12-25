@@ -123,6 +123,17 @@ async function openThreadByMenu(page: Page, message: Locator): Promise<void> {
   await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
 }
 
+/** The last tap opened no thread: the message's menu, opened and closed, gives one the time to show. */
+async function expectNoThreadToCome(page: Page, message: Locator): Promise<void> {
+  await message.getByTestId("message-menu").tap();
+  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  // Its step back in the history must not race a thread that opens next.
+  await expectLayersClosed(page);
+  await expect(thread(page)).toHaveCount(0);
+}
+
 /** Nothing on the page reaches past the right edge of the window. */
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const overflow = await page.evaluate(() => ({
@@ -348,12 +359,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await followUp.tap({ position: { x: 8, y: 8 } });
   await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
   await expect(followUp).toHaveAttribute("data-starts-thread", "true");
-  // The menu in between gives a thread the time to show.
-  await followUp.getByTestId("message-menu").tap();
-  await expect(page.getByTestId("message-menu-content")).toBeVisible();
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
-  await expect(thread(page)).toHaveCount(0);
+  await expectNoThreadToCome(page, followUp);
   await followUp.tap({ position: { x: 8, y: 8 } });
   await expect(thread(page)).toBeVisible();
   await page.goBack();
@@ -808,14 +814,16 @@ test("on a phone, a tap that closes the suggestions opens no thread", async ({ p
   const first = messageAt(page, 1);
   await expect(messageAt(page, 7)).toBeVisible();
   await expect(first).toHaveAttribute("data-starts-thread", "true");
+  // Read now: an open thread shows its first message a second time.
+  const firstId = (await first.getAttribute("data-message-id")) ?? "";
 
   await mainInput(page).pressSequentially(":daumen");
   await expect(page.getByTestId("suggestion-sheet")).toBeVisible();
   await first.getByTestId("message-body").tap();
   await expect(page.getByTestId("suggestion-sheet")).toHaveCount(0);
-  // The conversation is still in front: the next tap reaches the message and opens its thread.
+  await expectNoThreadToCome(page, first);
   await first.getByTestId("message-body").tap();
-  await expect(thread(page)).toHaveAttribute("data-root-id", (await first.getAttribute("data-message-id")) ?? "");
+  await expect(thread(page)).toHaveAttribute("data-root-id", firstId);
 });
 
 test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
@@ -860,6 +868,7 @@ test("on a phone, a tap on a button that somebody else may choose opens no threa
   // A disabled button takes no click: the browser gives it to what lies behind it.
   const request = history(page).locator('[data-testid="message"]', { hasText: "Das Deployment ist bereit" });
   await expect(request).toHaveAttribute("data-starts-thread", "true");
+  const requestId = (await request.getAttribute("data-message-id")) ?? "";
   const button = request.getByTestId("message-button");
   await expect(button).toBeDisabled();
   await history(page).evaluate((element) =>
@@ -868,9 +877,9 @@ test("on a phone, a tap on a button that somebody else may choose opens no threa
   const box = await button.boundingBox();
   await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
   await expect(history(page)).toHaveAttribute("data-probe", "tapped");
-  // The conversation is still in front: a tap on the message's text reaches it and opens the thread.
+  await expectNoThreadToCome(page, request);
   await request.getByTestId("message-body").tap();
-  await expect(thread(page)).toHaveAttribute("data-root-id", (await request.getAttribute("data-message-id")) ?? "");
+  await expect(thread(page)).toHaveAttribute("data-root-id", requestId);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
