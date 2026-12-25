@@ -41,8 +41,10 @@ interface MessageEditorProps {
   onRemoveFile: ((file: FileAttachment) => void) | null;
   saving: boolean;
   error: unknown;
-  // Whether the field should take focus: once, when editing begins, not when the row merely scrolls back into view.
+  // Whether the field should take focus: once, when editing begins, not when the row merely scrolls back into view. It
+  // is asked again whenever `focusTurn` changes.
   takeFocus: () => boolean;
+  focusTurn: number;
   // The text changed; the caret is here now. The rich-text field reports where its names are instead.
   onChange: (text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
   // What was picked from a suggestion list goes in place of what was typed.
@@ -70,6 +72,7 @@ export function MessageEditor({
   saving,
   error,
   takeFocus,
+  focusTurn,
   onChange,
   onInsert,
   onCopy,
@@ -125,17 +128,29 @@ export function MessageEditor({
 
   // The caret sits at the end of the text, where writing continues; in the rich-text field as soon as it is there.
   const wantsFocus = useRef(false);
-  const focusAtStart = useEffectEvent(() => {
+  const focusAtEnd = useEffectEvent(() => {
+    if (controller !== null) {
+      if (takeFocus()) {
+        controller.focus(true);
+        formRef.current?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     wantsFocus.current = takeFocus();
     const input = inputRef.current;
     if (input !== null && wantsFocus.current) {
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
+      formRef.current?.scrollIntoView({ block: "nearest" });
     }
   });
+  const askedTurn = useRef<number | null>(null);
   useEffect(() => {
-    focusAtStart();
-  }, []);
+    if (askedTurn.current !== focusTurn) {
+      askedTurn.current = focusTurn;
+      focusAtEnd();
+    }
+  }, [focusTurn]);
   // Once the person has moved elsewhere while the editor loaded, it takes nothing over.
   useEffect(() => {
     if (controller === null || !wantsFocus.current) {

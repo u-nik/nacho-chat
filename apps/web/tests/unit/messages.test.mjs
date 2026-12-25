@@ -216,7 +216,8 @@ test("arrow up leads back to an edit that is open, as long as its message can be
   const rows = editRows([message(1), message(2, { deletedAt: at(1) }), message(3)]);
   assert.equal(messageToEdit(rows, AS_ADA, "id-1")?.seq, 1);
   assert.equal(messageToEdit(rows, AS_ADA, "id-2")?.seq, 3);
-  assert.equal(messageToEdit(rows, AS_ADA, "id-9")?.seq, 3);
+  // Its message is not loaded: nothing opens in its place, which would discard what was typed there.
+  assert.equal(messageToEdit(rows, AS_ADA, "id-9"), null);
 });
 
 test("arrow up waits for a message on its way instead of opening the one before it; a failed one does not count", () => {

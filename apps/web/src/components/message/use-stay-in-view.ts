@@ -1,9 +1,9 @@
 import { type RefObject, useEffect } from "react";
 import { scrollerOf } from "@/lib/scroll";
 
-// While something in the element has the focus, the whole element stays in view when it or the list around it changes
-// its height. The list follows its own end then: it would push an edit field out of view that grows at the upper edge,
-// or as soon as the composer, which the focus has left, goes back to one line.
+// While something in the element has the focus, the whole element stays in view when it or the area it scrolls in changes
+// its height. A list follows its own end then: it would push an edit field out of view that grows at the upper edge, or
+// as soon as the composer, which the focus has left, goes back to one line.
 export function useStayInView(ref: RefObject<HTMLElement | null>): void {
   useEffect(() => {
     const element = ref.current;

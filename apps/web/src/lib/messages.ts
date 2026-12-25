@@ -435,19 +435,22 @@ export function historyRows(
 }
 
 // The message arrow up in the empty composer opens (specification 3.7): the one whose edit is open already (`openId`),
-// which keeps what was typed there, otherwise the person's latest that they can edit. null: there is none, or a newer one
-// is still on its way, and the key would open the one before it.
+// which keeps what was typed there, otherwise the person's latest that they can edit. null: there is none; the message
+// of the open edit is not loaded, and what was typed there would be lost; or a newer one is still on its way, and the
+// key would open the one before it.
 export function messageToEdit(rows: readonly HistoryRow[], actor: MessageActor, openId: string | null): Message | null {
-  const editable = rows.flatMap((row) =>
-    row.kind === "message" && isEditable(actor, row.message) ? [row.message] : [],
-  );
-  const open = editable.find((message) => message.id === openId);
-  if (open !== undefined) {
+  const loaded = rows.flatMap((row) => (row.kind === "message" ? [row.message] : []));
+  const open = openId === null ? null : loaded.find((message) => message.id === openId);
+  if (open === undefined) {
+    return null;
+  }
+  // Deleted in the meantime, it can no longer be edited, and its field is gone.
+  if (open !== null && isEditable(actor, open)) {
     return open;
   }
   return rows.some((row) => row.kind === "outgoing" && row.entry.status === "sending")
     ? null
-    : (editable.at(-1) ?? null);
+    : (loaded.findLast((message) => isEditable(actor, message)) ?? null);
 }
 
 export interface OpeningRow {

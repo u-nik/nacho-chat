@@ -57,7 +57,7 @@ interface MessageRowProps {
   editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
-  // Whenever it changes, the field shows anew and takes the focus.
+  // Whenever it changes, the field takes the focus again.
   editTurn: number;
   saving: boolean;
   editError: unknown;
@@ -265,7 +265,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
-            key={editTurn}
+            focusTurn={editTurn}
             space={space}
             conversation={conversation}
             text={editText}

@@ -104,7 +104,7 @@ interface MessageActions {
   handlers: MessageActionHandlers;
   // The message being edited in place right now, and what is in its field.
   edit: MessageEdit | null;
-  // Counts how often the field of the open edit was asked to take the focus again: with each, the row shows it anew.
+  // Counts how often the field of the open edit was asked to take the focus again.
   editTurn: number;
   // The text of the open edit as the server would store it: with IDs instead of names.
   editBody: string | null;

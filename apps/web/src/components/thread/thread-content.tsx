@@ -106,8 +106,8 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     const actor = { memberId: ownMemberId, role: space.membership.role };
     const openId = actions.edit?.messageId ?? null;
     const root = openId === rootId && isEditable(actor, thread.root) ? thread.root : null;
-    const message = root ?? (thread.atEnd ? messageToEdit(thread.rows, actor, openId) : null);
-    if (message === null) {
+    const message = root ?? messageToEdit(thread.rows, actor, openId === rootId ? null : openId);
+    if (message === null || !thread.atEnd) {
       return false;
     }
     actions.handlers.startEdit(message, returnFocus);

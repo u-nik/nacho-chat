@@ -775,6 +775,11 @@ test("arrow up in the empty composer opens one's last message, and saving or Esc
   await input.press("ArrowUp");
   await expect(field).toBeFocused();
   await expectField(field).toHaveValue("Bis gleich am Tor");
+  // It is the same field: what was typed can still be undone.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectField(field).not.toHaveValue("Bis gleich am Tor");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expectField(field).toHaveValue("Bis gleich am Tor");
   await page.keyboard.press("Enter");
   await expect(bodyAt(page, 3)).toHaveText("Bis gleich am Tor");
   await expect(input).toBeFocused();

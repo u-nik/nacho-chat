@@ -315,7 +315,8 @@ export function useComposer(
     setAlsoChecked(false);
   };
 
-  // Nothing to write on: no text, no file, and in the rich-text field no list, quote or code block begun either.
+  // Nothing in it that could be sent or lost: no text, no file. Of a space alone, the rich-text field reports no text, but
+  // it is not empty.
   const empty = text === "" && attachments.items.length === 0 && (controller === null || rich.view.empty);
 
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
