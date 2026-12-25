@@ -202,6 +202,22 @@ test("a call does not ring during a pause, nor once the pause is over", async ({
   await resume(bensPage);
   await expectNotice(bensPage, null);
   await expect(ringing).toHaveCount(0);
+
+  // Whoever changes their working hours afterwards moves the end the server names, or takes it away; the call that
+  // still runs goes on being one from the quiet time.
+  await bensPage.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      const response = await route.fetch();
+      const account = await response.json();
+      await route.fulfill({ response, json: { ...account, quietTime: { ...account.quietTime, endedAt: null } } });
+    },
+  );
+  await pauseFor(bensPage, "thirty_minutes");
+  await expectNotice(bensPage, "paused");
+  await resume(bensPage);
+  await expectNotice(bensPage, null);
+  await expect(ringing).toHaveCount(0);
   await page.getByTestId("call-leave").click();
 });
 
@@ -227,6 +243,7 @@ test("a call after a pause rings also in a tab that hears late of its end", asyn
   const other = await bensPage.context().newPage();
   await other.goto(`/s/${space.slug}`);
   await resume(other);
+  await expectNotice(other, null);
 
   await page.goto(`/s/${space.slug}/c/${direct.id}`);
   await page.getByTestId("call-start").click();

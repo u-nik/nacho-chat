@@ -186,7 +186,7 @@ func TestWorkingHoursAreSavedAndCanBePassedOver(t *testing.T) {
 	var export struct {
 		Account openapi.ExportedAccount `json:"account"`
 	}
-	if err := json.Unmarshal([]byte(exported.body), &export); err != nil || exported.status != http.StatusOK {
+	if err := json.Unmarshal(exported.body, &export); err != nil || exported.status != http.StatusOK {
 		t.Fatalf("export: status %d, %v", exported.status, err)
 	}
 	if got := export.Account; got.TimeZone == nil || *got.TimeZone != "UTC" || got.WorkingHours.From != from || !around(got.PausedUntil, 2*time.Hour) {

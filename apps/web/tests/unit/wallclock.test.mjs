@@ -32,3 +32,33 @@ test("two names of one time zone are the same zone; two zones with the same cloc
   assert.equal(sameZone("Europe/Berlin", "Europe/Paris"), false);
   assert.equal(sameZone("Mars/Olympus", "Europe/Paris"), false, "the browser does not know it");
 });
+
+test("where the browser keeps both names of a zone, Temporal says that they are one", (t) => {
+  // As in Safari: a format reports the name it was given.
+  t.mock.method(Intl, "DateTimeFormat", function (_locale, { timeZone }) {
+    this.resolvedOptions = () => ({ timeZone });
+  });
+  const links = { "Europe/Kiev": "Europe/Kyiv", "Europe/Kyiv": "Europe/Kyiv", "Europe/Paris": "Europe/Paris" };
+  const before = Object.getOwnPropertyDescriptor(globalThis, "Temporal");
+  t.after(() => {
+    delete globalThis.Temporal;
+    if (before !== undefined) {
+      Object.defineProperty(globalThis, "Temporal", before);
+    }
+  });
+  class ZonedDateTime {
+    constructor(_nanoseconds, zone) {
+      if (!Object.hasOwn(links, zone)) {
+        throw new RangeError(`unknown zone ${zone}`);
+      }
+      this.zone = links[zone];
+    }
+    equals(other) {
+      return this.zone === other.zone;
+    }
+  }
+  Object.defineProperty(globalThis, "Temporal", { configurable: true, value: { ZonedDateTime } });
+  assert.equal(sameZone("Europe/Kyiv", "Europe/Kiev"), true);
+  assert.equal(sameZone("Europe/Kyiv", "Europe/Paris"), false);
+  assert.equal(sameZone("Mars/Olympus", "Europe/Paris"), false, "the browser does not know it");
+});

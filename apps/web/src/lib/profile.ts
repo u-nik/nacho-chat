@@ -53,3 +53,14 @@ export function profileUpdate(
     ...(Object.keys(workingHours).length === 0 ? {} : { workingHours }),
   };
 }
+
+// The zone the account goes by as long as the person chooses none, once the form is saved: the one it has, which may
+// come from another device, or this browser's, where `profileUpdate` sends that or the one it has was chosen.
+export function automaticZone(
+  account: Pick<Account, "timeZone" | "timeZoneChosen">,
+  changes: Pick<Partial<ProfileDraft>, "hoursEnabled">,
+  browserZone: string,
+): string {
+  const kept = account.timeZoneChosen !== true && changes.hoursEnabled !== true;
+  return (kept ? account.timeZone : null) ?? browserZone;
+}

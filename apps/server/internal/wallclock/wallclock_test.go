@@ -3,6 +3,7 @@ package wallclock
 import (
 	"testing"
 	"time"
+
 	// The zones of the tests are known also on a machine without a zone database of its own, as in the binary.
 	_ "time/tzdata"
 

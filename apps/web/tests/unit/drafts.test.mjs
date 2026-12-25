@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SETTING_SWITCHES } from "../../src/constants/space.ts";
-import { profileDraft, profileUpdate } from "../../src/lib/profile.ts";
+import { automaticZone, profileDraft, profileUpdate } from "../../src/lib/profile.ts";
 import { changedFields } from "../../src/lib/record-form.ts";
 import { settingsDraft, settingsUpdate } from "../../src/lib/space-settings.ts";
 
@@ -123,6 +123,17 @@ test("of the working hours only what changed and what is shown goes out", () => 
   // Changed while they were on, and switched off again before saving.
   assert.deepEqual(saved({ ...base, hoursWeekdays: [], hoursFrom: "" }, account), {});
   assert.deepEqual(saved({ ...base, timeZone: "Asia/Tokyo" }, account), { timeZone: "Asia/Tokyo" });
+});
+
+test("the zone the form names while none is chosen is the one the account goes by once it is saved", () => {
+  const followed = { timeZone: "America/New_York", timeZoneChosen: false };
+  assert.equal(automaticZone({}, {}, "Europe/Berlin"), "Europe/Berlin");
+  assert.equal(automaticZone({ timeZone: null, timeZoneChosen: false }, {}, "Europe/Berlin"), "Europe/Berlin");
+  assert.equal(automaticZone(followed, {}, "Europe/Berlin"), "America/New_York", "from another device");
+  assert.equal(automaticZone(followed, { hoursEnabled: true }, "Europe/Berlin"), "Europe/Berlin");
+  assert.equal(automaticZone(followed, { hoursEnabled: false }, "Europe/Berlin"), "America/New_York");
+  // Chosen in another tab while this form was open.
+  assert.equal(automaticZone({ ...followed, timeZoneChosen: true }, {}, "Europe/Berlin"), "Europe/Berlin");
 });
 
 test("working hours of an account without a time zone go by the one of the browser, which nobody chose", () => {

@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
+import { automaticZone } from "@/lib/profile";
 import { hoursSpan, otherZone } from "@/lib/quiet";
 import { timeZoneOptions } from "@/lib/wallclock";
 import { useMessages } from "@/messages";
@@ -122,7 +123,7 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
               data-chosen={chosen}
             >
               {(account.timeZoneChosen !== true || !chosen) && (
-                <option value="">{texts.automatic(account.timeZone ?? browserZone)}</option>
+                <option value="">{texts.automatic(automaticZone(account, form.changes, browserZone))}</option>
               )}
               {zones.map((zone) => (
                 <option key={zone} value={zone}>
