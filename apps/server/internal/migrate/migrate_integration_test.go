@@ -289,12 +289,19 @@ func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T)
 	if n := valid(); n != 4 {
 		t.Errorf("%d of the four indexes are valid", n)
 	}
+	// Later migrations do not run twice, and take no part in what follows.
+	if _, err := provider.DownTo(ctx, 66); err != nil {
+		t.Fatalf("down to 66: %v", err)
+	}
 	// Once more from the top, as if the versions had not been written, and down and up again.
 	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id >= 65"); err != nil {
 		t.Fatal(err)
 	}
 	if err := migrate.Run(ctx, database.Migrate); err != nil {
 		t.Fatalf("up after the versions went missing: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 66); err != nil {
+		t.Fatalf("down to 66 again: %v", err)
 	}
 	// Down as well: one that breaks off after its last statement starts over.
 	for _, version := range []int64{66, 65} {
