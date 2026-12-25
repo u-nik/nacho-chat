@@ -1620,7 +1620,7 @@ new ones wait until it is done. A pod of the release before that starts at the s
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
-The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32, v0.116)
+The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32, v0.117)
 copies files and clears copies in a queue of its own, `forwards`, which a `worker` of the release before does not work:
 files forwarded during the rollout are copied by the first new `worker`. The hourly job `forwards_sweep` runs in
 `maintenance`, where a `worker` of the release before can take it: it fails the job as unknown and logs that ("Unhandled
