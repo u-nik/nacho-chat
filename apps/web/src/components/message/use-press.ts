@@ -9,8 +9,9 @@ interface Presses {
   onTap: (() => void) | null;
 }
 
-// A popover that is open: a press outside only closes it, though the click reaches what was pressed.
-const OPEN_POPOVER = "[data-slot='popover-content'][data-state='open']";
+// A layer that a press outside closes, though the click reaches what was pressed: a popover, or the suggestions at the
+// composer, which are none in a narrow window.
+const CLOSING_LAYER = "[data-slot='popover-content'][data-state='open'], [data-closes-outside]";
 
 interface PressHandlers {
   onPointerDown: (event: PointerEvent) => void;
@@ -23,7 +24,7 @@ interface PressHandlers {
 
 // What pressing an element asks for, anywhere but on its links and controls. A finger held on it (touch only) triggers
 // `onHold`; the device's own reaction to holding (the context menu, a selection) does not follow then. A click on it
-// triggers `onTap`, except for the click that follows a hold or closes a popover.
+// triggers `onTap`, except for the click that follows a hold or closes a layer.
 export function usePress({ onHold, onTap }: Presses): PressHandlers {
   const timer = useRef<number | undefined>(undefined);
   const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
@@ -44,7 +45,7 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onPointerDown: (event) => {
       cancel();
       held.current = false;
-      dismissing.current = document.querySelector(OPEN_POPOVER) !== null;
+      dismissing.current = document.querySelector(CLOSING_LAYER) !== null;
       if (
         onHold === null ||
         event.pointerType !== "touch" ||

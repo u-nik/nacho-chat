@@ -348,6 +348,11 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await followUp.tap({ position: { x: 8, y: 8 } });
   await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
   await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  // The menu in between gives a thread the time to show.
+  await followUp.getByTestId("message-menu").tap();
+  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
   await expect(thread(page)).toHaveCount(0);
   await followUp.tap({ position: { x: 8, y: 8 } });
   await expect(thread(page)).toBeVisible();
@@ -793,6 +798,27 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   const outcome = request.getByTestId("message-buttons-outcome");
   await expect(outcome).toHaveAttribute("data-state", "decided");
   await expect(outcome).toContainText("Release");
+});
+
+test("on a phone, a tap that closes the suggestions opens no thread", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space, mainName } = await createSpaceOnPhone(page);
+  // Enough messages that the first ones stay in sight above the list.
+  await postMessages(page, await mainChannel(page, space), ["eins", "zwei", "drei", "vier", "fünf", "sechs", "sieben"]);
+  const first = messageAt(page, 1);
+  await expect(messageAt(page, 7)).toBeVisible();
+  await expect(first).toHaveAttribute("data-starts-thread", "true");
+
+  await mainInput(page).pressSequentially(":daumen");
+  await expect(page.getByTestId("suggestion-sheet")).toBeVisible();
+  await first.getByTestId("message-body").tap();
+  await expect(page.getByTestId("suggestion-sheet")).toHaveCount(0);
+  // The conversation is still in front: the next tap reaches the message and opens its thread.
+  await first.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await first.getAttribute("data-message-id")) ?? "");
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
 });
 
 test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
