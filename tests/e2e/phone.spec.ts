@@ -307,15 +307,18 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("thread-participants")).toBeVisible();
   await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
-  // A hold opens the menu only: a click that follows the lifted finger opens no thread. One step back closes the menu,
-  // and the conversation is in front.
+  // A hold opens the menu only: a click that follows the lifted finger opens no thread. Escape closes the menu; a step
+  // back would take a thread away as well.
   await expect(followUp).toHaveAttribute("data-starts-thread", "true");
   await longPress(page, followUp.getByTestId("message-body"));
   await followUp.getByTestId("message-body").dispatchEvent("click");
-  await page.goBack();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  await expectNoThreadToCome(page, followUp);
   await expectConversation(page, mainName);
-  await expect(thread(page)).toHaveCount(0);
+  // Neither does the click of a mouse connected to the phone.
+  await followUp.getByTestId("message-body").click();
+  await expectNoThreadToCome(page, followUp);
 
   // A tap on a message without replies opens its thread, to write the first one; back closes it again.
   await followUp.getByTestId("message-body").tap();

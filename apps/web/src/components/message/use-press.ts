@@ -24,12 +24,13 @@ interface PressHandlers {
 
 // What pressing an element asks for, anywhere but on its links and controls. A finger held on it (touch only) triggers
 // `onHold`; the device's own reaction to holding (the context menu, a selection) does not follow then. A click on it
-// triggers `onTap`, except for the click that follows a hold or closes a layer.
+// triggers `onTap`, except for the click of a mouse, which a touch screen may have too, and the one that follows a hold
+// or closes a layer.
 export function usePress({ onHold, onTap }: Presses): PressHandlers {
   const timer = useRef<number | undefined>(undefined);
   const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const held = useRef(false);
-  const dismissing = useRef(false);
+  const ignored = useRef(false);
   const latest = useRef(onHold);
   useEffect(() => {
     latest.current = onHold;
@@ -45,7 +46,7 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onPointerDown: (event) => {
       cancel();
       held.current = false;
-      dismissing.current = document.querySelector(CLOSING_LAYER) !== null;
+      ignored.current = event.pointerType === "mouse" || document.querySelector(CLOSING_LAYER) !== null;
       if (
         onHold === null ||
         event.pointerType !== "touch" ||
@@ -82,9 +83,9 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     },
     onClick: (event) => {
       // Where a click follows the finger lifted from a hold, it belongs to the hold.
-      const spent = held.current || dismissing.current;
+      const spent = held.current || ignored.current;
       held.current = false;
-      dismissing.current = false;
+      ignored.current = false;
       if (spent || onTap === null || event.defaultPrevented || !(event.target instanceof Element)) {
         return;
       }
