@@ -1473,7 +1473,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
+    description: "Kürzel lassen sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1506,6 +1506,10 @@ export const de = {
       "format.quote": "Zitat",
       "format.codeBlock": "Codeblock",
     } satisfies Record<HotkeyId, string>,
+    editLast: {
+      name: "Letzte eigene Nachricht bearbeiten",
+      hint: "Gilt im leeren Eingabefeld. Diese Taste lässt sich nicht ändern.",
+    },
     unbound: "Nicht belegt",
     custom: "Eigene Belegung",
     change: "Ändern",

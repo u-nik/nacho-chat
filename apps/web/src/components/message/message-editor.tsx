@@ -19,6 +19,7 @@ import { insertAt, type MentionPick, type MentionRange, type Trigger } from "@/l
 import type { FieldKey } from "@/lib/rich-text/view";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
+import { useStayInView } from "./use-stay-in-view";
 
 interface MessageEditorProps {
   space: Space;
@@ -81,10 +82,13 @@ export function MessageEditor({
   const id = useId();
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const remaining = remainingNearLimit(body);
   const canSave = bodyProblem(body, canBeEmpty) === null && !saving;
   useAutosize(inputRef);
+  // With its buttons.
+  useStayInView(formRef);
   const mode = useComposerMode();
   const rich = useRichField({
     wanted: mode.mode === "rich",
@@ -172,6 +176,7 @@ export function MessageEditor({
 
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-2 py-1"
       onSubmit={(event) => {
         event.preventDefault();

@@ -34,6 +34,7 @@ import {
   ownMemberId,
   postMessages,
   postReplies,
+  postUntilAtEdge,
   railUnread,
   readThread,
   removeFromChannel,
@@ -50,6 +51,7 @@ import {
   chooseSkinTone,
   emojiOption,
   inHistory,
+  mainInput,
   openThread,
   pickEmoji,
   presence,
@@ -370,6 +372,76 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expect(page.getByTestId("threads-empty")).toBeVisible();
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
   await expect(rail).toHaveAttribute("data-threads", "0");
+});
+
+test("arrow up in a thread's empty composer opens one's last reply, not a message of the channel", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const own = await sendMessage(page, "Annas Frage");
+  await openThread(page, own);
+  const input = threadInput(page);
+  const editor = page.getByTestId("message-editor");
+
+  // Her message that starts the thread is none of its replies, and there are none yet.
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+
+  const reply = await replyInThread(page, "Annas Antwor");
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await replyInThread(bensPage, "Bens Antwort");
+  await expect(replyAt(page, 2)).toHaveAttribute("data-own", "false");
+  await input.press("ArrowUp");
+  await expect(reply.getByTestId("message-editor-input")).toBeFocused();
+  await expect(editor).toHaveCount(1);
+  await page.keyboard.type("t");
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(reply.getByTestId("message-body")).toHaveText("Annas Antwort");
+  await expect(reply).toHaveAttribute("data-edited", "true");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("Noch etwas");
+  await expectField(input).toHaveValue("Noch etwas");
+
+  // With text the key stays in the composer; the one of the channel opens the message there.
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await mainInput(page).press("ArrowUp");
+  await expect(inHistory(page, 1).getByTestId("message-editor-input")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(mainInput(page)).toBeFocused();
+
+  // At the upper edge of the column her reply has no room to grow upwards. The whole field is in view all the same, and
+  // stays there when the composer goes back to one line.
+  const [root] = await storedMessages(page, main);
+  if (root === undefined) {
+    throw new Error("the message was not created");
+  }
+  const composer = thread(page).getByTestId("composer");
+  await input.fill("");
+  await postUntilAtEdge(reply, thread(page).getByTestId("thread-scroller"), async () => {
+    const [posted] = await postReplies(bensPage, main, root, ["Noch eine"]);
+    await expect(replyAt(page, posted?.seq ?? 0)).toBeInViewport();
+  });
+  await input.press("ArrowUp");
+  await expect(reply.getByTestId("message-editor-input")).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await expect(editor).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+
+  // Further up, the thread scrolls there.
+  await postReplies(bensPage, main, root, numbered(30, "Antwort"));
+  await expect(reply).not.toBeInViewport();
+  await input.press("ArrowUp");
+  await expect(reply.getByTestId("message-editor-input")).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await expect(editor).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
 });
 
 test("a reply also sent to the channel stands in both, marked, and the choice is made anew for each reply", async ({
@@ -2591,6 +2663,10 @@ test("keyboard shortcuts can be rebound: the binding applies at once, stays on t
   await page.keyboard.press("ControlOrMeta+/");
   await expect(dialog).toBeVisible();
   await expect(row).toHaveAttribute("data-custom", "false");
+  // The key that edits one's last message stands with them, without a way to change it.
+  const fixed = dialog.getByTestId("shortcut-fixed");
+  await expect(fixed).toContainText("Letzte eigene Nachricht bearbeiten");
+  await expect(fixed.getByRole("button")).toHaveCount(0);
   const preset = await row.getByTestId("shortcut-keys").textContent();
 
   // Recording rejects a combination that is already taken and says whom it belongs to.

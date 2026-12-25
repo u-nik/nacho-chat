@@ -1,5 +1,5 @@
 import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { CallEntry } from "@/components/call/call-entry";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
@@ -15,8 +15,8 @@ import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
-import type { MessageRow as MessageRowData } from "@/lib/messages";
-import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
+import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
+import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
@@ -57,6 +57,8 @@ interface MessageRowProps {
   editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
+  // Whenever it changes, the field shows anew and takes the focus.
+  editTurn: number;
   saving: boolean;
   editError: unknown;
   handlers: MessageActionHandlers;
@@ -105,6 +107,7 @@ export const MessageRow = memo(function MessageRow({
   editText,
   editMentions,
   editBody,
+  editTurn,
   saving,
   editError,
   handlers,
@@ -145,11 +148,19 @@ export const MessageRow = memo(function MessageRow({
   });
   const pin = pinOf(message);
 
-  // After editing, focus returns to where it began: to this message's menu.
+  // After editing, focus returns to where it began: to the composer or to this message's menu. Whoever has gone on
+  // elsewhere while the change was on its way stays there.
   const wasEditing = useRef(editing);
+  const editOver = useEffectEvent(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body || rowRef.current?.contains(active) === true;
+    if (lost && !handlers.returnEditFocus(message)) {
+      menuRef.current?.focus();
+    }
+  });
   useEffect(() => {
     if (wasEditing.current && !editing) {
-      menuRef.current?.focus();
+      editOver();
     }
     wasEditing.current = editing;
   }, [editing]);
@@ -254,6 +265,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
+            key={editTurn}
             space={space}
             conversation={conversation}
             text={editText}
@@ -350,8 +362,7 @@ export const MessageRow = memo(function MessageRow({
           <MessageMenu
             message={message}
             author={author}
-            // The entry of a call is written by the server (3.29).
-            canEdit={!archived && message.kind !== "call" && canEditMessage(actor, message.author.id)}
+            canEdit={!archived && isEditable(actor, message)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
             canPin={!archived}

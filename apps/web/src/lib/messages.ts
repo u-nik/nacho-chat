@@ -1,6 +1,7 @@
 import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import type { OutgoingMessage } from "./outbox.ts";
+import { canEditMessage, type MessageActor } from "./permissions.ts";
 import { emojiKey } from "./reactions.ts";
 
 type Message = components["schemas"]["Message"];
@@ -140,6 +141,12 @@ export function findMessage(history: History | undefined, messageId: string): Me
 // Name and picture under which a member last wrote in the section; null if nothing from them is there.
 export function lastAuthor(messages: readonly Message[], memberId: string): Message["author"] | null {
   return messages.findLast((message) => message.author.id === memberId)?.author ?? null;
+}
+
+// Whether the person can edit the message as long as its channel is not archived: not a deleted one, and not the entry of
+// a call, which the server writes (3.29).
+export function isEditable(actor: MessageActor, message: Message): boolean {
+  return message.deletedAt === null && message.kind !== "call" && canEditMessage(actor, message.author.id);
 }
 
 // The message as the conversation's history holds it: a reply that was also sent there (`conversationPlace`) has a place of
@@ -425,6 +432,22 @@ export function historyRows(
     day = entryDay;
   }
   return rows;
+}
+
+// The message arrow up in the empty composer opens (specification 3.7): the one whose edit is open already (`openId`),
+// which keeps what was typed there, otherwise the person's latest that they can edit. null: there is none, or a newer one
+// is still on its way, and the key would open the one before it.
+export function messageToEdit(rows: readonly HistoryRow[], actor: MessageActor, openId: string | null): Message | null {
+  const editable = rows.flatMap((row) =>
+    row.kind === "message" && isEditable(actor, row.message) ? [row.message] : [],
+  );
+  const open = editable.find((message) => message.id === openId);
+  if (open !== undefined) {
+    return open;
+  }
+  return rows.some((row) => row.kind === "outgoing" && row.entry.status === "sending")
+    ? null
+    : (editable.at(-1) ?? null);
 }
 
 export interface OpeningRow {
