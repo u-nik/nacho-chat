@@ -88,18 +88,17 @@ cluster's object storage; for this, the origin of the Vite server is listed in `
 | `task test:object-store-failover` | Failure test for RustFS as a distributed setup of four nodes in throwaway containers, without a cluster; not part of the checks before a PR (specification 10, question 2) |
 | `task server:generate` | Regenerate Go code from `openapi.yaml` and the SQL queries |
 
-Before every pull request, `task check`, `task test:integration`, `task test:e2e`, and the review skill `nacho-review`
-run (AGENTS.md); after changes to NetworkPolicies or the backup, also `task test:network` and `task test:restore`,
-after changes to who may use NATS `task test:nats` and `task test:rollout`, and for the copy outside the cluster
-`task test:restore:offsite`; after changes to how `api` serves the web client, to when it reports ready or to the names
-of the client's built files, also `task test:rollout`. CI runs all of these tasks except `task test:restore:offsite`
-and `task test:rollout`.
+CI runs the tests; running them locally first is not required, only possible. On every pull request it runs `task check`,
+`task test:integration` and `task vulnerabilities:image`. Before every pull request, the review skill `nacho-review`
+runs. AGENTS.md says which changes need more than that, and what CI does not run and therefore runs locally, such as
+`task test:rollout` and `task test:restore:offsite`.
 
 `task test:install:minimal`, `test:network`, `test:nats`, `test:chart`, `test:e2e` and `test:restore` run in CI on
-every push to `main` and by hand (Actions → CI → Run workflow), not on a pull request: on GitHub's runners, the browser
-tests split over several of them. The workflow "CI gap" fails every morning on which the last passed run on `main` is
-more than three days old and `main` has moved on since (specification 7.5). The workflow "Vulnerabilities" checks `main`
-every Monday for what has become known since the last commit.
+every push to `main` and by hand (Actions → CI → Run workflow, or `gh workflow run ci.yml --ref <branch>`), not on a
+pull request: on GitHub's runners, the browser tests split over several of them. A run by hand does not show among the
+checks of the pull request, so its description links it. The workflow "CI gap" fails every morning on which the last
+passed run on `main` is more than three days old and `main` has moved on since (specification 7.5). The workflow
+"Vulnerabilities" checks `main` every Monday for what has become known since the last commit.
 
 ## Agentic worker
 

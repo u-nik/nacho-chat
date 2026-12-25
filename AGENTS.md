@@ -62,31 +62,37 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
 
 - `task up` starts the local cluster, `task deploy` builds a change and rolls it out there, `task web` starts the Vite
   server with hot reload against it, `task down` deletes the cluster. `task --list` shows all tasks.
-- Before completing any work, run `task check`; with the cluster running, also `task deploy` and `task test:e2e`.
-  Whoever changes Go code that talks to PostgreSQL or NATS also runs `task test:integration` (needs Docker). Whoever
-  changes NetworkPolicies, the backup, or its scripts runs `task test:network` and `task test:restore`; CI does both.
-  Whoever changes how NATS lets the roles in or what it allows them runs `task test:nats`, as CI does, and
-  `task test:rollout`.
-  Whoever changes the copy outside the cluster or the way back from it runs `task test:restore:offsite`; CI does not.
-  Whoever changes how the chart uses an external data store, or how an installation signs in only through an identity
-  provider, runs `task test:install:external` or `task test:install:keycloak`; CI does not run them, nor the bundled
-  installation on the oldest Kubernetes (`task test:install:oldest`): they run by hand before a release is cut. Whoever
-  changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs `task
-  test:install:reinstall`; CI does not run it either. Whoever changes how `api` serves the web client, when it reports
-  ready, or the names of the client's built files runs `task test:rollout`; CI does not run it.
-  Whoever changes the `Dockerfile` or a library of the server runs `task vulnerabilities:image`; CI does so on every
-  change. Where a check names a known vulnerability, the answer is an update; an exception in
+- Tests run in CI, and nobody has to run them locally first: several sessions often work on one machine at the same
+  time, and their test runs together are more than it can take. A local run stays allowed wherever it is necessary or
+  useful, and needs no approval: a single test while working on it, a failure from CI to reproduce, or what CI does
+  not run.
+- On every pull request, CI runs `task check`, `task test:integration` and `task vulnerabilities:image`, and
+  `task desktop:check` where it touches `apps/desktop` or the web client's end of its bridge.
+- CI runs the browser tests and the checks of a running cluster (`task test:e2e`, `test:network`, `test:nats`,
+  `test:chart`, `test:restore` and `test:install:minimal`) on `main` and by hand, not on a pull request. Whoever
+  changes something they cover (the web client, what `api`, `realtime` or `worker` do, the `Dockerfile`, the chart,
+  the backup, the local cluster, the browser tests) starts them once the pull request is open: `gh workflow run ci.yml
+  --ref <branch>`, about half an hour. That run does not show among the checks of the pull request: whoever starts it
+  follows it to the end (`gh run watch`), links it in the description, and starts another one after a later push that
+  changes something they cover.
+- CI does not run the following, so they run locally. Whoever changes how NATS lets the roles in or what it allows
+  them, how `api` serves the web client, when it reports ready, or the names of the client's built files runs `task
+  test:rollout`. Whoever changes the copy outside the cluster or the way back from it runs `task
+  test:restore:offsite`. Whoever changes how the chart uses an external data store, or how an installation signs in
+  only through an identity provider, runs `task test:install:external` or `task test:install:keycloak`; these two and
+  the bundled installation on the oldest Kubernetes (`task test:install:oldest`) also run by hand before a release is
+  cut. Whoever changes what the chart keeps when it goes, or the names, volumes or Secrets of its data stores, runs
+  `task test:install:reinstall`.
+- All of this is part of the Definition of Done: work is done once these runs have passed. What fails is fixed in the
+  same pull request. Where a check names a known vulnerability, the answer is an update; an exception in
   `.github/vulnerability-exceptions.txt` needs a reason and an end (specification 7.5).
-  Whoever changes `apps/desktop` runs `task desktop:check` (needs Rust; not part of `task check`, specification 7.5),
-  and whoever changes how the app and the web client talk to each
-  other (`apps/web/src/lib/desktop*.ts`, `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed
-  apps do not update with the server, and an installation meets apps of any earlier release. What they rely on stays
-  as it is: the bridge (version 1), `/auth/login` and `/auth/register`, `/auth/app` with its parameters and its
-  redirect without a challenge, `/auth/app/session` with its form and its answer, the link back into the app, the
-  `build` of `GET /api/version`, the file host in the `img-src` of the page's content security policy, and the paths
-  that are no page. A change adds the new way next to the old one (specification 5.12); a comment at each names the
-  app's side.
-  All of this is part of the Definition of Done.
+- Whoever changes how the app and the web client talk to each other (`apps/web/src/lib/desktop*.ts`,
+  `apps/desktop/src-tauri/src/bridge.js`) changes both sides together. Installed apps do not update with the server,
+  and an installation meets apps of any earlier release. What they rely on stays as it is: the bridge (version 1),
+  `/auth/login` and `/auth/register`, `/auth/app` with its parameters and its redirect without a challenge,
+  `/auth/app/session` with its form and its answer, the link back into the app, the `build` of `GET /api/version`, the
+  file host in the `img-src` of the page's content security policy, and the paths that are no page. A change adds the
+  new way next to the old one (specification 5.12); a comment at each names the app's side.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
 - A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
@@ -130,6 +136,9 @@ findings:
 
 ## Working rules
 
+- Finished work always ends with a commit, a push of its branch and a pull request against `main`. This rule is the
+  request for it: nobody has to ask for it each time, and nobody asks back first. Work that belongs to an open pull
+  request goes into that one. Merging stays a separate step.
 - Commit messages follow Conventional Commits (`type(scope): description`). A breaking API change needs the footer
   `BREAKING CHANGE: …` or `!` in the header.
 - Pull requests are squash-merged, and their title becomes the commit on `main` from which release-please derives
