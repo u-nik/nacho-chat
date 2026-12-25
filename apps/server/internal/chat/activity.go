@@ -205,6 +205,9 @@ func (s *Service) VisitActivity(ctx context.Context, accountID, spaceID uuid.UUI
 		at, err := scope.Queries.SetActivityVisited(ctx, dbgen.SetActivityVisitedParams{
 			VisitedAt: visit.VisitedAt, SpaceID: spaceID, ID: scope.Member.ID,
 		})
+		if isNoRows(err) {
+			return apierror.NotFound()
+		}
 		if err != nil {
 			return fmt.Errorf("keep visit of activity: %w", err)
 		}

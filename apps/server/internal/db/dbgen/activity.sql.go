@@ -363,6 +363,7 @@ update memberships
 set activity_visited_at = greatest(activity_visited_at, least($1::timestamptz, now()))
 where space_id = $2
   and id = $3
+  and status = 'active'
 returning activity_visited_at
 `
 
@@ -372,7 +373,8 @@ type SetActivityVisitedParams struct {
 	ID        uuid.UUID
 }
 
-// The member has seen their activity up to @visited_at: never back, and not into the future.
+// The member has seen their activity up to @visited_at: never back, and not into the future. Whoever is removed while this
+// waits for the row is no longer active then, and keeps nothing (ForgetActivityVisited).
 func (q *Queries) SetActivityVisited(ctx context.Context, arg SetActivityVisitedParams) (*time.Time, error) {
 	row := q.db.QueryRow(ctx, setActivityVisited, arg.VisitedAt, arg.SpaceID, arg.ID)
 	var activity_visited_at *time.Time

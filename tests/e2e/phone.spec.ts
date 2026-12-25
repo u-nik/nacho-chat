@@ -14,10 +14,21 @@ import {
   signUp,
   submitSpace,
 } from "./support/app.ts";
-import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
+import {
+  call,
+  history,
+  type Message,
+  mainChannel,
+  messageAt,
+  ownMemberId,
+  postMessages,
+  postReply,
+  readState,
+} from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { addToGroup, createGroup } from "./support/groups.ts";
 import {
   alsoChoice,
   inHistory,
@@ -1021,6 +1032,18 @@ test("on a phone, the activity is a page of its own, and its entries lead to the
   await entries.tap();
   await expectConversation(page, main.name);
   await expect(messageAt(page, mention?.seq ?? 0)).toHaveAttribute("data-anchor", "true");
+
+  // A mention through a group, in a thread he does not follow, counts in the activity alone: the button of the drawer,
+  // which has the counter in it, says so.
+  const [root] = await postMessages(annasPage, main, ["Wer deckt den Tisch?"]);
+  const button = page.getByTestId("conversation").getByTestId("navigation-open");
+  await expect.poll(async () => (await readState(page, main)).lastReadSeq).toBe(root?.seq);
+  await expect(button).toHaveAttribute("data-waiting", "false");
+  const kitchen = await createGroup(annasPage, main.spaceId, "kueche", "Küche");
+  await addToGroup(annasPage, kitchen, await ownMemberId(page, space));
+  await postReply(annasPage, main, root as Message, `<@&${kitchen.id}> ihr?`);
+  await expect(button).toHaveAttribute("data-waiting", "true");
+  await expect(button).toHaveAttribute("aria-label", /, 1 Erwähnung$/);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

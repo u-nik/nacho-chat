@@ -23,6 +23,7 @@ import { newPerson } from "./support/person.ts";
 // The activity (docs/specification.md 3.14): what concerned a member in a Space, in one list.
 
 const ACTIVITY_PATH = /\/activity$/;
+const VISIT_PATH = /\/activity\/visit$/;
 const ENTRIES_PER_PAGE = 50;
 
 /** The entries the page lists. */
@@ -248,6 +249,7 @@ test("reactions to a message are one entry, and new until the person has been he
     await react(session, main, bens, index === 0 ? "🎉" : "👍");
   }
   await react(page, main, bens, "👍");
+  const visited = bensPage.waitForResponse((response) => VISIT_PATH.test(response.url()) && response.ok());
   await openActivity(bensPage);
   await expect(entries(bensPage)).toHaveCount(1);
   const what = entryOf(bensPage, bens).getByTestId("activity-what");
@@ -257,6 +259,7 @@ test("reactions to a message are one entry, and new until the person has been he
   );
   await expect(what).not.toContainText(ben.name);
   await expect(entryOf(bensPage, bens)).toHaveAttribute("data-new", "true");
+  await visited;
 
   // From the next visit on it is not new any more, on every device; a later one is.
   await bensPage.goto(`/s/${space.slug}/c/${main.id}`);

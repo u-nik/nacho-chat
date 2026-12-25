@@ -122,6 +122,8 @@ test("only an edit or a deletion takes a mention away, not a reaction or a reply
   assert.equal(wasAltered(message("a", 2, { deletedAt: late }), message("a", 1), false), true);
   assert.equal(wasAltered(message("a", 2, { editedAt: early }), message("a", 1, { editedAt: early }), false), false);
   assert.equal(wasAltered(message("a", 2, { editedAt: early }), null, true), false, "a reaction to an edited message");
+  assert.equal(wasAltered(message("a", 2, { editedAt: early }), message("a", 1, { editedAt: early }), true), false);
+  assert.equal(wasAltered(message("a", 3, { editedAt: late }), message("a", 1), true), true, "the edit came with it");
   // Of a message the client does not know: the later of the two is what happened.
   assert.equal(wasAltered(message("a", 2), null, false), false);
   assert.equal(wasAltered(message("a", 2, { editedAt: late }), null, false), true);

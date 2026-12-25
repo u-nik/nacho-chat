@@ -110,11 +110,13 @@ from (
 ) counted;
 
 -- name: SetActivityVisited :one
--- The member has seen their activity up to @visited_at: never back, and not into the future.
+-- The member has seen their activity up to @visited_at: never back, and not into the future. Whoever is removed while this
+-- waits for the row is no longer active then, and keeps nothing (ForgetActivityVisited).
 update memberships
 set activity_visited_at = greatest(activity_visited_at, least(@visited_at::timestamptz, now()))
 where space_id = @space_id
   and id = @id
+  and status = 'active'
 returning activity_visited_at;
 
 -- name: GetActivityVisited :one

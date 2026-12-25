@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -455,5 +456,40 @@ func TestTheVisitOfTheActivityNeverGoesBack(t *testing.T) {
 	}
 	if _, err := d.Chat.VisitActivity(t.Context(), bob.AccountID, acme.Id, openapi.ActivityVisit{VisitedAt: time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)}); !apptest.Refused(err, apierror.CodeInvalidRequest, "visitedAt: invalid") {
 		t.Errorf("a visit in the year 10000: %v", err)
+	}
+}
+
+// The visit of a member who is being removed waits for the removal, and then stores nothing on the membership that stays.
+func TestAVisitOfTheActivityDuringTheRemovalStoresNothing(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	remover := d.Database.Owner(t)
+	tx, err := remover.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "update memberships set status = 'removed', ended_at = now() where id = $1", bobMember.Id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := d.Chat.VisitActivity(context.Background(), bob.AccountID, acme.Id, openapi.ActivityVisit{VisitedAt: time.Now()})
+		done <- err
+	}()
+	apptest.Eventually(t, "the visit waiting for the removal", func() bool {
+		return d.Count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", remover.PgConn().PID()) > 0
+	})
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; !apptest.Refused(err, apierror.CodeNotFound) {
+		t.Errorf("a visit during the removal: %v, want not found", err)
+	}
+	if n := d.Count(t, "select count(*) from memberships where activity_visited_at is not null"); n != 0 {
+		t.Errorf("%d visits are left on the membership", n)
 	}
 }
