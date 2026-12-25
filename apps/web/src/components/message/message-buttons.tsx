@@ -84,6 +84,7 @@ export function MessageButtons({ message, actions, space, archived, onOpenForm }
       className="flex min-w-0 flex-col items-start gap-2 py-1"
       data-testid="message-buttons"
       data-message-buttons
+      data-own-taps
       data-state={actions.state}
       data-kind={form ? "form" : "buttons"}
       data-may-choose={allowed}
