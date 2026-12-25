@@ -5,7 +5,9 @@ package chat_test
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -16,6 +18,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // What a message carries of another one it forwards (docs/specification.md 3.32), and what is left of it once that is
@@ -60,6 +64,46 @@ func shown(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.S
 	return got
 }
 
+// marked is a word a search marks, as the test asks for it.
+var marked = regexp.MustCompile("<([^>]*)>")
+
+// hits are the messages of a conversation a search of who finds, each as its ID with the words marked in its text. The
+// service asks for the candidates of the index of the words first and goes on behind them without (docs/specification.md
+// 5.11): the query for that has to find the same on its own.
+func hits(t *testing.T, d *apptest.Domain, who *apptest.Person, space openapi.Space, conversation uuid.UUID, query string, withFile bool) []string {
+	t.Helper()
+	list, err := d.Chat.SearchMessages(t.Context(), who.Principal(), space.Id, query, chat.SearchFilter{ConversationID: &conversation, HasFile: withFile}, nil, nil)
+	if err != nil {
+		t.Fatalf("search for %q: %v", query, err)
+	}
+	found := []string{}
+	for _, hit := range list.Items {
+		found = append(found, strings.Join(append([]string{hit.Message.Id.String()}, hit.Matches...), " "))
+	}
+	alone := []string{}
+	err = d.Tenants.InSpace(t.Context(), who.Principal(), space.Id, tenant.Live, func(scope *tenant.Scope) error {
+		rows, err := scope.Queries.SearchMessages(t.Context(), dbgen.SearchMessagesParams{
+			SearchLanguage: scope.Space.SearchLanguage, Query: query, MarkStart: "<", MarkEnd: ">", MemberID: scope.Member.ID,
+			SpaceID: space.Id, BeforeID: uuid.Max, ConversationID: &conversation, HasFile: withFile, MaxRows: 50,
+		})
+		for _, row := range rows {
+			words := []string{row.Message.ID.String()}
+			for _, mark := range marked.FindAllStringSubmatch(row.Marked, -1) {
+				words = append(words, mark[1])
+			}
+			alone = append(alone, strings.Join(words, " "))
+		}
+		return err
+	})
+	if err != nil {
+		t.Fatalf("search for %q without candidates: %v", query, err)
+	}
+	if !slices.Equal(found, alone) {
+		t.Errorf("the search for %q finds %q, and %q without candidates", query, found, alone)
+	}
+	return found
+}
+
 func fileNames(files []openapi.File) []string {
 	names := []string{}
 	for _, file := range files {
@@ -84,22 +128,13 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 	d.SQL(t, `update link_previews set state = 'ready', title = url, image_key = 'previews/' || position || '-preview.png', image_width = 1, image_height = 1
 		where message_id = $1`, sent.Id)
 
-	found := func(query string, filter chat.SearchFilter) []uuid.UUID {
+	finds := func(when, query string, withFile bool, want ...string) {
 		t.Helper()
-		filter.ConversationID = &general.Id
-		list, err := d.Chat.SearchMessages(t.Context(), ada.Principal(), acme.Id, query, filter, nil, nil)
-		if err != nil {
-			t.Fatalf("search for %q: %v", query, err)
+		if got := hits(t, d, ada, acme, general.Id, query, withFile); !slices.Equal(got, want) {
+			t.Errorf("%s the search for %q (with a file: %v) finds %q, want %q", when, query, withFile, got, want)
 		}
-		ids := []uuid.UUID{}
-		for _, hit := range list.Items {
-			ids = append(ids, hit.Message.Id)
-			if hit.Message.Forwarded.OriginalDeleted && !slices.Equal(hit.Matches, []string{query}) {
-				t.Errorf("the search for %q marks %q", query, hit.Matches)
-			}
-		}
-		return ids
 	}
+	id := sent.Id.String()
 	leads := func() []string {
 		t.Helper()
 		urls := []string{}
@@ -112,15 +147,11 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 		_, _, err := d.Chat.LinkPreviewImage(t.Context(), ada.Principal(), acme.Id, general.Id, sent.Id, position)
 		return err
 	}
-	withFile := chat.SearchFilter{HasFile: true}
-	for _, query := range []string{"harvest", "cellar", "remember"} {
-		if got := found(query, chat.SearchFilter{}); !slices.Equal(got, []uuid.UUID{sent.Id}) {
-			t.Errorf("while the original is there, the search for %q finds %v", query, got)
-		}
-	}
-	if got := found("remember", withFile); len(got) != 1 {
-		t.Errorf("while the original is there, the search for messages with files finds %v", got)
-	}
+	const before, after = "while the original is there,", "without the original"
+	finds(before, "harvest", false, id+" harvest")
+	finds(before, "cellar", false, id)
+	finds(before, "remember", true, id+" remember")
+	finds(before, "remember or harvest", false, id+" remember harvest")
 	if got := leads(); len(got) != 2 || image(0) != nil || image(1) != nil {
 		t.Errorf("while the original is there, the message previews %q, with the pictures %v and %v", got, image(0), image(1))
 	}
@@ -132,16 +163,11 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 		t.Fatalf("%d copies wait for the job, want 1: the test shows nothing otherwise", n)
 	}
 	for _, query := range []string{"harvest", "cellar", "barn"} {
-		if got := found(query, chat.SearchFilter{}); len(got) != 0 {
-			t.Errorf("the search for %q still finds %v", query, got)
-		}
+		finds(after, query, false)
 	}
-	if got := found("remember", chat.SearchFilter{}); !slices.Equal(got, []uuid.UUID{sent.Id}) {
-		t.Errorf("the search for the comment finds %v", got)
-	}
-	if got := found("remember", withFile); len(got) != 0 {
-		t.Errorf("the search for messages with files still finds %v", got)
-	}
+	finds(after, "remember", false, id+" remember")
+	finds(after, "remember", true)
+	finds(after, "remember or harvest", false, id+" remember")
 	if got := leads(); !slices.Equal(got, []string{"https://example.com/market"}) {
 		t.Errorf("the message previews %q, want only the link of the comment", got)
 	}
@@ -155,9 +181,149 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 	if _, err := d.Chat.UpdateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, sent.Id, openapi.MessageUpdate{Body: "remember the market"}); err != nil {
 		t.Fatal(err)
 	}
-	if got := found("harvest", chat.SearchFilter{}); len(got) != 0 {
-		t.Errorf("after an edit of the comment the search finds %v", got)
+	finds("after an edit of the comment", "harvest", false)
+}
+
+// The index of a space is written anew while somebody deletes an original or takes a file off a message. The job waits for
+// them and writes what they leave behind: what is gone does not come back into the search (docs/specification.md 3.32, 5.11).
+func TestTheIndexIsWrittenAnewWithoutWhatGoesMeanwhile(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	barn := d.Channel(t, ada, acme, "barn")
+	original := d.Say(t, ada, acme, barn.Id, "the harvest is in")
+	attach(t, d, acme, original, "cellar.txt", "text/plain")
+	copied := forward(t, d, ada, acme, general.Id, original.Id, "remember")
+	filed := d.Say(t, ada, acme, general.Id, "two lists")
+	budget, _ := attach(t, d, acme, filed, "budget.txt", "text/plain")
+	attach(t, d, acme, filed, "guests.txt", "text/plain")
+
+	rewrite := func() error {
+		return chat.NewSearchIndexWorker(d.Chat).Work(t.Context(), &river.Job[chat.SearchIndexArgs]{
+			JobRow: &rivertype.JobRow{}, Args: chat.SearchIndexArgs{SpaceID: acme.Id},
+		})
 	}
+	finds := func(when string, message openapi.Message, words ...string) {
+		t.Helper()
+		for _, word := range words {
+			if got := hits(t, d, ada, acme, general.Id, word, false); len(got) != 1 || !strings.HasPrefix(got[0], message.Id.String()) {
+				t.Errorf("%s the search for %q finds %q, want only %s", when, word, got, message.Id)
+			}
+		}
+	}
+	if err := rewrite(); err != nil {
+		t.Fatal(err)
+	}
+	finds("at first", copied, "harvest", "cellar", "remember")
+	finds("at first", filed, "budget", "guests", "lists")
+
+	waiting := func(what string, n int) {
+		t.Helper()
+		apptest.Eventually(t, what, func() bool {
+			return d.Count(t, `select count(distinct l.pid) from pg_locks l join pg_stat_activity s on s.pid = l.pid
+			                   where not l.granted and s.datname = current_database()`) == n
+		})
+	}
+	holder := d.Database.Owner(t)
+	// meanwhile has the job come to a message that change is about to change.
+	meanwhile := func(message openapi.Message, change func() error) {
+		t.Helper()
+		held, err := holder.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = held.Rollback(context.Background()) }()
+		if _, err := held.Exec(t.Context(), "select 1 from messages where id = $1 for no key update", message.Id); err != nil {
+			t.Fatal(err)
+		}
+		changed, rewritten := make(chan error, 1), make(chan error, 1)
+		go func() { changed <- change() }()
+		waiting("the change to wait for the message", 1)
+		go func() { rewritten <- rewrite() }()
+		waiting("the job to wait behind it", 2)
+		if err := held.Rollback(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if err := errors.Join(<-changed, <-rewritten); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gone := func(words ...string) {
+		t.Helper()
+		for _, word := range words {
+			if n := d.Count(t, "select count(*) from message_search where search @@ to_tsquery('simple', $1)", word+":*"); n != 0 {
+				t.Errorf("the index has %q in %d messages, want none", word, n)
+			}
+		}
+	}
+	meanwhile(copied, func() error {
+		return d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, barn.Id, original.Id)
+	})
+	gone("harvest", "cellar")
+	finds("without the original", copied, "remember")
+	meanwhile(filed, func() error { return d.Chat.DeleteFile(t.Context(), ada.Principal(), acme.Id, budget) })
+	gone("budget")
+	finds("without one of its files", filed, "guests", "lists")
+}
+
+// What a message brought from another space (docs/specification.md 3.27) and somebody passed on goes with it, also while
+// the message itself stays: at once for who reads, and for good with the hourly job if no other did it. Whoever passed on
+// the comment of such a message passed on what it says itself: that stays with it.
+func TestWhatWasPassedOnGoesWithTheCopyItCameFrom(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	shared := d.Channel(t, ada, acme, "shared")
+	// brought is a message as the sync of a shared channel stores it, with its comment and what it forwards.
+	brought := func(comment, text string) openapi.Message {
+		t.Helper()
+		message := d.Say(t, ada, acme, shared.Id, "a comment")
+		d.SQL(t, "update messages set body = $2 where id = $1", message.Id, comment)
+		d.SQL(t, `insert into message_forwards (space_id, message_id, author_name, kind, body, said_at) values ($1, $2, 'Mia', 'text', $3, now())`,
+			acme.Id, message.Id, text)
+		return message
+	}
+	bare, commented := brought("", "the harvest is in"), brought("a word of our own", "the barn is full")
+	onward := forward(t, d, ada, acme, general.Id, bare.Id, "remember")
+	comment := forward(t, d, ada, acme, general.Id, commented.Id, "")
+	finds := func(query string, want ...string) {
+		t.Helper()
+		if got := hits(t, d, ada, acme, general.Id, query, false); !slices.Equal(got, want) {
+			t.Errorf("the search for %q finds %q, want %q", query, got, want)
+		}
+	}
+	if got := shown(t, d, ada, acme, onward).Forwarded; got.OriginalDeleted || got.Body != "the harvest is in" || got.AuthorName != "Mia" {
+		t.Errorf("at first the block is %+v", got)
+	}
+	finds("remember or harvest", onward.Id.String()+" remember harvest")
+
+	d.SQL(t, "update message_forwards set body = '', cleared_at = now() where message_id = any ($1)", []uuid.UUID{bare.Id, commented.Id})
+	if got := shown(t, d, ada, acme, onward).Forwarded; !got.OriginalDeleted || got.Body != "" {
+		t.Errorf("once the copy it came from is empty, the block is %+v", got)
+	}
+	finds("harvest")
+	finds("remember or harvest", onward.Id.String()+" remember")
+	if _, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, shared.Id, openapi.ConversationMessageCreate{
+		ClientId: uuid.New(), Forward: &openapi.ForwardCreate{MessageId: bare.Id},
+	}); !apptest.Refused(err, apierror.CodeInvalidRequest, "forward: invalid") {
+		t.Errorf("what is gone is forwarded once more: %v", err)
+	}
+	for range 2 {
+		if err := chat.NewForwardsSweepWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsSweepArgs]{JobRow: &rivertype.JobRow{}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if n := d.Count(t, "select count(*) from message_forwards where message_id = $1 and cleared_at is not null and body = ''", onward.Id); n != 1 {
+		t.Error("the hourly job leaves the text of the block")
+	}
+	if got := shown(t, d, ada, acme, comment).Forwarded; got.OriginalDeleted || got.Body != "a word of our own" {
+		t.Errorf("the block with the comment is %+v", got)
+	}
+	finds("word", comment.Id.String()+" word")
 }
 
 // A workflow quotes what a message says on one line (docs/specification.md 3.25, 3.32): the comment or, without one, what

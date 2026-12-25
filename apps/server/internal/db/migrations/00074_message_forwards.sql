@@ -63,7 +63,8 @@ grant select, insert, update, delete on message_forwards to nacho_app;
 
 -- Across all Spaces: the messages whose copy of another one should be gone and is not, because the original was
 -- deleted, or its channel, or the message itself, by a pod that knows no copies yet or without the job that clears
--- them.
+-- them. A copy of what came from another Space (without author_id) should also be gone once the message that brought it
+-- has lost it.
 -- +goose StatementBegin
 create function nacho_forwards_left_behind(max_rows integer)
     returns table (space_id uuid, message_id uuid)
@@ -79,10 +80,12 @@ create function nacho_forwards_left_behind(max_rows integer)
                and not exists (select 1
                                from messages m
                                join conversations c on c.space_id = m.space_id and c.id = m.conversation_id
+                               left join message_forwards b on b.space_id = m.space_id and b.message_id = m.id
                                where m.space_id = f.space_id
                                  and m.id = f.original_id
                                  and m.deleted_at is null
-                                 and c.deleted_at is null))
+                                 and c.deleted_at is null
+                                 and (f.author_id is not null or b.cleared_at is null)))
         order by f.space_id, f.message_id
         limit max_rows
     $$;

@@ -33,7 +33,6 @@ where m.space_id = $1
   and m.id = any ($2::uuid[])
   and m.deleted_at is null
 order by m.id
-for no key update of m
 on conflict (space_id, message_id) do update set search = excluded.search
 `
 
@@ -48,11 +47,10 @@ type IndexMessagesParams struct {
 // "report_final.pdf": the full-text search reads a file name as one word.
 // The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
 // language change committed in between already applies (specification 3.12).
-// The messages are locked before their row in the index is written, in the order of their ID: the same order
-// as for editing and deleting (first the message, then the index). Whoever is editing or deleting right now is
-// waited for, then PostgreSQL reads the newest state; a message deleted in the meantime drops out. A job that
-// afterwards marks what is in the index (MarkMessagesIndexed) thus already holds the rows the way it changes
-// them.
+// The caller holds the messages, since a statement before this one: first the message, then its row in the index, as
+// for editing and deleting. A lock taken in here would not do. After waiting for it, PostgreSQL reads the message
+// again, but of the forwarded text and the files it keeps what it saw before the wait, and would write back what was
+// deleted meanwhile.
 func (q *Queries) IndexMessages(ctx context.Context, arg IndexMessagesParams) error {
 	_, err := q.db.Exec(ctx, indexMessages, arg.SpaceID, arg.Ids)
 	return err
@@ -67,6 +65,7 @@ where space_id = $1
   and (not $3::boolean or not search_indexed)
 order by id
 limit $4
+for no key update
 `
 
 type ListMessagesToIndexParams struct {
@@ -77,7 +76,8 @@ type ListMessagesToIndexParams struct {
 }
 
 // The next messages of a Space for the search index, in the order of their ID: all, or only those that are
-// not in it yet.
+// not in it yet. They are locked in this order, for IndexMessages and MarkMessagesIndexed: whoever is editing or
+// deleting one right now is waited for, and one that no longer belongs here after that drops out.
 func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToIndexParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listMessagesToIndex,
 		arg.SpaceID,
@@ -167,7 +167,9 @@ from (
             and not exists (
                 select 1 from messages o
                 join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
-                where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null)
+                left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                  and (g.author_id is not null or b.cleared_at is null))
             and ($12 or not
                  to_tsvector(nacho_search_config($1), regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
                      @@ websearch_to_tsquery(nacho_search_config($1), $2)))
@@ -180,7 +182,9 @@ left join message_forwards w
  and (w.original_id is null or exists (
      select 1 from messages o
      join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
-     where o.space_id = w.space_id and o.id = w.original_id and o.deleted_at is null))
+     left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+     where o.space_id = w.space_id and o.id = w.original_id and o.deleted_at is null
+       and (w.author_id is not null or b.cleared_at is null)))
 order by m.id desc
 `
 
@@ -339,7 +343,9 @@ from (
             and not exists (
                 select 1 from messages o
                 join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
-                where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null)
+                left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                  and (g.author_id is not null or b.cleared_at is null))
             and ($12 or not
                  to_tsvector(nacho_search_config($1), regexp_replace(h.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g'))
                      @@ websearch_to_tsquery(nacho_search_config($1), $2)))
@@ -352,7 +358,9 @@ left join message_forwards w
  and (w.original_id is null or exists (
      select 1 from messages o
      join conversations p on p.space_id = o.space_id and p.id = o.conversation_id and p.deleted_at is null
-     where o.space_id = w.space_id and o.id = w.original_id and o.deleted_at is null))
+     left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+     where o.space_id = w.space_id and o.id = w.original_id and o.deleted_at is null
+       and (w.author_id is not null or b.cleared_at is null)))
 order by m.id desc
 `
 
@@ -380,9 +388,10 @@ type SearchMessagesRow struct {
 // Messages whose text or file names match the query, the newest first; only from conversations the member
 // belongs to. before_id is the last message of the previous page. marked is the text, and that of a message it
 // forwards, with the words that matched between the two characters from mark_start and mark_end; it is only produced for
-// the rows of the page. The index still has the text and the files of a copy whose original was deleted until a job
-// clears it (specification 3.32); such a message is a hit only for its own text. Under row-level security it cannot use the index of the words (specification 5.11): for a
-// word that hardly occurs it reads the whole Space. It is for what the candidates of the index leave open.
+// the rows of the page. The index still has the text and the files of a copy whose original is gone (ForwardGone) until
+// a job clears it (specification 3.32); such a message is a hit only for its own text. Under row-level security the
+// query cannot use the index of the words (specification 5.11): for a word that hardly occurs it reads the whole Space.
+// It is for what the candidates of the index leave open.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.SearchLanguage,

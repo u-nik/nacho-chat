@@ -222,7 +222,9 @@ select (f.cleared_at is not null
             select 1
             from messages o
             join conversations c on c.space_id = o.space_id and c.id = o.conversation_id and c.deleted_at is null
-            where o.space_id = f.space_id and o.id = f.original_id and o.deleted_at is null)))::boolean as gone
+            left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+            where o.space_id = f.space_id and o.id = f.original_id and o.deleted_at is null
+              and (f.author_id is not null or b.cleared_at is null))))::boolean as gone
 from message_forwards f
 where f.space_id = $1
   and f.message_id = $2
@@ -470,12 +472,14 @@ const listForwards = `-- name: ListForwards :many
 select f.space_id, f.message_id, f.original_id, f.original_conversation_id, f.author_id, f.author_name, f.author_account_id, f.kind, f.body, f.said_at, f.label_name, f.label_emoji, f.via, f.withheld, f.cleared_at,
        (f.cleared_at is not null
         or (f.original_id is not null
-            and (o.id is null or o.deleted_at is not null or c.id is null or c.deleted_at is not null)))::boolean as gone,
+            and (o.id is null or o.deleted_at is not null or c.id is null or c.deleted_at is not null
+                 or (f.author_id is null and b.cleared_at is not null))))::boolean as gone,
        c.kind as origin_kind,
        (f.author_id is not null and cm.member_id is not null)::boolean as reads
 from message_forwards f
 left join messages o on o.space_id = f.space_id and o.id = f.original_id
 left join conversations c on c.space_id = f.space_id and c.id = o.conversation_id
+left join message_forwards b on b.space_id = f.space_id and b.message_id = f.original_id
 left join conversation_members cm on cm.space_id = f.space_id and cm.conversation_id = c.id and cm.member_id = $1
 where f.space_id = $2
   and f.message_id = any ($3::uuid[])
@@ -495,9 +499,11 @@ type ListForwardsRow struct {
 }
 
 // What these messages carry of others, for a reader. gone: the original was deleted, or its channel was, whether or
-// not the job that clears the copy has come by. origin_kind is the kind of the conversation the original stands in,
-// null for one that is gone and for an original of another Space. reads: the reader belongs to that conversation, and
-// the original itself stands there; only then may they learn which one it is.
+// not the job that clears the copy has come by. Where somebody passed on what came from another Space (no author_id),
+// the message that brought it stands for the original, and is as good as deleted once it has lost it itself.
+// origin_kind is the kind of the conversation the original stands in, null for one that is gone and for an original of
+// another Space. reads: the reader belongs to that conversation, and the original itself stands there; only then may
+// they learn which one it is.
 func (q *Queries) ListForwards(ctx context.Context, arg ListForwardsParams) ([]ListForwardsRow, error) {
 	rows, err := q.db.Query(ctx, listForwards, arg.ReaderID, arg.SpaceID, arg.MessageIds)
 	if err != nil {
