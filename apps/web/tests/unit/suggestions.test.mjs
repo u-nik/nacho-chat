@@ -151,7 +151,7 @@ test("a command of the Space names the bot that answers, a built-in one none", (
   );
 });
 
-test("a command offers its arguments by what they are or what they mean", () => {
+test("a command offers its arguments as far as they start with what was typed", () => {
   const choices = [
     { value: "30m", label: "30 minutes" },
     { value: "2h", label: "2 hours" },
@@ -164,7 +164,8 @@ test("a command offers its arguments by what they are or what they mean", () => 
   const values = (name, query) => choiceSuggestions(commands, name, query).map((entry) => entry.value);
   assert.deepEqual(values("pause", ""), ["30m", "2h", "tomorrow"]);
   assert.deepEqual(values("pause", "TOM"), ["tomorrow"]);
-  assert.deepEqual(values("pause", "hour"), ["2h"]);
+  // A time of one's own does not turn into the choice whose label names it.
+  assert.deepEqual(values("pause", "9:00"), []);
   assert.deepEqual(values("pause", "x"), []);
   for (const name of ["topic", "nothing", undefined]) {
     assert.deepEqual(values(name, ""), []);

@@ -42,6 +42,7 @@ func TestPauseReadsWhatItOffers(t *testing.T) {
 		"18:00": "2027-06-07T16:00:00Z",
 		// Past for today: the next time the clocks show it.
 		"09:00": "2027-06-08T07:00:00Z",
+		"9:00":  "2027-06-08T07:00:00Z",
 		"13:30": "2027-06-08T11:30:00Z",
 	} {
 		update, err := readPause(typed, now, "Europe/Berlin")
@@ -54,7 +55,7 @@ func TestPauseReadsWhatItOffers(t *testing.T) {
 		}
 	}
 	for typed, want := range map[string]string{
-		"": apierror.FieldRequired, "forever": apierror.FieldInvalid, "25:00": apierror.FieldInvalid, "1h now": apierror.FieldInvalid,
+		"": apierror.FieldRequired, "forever": apierror.FieldInvalid, "25:00": apierror.FieldInvalid, "9:60": apierror.FieldInvalid, "1h now": apierror.FieldInvalid,
 	} {
 		if _, err := readPause(typed, now, ""); fieldCode(t, err) != want {
 			t.Errorf("/pause %q blames the text with %q, want %q", typed, fieldCode(t, err), want)

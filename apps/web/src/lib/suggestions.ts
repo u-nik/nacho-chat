@@ -216,8 +216,8 @@ export function commandSuggestions(commands: readonly Schemas["Command"][], quer
     }));
 }
 
-// What a command offers as its argument, as far as what was typed is in it: at the start of what goes behind the name,
-// or anywhere in what it means.
+// What a command offers as its argument, as far as it starts with what was typed. What it means does not count: a time
+// of one's own, 9:00, must not turn into "until tomorrow, 9:00" on Enter.
 export function choiceSuggestions(
   commands: readonly Pick<Schemas["Command"], "name" | "choices">[],
   name: string | undefined,
@@ -226,7 +226,7 @@ export function choiceSuggestions(
   const wanted = query.toLowerCase();
   const choices = commands.find((command) => command.name.toLowerCase() === name)?.choices ?? [];
   return choices
-    .filter(({ value, label }) => value.toLowerCase().startsWith(wanted) || label.toLowerCase().includes(wanted))
+    .filter(({ value }) => value.toLowerCase().startsWith(wanted))
     .map(({ value, label }) => ({ kind: "choice", value, label }));
 }
 

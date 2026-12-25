@@ -7,9 +7,10 @@ import {
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown-menu";
+import { PAUSE_CHOICES } from "@/constants/quiet";
 import { formatClock, formatUntil, timeZoneName } from "@/lib/format";
 import { showOverlay } from "@/lib/overlays";
-import { otherZone, pauseChoices } from "@/lib/quiet";
+import { otherZone } from "@/lib/quiet";
 import { useLocale, useMessages } from "@/messages";
 import type { QuietTimeControl } from "./use-quiet-time";
 
@@ -32,11 +33,9 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
       {notice !== null && (
         <>
           <DropdownMenuLabel role="status" data-testid="quiet-notice" data-kind={notice.kind}>
-            {notice.kind === "anyway"
-              ? texts.anyway
-              : notice.kind === "paused"
-                ? texts.pausedUntil(formatUntil(locale, notice.until, now))
-                : texts.outsideUntil(formatUntil(locale, notice.until, now))}
+            {notice.kind === "paused"
+              ? texts.pausedUntil(formatUntil(locale, notice.until, now))
+              : texts.outsideUntil(formatUntil(locale, notice.until, now))}
           </DropdownMenuLabel>
           {notice.kind === "paused" && (
             <DropdownMenuItem disabled={pending} onSelect={control.resume} data-testid="quiet-resume">
@@ -45,23 +44,9 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
             </DropdownMenuItem>
           )}
           {notice.kind === "outside" && (
-            <DropdownMenuItem
-              disabled={pending}
-              onSelect={() => control.notifyAnyway(true)}
-              data-testid="quiet-notify-anyway"
-            >
+            <DropdownMenuItem disabled={pending} onSelect={control.notifyAnyway} data-testid="quiet-notify-anyway">
               <BellRing aria-hidden="true" />
               {texts.notifyAnyway}
-            </DropdownMenuItem>
-          )}
-          {notice.kind === "anyway" && (
-            <DropdownMenuItem
-              disabled={pending}
-              onSelect={() => control.notifyAnyway(false)}
-              data-testid="quiet-until-hours"
-            >
-              <CirclePause aria-hidden="true" />
-              {texts.untilHours}
             </DropdownMenuItem>
           )}
         </>
@@ -72,7 +57,7 @@ export function QuietMenu({ control }: { control: QuietTimeControl }) {
           {texts.pause}
         </DropdownMenuSubTrigger>
         <DropdownMenuSubContent data-testid="quiet-choices">
-          {pauseChoices(account.timeZone ?? null, now).map((choice) => (
+          {PAUSE_CHOICES.map((choice) => (
             <DropdownMenuItem
               key={choice}
               onSelect={() => control.pause(choice)}

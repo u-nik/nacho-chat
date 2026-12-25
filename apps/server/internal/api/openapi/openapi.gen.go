@@ -49,21 +49,6 @@ func (e AccountExportVersion) Valid() bool {
 	}
 }
 
-// Defines values for AccountUpdatedEventType.
-const (
-	AccountUpdated AccountUpdatedEventType = "account.updated"
-)
-
-// Valid indicates whether the value is a known member of the AccountUpdatedEventType enum.
-func (e AccountUpdatedEventType) Valid() bool {
-	switch e {
-	case AccountUpdated:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for ActivitySignalType.
 const (
 	Activity ActivitySignalType = "activity"
@@ -1345,6 +1330,21 @@ func (e PresenceWatchSignalType) Valid() bool {
 	}
 }
 
+// Defines values for QuietChangedEventType.
+const (
+	QuietChanged QuietChangedEventType = "quiet.changed"
+)
+
+// Valid indicates whether the value is a known member of the QuietChangedEventType enum.
+func (e QuietChangedEventType) Valid() bool {
+	switch e {
+	case QuietChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for QuietReason.
 const (
 	QuietReasonPaused       QuietReason = "paused"
@@ -2564,17 +2564,6 @@ type AccountUpdate struct {
 	TimeZoneChosen *bool               `json:"timeZoneChosen,omitempty"`
 	WorkingHours   *WorkingHoursUpdate `json:"workingHours,omitempty"`
 }
-
-// AccountUpdatedEvent The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
-// loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
-// only to this account. The client also loads it when a quiet time begins or ends by itself
-// (`QuietTime`): no event says that.
-type AccountUpdatedEvent struct {
-	Type AccountUpdatedEventType `json:"type"`
-}
-
-// AccountUpdatedEventType defines model for AccountUpdatedEvent.Type.
-type AccountUpdatedEventType string
 
 // ActivitySignal The schemas with the suffix `Signal` describe what the client sends over the WebSocket connection:
 // only transient things. The server skips what it does not understand; whoever sends more than a human
@@ -3927,11 +3916,21 @@ type ExportedAccount struct {
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
 
-	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
+	// NotifyAnywayUntil Until when the person last wanted to be notified although it was outside their working hours; `null` if
+	// never.
+	NotifyAnywayUntil *time.Time `json:"notifyAnywayUntil"`
+
+	// PausedUntil When the last pause of the notifications ends or ended by itself; `null` without one.
 	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// QuietTimeEndedAt When the person last ended a pause or the time outside their working hours early; `null` if never.
+	QuietTimeEndedAt *time.Time `json:"quietTimeEndedAt"`
 
 	// TimeZone The time zone of the account; `null` if none was ever set.
 	TimeZone *string `json:"timeZone"`
+
+	// TimeZoneChosen Whether the person chose the time zone; otherwise it follows their browser.
+	TimeZoneChosen bool `json:"timeZoneChosen"`
 
 	// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
 	// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
@@ -5767,6 +5766,17 @@ type PushSubscription struct {
 type PushSubscriptionUpdate struct {
 	Endpoint string `json:"endpoint"`
 }
+
+// QuietChangedEvent The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
+// loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
+// only to this account. The client also loads it when a quiet time begins or ends by itself
+// (`QuietTime`): no event says that.
+type QuietChangedEvent struct {
+	Type QuietChangedEventType `json:"type"`
+}
+
+// QuietChangedEventType defines model for QuietChangedEvent.Type.
+type QuietChangedEventType string
 
 // QuietReason Why an account is quiet: its person has paused the notifications, or it is outside their working hours. A pause
 // comes first where both apply.

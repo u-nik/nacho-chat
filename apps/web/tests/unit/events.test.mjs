@@ -463,9 +463,9 @@ test("presence names the status of members of a Space; an unknown status is drop
   assert.equal(parse({ ...event, spaceId: undefined }), null);
 });
 
-test("account.updated carries nothing: the account loads again", () => {
-  assert.deepEqual(parse({ type: "account.updated", pausedUntil: "2030-03-05T12:00:00Z" }), {
-    type: "account.updated",
+test("quiet.changed carries nothing: the account loads again", () => {
+  assert.deepEqual(parse({ type: "quiet.changed", pausedUntil: "2030-03-05T12:00:00Z" }), {
+    type: "quiet.changed",
   });
 });
 

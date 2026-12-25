@@ -10,7 +10,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import type { FieldErrorCode } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
 import { hoursSpan, otherZone } from "@/lib/quiet";
-import { timeZoneOptions } from "@/lib/workflows";
+import { timeZoneOptions } from "@/lib/wallclock";
 import { useMessages } from "@/messages";
 import type { Account, ProfileDraft } from "@/types";
 
@@ -37,7 +37,7 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
   );
   const span = hoursSpan({ from: draft.hoursFrom, to: draft.hoursTo });
   // What the form holds counts: whoever has just picked the browser's zone needs no notice any more.
-  const chosen = account.timeZoneChosen === true || form.changes.timeZone !== undefined;
+  const chosen = draft.timeZone !== "";
   const other = otherZone({ timeZone: draft.timeZone, timeZoneChosen: chosen }, browserZone);
   const text = (code: FieldErrorCode | undefined, required: string) =>
     code === undefined ? null : code === "required" ? required : messages.fieldErrors[code];
@@ -121,7 +121,7 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
               data-testid="profile-time-zone"
               data-chosen={chosen}
             >
-              {draft.timeZone === "" && <option value="" disabled />}
+              {account.timeZoneChosen !== true && <option value="">{texts.asBrowser(browserZone)}</option>}
               {zones.map((zone) => (
                 <option key={zone} value={zone}>
                   {zone}

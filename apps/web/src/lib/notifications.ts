@@ -1,5 +1,5 @@
 import type { NotificationKind, NotificationLevel, NotificationRef } from "../types/index.ts";
-import { isQuiet, type QuietTime } from "./quiet.ts";
+import { cameBeforeEnd, isQuiet, type QuietTime } from "./quiet.ts";
 
 // A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
@@ -152,11 +152,14 @@ export function desktopSwitches(asked: Asked<Notified>, known: Notified | undefi
 }
 
 // What the desktop app shows of a message (public/sw.js, decide): nothing for a message that is gone, or whose
-// conversation the person has left, and nothing once the session has ended; without its text (null) that there is
-// something.
-export function desktopNoticeText<T>(asked: Asked<T>): { show: false } | { show: true; text: T | null } {
+// conversation the person has left, nothing that came before the last quiet time ended, and nothing once the session has
+// ended; without its text (null) that there is something.
+export function desktopNoticeText<T extends { createdAt: string }>(
+  asked: Asked<T>,
+  quietTime: QuietTime | undefined,
+): { show: false } | { show: true; text: T | null } {
   if ("data" in asked) {
-    return { show: true, text: asked.data };
+    return cameBeforeEnd(quietTime, asked.data.createdAt) ? { show: false } : { show: true, text: asked.data };
   }
   return asked.failed === "other" ? { show: true, text: null } : { show: false };
 }

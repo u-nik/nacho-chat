@@ -38,6 +38,10 @@ func readPause(args string, now time.Time, timeZone string) (openapi.AccountUpda
 			}
 		}
 	}
+	if len(typed) == len("9:00") {
+		// An hour of one digit.
+		typed = "0" + typed
+	}
 	until, ok := quiet.NextClock(typed, now, timeZone)
 	if !ok {
 		return openapi.AccountUpdate{}, invalidText(apierror.FieldInvalid)

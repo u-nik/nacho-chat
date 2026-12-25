@@ -87,8 +87,8 @@ func TestAPauseIsSetEndedAndHeardOnEveryDevice(t *testing.T) {
 	adaTab, bobTab, bobPhone := l.open(t, ada), l.open(t, bob), l.open(t, bob)
 	heard := func() {
 		t.Helper()
-		bobTab.hears(t, "account.updated")
-		bobPhone.hears(t, "account.updated")
+		bobTab.hears(t, "quiet.changed")
+		bobPhone.hears(t, "quiet.changed")
 	}
 
 	account, _ := a.account(t, bob)
@@ -180,6 +180,7 @@ func TestWorkingHoursAreSavedAndCanBePassedOver(t *testing.T) {
 	}
 
 	// The export names what the account has set.
+	a.settles(t, ada, object{"workingHours": hours, "notifyAnyway": true})
 	a.settles(t, ada, object{"pauseFor": "two_hours"})
 	exported := a.call(t, ada, http.MethodGet, "/api/v1/account/export", nil)
 	var export struct {
@@ -190,6 +191,8 @@ func TestWorkingHoursAreSavedAndCanBePassedOver(t *testing.T) {
 	}
 	if got := export.Account; got.TimeZone == nil || *got.TimeZone != "UTC" || got.WorkingHours.From != from || !around(got.PausedUntil, 2*time.Hour) {
 		t.Errorf("exported: zone %v, hours %+v, paused until %v", got.TimeZone, got.WorkingHours, got.PausedUntil)
+	} else if !got.TimeZoneChosen || got.NotifyAnywayUntil == nil || got.QuietTimeEndedAt == nil {
+		t.Errorf("exported: zone chosen %v, notified anyway until %v, last ended %v", got.TimeZoneChosen, got.NotifyAnywayUntil, got.QuietTimeEndedAt)
 	}
 }
 
@@ -283,6 +286,39 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	a.say(t, ada, acme, direct.Id, "still there?")
 	a.told(t)
 	eventually(t, "the push for bob", func() bool { return a.pushes.Pushed("laptop") == 1 })
+}
+
+// Somebody who pauses at their desk hears nothing there either: what comes then waits for the e-mail as well, and who is
+// at a browser when it is due still gets none.
+func TestWhatComesDuringAPauseWaitsForTheEmailAlsoAtABrowser(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember, cyMember := a.join(t, ada, acme, bob, "member"), a.join(t, ada, acme, cy, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	for _, who := range []*person{bob, cy} {
+		a.settles(t, who, object{"pauseFor": "one_hour"})
+	}
+	a.presence.Set(bobMember.Id, openapi.Online)
+	a.presence.Set(cyMember.Id, openapi.Online)
+	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" "+mention(cyMember.Id)+" hello")
+	a.told(t)
+	a.age(t, acme, "2 hours")
+	for _, who := range []*person{bob, cy} {
+		a.settles(t, who, object{"pausedUntil": nil})
+	}
+	a.presence.Set(bobMember.Id, openapi.Offline)
+	for _, member := range []uuid.UUID{bobMember.Id, cyMember.Id} {
+		if err := a.digest(t, acme, member); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a.mails(t, bob.email, 1)
+	if got := a.outbox.To(cy.email); len(got) != 0 {
+		t.Errorf("%d e-mails although cy is at a browser", len(got))
+	}
 }
 
 // What was read before the end of the pause goes into no e-mail.
@@ -382,10 +418,10 @@ func TestWhoHasPausedIsShownToTheMembersOfTheirSpace(t *testing.T) {
 	adaTab := l.open(t, ada)
 	is(paused(bobTab), true, "once ada is connected")
 	a.settles(t, ada, object{"pausedUntil": nil})
-	adaTab.hears(t, "account.updated")
+	adaTab.hears(t, "quiet.changed")
 	is(paused(bobTab), false, "once ada has resumed")
 	a.settles(t, ada, object{"pauseFor": "two_hours"})
-	adaTab.hears(t, "account.updated")
+	adaTab.hears(t, "quiet.changed")
 	is(paused(bobTab), true, "once ada has paused again")
 
 	// Neither the space of others nor one's own tells anything about ada.

@@ -348,9 +348,9 @@ func (w *NotifyWorker) locate(ctx context.Context, spaceID uuid.UUID, about post
 type told struct {
 	candidate
 	kind string
-	// mail: the member is not at a browser and wants e-mails. wake: nor connected at all, and a browser of
-	// theirs has signed up for Web Push; never while the account is quiet, and nothing is caught up after that. The
-	// e-mail waits for the end of the quiet time.
+	// mail: the member wants e-mails and is not at a browser, or the account is quiet: then even an open browser said
+	// nothing, and the e-mail waits for the end of the quiet time. wake: the member is not connected at all, and a browser
+	// of theirs has signed up for Web Push; never while the account is quiet, and nothing is caught up after that.
 	mail bool
 	wake bool
 	// notFollowing: a reply concerns the member, who does not follow its thread; the notification stays
@@ -493,7 +493,7 @@ func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.U
 		members = append(members, told{
 			candidate:    member,
 			kind:         kind,
-			mail:         member.email && member.status != openapi.Online,
+			mail:         member.email && (member.quietUntil != nil || member.status != openapi.Online),
 			wake:         w.push && member.push && member.quietUntil == nil && member.status == openapi.Offline,
 			notFollowing: read.about.rootID != nil && !member.follows,
 		})

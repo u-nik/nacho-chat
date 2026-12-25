@@ -14,7 +14,8 @@ export function profileDraft(account: Account): ProfileDraft {
     notifyEmail: account.notifications.email,
     // A pod of an earlier release does not name it: then it is off.
     notifySound: account.notifications.sound ?? false,
-    timeZone: account.timeZone ?? "",
+    // Empty as long as the person has chosen none: then the zone follows the browser.
+    timeZone: account.timeZoneChosen === true ? (account.timeZone ?? "") : "",
     hoursEnabled: hours.enabled,
     hoursWeekdays: hours.weekdays,
     hoursFrom: hours.from,
@@ -23,8 +24,8 @@ export function profileDraft(account: Account): ProfileDraft {
 }
 
 // Only what has changed goes to the server. The days and times of working hours that are off are not shown, and what is
-// not shown is not sent. Working hours need a time zone: an account without one goes by the one of the browser
-// (`browserZone`), which does not count as chosen.
+// not shown is not sent. Working hours need a time zone: whoever switches them on without having chosen one goes by the
+// one of the browser (`browserZone`), which does not count as chosen.
 export function profileUpdate(
   changes: Partial<ProfileDraft>,
   draft: Pick<ProfileDraft, "hoursEnabled" | "timeZone">,
@@ -42,7 +43,7 @@ export function profileUpdate(
     ...(changes.hoursFrom === undefined || !draft.hoursEnabled ? {} : { from: changes.hoursFrom }),
     ...(changes.hoursTo === undefined || !draft.hoursEnabled ? {} : { to: changes.hoursTo }),
   };
-  const zoneless = draft.timeZone === "" && draft.hoursEnabled;
+  const zoneless = draft.timeZone === "" && changes.hoursEnabled === true;
   return {
     ...(changes.name === undefined ? {} : { name: trimSpace(changes.name) }),
     ...(changes.locale === undefined ? {} : { locale: changes.locale }),

@@ -516,28 +516,30 @@ async function looking() {
 // The switches of the account, at the moment of showing: another tab may have changed them, and the page that asked
 // hears nothing of that. During a quiet time they are off. If the account cannot be fetched, what the page knows
 // applies; without a session (401), no notification: the person has signed out, and a page that has not noticed yet
-// asks in vain.
+// asks in vain. `since`: when the last quiet time ended.
 async function switches(request) {
   try {
     const account = await getJSON("/api/v1/account");
     const given = account !== null && typeof account === "object" ? account.notifications : null;
     if (given !== null && typeof given === "object" && typeof given.browser === "boolean") {
-      if (quietTimeOf(account).quiet) {
+      const { quiet, since } = quietTimeOf(account);
+      if (quiet) {
         return { browser: false, sound: false };
       }
       // A pod of an earlier release does not name the sound: then it is off.
-      return { browser: given.browser, sound: given.sound === true, locale: account.locale };
+      return { browser: given.browser, sound: given.sound === true, locale: account.locale, since };
     }
   } catch (error) {
     if (error instanceof Refused && error.status === 401) {
       return { browser: false, sound: false };
     }
   }
-  return { browser: request.browser, sound: request.sound };
+  return { browser: request.browser, sound: request.sound, since: null };
 }
 
-// Shows what a page heard of, unless the person is looking, is not to be disturbed right now or has switched
-// notifications off in the profile. The page in the desktop app, which has no worker, follows the same rules (src/lib/notifications.ts, desktopSwitches).
+// Shows what a page heard of, unless the person is looking, is not to be disturbed right now or was not when it came, or
+// has switched notifications off in the profile. The page in the desktop app, which has no worker, follows the same
+// rules (src/lib/notifications.ts, desktopSwitches and desktopNoticeText).
 async function decide(request) {
   if (await looking()) {
     return QUIET;
@@ -557,6 +559,10 @@ async function decide(request) {
       // session has ended since the switches were read.
       return QUIET;
     }
+  }
+  if (text !== null && wanted.since !== null && isMoment(text.createdAt) && !isAfter(text.createdAt, wanted.since)) {
+    // It came during the quiet time that has just ended.
+    return QUIET;
   }
   // Whoever has come to a window in the meantime sees it there.
   if (await looking()) {

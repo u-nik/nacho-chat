@@ -265,11 +265,12 @@ findings:
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
-  channel (`/topic`, `/rename`, `/archive`) reads its version itself and passes it on as `If-Match`. A command states
-  what should apply, not what changes relative to a version it has seen; the last word wins. A Space's own command
-  (specification 3.10) is no second path but a call: `internal/commands` asks `internal/spaces` for what the call needs,
-  calls the address outside every transaction and hands what the answer posts back to the entry point of sending, with
-  the checks of the person who ran it. No transaction stays open while an address is called.
+  channel (`/topic`, `/rename`, `/archive`) or the account (`/pause`, `/resume`) reads its version itself and passes
+  it on as `If-Match`. A command states what should apply, not what changes relative to a version it has seen; the
+  last word wins. A Space's own command (specification 3.10) is no second path but a call: `internal/commands` asks
+  `internal/spaces` for what the call needs, calls the address outside every transaction and hands what the answer
+  posts back to the entry point of sending, with the checks of the person who ran it. No transaction stays open while
+  an address is called.
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
@@ -291,8 +292,10 @@ findings:
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
   check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
   state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
-  member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
-  concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
+  member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
+  route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no
+  browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the
+  entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
   allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
   attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change

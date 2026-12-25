@@ -19,8 +19,8 @@ export interface QuietTimeControl {
   pause: (choice: PauseChoice) => void;
   // Ends the pause; outside the working hours the person is then notified all the same.
   resume: () => void;
-  // Outside the working hours: notify until the next ones begin, or no longer.
-  notifyAnyway: (anyway: boolean) => void;
+  // Outside the working hours: notify until the next ones begin.
+  notifyAnyway: () => void;
   pending: boolean;
 }
 
@@ -61,10 +61,10 @@ export function useQuietTime(): QuietTimeControl {
   return {
     account,
     offered: account.quietTime !== undefined,
-    notice: quietNotice(account.quietTime, Date.now()),
+    notice: quietNotice(account.quietTime),
     pause: (choice) => change({ pauseFor: choice }),
     resume: () => change({ pausedUntil: null, notifyAnyway: true }),
-    notifyAnyway: (anyway) => change({ notifyAnyway: anyway }),
+    notifyAnyway: () => change({ notifyAnyway: true }),
     pending: isPending,
   };
 }

@@ -1,3 +1,4 @@
+import type { Page } from "@playwright/test";
 import { memberRow, openProfile, openView, spacePath } from "./support/app.ts";
 import {
   conversationLink,
@@ -117,7 +118,7 @@ test("outside the working hours the notifications are paused, unless the person 
   // The zone comes from the browser, and the hours start out as Monday to Friday, nine to five.
   const zone = bensPage.getByTestId("profile-time-zone");
   await expect(zone).toHaveAttribute("data-chosen", "false");
-  await expect(zone).toHaveValue(await bensPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await expect(zone.locator("option:checked")).toContainText(await browserZone(bensPage));
   await expect(bensPage.getByTestId("profile-hours-enabled")).toHaveAttribute("aria-checked", "false");
   await bensPage.getByTestId("profile-hours-enabled").click();
   await expect(bensPage.getByTestId("profile-hours-from")).toHaveValue("09:00");
@@ -135,15 +136,15 @@ test("outside the working hours the notifications are paused, unless the person 
   await expect(bensPage.getByTestId("toast-profile-saved")).toBeVisible();
   await expectNotice(bensPage, "outside");
 
-  await bensPage.getByTestId("account-menu").click();
-  await bensPage.getByTestId("quiet-notify-anyway").click();
-  await expectNotice(bensPage, "anyway");
-  await bensPage.getByTestId("account-menu").click();
-  await bensPage.getByTestId("quiet-until-hours").click();
-  await expectNotice(bensPage, "outside");
   // Others learn no more than that he has paused them.
   await openView(page, "members");
-  await expect(page.getByTestId("notifications-paused")).toHaveText(PAUSED);
+  const mark = page.getByTestId("notifications-paused");
+  await expect(mark).toHaveText(PAUSED);
+
+  await bensPage.getByTestId("account-menu").click();
+  await bensPage.getByTestId("quiet-notify-anyway").click();
+  await expectNotice(bensPage, null);
+  await expect(mark).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(space.slug));
 });
 
@@ -171,8 +172,34 @@ test("a time zone the person has chosen stays, and the profile says when the bro
   await expect(differs).toHaveCount(0);
   await bensPage.getByTestId("profile-save").click();
   await expect(bensPage.getByTestId("profile-unsaved")).toHaveCount(0);
-  await expect(zone).toHaveValue(await bensPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await expect(zone).toHaveValue(await browserZone(bensPage));
 });
+
+test("a pause from before the tab was connected is not missed", async ({ page, newSession }) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const late = await bensPage.context().newPage();
+  // The tab has what it starts with, and its connection comes later.
+  let connect = () => {};
+  const held = new Promise<void>((resolve) => {
+    connect = resolve;
+  });
+  await late.routeWebSocket(/\/ws$/, async (socket) => {
+    await held;
+    socket.connectToServer();
+  });
+  await late.goto(spacePath(space.slug));
+  await expect(late.getByTestId("account-menu")).toBeVisible();
+  await expect(late.getByTestId("connection-status")).not.toHaveAttribute("data-status", "open");
+  await pauseFor(bensPage, "two_hours");
+  await expectNotice(late, null);
+  connect();
+  await expectNotice(late, "paused");
+});
+
+/** The time zone the browser is in, by its own name for it. */
+function browserZone(page: Page): Promise<string> {
+  return page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+}
 
 /** The day this many days from now, as a date field takes it. */
 function isoDay(days: number): string {

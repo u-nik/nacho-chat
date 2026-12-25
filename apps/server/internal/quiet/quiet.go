@@ -20,7 +20,8 @@ const (
 	// MaxPauseDays is how many days ahead a pause ends at most. Clients read it from x-limits of openapi/openapi.yaml.
 	MaxPauseDays = 30
 
-	// morning is when a pause "until tomorrow" or "until Monday" ends, on the clocks of the account.
+	// morning is when a pause "until tomorrow" or "until Monday" ends, on the clocks of the account. The account menu
+	// (quiet-menu.tsx) and /pause (internal/commands) name the hour.
 	morning = 9
 
 	// searchDays bounds the search for the next working hours. One weekday comes around within 7 days; a span that the

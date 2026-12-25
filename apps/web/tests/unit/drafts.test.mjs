@@ -139,3 +139,11 @@ test("working hours of an account without a time zone go by the one of the brows
   });
   assert.deepEqual(saved({ ...base, name: "Ada L." }, account), { name: "Ada L." });
 });
+
+test("a time zone that follows the browser can be chosen as it is, and then stays", () => {
+  const account = { ...ACCOUNT, timeZone: "Europe/Berlin", timeZoneChosen: false, workingHours: HOURS };
+  const base = profileDraft(account);
+  assert.equal(base.timeZone, "", "nobody has chosen it");
+  assert.deepEqual(saved({ ...base, timeZone: "Europe/Berlin" }, account), { timeZone: "Europe/Berlin" });
+  assert.equal(profileDraft({ ...account, timeZoneChosen: true }).timeZone, "Europe/Berlin");
+});

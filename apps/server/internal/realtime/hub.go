@@ -101,7 +101,7 @@ func carriesRegroups(subject string) bool {
 // so what is said in them is handed on unread. members.changed regroups only on the subject of a member:
 // there it goes to a guest and says that whom they see, and so whose status they may hear, has changed. On
 // the subject of the space it concerns everybody and regroups nobody, or every connection of the space
-// would ask the database at once (docs/specification.md 5.8). account.updated changes no subject; the connection
+// would ask the database at once (docs/specification.md 5.8). quiet.changed changes no subject; the connection
 // learns by which rules the account is quiet from the same answer (quiet.go).
 func regroups(subject string, payload []byte) bool {
 	if !carriesRegroups(subject) {
@@ -114,7 +114,7 @@ func regroups(subject string, payload []byte) bool {
 		return false
 	}
 	switch head.Type {
-	case string(openapi.ConversationsChanged), string(openapi.MembershipsChanged), string(openapi.AccountUpdated):
+	case string(openapi.ConversationsChanged), string(openapi.MembershipsChanged), string(openapi.QuietChanged):
 		return true
 	case string(openapi.MembersChanged):
 		return events.IsMember(subject)

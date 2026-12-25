@@ -5001,12 +5001,25 @@ export interface components {
             colorScheme: components["schemas"]["ColorScheme"];
             /** @description The time zone of the account; `null` if none was ever set. */
             timeZone: string | null;
+            /** @description Whether the person chose the time zone; otherwise it follows their browser. */
+            timeZoneChosen: boolean;
             workingHours: components["schemas"]["WorkingHours"];
             /**
              * Format: date-time
-             * @description When the pause of the notifications that is running ends; `null` without one.
+             * @description When the last pause of the notifications ends or ended by itself; `null` without one.
              */
             pausedUntil: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the person last wanted to be notified although it was outside their working hours; `null` if
+             *     never.
+             */
+            notifyAnywayUntil: string | null;
+            /**
+             * Format: date-time
+             * @description When the person last ended a pause or the time outside their working hours early; `null` if never.
+             */
+            quietTimeEndedAt: string | null;
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -9039,9 +9052,9 @@ export interface components {
          *     only to this account. The client also loads it when a quiet time begins or ends by itself
          *     (`QuietTime`): no event says that.
          */
-        AccountUpdatedEvent: {
+        QuietChangedEvent: {
             /** @enum {string} */
-            type: "account.updated";
+            type: "quiet.changed";
         };
         /**
          * @description Someone is typing in a conversation or a thread. The client shows this for five seconds or until a

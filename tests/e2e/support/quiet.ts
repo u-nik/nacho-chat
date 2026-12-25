@@ -1,7 +1,7 @@
 import { expect, type Page } from "@playwright/test";
 
 /** Opens the account menu and waits for what it says about the notifications. */
-export async function expectNotice(page: Page, kind: "paused" | "outside" | "anyway" | null): Promise<void> {
+export async function expectNotice(page: Page, kind: "paused" | "outside" | null): Promise<void> {
   await page.getByTestId("account-menu").click();
   await expect(page.getByTestId("quiet-pause")).toBeVisible();
   const notice = page.getByTestId("quiet-notice");

@@ -1274,18 +1274,28 @@ function quiet(overrides = {}) {
 }
 
 test("while the person is not to be disturbed, the worker shows nothing that a page hands over", async () => {
-  const routes = { [ACCOUNT]: quiet({ until: at(60), reason: "paused" }), [detail(1)]: note(1), [detail(2)]: note(2) };
+  const routes = {
+    [ACCOUNT]: quiet({ until: at(60), reason: "paused" }),
+    [detail(1)]: note(1),
+    [detail(2)]: note(2),
+    [detail(4)]: note(4, 1),
+  };
   const worker = world({ routes });
   const first = worker.hand(1);
   assert.deepEqual(await answered(first.port), [{ shown: false, sound: false }]);
   await first.done;
   assert.deepEqual(worker.made.shown, []);
   assert.deepEqual(worker.made.fetched, [ACCOUNT], "no text is fetched");
-  // Outside the working hours it is the same, and the next message after the end is shown again, with its sound.
+  // Outside the working hours it is the same.
   routes[ACCOUNT] = quiet({ until: at(60), reason: "working_hours" });
   await worker.hand(3).done;
   assert.deepEqual(worker.made.shown, []);
-  routes[ACCOUNT] = quiet({ endedAt: at(2) });
+  // The page reports a message from the quiet time only once it is over: it is not caught up on.
+  routes[ACCOUNT] = quiet({ endedAt: at(1) });
+  const late = worker.hand(4);
+  assert.deepEqual(await answered(late.port), [{ shown: false, sound: false }]);
+  await late.done;
+  // The next message after the end is shown again, with its sound.
   const next = worker.hand(2);
   assert.deepEqual(await answered(next.port), [{ shown: true, sound: true }]);
   await next.done;

@@ -7,15 +7,15 @@ import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import type { ErrorTexts } from "@/lib/api/errors";
 import { timeZoneName } from "@/lib/format";
-import { dateInputValue, latestSchedule, type TimeDraft } from "@/lib/scheduling";
+import { dateInputValue, type TimeDraft } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
 import type { TimeField } from "./use-time-field";
 
 interface ScheduleFormProps {
   draft: TimeDraft;
   onChange: (draft: TimeDraft) => void;
-  // The latest instant on offer, as of now; without it, that of a scheduled message.
-  latest?: (now: Date) => Date;
+  // The latest instant on offer, as of now.
+  latest: (now: Date) => Date;
   field: TimeField<string>;
   errorTexts?: ErrorTexts;
   busy: boolean;
@@ -34,7 +34,7 @@ interface ScheduleFormProps {
 export function ScheduleForm({
   draft,
   onChange,
-  latest = latestSchedule,
+  latest,
   field,
   errorTexts = {},
   busy,

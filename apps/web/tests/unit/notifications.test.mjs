@@ -98,19 +98,27 @@ test("during a quiet time every switch is off, as the server says it or, without
   // The clock of the device is ahead: the server says that the pause still runs.
   assert.deepEqual(desktopSwitches({ data: paused(before) }, awake, NOW), off);
   assert.deepEqual(desktopSwitches({ failed: "other" }, paused(later), NOW), off);
-  assert.deepEqual(desktopSwitches({ failed: "other" }, paused(before), NOW), on, "the pause has ended since");
+  assert.deepEqual(desktopSwitches({ failed: "other" }, paused(before), NOW), off, "nobody has said that it ended");
   assert.deepEqual(knownSwitches(paused(later), NOW), off);
   assert.deepEqual(knownSwitches(awake, NOW), on);
   assert.deepEqual(knownSwitches(undefined, NOW), off);
 });
 
 test("the desktop app shows nothing of a message that is gone, and that there is something without its text", () => {
-  const text = { title: "Ada", body: "Hello" };
-  assert.deepEqual(desktopNoticeText({ data: text }), { show: true, text });
-  assert.deepEqual(desktopNoticeText({ failed: "not_found" }), { show: false });
-  assert.deepEqual(desktopNoticeText({ failed: "other" }), { show: true, text: null });
+  const text = { title: "Ada", body: "Hello", createdAt: new Date(NOW).toISOString() };
+  assert.deepEqual(desktopNoticeText({ data: text }, undefined), { show: true, text });
+  assert.deepEqual(desktopNoticeText({ failed: "not_found" }, undefined), { show: false });
+  assert.deepEqual(desktopNoticeText({ failed: "other" }, undefined), { show: true, text: null });
   // The session has ended since the switches were read: nothing, as in the service worker.
-  assert.deepEqual(desktopNoticeText({ failed: "unauthenticated" }), { show: false });
+  assert.deepEqual(desktopNoticeText({ failed: "unauthenticated" }, undefined), { show: false });
+});
+
+test("the desktop app does not catch up on what came before a quiet time ended, however late it hears of it", () => {
+  const ended = (endedAt) => ({ until: null, reason: null, beginsAt: null, endedAt, notifyAnyway: false });
+  const text = { title: "Ada", body: "Hello", createdAt: new Date(NOW).toISOString() };
+  assert.deepEqual(desktopNoticeText({ data: text }, ended(new Date(NOW + 3000).toISOString())), { show: false });
+  assert.deepEqual(desktopNoticeText({ data: text }, ended(new Date(NOW - 3000).toISOString())), { show: true, text });
+  assert.deepEqual(desktopNoticeText({ data: text }, ended(null)), { show: true, text });
 });
 
 test("Web Push needs the browser's permission and the switch in the profile", () => {

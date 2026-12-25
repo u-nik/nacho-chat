@@ -1,8 +1,8 @@
 import { useId } from "react";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { WEEKDAYS } from "@/constants/workflows";
-import { withWeekday } from "@/lib/workflows";
+import { WEEKDAYS } from "@/constants/weekdays";
+import { withWeekday } from "@/lib/wallclock";
 import { useMessages } from "@/messages";
 import type { Schema } from "@/types";
 
@@ -20,7 +20,7 @@ interface WeekdayFieldProps {
 
 // The days of a week, each to be picked or not, Monday first.
 export function WeekdayField({ label, weekdays, onChange, error, errorCode, testId }: WeekdayFieldProps) {
-  const names = useMessages().workflows.editor.trigger.weekday;
+  const names = useMessages().weekdays;
   const id = useId();
   const errorId = `${id}-error`;
   return (

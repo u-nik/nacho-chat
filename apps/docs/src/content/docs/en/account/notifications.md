@@ -58,7 +58,7 @@ While the pause runs, your picture carries a pause sign, and the menu says until
 
 - Messages keep arriving, and the numbers in the sidebar go on. Nothing gets lost.
 - Nobody can break through a pause, neither with a mention nor with `@channel`.
-- Afterwards nothing is caught up: what came in meanwhile shows only in the numbers. If something is still unread and you receive emails, one email says where.
+- Afterwards nothing is caught up: what came in meanwhile shows only in the numbers. If something is still unread then, you are not in Nacho and you receive emails, one email says where.
 
 ## Set your working hours
 
@@ -73,7 +73,7 @@ With working hours, Nacho pauses your notifications by itself whenever you are n
 
 To be notified once although you are not working, choose **Notify me anyway** in the account menu. That holds until your next working hours begin.
 
-**Time zone** follows your browser until you choose one yourself. After that it stays, also when you travel; your profile then tells you that the browser is in another time zone and offers to use it.
+**Time zone** follows your browser until you choose one yourself, which can be the same one. After that it stays, also when you travel; your profile then tells you that the browser is in another time zone and offers to use it.
 
 ## What others see
 

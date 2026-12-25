@@ -17,7 +17,7 @@ export type RealtimeEvent =
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
-  | Schemas["AccountUpdatedEvent"]
+  | Schemas["QuietChangedEvent"]
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
@@ -448,7 +448,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
       return typeof record.build === "string" ? { type, build: record.build } : null;
     case "resync":
     case "memberships.changed":
-    case "account.updated":
+    case "quiet.changed":
       return { type };
     case "message.created":
     case "message.updated": {

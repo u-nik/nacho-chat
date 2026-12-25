@@ -165,7 +165,7 @@ func (q quietSettings) changes(current dbgen.GetAccountRow, update *dbgen.Update
 // quiet for less time than before, or not any more, the e-mails that wait for the end of that time are due earlier: a
 // job per space looks for them, once the person has had the usual time to read (chat.DigestDelay).
 func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, before dbgen.GetAccountRow, after quietSettings, now time.Time) error {
-	work.Outbox.Emit(events.ToAccount(before.ID), openapi.AccountUpdatedEvent{Type: openapi.AccountUpdated})
+	work.Outbox.Emit(events.ToAccount(before.ID), openapi.QuietChangedEvent{Type: openapi.QuietChanged})
 	was, is := before.Quiet.At(now, before.TimeZone), after.rules.At(now, after.timeZone)
 	if s.jobs == nil || !was.Quiet() || (is.Quiet() && !is.Until.Before(*was.Until)) {
 		return nil

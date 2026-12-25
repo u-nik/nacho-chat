@@ -58,7 +58,7 @@ Solange die Pause läuft, trägt dein Bild ein Pausezeichen, und das Menü sagt,
 
 - Nachrichten kommen weiter an, und die Zahlen in der Seitenleiste laufen weiter. Es geht nichts verloren.
 - Niemand kommt durch eine Pause durch, weder mit einer Erwähnung noch mit `@channel`.
-- Danach wird nichts nachgeholt: Was inzwischen kam, zeigen nur die Zahlen. Ist noch etwas ungelesen und bekommst du E-Mails, sagt dir eine E-Mail, wo.
+- Danach wird nichts nachgeholt: Was inzwischen kam, zeigen nur die Zahlen. Ist dann noch etwas ungelesen, bist du nicht bei Nacho und bekommst du E-Mails, sagt dir eine E-Mail, wo.
 
 ## Deine Arbeitszeit festlegen
 
@@ -73,7 +73,7 @@ Mit einer Arbeitszeit pausiert Nacho deine Benachrichtigungen von selbst, wenn d
 
 Willst du ausnahmsweise benachrichtigt werden, obwohl du nicht arbeitest, wähle im Account-Menü **Trotzdem benachrichtigen**. Das gilt, bis deine nächste Arbeitszeit beginnt.
 
-Die **Zeitzone** folgt deinem Browser, bis du selbst eine wählst. Danach bleibt sie, auch auf Reisen; dein Profil sagt dir dann, dass der Browser in einer anderen Zeitzone ist, und bietet sie an.
+Die **Zeitzone** folgt deinem Browser, bis du selbst eine wählst, auch dieselbe. Danach bleibt sie, auch auf Reisen; dein Profil sagt dir dann, dass der Browser in einer anderen Zeitzone ist, und bietet sie an.
 
 ## Was andere sehen
 

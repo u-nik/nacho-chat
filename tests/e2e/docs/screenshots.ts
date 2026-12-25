@@ -392,7 +392,7 @@ picture("account/working-hours", async ({ as }) => {
   await page.goto("/account");
   const section = page.getByTestId("profile-hours");
   await expect(section).toBeVisible();
-  await expect(section.getByTestId("profile-time-zone")).toHaveValue("Europe/Berlin");
+  await expect(section.getByTestId("profile-time-zone").locator("option:checked")).toContainText("Europe/Berlin");
   // Switched on in the form only, and never saved.
   await section.getByTestId("profile-hours-enabled").click();
   await expect(section.getByTestId("profile-hours-weekdays")).toBeVisible();

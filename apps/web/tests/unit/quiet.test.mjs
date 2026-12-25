@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
-import { PAUSE_CHOICES, QUIET_CHECK_MS, QUIET_RETRY_MS } from "../../src/constants/quiet.ts";
+import { QUIET_CHECK_MS, QUIET_RETRY_MS } from "../../src/constants/quiet.ts";
 import {
   followsBrowserZone,
   hoursProblems,
@@ -12,7 +12,6 @@ import {
   nextQuietChange,
   otherZone,
   PAUSE_MAX_MS,
-  pauseChoices,
   pauseProblem,
   quietCheckDelay,
   quietNotice,
@@ -30,11 +29,12 @@ const time = (overrides = {}) => ({
   ...overrides,
 });
 
-test("a quiet time ends and begins by itself, also before the account has loaded again", () => {
+test("a quiet time begins by itself, and ends when the server says so", () => {
   assert.equal(isQuiet(undefined, NOW), false, "a pod of an earlier release names none");
   assert.equal(isQuiet(time(), NOW), false);
   assert.equal(isQuiet(time({ until: at(1), reason: "paused" }), NOW), true);
-  assert.equal(isQuiet(time({ until: at(0), reason: "paused" }), NOW), false);
+  // The device's clock is ahead, or the account has not loaded again yet: only its answer says what came in meanwhile.
+  assert.equal(isQuiet(time({ until: at(-35), reason: "paused" }), NOW), true);
   assert.equal(isQuiet(time({ beginsAt: at(1) }), NOW), false);
   assert.equal(isQuiet(time({ beginsAt: at(0) }), NOW), true);
 });
@@ -43,6 +43,8 @@ test("nothing from a quiet time makes itself heard, neither during it nor afterw
   assert.equal(mayDisturb(undefined, at(0), NOW), true);
   assert.equal(mayDisturb(time(), at(0), NOW), true);
   assert.equal(mayDisturb(time({ until: at(1), reason: "paused" }), at(0), NOW), false);
+  // It has just ended, and the page does not know it yet.
+  assert.equal(mayDisturb(time({ until: at(-1), reason: "paused" }), at(-5), NOW), false);
   const over = time({ endedAt: at(-5) });
   assert.equal(mayDisturb(over, at(-6), NOW), false);
   assert.equal(mayDisturb(over, at(-5), NOW), false);
@@ -70,25 +72,19 @@ test("the time zone follows the browser until the person has chosen one", () => 
   assert.equal(follows({ name: "", timeZone: null, timeZoneChosen: false }), false, "the name comes first");
   assert.equal(follows({}), false, "a pod of an earlier release says nothing about it");
   assert.equal(followsBrowserZone({ name: "Anna", timeZone: null, timeZoneChosen: false }, ""), false);
+  // Browsers differ in the name they use for one zone: they would replace each other's for ever.
+  assert.equal(
+    followsBrowserZone({ name: "Anna", timeZone: "Asia/Calcutta", timeZoneChosen: false }, "Asia/Kolkata"),
+    false,
+  );
 });
 
 test("a chosen time zone is named where the browser is in another one", () => {
   assert.equal(otherZone({ timeZone: "Asia/Tokyo", timeZoneChosen: true }, "Europe/Berlin"), "Asia/Tokyo");
   assert.equal(otherZone({ timeZone: "Europe/Berlin", timeZoneChosen: true }, "Europe/Berlin"), null);
   assert.equal(otherZone({ timeZone: "Asia/Tokyo", timeZoneChosen: false }, "Europe/Berlin"), null);
+  assert.equal(otherZone({ timeZone: "Asia/Kolkata", timeZoneChosen: true }, "Asia/Calcutta"), null);
   assert.equal(otherZone({}, "Europe/Berlin"), null);
-});
-
-test("Monday is not on offer where tomorrow is Monday, on the clocks of the account", () => {
-  const withoutMonday = PAUSE_CHOICES.filter((choice) => choice !== "monday");
-  assert.deepEqual(pauseChoices("Europe/Berlin", new Date(NOW)), PAUSE_CHOICES);
-  // Saturday, 20:00 UTC: in Tokyo it is Sunday already.
-  const saturday = new Date(Date.UTC(2030, 2, 9, 20));
-  assert.deepEqual(pauseChoices("Europe/Berlin", saturday), PAUSE_CHOICES);
-  assert.deepEqual(pauseChoices("Asia/Tokyo", saturday), withoutMonday);
-  const sunday = new Date(Date.UTC(2030, 2, 10, 12));
-  assert.deepEqual(pauseChoices(null, sunday), withoutMonday);
-  assert.equal(pauseChoices("Mars/Olympus", new Date(NOW)).length, PAUSE_CHOICES.length);
 });
 
 test("a pause of one's own ends ahead of now and within the limit", () => {
@@ -120,14 +116,10 @@ test("a span that ends no later than it begins goes over midnight, or is the who
   assert.equal(hoursSpan({ from: "", to: "" }), "same_day", "a field without a time says nothing");
 });
 
-test("the menu says which of the two keeps the person undisturbed, and that they are notified anyway", () => {
-  assert.equal(quietNotice(undefined, NOW), null);
-  assert.equal(quietNotice(time(), NOW), null);
-  assert.deepEqual(quietNotice(time({ until: at(5), reason: "paused" }), NOW), { kind: "paused", until: at(5) });
-  assert.deepEqual(quietNotice(time({ until: at(5), reason: "working_hours" }), NOW), {
-    kind: "outside",
-    until: at(5),
-  });
-  assert.equal(quietNotice(time({ until: at(-1), reason: "paused" }), NOW), null, "it has ended since");
-  assert.deepEqual(quietNotice(time({ notifyAnyway: true, beginsAt: at(5) }), NOW), { kind: "anyway" });
+test("the menu says which of the two keeps the person undisturbed", () => {
+  assert.equal(quietNotice(undefined), null);
+  assert.equal(quietNotice(time()), null);
+  assert.deepEqual(quietNotice(time({ until: at(5), reason: "paused" })), { kind: "paused", until: at(5) });
+  assert.deepEqual(quietNotice(time({ until: at(5), reason: "working_hours" })), { kind: "outside", until: at(5) });
+  assert.equal(quietNotice(time({ notifyAnyway: true, beginsAt: at(5) })), null, "they are notified");
 });

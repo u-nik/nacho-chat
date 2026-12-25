@@ -8552,8 +8552,8 @@ components:
       type: object
       required:
         [
-          id, email, name, locale, notifications, emojiSkinTone, colorScheme, timeZone, workingHours, pausedUntil, avatar,
-          createdAt,
+          id, email, name, locale, notifications, emojiSkinTone, colorScheme, timeZone, timeZoneChosen, workingHours,
+          pausedUntil, notifyAnywayUntil, quietTimeEndedAt, avatar, createdAt,
         ]
       properties:
         id:
@@ -8576,13 +8576,28 @@ components:
           type: string
           nullable: true
           description: The time zone of the account; `null` if none was ever set.
+        timeZoneChosen:
+          type: boolean
+          description: Whether the person chose the time zone; otherwise it follows their browser.
         workingHours:
           $ref: "#/components/schemas/WorkingHours"
         pausedUntil:
           type: string
           format: date-time
           nullable: true
-          description: When the pause of the notifications that is running ends; `null` without one.
+          description: When the last pause of the notifications ends or ended by itself; `null` without one.
+        notifyAnywayUntil:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Until when the person last wanted to be notified although it was outside their working hours; `null` if
+            never.
+        quietTimeEndedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the person last ended a pause or the time outside their working hours early; `null` if never.
         avatar:
           allOf:
             - $ref: "#/components/schemas/ExportedPicture"
@@ -14709,7 +14724,7 @@ components:
         type:
           type: string
           enum: [memberships.changed]
-    AccountUpdatedEvent:
+    QuietChangedEvent:
       type: object
       description: |
         The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
@@ -14720,7 +14735,7 @@ components:
       properties:
         type:
           type: string
-          enum: [account.updated]
+          enum: [quiet.changed]
     TypingEvent:
       type: object
       description: |

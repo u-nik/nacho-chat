@@ -440,7 +440,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "memberships.changed":
       membershipsChanged(queryClient);
       return;
-    case "account.updated":
+    case "quiet.changed":
       void queryClient.invalidateQueries({ queryKey: accountQueries.current().queryKey, exact: true });
       return;
     case "scheduled.changed":
