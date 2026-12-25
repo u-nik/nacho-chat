@@ -375,10 +375,20 @@ export async function sendMessage(page: Page, text: string): Promise<Locator> {
   return message;
 }
 
+/**
+ * Clicks a button that a message shows only while the pointer is on it. The rows move when the composer goes back to
+ * one line shortly after focus has left it: a pointer they moved away from goes to the message again.
+ */
+export async function clickOnMessage(message: Locator, button: string): Promise<void> {
+  await expect(async () => {
+    await message.hover();
+    await message.getByTestId(button).click({ timeout: 2_000 });
+  }).toPass();
+}
+
 /** Opens the menu on a message. */
 export async function openMessageMenu(page: Page, message: Locator): Promise<void> {
-  await message.hover();
-  await message.getByTestId("message-menu").click();
+  await clickOnMessage(message, "message-menu");
   await expect(page.getByTestId("message-menu-content")).toBeVisible();
 }
 

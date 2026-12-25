@@ -16,6 +16,7 @@ import {
   type LexicalEditor,
   PASTE_COMMAND,
   type RangeSelection,
+  SKIP_DOM_SELECTION_TAG,
 } from "lexical";
 import type { MentionPick, MentionRange, Trigger } from "../mentions.ts";
 import {
@@ -213,7 +214,11 @@ export function createRichController(callbacks: RichCallbacks): RichController {
         return;
       }
       last = { text, ranges: [...ranges] };
-      source = loadField(editor, text, ranges, LOAD_TAG);
+      // Lexical would put its caret into the new text and take focus with it: from a button that sent the text, on a phone
+      // with the on-screen keyboard.
+      const root = editor.getRootElement();
+      const elsewhere = root !== null && !root.contains(document.activeElement);
+      source = loadField(editor, text, ranges, elsewhere ? [LOAD_TAG, SKIP_DOM_SELECTION_TAG] : [LOAD_TAG]);
       editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
     },
     setEditable: (editable) => editor.setEditable(editable),

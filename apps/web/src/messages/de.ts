@@ -1264,7 +1264,7 @@ export const de = {
       failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
     empty: {
       title: "Nichts geplant",
-      text: "Mit „Später senden“ neben dem Senden-Knopf planst du eine Nachricht für später.",
+      text: "Halte den Senden-Knopf gedrückt, um eine Nachricht für später zu planen.",
     },
     inConversation: (count: number) => `${scheduledMessages(count)} in dieser Konversation`,
     scheduledFor: (when: string) => `Geplant für ${when}`,
@@ -1388,10 +1388,15 @@ export const de = {
     channelLabel: (name: string) => `Nachricht an #${name}`,
     // The placeholder on a phone: the field is too narrow for the name.
     placeholderNarrow: "Nachricht schreiben",
-    placeholderShort: "Nachricht",
     hint: "Enter sendet, Umschalt+Enter beginnt eine neue Zeile.",
     hintTouch: "Enter beginnt eine neue Zeile, „Senden“ sendet.",
     send: "Senden",
+    sendHold: "Senden, gedrückt halten für später",
+    // Read out for the button; `keys` is the shortcut in words, null without one.
+    sendHoldHint: (keys: string | null) =>
+      keys === null
+        ? "Gedrückt halten, um später zu senden."
+        : `Gedrückt halten oder ${keys} drücken, um später zu senden.`,
     remaining: (count: number) => `Noch ${count} Zeichen`,
     tooLong: (count: number) => `${count} Zeichen zu viel`,
     emoji: "Emoji einfügen",
@@ -1472,6 +1477,7 @@ export const de = {
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
+      writing: "Schreiben",
       formatting: "Formatierung",
       emoji: "Emoji",
       calls: "Anrufe",
@@ -1488,6 +1494,7 @@ export const de = {
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "call.microphone": "Im Anruf das Mikrofon ein- oder ausschalten",
+      "message.sendLater": "Nachricht später senden",
       "shortcuts.show": "Tastenkürzel anzeigen",
       "format.bold": "Fett",
       "format.italic": "Kursiv",

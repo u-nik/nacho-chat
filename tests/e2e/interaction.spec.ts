@@ -380,11 +380,14 @@ test("a reply also sent to the channel stands in both, marked, and the choice is
   const question = await sendMessage(page, "Wann treffen wir uns?");
   await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
 
-  // The choice names the channel and is off; a click leaves the focus in the field.
+  // The choice shows while somebody writes, names the channel and is off; a click leaves the focus in the field.
   await openThread(bensPage, messageAt(bensPage, 1));
-  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
-  await expect(thread(bensPage).getByTestId("composer")).toContainText(`#${main.name}`);
+  const composer = thread(bensPage).getByTestId("composer");
+  await expect(threadInput(bensPage)).toBeVisible();
+  await expect(alsoChoice(bensPage)).toHaveCount(0);
   await threadInput(bensPage).focus();
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
+  await expect(composer).toContainText(`#${main.name}`);
   await alsoChoice(bensPage).click();
   await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "checked");
   await expect(threadInput(bensPage)).toBeFocused();
@@ -394,7 +397,24 @@ test("a reply also sent to the channel stands in both, marked, and the choice is
   await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
   await threadInput(bensPage).fill("");
   await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "checked");
+  // At rest it stays only while it is ticked: nothing goes to the channel without saying so.
+  await threadInput(bensPage).blur();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "checked");
   await alsoChoice(bensPage).click();
+  await expect(alsoChoice(bensPage)).toHaveCount(0);
+  // With the keyboard, focus stays on the choice, and the row with it until focus moves on.
+  await threadInput(bensPage).focus();
+  await alsoChoice(bensPage).click();
+  await threadInput(bensPage).blur();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await alsoChoice(bensPage).focus();
+  await alsoChoice(bensPage).press("Space");
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
+  await expect(alsoChoice(bensPage)).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await alsoChoice(bensPage).blur();
+  await expect(alsoChoice(bensPage)).toHaveCount(0);
 
   // In the thread the reply is marked as sent to the channel, in the channel with what it answers.
   const reply = await replyToBoth(bensPage, "Um zehn");
@@ -490,6 +510,7 @@ test("in a direct message the choice says so, and a command that replies takes i
   await openDirect(page, space, [await ownMemberId(bensPage, space)]);
   await openConversation(page, ben.name);
   await openThread(page, await sendMessage(page, "Kurze Frage"));
+  await threadInput(page).click();
   await expect(thread(page).getByTestId("composer")).toContainText("Auch als Direktnachricht senden");
 
   // `/me` replies in the thread alone, and the next reply is chosen for anew.
@@ -545,6 +566,7 @@ test("a reply that failed to go out still goes to the channel as well with its r
       await route.abort("failed");
     },
   );
+  await threadInput(page).click();
   await alsoChoice(page).click();
   await threadInput(page).fill("Antwort");
   await threadInput(page).press("Enter");

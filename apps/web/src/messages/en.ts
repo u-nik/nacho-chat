@@ -1185,7 +1185,7 @@ export const en: Messages = {
       failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
     empty: {
       title: "Nothing scheduled",
-      text: "“Send later” next to the send button schedules a message for later.",
+      text: "Hold the send button to schedule a message for later.",
     },
     inConversation: (count) => `${scheduledMessages(count)} in this conversation`,
     scheduledFor: (when) => `Scheduled for ${when}`,
@@ -1306,10 +1306,11 @@ export const en: Messages = {
     label: (name) => `Message to ${name}`,
     channelLabel: (name) => `Message to #${name}`,
     placeholderNarrow: "Write a message",
-    placeholderShort: "Message",
     hint: "Enter sends, Shift+Enter starts a new line.",
     hintTouch: "Enter starts a new line, “Send” sends.",
     send: "Send",
+    sendHold: "Send, hold to send later",
+    sendHoldHint: (keys) => (keys === null ? "Hold to send later." : `Hold or press ${keys} to send later.`),
     remaining: (count) => (plural.select(count) === "one" ? `${count} character left` : `${count} characters left`),
     tooLong: (count) =>
       plural.select(count) === "one" ? `${count} character too many` : `${count} characters too many`,
@@ -1385,6 +1386,7 @@ export const en: Messages = {
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
+      writing: "Writing",
       formatting: "Formatting",
       emoji: "Emoji",
       calls: "Calls",
@@ -1401,6 +1403,7 @@ export const en: Messages = {
       "emoji.skinTones": "Show the skin tones of an emoji",
       "pins.toggle": "Show or close pinned messages",
       "call.microphone": "Turn the microphone on or off in a call",
+      "message.sendLater": "Send a message later",
       "shortcuts.show": "Show keyboard shortcuts",
       "format.bold": "Bold",
       "format.italic": "Italic",

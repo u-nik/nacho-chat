@@ -39,9 +39,9 @@ test("a list with a bold word and a mention needs no Markdown character, and is 
   const bensId = await ownMemberId(bensPage, space);
   const input = page.getByTestId("composer-input");
   await expect(input).toHaveAttribute("data-field", "rich");
-  await expect(page.getByRole("toolbar", { name: "Formatierung" })).toBeVisible();
 
   await input.click();
+  await expect(page.getByRole("toolbar", { name: "Formatierung" })).toBeVisible();
   await formatButton(page, "format.bulletList").click();
   await expect(formatButton(page, "format.bulletList")).toHaveAttribute("aria-pressed", "true");
   await formatButton(page, "format.bold").click();
@@ -107,8 +107,8 @@ test("the switch leads to the text field with Markdown and back, with the same t
   await ownChannel(page);
   const input = page.getByTestId("composer-input");
   const toggle = page.getByRole("button", { name: "Formatierter Text" });
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await input.pressSequentially("Hallo **Welt** und mehr");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(input.locator("strong")).toHaveText("Welt");
 
   await toggle.click();
@@ -324,6 +324,8 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
     "data-testid",
     "composer-input",
   );
+  // It shows as soon as the person writes.
+  await input.click();
   await expect(page.getByTestId("composer-toolbar")).toMatchAriaSnapshot(`
     - toolbar "Formatierung":
       - button "Fett" [pressed=false]
@@ -339,7 +341,6 @@ test("the toolbar is a labeled toolbar operated by keyboard, and the field a lab
   await expect(formatButton(page, "format.bold")).toHaveAttribute("title", /^Fett \(.+\)$/);
 
   // The toolbar is one stop for Tab, before the switch and the paper clip; the arrow keys move within it.
-  await input.click();
   await input.press("Shift+Tab");
   await expect(page.getByTestId("composer-attach")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
