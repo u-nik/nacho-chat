@@ -32,11 +32,11 @@ const NONE: Suggestion[] = [];
 
 // What the suggestion list shows for what is typed at the caret. The server searches members; groups (at most a few
 // hundred per Space) come from the Space's list, channels from the person's list and the public ones of the Space,
-// commands and what they offer as their argument from the server, emoji from the Space's list first and then from the language's data, in the skin tone the
-// account prefers. The server is asked
-// once the typing rests; until its answer is there, the list shows of the previous matches what still matches. If a
-// fetch fails, the list stays empty: the field accepts the text anyway. A guest has no directory of channels and sees no
-// group: for them, channels come from their own list alone, and the Space's groups are not asked for (3.3).
+// commands and what they offer as their argument from the server, emoji from the Space's list first and then from the
+// language's data, in the skin tone the account prefers. The server is asked once the typing rests; until its answer is
+// there, the list shows of the previous matches what still matches. If a fetch fails, the list stays empty: the field
+// accepts the text anyway. A guest has no directory of channels and sees no group: for them, channels come from their
+// own list alone, and the Space's groups are not asked for (3.3).
 export function useSuggestions(space: Space, conversation: Conversation, trigger: Trigger | null): Suggestion[] {
   const locale = useLocale();
   const skinTone = skinToneOf(useSignedInAccount());

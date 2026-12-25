@@ -207,3 +207,34 @@ function isoDay(days: number): string {
   day.setDate(day.getDate() + days);
   return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
 }
+
+test("a server from before the pauses changes nothing, and the page says so", async ({ page, newSession }) => {
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  // During a rollout the change can reach a pod of the previous release: it answers with the account as it knows it.
+  await bensPage.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      if (route.request().method() !== "PATCH") {
+        await route.fallback();
+        return;
+      }
+      const response = await route.fetch({ method: "GET", postData: "" });
+      const { quietTime, pausedUntil, workingHours, timeZone, timeZoneChosen, ...earlier } = await response.json();
+      await route.fulfill({ response, json: earlier });
+    },
+  );
+  const failed = bensPage.getByTestId("toast-quiet-time-failed");
+  await pauseFor(bensPage, "one_hour");
+  await expect(failed).toBeVisible();
+  await expect(bensPage.getByTestId("toast-quiet-time")).toHaveCount(0);
+
+  await bensPage.reload();
+  await bensPage.getByTestId("account-menu").click();
+  await bensPage.getByTestId("quiet-pause").click();
+  await bensPage.getByTestId("quiet-custom").click();
+  const dialog = bensPage.getByTestId("pause-dialog");
+  await dialog.getByTestId("schedule-submit").click();
+  await expect(dialog).toHaveCount(0);
+  await expect(failed).toBeVisible();
+  await expect(bensPage.getByTestId("toast-quiet-time")).toHaveCount(0);
+});

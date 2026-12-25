@@ -1,16 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { toast } from "sonner";
 import { useCloseFormDialog, useFormDialogGuard } from "@/components/form/form-dialog-context";
 import type { TimeField } from "@/components/scheduled/use-time-field";
 import { LIMITS } from "@/constants/limits";
 import { $api } from "@/lib/api/client";
 import { fieldErrorCode, hasErrorCode, hasOtherFieldErrors } from "@/lib/api/errors";
-import { formatUntil } from "@/lib/format";
 import { accountQueries } from "@/lib/queries/account";
 import { pauseProblem } from "@/lib/quiet";
 import { draftInstant, inOneHour, type TimeDraft, timeDraft } from "@/lib/scheduling";
 import { useLocale, useMessages } from "@/messages";
+import { tellQuietTime } from "./use-quiet-time";
 import { useSignedInAccount } from "./use-signed-in-account";
 
 const FIELDS = ["pausedUntil"];
@@ -39,13 +38,7 @@ export function usePauseForm(): PauseForm {
   const mutation = $api.useMutation("patch", "/api/v1/account", {
     onSuccess: (saved) => {
       queryClient.setQueryData(accountKey, saved);
-      const until = saved.quietTime?.until ?? null;
-      if (until !== null) {
-        toast.success(texts.paused(formatUntil(locale, until, new Date())), {
-          id: "quiet-time",
-          testId: "toast-quiet-time",
-        });
-      }
+      tellQuietTime(texts, locale, saved);
       closeDialog();
     },
     onError: async (error) => {

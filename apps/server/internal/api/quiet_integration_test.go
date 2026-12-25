@@ -33,6 +33,29 @@ func (a *app) reads(t *testing.T, who *person, space openapi.Space, conversation
 	}
 }
 
+// digestsDue returns when the e-mails that wait for a member are due, the next one first.
+func (a *app) digestsDue(t *testing.T, member uuid.UUID) []time.Time {
+	t.Helper()
+	rows, err := a.Owner(t).Query(t.Context(),
+		"select scheduled_at from river.river_job where kind = 'notification_digest' and state = 'scheduled' and args->>'memberId' = $1 order by scheduled_at", member.String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var times []time.Time
+	for rows.Next() {
+		var at time.Time
+		if err := rows.Scan(&at); err != nil {
+			t.Fatal(err)
+		}
+		times = append(times, at)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return times
+}
+
 // around reports whether a moment is so far from now, give or take a minute.
 func around(at *time.Time, ahead time.Duration) bool {
 	if at == nil {
@@ -212,25 +235,6 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	for who, name := range map[*person]string{bob: "laptop", cy: "cy-laptop"} {
 		into[openapi.PushSubscription](t, a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint(name)}), http.StatusOK)
 	}
-	due := func(member uuid.UUID) []time.Time {
-		t.Helper()
-		rows, err := a.Owner(t).Query(t.Context(),
-			"select scheduled_at from river.river_job where kind = 'notification_digest' and state = 'scheduled' and args->>'memberId' = $1 order by scheduled_at", member.String())
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer rows.Close()
-		var times []time.Time
-		for rows.Next() {
-			var at time.Time
-			if err := rows.Scan(&at); err != nil {
-				t.Fatal(err)
-			}
-			times = append(times, at)
-		}
-		return times
-	}
-
 	earlyIn(chat.DigestDelay, 20*time.Second)
 	a.settles(t, bob, object{"pauseFor": "two_hours"})
 	first := a.say(t, ada, acme, direct.Id, "psst")
@@ -246,10 +250,10 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	// The counters know both messages.
 	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{first.Id: openapi.NotificationKindDirect, second.Id: openapi.NotificationKindMention})
 	// One job waits for the end of the pause; cy's comes after the usual time.
-	if times := due(bobMember.Id); len(times) != 1 || !around(&times[0], 2*time.Hour) {
+	if times := a.digestsDue(t, bobMember.Id); len(times) != 1 || !around(&times[0], 2*time.Hour) {
 		t.Errorf("bob's e-mail is due at %v, want at the end of the pause", times)
 	}
-	if times := due(cyMember.Id); len(times) != 1 || !around(&times[0], chat.DigestDelay) {
+	if times := a.digestsDue(t, cyMember.Id); len(times) != 1 || !around(&times[0], chat.DigestDelay) {
 		t.Errorf("cy's e-mail is due at %v, want after %s", times, chat.DigestDelay)
 	}
 
@@ -268,7 +272,7 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 
 	// Whoever ends the pause early gets the usual time to read, then the e-mail.
 	a.settles(t, bob, object{"pausedUntil": nil})
-	if times := due(bobMember.Id); len(times) != 2 || !around(&times[0], chat.DigestDelay) {
+	if times := a.digestsDue(t, bobMember.Id); len(times) != 2 || !around(&times[0], chat.DigestDelay) {
 		t.Errorf("after resuming bob's e-mails are due at %v, want one after %s", times, chat.DigestDelay)
 	}
 	if got := a.pushes.Pushed("laptop"); got != 0 {
@@ -286,6 +290,49 @@ func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
 	a.say(t, ada, acme, direct.Id, "still there?")
 	a.told(t)
 	eventually(t, "the push for bob", func() bool { return a.pushes.Pushed("laptop") == 1 })
+}
+
+// Whoever replaces a pause with a shorter one gets the e-mail at the end of that one, not before the usual time to read; a
+// longer one moves nothing forward.
+func TestAShorterPauseBringsTheEmailForward(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	earlyIn(chat.DigestDelay, 20*time.Second)
+	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" hello")
+	a.told(t)
+	for _, step := range []struct {
+		name   string
+		change object
+		want   []time.Duration
+	}{
+		{"half an hour", object{"pauseFor": "thirty_minutes"}, []time.Duration{30 * time.Minute, 2 * time.Hour}},
+		{"longer again", object{"pauseFor": "one_hour"}, []time.Duration{30 * time.Minute, 2 * time.Hour}},
+		{"five minutes", object{"pausedUntil": time.Now().Add(5 * time.Minute)}, []time.Duration{chat.DigestDelay, 30 * time.Minute, 2 * time.Hour}},
+	} {
+		if account := a.settles(t, bob, step.change); account.QuietTime.Until == nil {
+			t.Fatalf("%s: not quiet any more: %+v", step.name, account.QuietTime)
+		}
+		times := a.digestsDue(t, bobMember.Id)
+		if !slices.EqualFunc(times, step.want, func(at time.Time, ahead time.Duration) bool { return around(&at, ahead) }) {
+			t.Errorf("%s: e-mails are due at %v, want them after %v", step.name, times, step.want)
+		}
+	}
+	// The one due first may come while a longer pause runs: it waits for the end of that.
+	a.settles(t, bob, object{"pauseFor": "one_hour"})
+	a.age(t, acme, "16 minutes")
+	var snooze *rivertype.JobSnoozeError
+	if err := a.digest(t, acme, bobMember.Id); !errors.As(err, &snooze) || snooze.Duration < 59*time.Minute || snooze.Duration > time.Hour {
+		t.Errorf("during the longer pause the job returned %v, want it to wait for its end", err)
+	}
+	if got := a.outbox.To(bob.email); len(got) != 0 {
+		t.Errorf("%d e-mails during the pause", len(got))
+	}
 }
 
 // Somebody who pauses at their desk hears nothing there either: what comes then waits for the e-mail as well, and who is

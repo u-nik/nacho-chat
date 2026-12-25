@@ -72,8 +72,9 @@ function caretOf(input: HTMLTextAreaElement): number | null {
   return input.selectionStart === input.selectionEnd ? input.selectionStart : null;
 }
 
-// The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go, with what a command offers behind it): what is typed at the caret opens
-// them, arrow keys move through them, Enter and Tab insert, Escape closes them until the text changes.
+// The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go, with what a command offers behind it):
+// what is typed at the caret opens them, arrow keys move through them, Enter and Tab insert, Escape closes them until
+// the text changes.
 export function useSuggestionField(options: SuggestionFieldOptions): SuggestionField {
   const { space, conversation, inputRef, text, ranges, commands, caretText, insert } = options;
   // Where the caret is; null while something is selected or the field does not have focus.
