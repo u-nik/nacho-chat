@@ -428,6 +428,20 @@
   }
 }
 
+/* A text field at rest: one line high, and of a longer text only the first line (line height of `body` and `entry`,
+   8 px above it). A mask instead of a clip: a tap below the line still reaches the field. */
+@utility first-line {
+  max-height: 2.5rem;
+  overflow: hidden;
+  mask-image: linear-gradient(black, black);
+  mask-repeat: no-repeat;
+  mask-size: 100% 2rem;
+
+  @media (pointer: coarse) {
+    max-height: var(--spacing-touch);
+  }
+}
+
 /* Inside the navigation, the ordinary tokens take its colors; popovers and dialogs from it are rendered outside. */
 @utility nav-scope {
   color: var(--foreground);

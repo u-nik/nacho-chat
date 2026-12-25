@@ -427,13 +427,17 @@ and `muted` behind it. A group and `@channel` sit in a 32 px circle on `surface-
 the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
 The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, in a
-channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send with "Send later" as a
-split button. That button is `muted` on `surface-raised` while the
-message cannot be sent, and on `gradient-primary` once it can (`sendLook`). Its placeholder names the conversation, a
-channel with its "#"; in the narrow layout it is only "Write a message", next to the lightning only "Message". Editing
-a message is the same box with its files inside; below it, the hint on the left, "Cancel" (`outline`) and "Save"
-(`primary`) on the right. In a thread the box begins with a row for the next reply: a checkbox and "Also send to", the
-channel's name at 600.
+channel with workflows to start the lightning (`iconLg`, `ghost`), the field, the emoji and Send. Send is a `muted` icon
+without a surface while the message cannot be sent, and on `gradient-primary` once it can; held, it offers "Send later".
+At rest the box is one line high, whatever the field holds: of a longer text the first line shows (`first-line`). It
+grows only while someone writes (`useComposerActive`), without a transition. In a wide window the toolbar then appears
+above the line. In the narrow layout only the paper clip, the field and Send are there at rest; while someone writes, the
+field takes the full width with the buttons in a row below it, Send at its end, and its text starts where their icons do
+(`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
+conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
+begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
+while the checkbox is ticked or has focus. Editing a message is the same box with its files inside; below it, the hint
+on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
 threads, scheduled messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden

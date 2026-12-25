@@ -192,6 +192,11 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   typed and addresses (outside the text of a link) keep where they lead in every escaping. The editor's key handlers let
   the shortcuts list decide: they prevent the default of no key the app's hotkeys handle (`ignoreDefaultPrevented`),
   and formats come only from the toolbar, its shortcuts and typed Markdown.
+- The composer is one line high until someone writes in it: `useComposerActive` decides it, with the rule in
+  `src/lib/composer-activity.ts` (`docs/specification.md` 3.16). It follows the focus events React passes up, from menus
+  and popovers too: whatever belongs to the composer therefore stays inside its form in the tree, or keeps it open like
+  its dialogs (`held`). An open menu or popover anywhere on the page delays the way back, found by its `data-slot`. A
+  button that keeps the on-screen keyboard open prevents the default of `mousedown`.
 - Whether Enter sends (composer) or saves (editing a message) comes only from `useEnterSends`: with a mouse or a
   trackpad always; on a touch screen (`pointer: coarse`) Enter starts a new line and the button sends, until a key press
   with a modifier shows a hardware keyboard (`enterSends`, `revealsKeyboard` in `src/lib/composer.ts`). The window's
@@ -395,6 +400,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`spaceCounts`, `waitingAcross` in `src/lib/conversations.ts`). A dialog opened from the rail lives in the shell
   (`AppOverlays`, overlay `create-space`): turning the phone moves the rail between the window and the drawer, not the
   dialog.
+- A button that offers more when it is held takes `useHold` (`src/lib/use-hold.ts`): long press, right click and
+  context-menu key in one, without the click that follows. It always comes with a keyboard shortcut and a description
+  that says so.
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
   click of the mouse does not, it selects text). An area of a message with controls of its own carries `data-own-taps`: a

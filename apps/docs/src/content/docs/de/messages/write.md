@@ -13,13 +13,15 @@ Schreiben können alle, die zu einer Unterhaltung gehören, außer in archiviert
 2. Schreib deinen Text, bis zu 10.000 Zeichen.
 3. Drück <kbd>Enter</kbd> oder wähle **Senden**.
 
+Das Feld ist eine Zeile hoch, bis du hineinklickst, und wieder, wenn du es verlässt. Dein Text bleibt stehen.
+
 <kbd>Umschalt</kbd>+<kbd>Enter</kbd> beginnt eine neue Zeile. Auf einem Touchscreen beginnt <kbd>Enter</kbd> eine neue Zeile, und der Knopf sendet.
 
 Ohne Verbindung steht an der Nachricht **Nicht gesendet.** Wähle dort **Erneut versuchen**, sobald du wieder online bist; sie kommt nicht doppelt an.
 
 ## Text formatieren
 
-Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von Markdown selbst. Nacho macht daraus beim Tippen die Formatierung.
+Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von Markdown selbst. Nacho macht daraus beim Tippen die Formatierung. Die Leiste ist zu sehen, solange du schreibst; auf dem Telefon oder in einem schmalen Fenster öffnet sie der Knopf **Formatierung** unter dem Feld.
 
 ![Eine Nachricht mit einem Codeblock, Code in der Zeile und fettem Text im Verlauf](../../../../assets/screenshots/de/messages/formatted.webp)
 

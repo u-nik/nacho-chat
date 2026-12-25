@@ -23,6 +23,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | --- | --- |
 | <kbd>Enter</kbd> | Nachricht senden |
 | <kbd>Umschalt</kbd>+<kbd>Enter</kbd> | Neue Zeile |
+| <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Enter</kbd> | [Nachricht später senden](../messages/schedule.md) |
 | <kbd>Mod</kbd>+<kbd>B</kbd> | Fett |
 | <kbd>Mod</kbd>+<kbd>I</kbd> | Kursiv |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>X</kbd> | Durchgestrichen |

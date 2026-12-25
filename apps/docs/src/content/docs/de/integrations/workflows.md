@@ -9,7 +9,7 @@ Diese Seite baut einen Urlaubsantrag: Jemand füllt ein Formular aus, die Leitun
 
 ## Einen Workflow benutzen
 
-Hat ein Channel Workflows, die man von Hand startet, zeigt sein Eingabefeld einen Blitz.
+Hat ein Channel Workflows, die man von Hand startet, zeigt sein Eingabefeld einen Blitz; auf dem Telefon oder in einem schmalen Fenster erst, wenn du im Feld bist.
 
 1. Wähle **Workflow starten**, den Blitz.
 2. Such dir den Workflow aus.

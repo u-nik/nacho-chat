@@ -5,7 +5,7 @@ description: How to reply to a single message without interrupting the conversat
 
 A thread collects the replies to one message. It opens next to the conversation and keeps a discussion together that would otherwise be scattered between other messages.
 
-![A thread opened next to the channel, with the first message and its replies](../../../../assets/screenshots/en/messages/thread.webp)
+![A thread opened next to the channel, with the first message, its replies and, above the field, the box that also sends a reply to the channel](../../../../assets/screenshots/en/messages/thread.webp)
 
 ## Reply in a thread
 
@@ -18,7 +18,7 @@ Replies do not appear in the channel and do not count as unread there, unless yo
 
 ## Send a reply to the channel as well
 
-If a reply matters to everybody, tick **Also send to** with the name of the channel above the field before you send it. In a direct message the box is called **Also send as a direct message**.
+If a reply matters to everybody, click into the field and tick **Also send to** with the name of the channel above it before you send. In a direct message the box is called **Also send as a direct message**.
 
 - The box applies to this one reply. For the next one it is off again.
 - In the thread the reply is marked with **Also sent to the channel**.

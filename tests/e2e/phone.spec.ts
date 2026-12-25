@@ -16,6 +16,7 @@ import {
 } from "./support/app.ts";
 import { call, history, mainChannel, messageAt, ownMemberId, postMessages, readState } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
+import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import {
   alsoChoice,
@@ -109,8 +110,8 @@ async function sendByButton(page: Page, text: string): Promise<Locator> {
   return message;
 }
 
-/** Holds a finger on the element until the message's menu opens. */
-async function longPress(page: Page, target: Locator): Promise<void> {
+/** Holds a finger on the element until its menu opens. */
+async function longPress(page: Page, target: Locator, menu = "message-menu-content"): Promise<void> {
   const box = await target.boundingBox();
   expect(box).not.toBeNull();
   const point = {
@@ -120,7 +121,7 @@ async function longPress(page: Page, target: Locator): Promise<void> {
     clientY: (box?.y ?? 0) + (box?.height ?? 0) / 2,
   };
   await target.dispatchEvent("pointerdown", point);
-  await expect(page.getByTestId("message-menu-content")).toBeVisible();
+  await expect(page.getByTestId(menu)).toBeVisible();
   await target.dispatchEvent("pointerup", point);
 }
 
@@ -189,23 +190,29 @@ async function standingStill(scope: Locator): Promise<void> {
   );
 }
 
+// What a finger needs, 44 px, less what WebKit loses when it works out a size from two edges of 32 bits: a button that
+// lies across the 512th pixel at a fractional position measures 43.99997 px.
+const TOUCH_PX = 43.99;
+
 /** Whatever can be tapped in the area takes a finger: at least 44 × 44 px, by its own box or the area around it. */
 async function expectTouchTargets(scope: Locator): Promise<void> {
   // Measured once the area stands still: while the drawer slides in, a box of 44 px measures a fraction less.
   await standingStill(scope);
-  const small = await scope.evaluate((root) =>
-    [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
-      // The hidden input a switch in a form carries for the form's sake is not tapped: the switch is.
-      .filter((element) => element.getClientRects().length > 0 && !element.matches("input[aria-hidden='true']"))
-      .map((element) => {
-        const box = element.getBoundingClientRect();
-        const area = getComputedStyle(element, "::after");
-        const around = area.content !== "none" && area.position === "absolute";
-        const width = Math.max(box.width, around ? Number.parseFloat(area.width) || 0 : 0);
-        const height = Math.max(box.height, around ? Number.parseFloat(area.height) || 0 : 0);
-        return { target: element.dataset.testid ?? element.tagName.toLowerCase(), width, height };
-      })
-      .filter(({ width, height }) => width < 44 || height < 44),
+  const small = await scope.evaluate(
+    (root, least) =>
+      [...root.querySelectorAll<HTMLElement>("a[href], button, input, select, textarea, [role='menuitem']")]
+        // The hidden input a switch in a form carries for the form's sake is not tapped: the switch is.
+        .filter((element) => element.getClientRects().length > 0 && !element.matches("input[aria-hidden='true']"))
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          const area = getComputedStyle(element, "::after");
+          const around = area.content !== "none" && area.position === "absolute";
+          const width = Math.max(box.width, around ? Number.parseFloat(area.width) || 0 : 0);
+          const height = Math.max(box.height, around ? Number.parseFloat(area.height) || 0 : 0);
+          return { target: element.dataset.testid ?? element.tagName.toLowerCase(), width, height };
+        })
+        .filter(({ width, height }) => width < least || height < least),
+    TOUCH_PX,
   );
   expect(small).toEqual([]);
 }
@@ -439,6 +446,7 @@ test("on a phone, a reply goes to the channel as well by touch, and its mark the
   const question = await sendByButton(page, text);
   await openThreadByMenu(page, question);
   const composer = thread(page).getByTestId("composer");
+  await threadInput(page).tap();
   await expect(composer).toContainText(`#${mainName}`);
   await expectTouchTargets(composer);
   // The name next to the box takes the finger as well.
@@ -686,14 +694,11 @@ test("on a phone, the workflows, their editor and the start menu fit the window 
   await call(page, "PUT", `${workflows}/${workflow.id}/publication`);
   await call(page, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
 
-  // The lightning comes with the event; it and its menu take a finger.
+  // The lightning comes with the event, in the row below the field; it and its menu take a finger.
   const composer = mainComposer(page);
+  await mainInput(page).tap();
   await expect(composer.getByTestId("composer-workflows")).toBeVisible();
   await expectTouchTargets(composer.getByTestId("composer-box"));
-  // The field stays one line high next to it: its placeholder is shorter there.
-  const field = await mainInput(page).boundingBox();
-  expect(field).not.toBeNull();
-  expect(field?.height).toBeLessThanOrEqual(48);
   await composer.getByTestId("composer-workflows").tap();
   const menu = page.getByTestId("composer-workflows-content");
   await expect(menu).toBeVisible();
@@ -853,8 +858,8 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
     .getByTestId("message-button")
     .evaluateAll((elements) => elements.map((element) => element.getBoundingClientRect().toJSON() as DOMRectReadOnly));
   for (const box of boxes) {
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(TOUCH_PX);
+    expect(box.width).toBeGreaterThanOrEqual(TOUCH_PX);
   }
   await expectTouchTargets(buttons);
   await expectNoSidewaysScroll(page);
@@ -1017,4 +1022,103 @@ test("on a phone, the dialog of a form fits the window, takes a finger and sends
   await expect(page.getByTestId("toast-form-sent")).toBeVisible();
   await expect(dialog).toBeHidden();
   await expect(request.getByTestId("message-buttons-outcome")).toHaveAttribute("data-state", "decided");
+});
+
+test("on a phone, the composer is one line high until someone writes in it, and holding Send sends later", async ({
+  page,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  await createSpaceOnPhone(page);
+  const composer = mainComposer(page);
+  const box = composer.getByTestId("composer-box");
+  const input = mainInput(page);
+  const send = composer.getByTestId("composer-send");
+  const rich = projectComposer() === "rich";
+  await expect(input).toHaveAttribute("data-field", rich ? "rich" : "text");
+
+  // At rest: the paper clip, the field and Send in one line.
+  await expect(composer).toHaveAttribute("data-active", "false");
+  const buttons = box.getByRole("button");
+  await expect(buttons).toHaveCount(2);
+  await expect(composer.getByTestId("composer-attach")).toBeVisible();
+  await expect(send).toBeVisible();
+  const rest = (await box.boundingBox())?.height ?? 0;
+  expect(rest).toBeLessThanOrEqual(56);
+
+  // Writing: the field has the whole width, the buttons a row below it.
+  await input.tap();
+  await expect(composer).toHaveAttribute("data-active", "true");
+  await expect(composer.getByTestId("composer-emoji")).toBeVisible();
+  const field = await input.boundingBox();
+  const row = await composer.getByTestId("composer-attach").boundingBox();
+  const outer = await box.boundingBox();
+  expect(field?.height).toBeLessThanOrEqual(48);
+  expect(field?.width).toBeGreaterThan((outer?.width ?? 0) - 16);
+  expect(row?.y).toBeGreaterThanOrEqual((field?.y ?? 0) + (field?.height ?? 0));
+  await expectTouchTargets(box);
+  await expectNoSidewaysScroll(page);
+
+  if (rich) {
+    // The toolbar opens through its button, and the keyboard stays open meanwhile.
+    const toolbar = composer.getByTestId("composer-toolbar");
+    const formatting = composer.getByTestId("composer-formatting");
+    await expect(toolbar).toBeHidden();
+    await expect(formatting).toHaveAttribute("aria-expanded", "false");
+    await formatting.tap();
+    await expect(toolbar).toBeVisible();
+    await expect(input).toBeFocused();
+    await expectTouchTargets(box);
+    await expectNoSidewaysScroll(page);
+    await formatting.tap();
+    await expect(toolbar).toBeHidden();
+    // The shortcut for a link needs the toolbar, where its dialog opens. "ControlOrMeta" goes by the system the test runs
+    // on, the application by what the browser says: an iPhone has the keys of a Mac on Linux, too.
+    const mac = await page.evaluate(() => /mac/i.test(`${navigator.platform} ${navigator.userAgent}`));
+    await input.press(`${mac ? "Meta" : "Control"}+Shift+U`);
+    await expect(page.getByTestId("format-link-input")).toBeFocused();
+    await expect(toolbar).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(input).toBeFocused();
+    await formatting.tap();
+  } else {
+    await expect(composer.getByTestId("composer-formatting")).toHaveCount(0);
+    await expect(composer.getByTestId("composer-mode")).toBeVisible();
+  }
+
+  // Send keeps focus in the field, and with it the keyboard for the next message.
+  await sendByButton(page, "Gleich");
+  await expect(input).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "true");
+
+  // A finger held on Send offers to send later; lifting it sends nothing.
+  await input.fill("Später");
+  await longPress(page, send, "composer-send-later-content");
+  await expectTouchTargets(page.getByTestId("composer-send-later-content"));
+  await page.locator('[data-testid="send-later-option"][data-kind="inOneHour"]').tap();
+  await expect(page.getByTestId("toast-scheduled")).toBeVisible();
+  await expectField(input).toHaveValue("");
+  await expect(history(page).getByTestId("message")).toHaveCount(1);
+
+  // A draft goes back to one line with its first line in view, once the person leaves the field.
+  await input.fill("Eins\nZwei\nDrei");
+  await input.blur();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  expect((await box.boundingBox())?.height).toBe(rest);
+  await expectField(input).toHaveValue("Eins\nZwei\nDrei");
+  // Sent from there, it takes no focus: the on-screen keyboard stays closed.
+  await send.tap();
+  await expect(history(page).getByTestId("message")).toHaveCount(2);
+  await expectField(input).toHaveValue("");
+  await expect(input).not.toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+
+  // Neither does a file, though the paper clip still has focus.
+  await composer.getByTestId("composer-attach").focus();
+  await attach(page, [textFile("notiz.txt", "Eine Notiz")]);
+  await expect(pending(page, "notiz.txt")).toBeVisible();
+  await expect(send).toBeEnabled();
+  await send.tap();
+  await expect(history(page).getByTestId("message")).toHaveCount(3);
+  await expect(input).not.toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
 });

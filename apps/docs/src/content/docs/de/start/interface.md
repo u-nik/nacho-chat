@@ -63,6 +63,7 @@ Unter dem Namen des Space, neben deiner Rolle, ist ein Knopf mit deinem Status. 
 - Threads und angeheftete Nachrichten liegen über der Unterhaltung. Die Zurück-Taste schließt sie.
 - Tippe auf eine Nachricht, die noch keine Antworten hat, um einen [Thread](../messages/threads.md) zu beginnen.
 - Halte eine Nachricht gedrückt, um ihre Aktionen zu öffnen.
+- Neben dem Eingabefeld sind nur die Büroklammer und der Knopf zum Senden. Tipp in das Feld, dann erscheinen die anderen Knöpfe darunter.
 - <kbd>Enter</kbd> beginnt eine neue Zeile, der Knopf sendet. Mit angeschlossener Tastatur sendet <kbd>Enter</kbd> wie am Computer.
 
 ## Nacho mit der Tastatur bedienen
