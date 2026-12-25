@@ -37,6 +37,9 @@ export const HIGHLIGHT_LINE_MAX = 1000;
 // characters like a message: only a block full of emoji gets above it.
 export const HIGHLIGHT_LENGTH_MAX = LIMITS.messageLength;
 
+// Up to this many emoji are shown large when a message holds nothing else (src/lib/large-emoji.ts).
+export const LARGE_EMOJI_MAX = 3;
+
 // The counter at the composer appears only when the limit comes into sight.
 export const COMPOSER_COUNTER_FROM = 0.9;
 
