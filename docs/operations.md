@@ -1620,6 +1620,13 @@ new ones wait until it is done. A pod of the release before that starts at the s
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
+The release that lets people save messages with a reminder (specification v0.116) needs no change of the values. Its
+migration `00072` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
+that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
+minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not
+signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
+(specification, section 9).
+
 The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32, v0.117)
 copies files and clears copies in a queue of its own, `forwards`, which a `worker` of the release before does not work:
 files forwarded during the rollout are copied by the first new `worker`. The hourly job `forwards_sweep` runs in
@@ -1632,13 +1639,6 @@ not (specification, section 9). The default pool of `worker` grows from 35 to 36
 PostgreSQL whose `max_connections` was set to exactly what the formula gives, raise it by one per `worker` pod, the one
 a rollout adds included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to
 it; otherwise `worker` says at its start that its pool is smaller than its queues need.
-
-The release that lets people save messages with a reminder (specification v0.116) needs no change of the values. Its
-migration `00072` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
-that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
-minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not
-signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
-(specification, section 9).
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers

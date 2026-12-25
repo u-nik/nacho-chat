@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
@@ -352,6 +353,36 @@ func TestAWorkflowQuotesWhatAMessageForwards(t *testing.T) {
 	}
 	quotes(bare, "")
 	quotes(commented, "again")
+}
+
+// Somebody saves a message without a comment (docs/specification.md 3.31): the reminder says what it forwards, with the
+// names of who and what that refers to, until the original is gone. The entry stays with the message.
+func TestAReminderSaysWhatAMessageForwards(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general := d.MainChannel(t, ada, acme)
+	barn := d.Channel(t, ada, acme, "barn")
+	original := d.Say(t, ada, acme, barn.Id, "all of <#"+general.Id.String()+"> to the harvest")
+	sent := forward(t, d, ada, acme, general.Id, original.Id, "")
+	save(t, d, ada, acme, sent.Id, time.Now().Add(time.Hour))
+	passes(t, d, acme, sent.Author.Id, sent.Id)
+	says := func(want string) {
+		t.Helper()
+		note, err := d.Chat.GetReminderNotification(t.Context(), ada.Principal(), acme.Id, sent.Id, "en")
+		if err != nil || note.Kind != openapi.NotificationKindReminder || note.Body != want {
+			t.Errorf("the reminder says %q (%s), %v, want %q", note.Body, note.Kind, err, want)
+		}
+	}
+	says("Forwarded from Ada: all of #general to the harvest")
+	if err := d.Chat.DeleteMessage(t.Context(), ada.Principal(), acme.Id, barn.Id, original.Id); err != nil {
+		t.Fatal(err)
+	}
+	says("Forwarded from Ada")
+	if got := savedBy(t, d, ada, acme, nil); !slices.Equal(got, []uuid.UUID{sent.Id}) {
+		t.Errorf("without the original ada has saved %v, want the message that forwarded it", got)
+	}
 }
 
 // What was said in an archived channel is forwarded like everything else a person can read; nobody writes there any more.

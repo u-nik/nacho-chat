@@ -273,6 +273,7 @@ func TestTheOriginOfAForwardedMessageStaysWithThoseWhoReadIt(t *testing.T) {
 			}
 		}
 
+		a.saves(t, bob, acme, sent.Id, object{})
 		reads := map[string]string{
 			"message":       messagePath(acme, general.Id, sent.Id),
 			"history":       conversationPath(acme, general.Id, "/messages"),
@@ -281,6 +282,8 @@ func TestTheOriginOfAForwardedMessageStaysWithThoseWhoReadIt(t *testing.T) {
 			"threads":       spacePath(acme, "/threads"),
 			"search":        spacePath(acme, "/messages?query="+strings.Fields(origin.text)[0]),
 			"conversations": spacePath(acme, "/conversations"),
+			"saved":         savedPath(acme),
+			"saved entry":   savedPath(acme, "/", sent.Id.String()),
 			"own export":    "/api/v1/account/export",
 		}
 		for what, path := range reads {
