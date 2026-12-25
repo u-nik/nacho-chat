@@ -167,6 +167,7 @@ func New(t *testing.T, origin string, database *testenv.DB, change func(*api.Dep
 		}),
 		CallPeople:            CallPeople,
 		ConnectedApplications: true,
+		ClientErrorReports:    true,
 	}
 	if change != nil {
 		change(&a.Deps)

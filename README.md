@@ -96,10 +96,10 @@ of the client's built files, also `task test:rollout`. CI runs all of these task
 and `task test:rollout`.
 
 `task test:install:minimal`, `test:network`, `test:nats`, `test:chart`, `test:e2e` and `test:restore` run in CI on
-every push to `main` and by hand (Actions → CI → Run workflow), not on a pull request. They need the self-hosted
-runner; without one they wait and end as cancelled after 24 hours. The workflow "CI gap" fails every morning on which
-the last passed run on `main` is more than three days old and `main` has moved on since (specification 7.5). The
-workflow "Vulnerabilities" checks `main` every Monday for what has become known since the last commit.
+every push to `main` and by hand (Actions → CI → Run workflow), not on a pull request: on GitHub's runners, the browser
+tests split over several of them. The workflow "CI gap" fails every morning on which the last passed run on `main` is
+more than three days old and `main` has moved on since (specification 7.5). The workflow "Vulnerabilities" checks `main`
+every Monday for what has become known since the last commit.
 
 ## Agentic worker
 
@@ -154,9 +154,9 @@ on; specification 7.6) before the draft is published.
 - The release pull request is merged only once CI has passed on `main`, browser tests included: the tag, and with it
   `release.yml`, follows the merge at once.
 - `release.yml` builds nothing before CI has passed for the commit of the tag, browser tests included, a pre-release's
-  as well. It waits up to two hours for the run that the merge has started, which needs the self-hosted runner. If that
-  run failed, was cancelled or is missing, the release run fails: start CI on the tag with
-  `gh workflow run ci.yml --ref vX.Y.Z` and, once it has passed, repeat the release run with "Re-run failed jobs".
+  as well. It waits up to two hours for the run that the merge has started. If that run failed, was cancelled or is
+  missing, the release run fails: start CI on the tag with `gh workflow run ci.yml --ref vX.Y.Z` and, once it has
+  passed, repeat the release run with "Re-run failed jobs".
 - `release.yml` also fails if the image it is about to sign has a known vulnerability with a fix. Repeating the run does
   not help, since the tag keeps its commit: fix it on `main` (or add an exception, specification 7.5) with a title of
   the type `fix`, so that the next release follows, and delete the draft. The image of the failed one stays without a
@@ -174,8 +174,8 @@ on; specification 7.6) before the draft is published.
 
 ## Security
 
-Please report a vulnerability privately, as the [security policy](.github/SECURITY.md) describes. What protects `main`,
-the version tags and the self-hosted runner of this public repository is in [Repository](docs/repository.md).
+Please report a vulnerability privately, as the [security policy](.github/SECURITY.md) describes. What protects `main`
+and the version tags of this public repository is in [Repository](docs/repository.md).
 
 ## License
 

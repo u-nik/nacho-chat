@@ -1,0 +1,79 @@
+{
+  "steps": [
+    {
+      "buttons": [
+        {
+          "label": "Yes",
+          "style": "primary"
+        },
+        {
+          "label": "No",
+          "style": "danger"
+        },
+        {
+          "label": "Later",
+          "style": "plain"
+        }
+      ],
+      "choosers": {
+        "kind": "starter"
+      },
+      "expiresInHours": 24,
+      "id": "01900000-0000-7000-8000-000000000001",
+      "key": "first",
+      "text": "May it go out?",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_buttons"
+    },
+    {
+      "buttons": [
+        {
+          "label": "Yes",
+          "style": "plain"
+        }
+      ],
+      "choosers": {
+        "kind": "members",
+        "memberIds": [
+          "01900000-0000-7000-8000-0000000000a1"
+        ],
+        "variables": [
+          "steps.first.member"
+        ]
+      },
+      "expiresInHours": 168,
+      "id": "01900000-0000-7000-8000-000000000002",
+      "key": "second",
+      "text": "{{steps.first.member}} said {{steps.first.button}}. You too?",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_buttons"
+    },
+    {
+      "buttons": [
+        {
+          "label": "Seen",
+          "style": "plain"
+        }
+      ],
+      "choosers": {
+        "kind": "everyone"
+      },
+      "expiresInHours": 168,
+      "id": "01900000-0000-7000-8000-000000000003",
+      "key": "third",
+      "text": "Seen?",
+      "to": {
+        "kind": "member",
+        "memberId": "01900000-0000-7000-8000-0000000000a1"
+      },
+      "type": "send_buttons"
+    }
+  ],
+  "trigger": {
+    "kind": "manual"
+  }
+}

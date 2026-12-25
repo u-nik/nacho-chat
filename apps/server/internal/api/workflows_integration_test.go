@@ -1021,7 +1021,7 @@ func TestWhatAStepRefusesFailsTheRunWithItsReason(t *testing.T) {
 	long := one(strings.Repeat("t", 10000-len("{{workflow.name}}"))+"{{workflow.name}}", nil)
 	long["bot"] = object{"name": "Long"}
 	filled := a.running(t, ada, acme, general.Id, strings.Repeat("n", workflows.MaxWorkflowNameLength), long)
-	scenarios["a text too long once it is filled"] = scenario{a.start(t, mia, acme, general.Id, filled.Id), openapi.WorkflowRunFailureInvalid}
+	scenarios["a text too long once it is filled"] = scenario{a.start(t, mia, acme, general.Id, filled.Id), openapi.WorkflowRunFailureLimitExceeded}
 
 	// A database that fails the step, and a job on its last attempt.
 	broken := a.running(t, ada, acme, general.Id, "Broken", one("this one breaks", nil))

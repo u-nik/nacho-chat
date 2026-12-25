@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/clienterrors"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
@@ -118,6 +119,9 @@ type Dependencies struct {
 	// ConnectedApplications lets people connect applications (docs/specification.md 3.30); false, and nothing of it
 	// exists.
 	ConnectedApplications bool
+	// ClientErrorReports takes the errors browsers report of the web client (docs/specification.md 4.4); false, and the
+	// client reports none.
+	ClientErrorReports bool
 	// Applications are the applications the installation names itself; without effect where ConnectedApplications is
 	// false.
 	Applications []auth.Application
@@ -262,7 +266,7 @@ func New(deps Dependencies) (*Role, error) {
 	features := web.Features{
 		LinkPreviews: deps.LinkPreviews, OutboundIntegrations: deps.OutboundIntegrations,
 		Captcha: deps.Captcha != nil, PasswordSignIn: deps.PasswordSignIn, Providers: providerButtons(deps.Providers),
-		ConnectedApplications: deps.ConnectedApplications,
+		ConnectedApplications: deps.ConnectedApplications, ClientErrorReports: deps.ClientErrorReports,
 	}
 	if deps.Calls != nil {
 		features.Calls = deps.Calls.PublicURL()
@@ -302,7 +306,13 @@ func New(deps Dependencies) (*Role, error) {
 			auth.NewApplications(deps.Applications, deps.Outbound), deps.Limits, site.AppName())
 		authorization.Register(mux)
 	}
-	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows)
+	// The errors of the web client: a line in the log and a count each (docs/specification.md 4.4).
+	var clientErrors *clienterrors.Log
+	if deps.ClientErrorReports {
+		clientErrors = clienterrors.NewLog()
+		deps.Metrics.MustRegister(clientErrors)
+	}
+	connected := register(mux, sessions, builtIn, authorization, deps.Box, auth.NewBotTokens(services.Tenants), deps.Public, deps.Limits, deps.TrustedProxies, services.Accounts, services.Spaces, services.Chat, caller, services.Workflows, clientErrors)
 	if deps.ConnectedApplications {
 		// Its tools call the operations of the API in this process, through the guard of the API.
 		mux.Handle(urls.MCPPath, mcpserver.New(connections, connected, deps.Public, site.AppName(), deps.Metrics))

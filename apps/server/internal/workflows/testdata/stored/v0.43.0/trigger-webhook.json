@@ -1,0 +1,37 @@
+{
+  "steps": [
+    {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "text": "{{trigger.data.build}} by {{trigger.data.author}} for {{trigger.data.owner}} in {{trigger.data.room}}",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "kind": "webhook",
+    "variables": [
+      {
+        "key": "build",
+        "required": true,
+        "type": "text"
+      },
+      {
+        "key": "author",
+        "required": false,
+        "type": "member_email"
+      },
+      {
+        "key": "owner",
+        "required": false,
+        "type": "member"
+      },
+      {
+        "key": "room",
+        "required": false,
+        "type": "channel"
+      }
+    ]
+  }
+}

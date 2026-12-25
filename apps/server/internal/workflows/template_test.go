@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
 
@@ -47,16 +48,16 @@ func TestRenderFillsEachTypeItsOwnWay(t *testing.T) {
 	}
 	text := `{{trigger.member}} in {{trigger.channel}} at {{trigger.time}}: {{workflow.name}}, \{{trigger.member}}`
 	want := "<@" + ada + "> in <#" + general + "> at 2026-12-14 09:30 CET: Welcome, {{trigger.member}}"
-	if got, ok := render(text, values, berlin); !ok || got != want {
-		t.Errorf("render = %q, %v; want %q", got, ok, want)
+	if got, failure := render(text, values, berlin); failure != "" || got != want {
+		t.Errorf("render = %q, %q; want %q", got, failure, want)
 	}
-	if got, ok := render("{{trigger.time}}", values, time.UTC); !ok || got != "2026-12-14 08:30 UTC" {
-		t.Errorf("render in UTC = %q, %v", got, ok)
+	if got, failure := render("{{trigger.time}}", values, time.UTC); failure != "" || got != "2026-12-14 08:30 UTC" {
+		t.Errorf("render in UTC = %q, %q", got, failure)
 	}
-	if _, ok := render("{{trigger.message}}", values, time.UTC); ok {
+	if _, failure := render("{{trigger.message}}", values, time.UTC); failure == "" {
 		t.Error("a variable the run does not have fills its placeholder")
 	}
-	if _, ok := render("{{trigger.time}}", map[string]value{"trigger.time": {Type: typeTime, Value: "yesterday"}}, time.UTC); ok {
+	if _, failure := render("{{trigger.time}}", map[string]value{"trigger.time": {Type: typeTime, Value: "yesterday"}}, time.UTC); failure == "" {
 		t.Error("a time nobody reads fills its placeholder")
 	}
 }
@@ -81,9 +82,9 @@ func TestATextValueKeepsNoToken(t *testing.T) {
 		"own next to the value's":  {"<@here> {{v}}", "<@here>", `<@here> <\@here>`},
 		"no token at all":          {"{{v}}", "a < b @ c # d >", "a < b @ c # d >"},
 	} {
-		got, ok := render(test.text, map[string]value{"v": {Type: typeText, Value: test.held}}, time.UTC)
-		if !ok || got != test.want {
-			t.Errorf("%s: render(%q with %q) = %q, %v; want %q", name, test.text, test.held, got, ok, test.want)
+		got, failure := render(test.text, map[string]value{"v": {Type: typeText, Value: test.held}}, time.UTC)
+		if failure != "" || got != test.want {
+			t.Errorf("%s: render(%q with %q) = %q, %q; want %q", name, test.text, test.held, got, failure, test.want)
 		}
 	}
 	// A member from a variable is a mention that counts, next to a text value that is none.
@@ -97,28 +98,28 @@ func TestATextValueKeepsNoToken(t *testing.T) {
 // limit, every token in its values is broken.
 func TestAFilledTextStaysWithinAMessage(t *testing.T) {
 	half := map[string]value{"v": {Type: typeText, Value: strings.Repeat("<@here>", chat.MaxMessageLength/14)}}
-	got, ok := render("{{v}}{{v}}", half, time.UTC)
-	if want := strings.Repeat(`<\@here>`, chat.MaxMessageLength/7); !ok || got != want {
-		t.Errorf("up to the limit: %d characters, %v", len(got), ok)
+	got, failure := render("{{v}}{{v}}", half, time.UTC)
+	if want := strings.Repeat(`<\@here>`, chat.MaxMessageLength/7); failure != "" || got != want {
+		t.Errorf("up to the limit: %d characters, %q", len(got), failure)
 	}
 	long := map[string]value{"v": {Type: typeText, Value: strings.Repeat("ä<@here>", 1000)}}
-	if _, ok := render(strings.Repeat("{{v}}", chat.MaxMessageLength/5), long, time.UTC); ok {
-		t.Error("a text a thousand times too long was filled")
+	if _, failure := render(strings.Repeat("{{v}}", chat.MaxMessageLength/5), long, time.UTC); failure != openapi.WorkflowRunFailureLimitExceeded {
+		t.Errorf("a text a thousand times too long was filled, or for another reason: %q", failure)
 	}
-	if _, ok := render("x{{v}}", map[string]value{"v": {Type: typeText, Value: strings.Repeat("ä", chat.MaxMessageLength)}}, time.UTC); ok {
-		t.Error("a text one character too long was filled")
+	if _, failure := render("x{{v}}", map[string]value{"v": {Type: typeText, Value: strings.Repeat("ä", chat.MaxMessageLength)}}, time.UTC); failure != openapi.WorkflowRunFailureLimitExceeded {
+		t.Errorf("a text one character too long was filled, or for another reason: %q", failure)
 	}
 }
 
-// A text value longer than a message is refused before its tokens are broken; the step fails as invalid either way.
+// A text value longer than a message is refused before its tokens are broken; the step fails for the limit either way.
 func TestATextTooLongIsRefusedBeforeItsTokensAreBroken(t *testing.T) {
 	quote := strings.Repeat("<#"+general+"> ", 200)
 	text := strings.Repeat("{{v}}", 50)
-	if _, ok := render(text, map[string]value{"v": {Type: typeText, Value: quote}}, time.UTC); ok {
-		t.Error("a text far beyond the length of a message is rendered")
+	if _, failure := render(text, map[string]value{"v": {Type: typeText, Value: quote}}, time.UTC); failure != openapi.WorkflowRunFailureLimitExceeded {
+		t.Errorf("a text far beyond the length of a message is rendered, or for another reason: %q", failure)
 	}
-	if got, ok := render("{{v}}", map[string]value{"v": {Type: typeText, Value: "<@here>"}}, time.UTC); !ok || got != `<\@here>` {
-		t.Errorf("a short text value = %q, %v", got, ok)
+	if got, failure := render("{{v}}", map[string]value{"v": {Type: typeText, Value: "<@here>"}}, time.UTC); failure != "" || got != `<\@here>` {
+		t.Errorf("a short text value = %q, %q", got, failure)
 	}
 }
 
@@ -129,8 +130,8 @@ func TestAnEmptyMemberOrChannelShowsNothing(t *testing.T) {
 		"trigger.data.room":  {Type: typeChannel},
 		"trigger.data.note":  {Type: typeText},
 	}
-	if got, ok := render("Owner: {{trigger.data.owner}}, room: {{trigger.data.room}}, note: {{trigger.data.note}}.", values, time.UTC); !ok ||
+	if got, failure := render("Owner: {{trigger.data.owner}}, room: {{trigger.data.room}}, note: {{trigger.data.note}}.", values, time.UTC); failure != "" ||
 		got != "Owner: , room: , note: ." {
-		t.Errorf("render = %q, %v", got, ok)
+		t.Errorf("render = %q, %q", got, failure)
 	}
 }

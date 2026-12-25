@@ -159,7 +159,9 @@ findings:
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
-  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not; and the
+  candidates of a search (specification 5.11), IDs of messages from every conversation, of which the caller hands on only
+  what a query under Row-Level Security leaves. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
@@ -303,6 +305,13 @@ findings:
   release that first uses a new shape must not break the old one (no DROP, no NOT NULL without a default, no rename);
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
+- A stored workflow stays readable for good, not only one version back (specification 3.25): `readStored` in
+  `internal/workflows` asks only for what running needs and never for a limit; a new limit goes into `readDefinition`.
+  Whoever changes the stored format, by a kind of trigger or step or within one, adds an example of it as this release
+  stores it to `apps/server/internal/workflows/testdata/stored/<version>/`, where the version is that of the next
+  release (after `.github/release-please-manifest.json`), and changes none that is there: a test reads all of them.
+  Whatever changes what a trigger or a step does gets a kind or a value of its own, never only a new field in a kind
+  there is: the release before does not notice that field, runs the workflow without it and drops it when it saves.
 - Installations may skip releases (specification 7.6); seamless and lossless is only the step to the next release.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 

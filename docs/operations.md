@@ -244,8 +244,9 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `api` and `realtime` also take `serviceAnnotations`.
 - Annotations of the Ingresses: `ingress.annotations` on every one, `ingress.hostAnnotations.app`, `.files` and
   `.calls` on those of a host name, for example a request size of 100 MiB and a longer timeout only for files, and
-  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`). With a
-  controller other than Traefik, that is the place for its limit per IP address (`signInRateLimit.enabled: false`).
+  `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`, and the
+  routes for errors of the web client). With a controller other than Traefik, that is the place for its limit per IP
+  address (`signInRateLimit.enabled: false`).
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
 
@@ -720,6 +721,43 @@ appName: Example Chat   # one line, at most 40 characters
 
 An app that is already installed takes a new name when the browser next reads the manifest, which on some systems
 happens only after a while or never: there, whoever installed it installs it anew.
+
+## Errors of the web client
+
+Browsers report errors of the web client to `api` of the installation, without the message of an error, an address or
+anything a person wrote, and to nobody else (specification 4.4). `clientErrorReports.enabled: false` switches that off:
+
+```yaml
+clientErrorReports:
+  enabled: true
+```
+
+- `nacho_client_errors_total` counts them by build and kind (`uncaught`, `rejection`, `render`, `csp`); every build but
+  that of the pod that answers counts as `other`. The dashboard shows them in the row "Web client", and the alert
+  `NachoClientErrors` fires when the running build is much worse than those before it, and with more than 0.2 errors
+  per open connection and hour at any build.
+- Every report is a line in the log of `api`; `build` is the pod's there, `clientBuild` that of the client:
+  ```json
+  {"level":"WARN","msg":"error in the web client","build":"0.44.0","clientBuild":"0.44.0","kind":"render","name":"TypeError","stack":["assets/index-BxYz1234.js:12:3456"],"route":"/s/$slug/members","browser":"firefox 146"}
+  ```
+- A place in `stack` is one in the built files. The source behind it comes from the same build with source maps: the
+  names of the files are the same, which also shows that the build is the right one. In a checkout of the release
+  (`originalLine` counts from 0):
+  ```sh
+  cd apps/web && npm ci && npx vite build --sourcemap hidden
+  node -e 'const [file, line, column] = process.argv[1].split(":");
+    const map = JSON.parse(require("fs").readFileSync(`dist/${file}.map`, "utf8"));
+    console.log(new (require("module").SourceMap)(map).findEntry(line - 1, column - 1))' \
+    assets/index-BxYz1234.js:12:3456
+  ```
+- `kind: csp` is a violation of the content security policy, with the directive and what was blocked. A few are normal:
+  extensions put things into pages. Many with the same `blocked` after a change of `hosts` or `objectStore` mean that the
+  policy no longer fits the installation.
+- The routes need no session, so anybody can send made-up reports, within the limit per IP address before sign-in
+  (`signInRateLimit`) and those of `api` (specification 5.7). With another controller than Traefik, set the limit up
+  there for `/api/v1/client-errors` and `/api/v1/csp-reports` too, for example through `ingress.signInAnnotations`.
+  `api` tells the addresses of reports without a session apart only where `api.trustedProxies` names the proxies in
+  front of it (The brake per IP address); otherwise they share one limit.
 
 ## Link previews
 
@@ -1406,6 +1444,22 @@ release:
 kubectl delete statefulset nacho-object-store nacho-backup-store --cascade=orphan --ignore-not-found
 ```
 
+The release that removes deleted Spaces in batches (its release notes say "removal of a Space"; specification 5.9)
+changes `spaces` and `messages` and then builds four indexes while the previous build keeps running.
+
+- The first part needs each of the two tables for a moment, like most migrations. Something that reads them for long, such
+  as a `pg_dump`, keeps it from that: it gives up after `postgres.migrationLockTimeoutSeconds`, and requests to the table
+  wait for as long. Do not upgrade while a dump runs.
+- Requests go on while the indexes are built, but a build waits for every transaction in the database that began before
+  it: a dump again, or a pod of the previous release that starts in that moment. After a minute (twenty times
+  `postgres.migrationLockTimeoutSeconds`) it gives up.
+- Either way the init container ends with `canceling statement due to lock timeout`, Kubernetes starts it again, and it
+  goes on where it was: the rollout goes through by itself once that transaction has ended.
+- A `worker` of the release before removes Spaces the way it did, also one whose removal has begun. From 0.43.0 on, it
+  takes the new jobs `space_removal` as well, fails them as unknown and logs that; the queue tries them again later,
+  until a new `worker` takes them, and `space_purge` queues one that was given up again within the hour. An older one
+  leaves them alone. Nothing needs to be observed for that.
+
 The release that brings buttons in messages (its release notes say "buttons"; specification 3.7, 3.25) runs their jobs
 in a queue of its own, `buttons`, which a `worker` of the release before does not work: a choice, an expiry or a closing
 made during the rollout waits there for a new `worker`, and the run that waits for it goes on then. Nothing needs to be
@@ -1560,6 +1614,12 @@ people about passkeys: a pod of the release before knows none, asks an account w
 its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
 (specification, section 9). The same holds for as long as you go back to the release before.
 
+The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
+4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
+`/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
+the limit per IP address before sign-in (`signInRateLimit`); with another controller, set it up there in the same
+upgrade. To keep all of it away, set `clientErrorReports.enabled: false`: Errors of the web client, below.
+
 From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
@@ -1593,7 +1653,18 @@ in the queue `maintenance`. The upgrade needs nothing. After a rollback to a rel
 the periodic jobs come again by themselves in `default`, but the removal of a deleted channel and that of the files of a
 deleted Space wait until the next upgrade. To have them done before that, move them as the owner of the database, once
 the rollout of the older `worker` has finished:
-`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND state IN ('available', 'scheduled', 'retryable');`
+`UPDATE river.river_job SET queue = 'default' WHERE queue = 'maintenance' AND kind <> 'space_removal' AND state IN ('available', 'scheduled', 'retryable');`
+(the older `worker` does not know `space_removal` and removes such a Space by its own `space_purge`).
+
+From the release on that keeps stored workflows apart from today's limits (specification v0.106, 3.25), a workflow that
+a later release wrote with a trigger or a step this one does not know shows "Needs a newer version" in its list, during a
+rollout and after going back a release. It starts nothing and stays as it is; its schedule and the runs under way are
+tried again every five minutes and go on by themselves once a pod of the later release takes them. What happened in a
+channel meanwhile starts nothing later. `nacho_workflow_unknown_definitions_total` counts by `by` what met such a
+workflow, and the log names its ID and the kind ("workflow holds what this version does not know"). If the number keeps
+rising after a rollout, a pod of the release before is still running, or the installation went back a release: roll
+forward again, or have whoever manages the workflow remove it. Calls from outside to the address of such a workflow get
+`503` and count for the alert `NachoServerErrors`.
 
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it
@@ -1759,7 +1830,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoSlowResponses | The traces of the slow route in Tempo show which query takes long; in addition, load and connections of PostgreSQL |
 | NachoDatabasePoolBusy | What holds the connections? In the primary (`kubectl exec -it <pod> -c postgres -- psql nacho`): `select pid, application_name, state, wait_event_type, now() - query_start as running, left(query, 80) from pg_stat_activity where application_name like 'nacho-%' order by query_start`. `wait_event_type = 'Lock'`: `pg_blocking_pids(pid)` names who holds it. Slow statements: their traces in Tempo, load and disk of PostgreSQL. If the statements are fast and there are just many, raise `<role>.database.poolSize`, or add pods ("Database connections"). The pods stay in the Service meanwhile (4.4) |
 | NachoDatabaseDeadlocks | Nobody has to act at once: Nacho runs such a transaction once more. The log of the role has "a transaction ended in a deadlock and runs once more" at that time, unless it was a single statement of a job or of the job queue, which try again by themselves; an error next to it means that the second run failed as well. The log of PostgreSQL has "deadlock detected" with the statements of both transactions (`kubectl logs <pod> -c postgres`). It is a mistake in Nacho: please report it with these entries |
-| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address) |
+| NachoRateLimited | Which accounts are being throttled is in the log of `api`. A script, a bug in the client or limits that are too tight (5.7). For the class `sign_in_failures`, somebody is guessing passwords, codes or links before sign-in; the log names no address. The access log of the Ingress controller does, where it is switched on. With `api.trustedProxies` at 0, or too low, it can also be the failures of everybody together (The brake per IP address). For `client_errors` and `stranger_errors`, web clients fail again and again, or somebody sends made-up reports (Errors of the web client) |
 | NachoNATSDisconnected, NachoEventsLost | Pods and logs of `nacho-nats`; the roles reconnect on their own. "nats not connected" with `Authorization Violation` in the log of a role: its credentials are not those of NATS; one of the two has not been restarted since the Secret `nacho-nats` changed (Rotating keys) |
 | NachoSlowClients | Usually load on `realtime` or poor networks; look at it together with the number of connections |
 | NachoRealtimeFull | The pods hold `realtime.maxConnections` connections and autoscaling adds no more: `kubectl get hpa nacho-realtime`. Raise `autoscaling.realtime.maxReplicas`; a higher limit needs more memory (around 120 KB per connection) |
@@ -1767,12 +1838,14 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsBehind | Backlog per queue on the dashboard; more `worker` pods help as long as PostgreSQL is not the bottleneck |
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
+| NachoSpaceRemovalOverdue | Which Space, and whether its removal has begun: `select id, purge_at, purge_started_at from spaces where purge_at < now() order by purge_at`. Then its job: `select state, attempt, scheduled_at, errors[cardinality(errors)] from river.river_job where kind = 'space_removal' and args->>'spaceId' = '<id>' order by id desc`. An error there says what holds it up; the job tries again at least every hour by itself, and a job the queue has given up is queued again within the hour. `running` or `available` without an error: the Space is large, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. `running` while the number does not fall: the last step, the Space itself, or a `worker` died with it, and the queue takes it up again after eleven minutes. No job at all: `worker` is not running or `space_purge` fails; its log says why. The Space can no longer be restored once `purge_started_at` is set, so there is nothing to save by stopping the job. Never delete the Space by hand: that skips the job that removes its files |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
 | NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If the log of `nacho-backup-offsite` says `REFUSED`, the backup storage in the cluster has lost what the copy outside it still holds: do not repeat the run, look at the storage first (The backup storage was emptied). New backups still reach the target. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
 | NachoRestoreCheckOverdue | Likewise for `nacho-restore-check`. A copy `nacho-restore-copy` that an aborted run left behind is removed by the next run itself at its start; until then it occupies a volume |
 | NachoDatabaseBackupOverdue, NachoDatabaseBackupFailed | `kubectl get backups` and the status of the most recent one; logs of the plugin in `cnpg-system`. After the first installation and after a rebuild, Overdue fires until the first full backup exists: trigger it right away (First installation, step 5) |
 | NachoWALArchivingFailing | Does PostgreSQL reach the backup storage (`kubectl get pods -l app.kubernetes.io/component=backup-store`)? Is there space left there (A volume is full, Runbook)? Otherwise the WAL fills the volume of the database |
+| NachoClientErrors | The lines "error in the web client" in the log of `api`, with the build, the browser and the place in the code; how to read them is in "Errors of the web client". If they began with a release, go back to the one before. If one browser or `ChunkLoadError` stands out, look at that browser, or at whether the files under `/assets/` reach people |
 | NachoVolumeFilling, NachoVolumeAlmostFull | A volume is full (Runbook): expand it before it is. `resource="inodes"` means that the number of files is what runs out; a larger volume brings more of them with ext4 |
 | NachoSignInErrors | The panel "Refused sign-ins" of the dashboard: `api` counts the sign-ins it refuses for a wrong address, password, one-time code or passkey, an unknown address and a locked account included, and those of an IP address that failed too often, without address or person (specification 4.4). Nacho keeps no history of sign-ins (4.3), so no log names who or from where. Two warnings of `api` carry the ID of the account, never the person: "counter of a passkey did not go up", which may be a copy of the passkey, and "secret of one-time codes cannot be opened", after a key was removed too early. The lockout of an account, the brake per IP address in `api` (The brake per IP address) and the limit at the Ingress controller (`signInRateLimit`) hold either way, and whoever is kept out by the attempts of others can still use a browser in which they signed in with their password before (specification 5.3) |
 

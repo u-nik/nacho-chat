@@ -774,7 +774,8 @@ func TestButtonsAsAReplyInAThread(t *testing.T) {
 		t.Errorf("%d jobs tell of the choice, want one with the first button", n)
 	}
 
-	// A person sends no buttons, nor does a message carry more than it may.
+	// A person sends no buttons, and nobody two that nothing tells apart. How many there are, a workflow checks when it
+	// is saved, not the message (docs/specification.md 3.25).
 	_, _, err = service.Send(t.Context(), tenant.Person(ada.id), acme.Id, ops.Id, chat.Post{
 		ClientID: uuid.New(), Body: "Mine", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes"}}, Hours: 1},
 	})
@@ -782,10 +783,10 @@ func TestButtonsAsAReplyInAThread(t *testing.T) {
 		t.Errorf("buttons of a person: %v", err)
 	}
 	_, _, err = service.Send(t.Context(), tenant.Bot(helper.Id), acme.Id, ops.Id, chat.Post{
-		ClientID: uuid.New(), Body: "Too many", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "1"}, {Label: "2"}, {Label: "3"}, {Label: "4"}, {Label: "5"}, {Label: "6"}}, Hours: 1},
+		ClientID: uuid.New(), Body: "The same twice", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes"}, {Label: "Yes "}}, Hours: 1},
 	})
 	if err == nil {
-		t.Error("six buttons were sent")
+		t.Error("two buttons with one label were sent")
 	}
 }
 

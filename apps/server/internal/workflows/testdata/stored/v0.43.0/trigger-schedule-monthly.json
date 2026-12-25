@@ -1,0 +1,18 @@
+{
+  "steps": [
+    {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "text": "Hello",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "dayOfMonth": -1,
+    "kind": "schedule",
+    "repeat": "monthly",
+    "time": "23:59"
+  }
+}

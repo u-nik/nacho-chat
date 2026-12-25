@@ -1,7 +1,8 @@
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, streamedRequest } from "@/lib/api/client";
-import { clientError } from "@/lib/api/errors";
+import { clientError, hasErrorCode } from "@/lib/api/errors";
 import { attachmentName, saveFile } from "@/lib/download";
+import { spaceQueries } from "@/lib/queries/spaces";
 
 // What is exported: the information about the person's own account or a Space.
 export type ExportTarget = { kind: "account" } | { kind: "space"; spaceId: string };
@@ -35,9 +36,16 @@ interface ExportDownload {
 // Loads the export and hands it to the browser for saving. An error before the file arrives shows its reference; if the
 // file breaks off on the way, the browser saves nothing.
 export function useExportDownload(target: ExportTarget): ExportDownload {
+  const queryClient = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => loadExport(target),
     onSuccess: ({ blob, name }) => saveFile(blob, name),
+    // The page still showed the Space as one that can be exported: the list knows better.
+    onError: (error) => {
+      if (hasErrorCode(error, "space_purge_started")) {
+        void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey });
+      }
+    },
   });
   return {
     start: () => {

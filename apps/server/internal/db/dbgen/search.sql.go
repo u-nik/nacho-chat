@@ -135,6 +135,161 @@ func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchPara
 	return err
 }
 
+const searchAmongCandidates = `-- name: SearchAmongCandidates :many
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via,
+       ts_headline(nacho_search_config($1),
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
+                   websearch_to_tsquery(nacho_search_config($1), $2),
+                   'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
+from (
+    select x.message_id
+    from message_search x
+    join messages h on h.space_id = x.space_id and h.id = x.message_id
+    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+    join conversation_members cm
+      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $5
+    where x.space_id = $6
+      and x.search @@ websearch_to_tsquery(nacho_search_config($1), $2)
+      and x.message_id = any ($7::uuid[])
+      and h.deleted_at is null
+      and ($8::uuid is null or h.conversation_id = $8)
+      and ($9::uuid is null or h.author_id = $9)
+      and ($10::timestamptz is null or h.created_at >= $10)
+      and ($11::timestamptz is null or h.created_at < $11)
+      and (not $12::boolean or exists (
+          select 1 from files f
+          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+    order by x.message_id desc
+    limit $13
+) hit
+join messages m on m.space_id = $6 and m.id = hit.message_id
+order by m.id desc
+`
+
+type SearchAmongCandidatesParams struct {
+	SearchLanguage string
+	Query          string
+	MarkStart      string
+	MarkEnd        string
+	MemberID       uuid.UUID
+	SpaceID        uuid.UUID
+	Candidates     []uuid.UUID
+	ConversationID *uuid.UUID
+	AuthorID       *uuid.UUID
+	Since          *time.Time
+	Until          *time.Time
+	HasFile        bool
+	MaxRows        int32
+}
+
+type SearchAmongCandidatesRow struct {
+	Message Message
+	Marked  string
+}
+
+// SearchMessages, looking only at the given candidates instead of everything before a message. All other conditions
+// are the same and stay in step with it.
+func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCandidatesParams) ([]SearchAmongCandidatesRow, error) {
+	rows, err := q.db.Query(ctx, searchAmongCandidates,
+		arg.SearchLanguage,
+		arg.Query,
+		arg.MarkStart,
+		arg.MarkEnd,
+		arg.MemberID,
+		arg.SpaceID,
+		arg.Candidates,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.Since,
+		arg.Until,
+		arg.HasFile,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchAmongCandidatesRow
+	for rows.Next() {
+		var i SearchAmongCandidatesRow
+		if err := rows.Scan(
+			&i.Message.SpaceID,
+			&i.Message.ID,
+			&i.Message.ConversationID,
+			&i.Message.Seq,
+			&i.Message.AuthorID,
+			&i.Message.ClientID,
+			&i.Message.Body,
+			&i.Message.EditedAt,
+			&i.Message.DeletedAt,
+			&i.Message.CreatedAt,
+			&i.Message.ThreadRootID,
+			&i.Message.Kind,
+			&i.Message.Revision,
+			&i.Message.ReplyCount,
+			&i.Message.LastReplySeq,
+			&i.Message.LastReplyAt,
+			&i.Message.ReplyAuthors,
+			&i.Message.SearchIndexed,
+			&i.Message.LabelName,
+			&i.Message.LabelEmoji,
+			&i.Message.PeerRevision,
+			&i.Message.PeerMessageID,
+			&i.Message.Via,
+			&i.Marked,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const searchCandidates = `-- name: SearchCandidates :many
+select c.message_id::uuid
+from nacho_search_candidates(websearch_to_tsquery(nacho_search_config($1), $2), $3, $4)
+    as c (message_id)
+order by c.message_id desc
+`
+
+type SearchCandidatesParams struct {
+	SearchLanguage string
+	Query          string
+	BeforeID       uuid.UUID
+	MaxRows        int32
+}
+
+// The next messages of the Space of the transaction that match the query, the newest first, from the index of the
+// words (nacho_search_candidates). They come from every conversation, also from those the member does not belong to:
+// only SearchAmongCandidates says which of them the member finds.
+func (q *Queries) SearchCandidates(ctx context.Context, arg SearchCandidatesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, searchCandidates,
+		arg.SearchLanguage,
+		arg.Query,
+		arg.BeforeID,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var c_message_id uuid.UUID
+		if err := rows.Scan(&c_message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, c_message_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const searchMessages = `-- name: SearchMessages :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via,
        ts_headline(nacho_search_config($1),
@@ -190,7 +345,8 @@ type SearchMessagesRow struct {
 // Messages whose text or file names match the query, the newest first; only from conversations the member
 // belongs to. before_id is the last message of the previous page. marked is the text with the words that
 // matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
-// page.
+// page. Under row-level security it cannot use the index of the words (specification 5.11): for a word that hardly
+// occurs it reads the whole Space. It is for what the candidates of the index leave open.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.SearchLanguage,

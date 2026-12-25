@@ -32,7 +32,7 @@ var longJobs = map[string]string{
 	"reaction_keys":            queue.Maintenance,
 	"search_sweep":             queue.Maintenance,
 	"space_files_purge":        queue.Maintenance,
-	"space_purge":              queue.Maintenance,
+	"space_removal":            queue.Maintenance,
 	"web_assets_cleanup":       queue.Maintenance,
 	"workflow_run_cleanup":     queue.Maintenance,
 	// Migration 00015 queues it, once, in the default queue.

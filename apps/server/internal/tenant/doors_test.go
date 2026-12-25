@@ -61,7 +61,8 @@ var doors = map[string][]string{
 		"internal/chat/previews.go: LinkPreviewWorker.picture",
 		"internal/chat/previews.go: LinkPreviewWorker.resolve",
 		"internal/chat/previews.go: removeRemovedPreviewImages",
-		"internal/chat/purge.go: PurgeWorker.Work",
+		"internal/chat/purge.go: MessagePurge.step",
+		"internal/chat/purge.go: PurgeWorker.remove",
 		"internal/chat/reaction_keys.go: keyReactions",
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
@@ -91,7 +92,8 @@ var doors = map[string][]string{
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
-		"internal/spaces/purge.go: PurgeWorker.Work",
+		"internal/spaces/purge.go: RemovalWorker.begin",
+		"internal/spaces/purge.go: RemovalWorker.remove",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 		"internal/workflows/engine.go: cancel",
 		"internal/workflows/engine.go: failWaiting",
@@ -191,6 +193,11 @@ var glimpses = map[string][]string{
 	// for whoever may remove that member.
 	"CountPrivateChannelsLeftBehind": {
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
+	},
+	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
+	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
+	"SearchCandidates": {
+		"internal/chat/search.go: searchPage",
 	},
 }
 

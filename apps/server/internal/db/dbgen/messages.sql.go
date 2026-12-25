@@ -899,6 +899,60 @@ func (q *Queries) ListMessagesBefore(ctx context.Context, arg ListMessagesBefore
 	return items, nil
 }
 
+const listMessagesToPurge = `-- name: ListMessagesToPurge :many
+select id, conversation_id, seq
+from messages
+where space_id = $1
+  and thread_root_id is null
+  and (conversation_id, seq) > ($2::uuid, $3::bigint)
+  and conversation_id <= $4::uuid
+order by conversation_id, seq
+limit $5
+`
+
+type ListMessagesToPurgeParams struct {
+	SpaceID           uuid.UUID
+	AfterConversation uuid.UUID
+	AfterSeq          int64
+	LastConversation  uuid.UUID
+	MaxRows           int32
+}
+
+type ListMessagesToPurgeRow struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Seq            int64
+}
+
+// The next messages outside threads of the conversations up to last_conversation, for the job that removes a channel or a
+// Space for good. It starts behind the message the job removed last: what is gone stays in the index for a while, and
+// each batch would otherwise pass over all of it again.
+func (q *Queries) ListMessagesToPurge(ctx context.Context, arg ListMessagesToPurgeParams) ([]ListMessagesToPurgeRow, error) {
+	rows, err := q.db.Query(ctx, listMessagesToPurge,
+		arg.SpaceID,
+		arg.AfterConversation,
+		arg.AfterSeq,
+		arg.LastConversation,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMessagesToPurgeRow
+	for rows.Next() {
+		var i ListMessagesToPurgeRow
+		if err := rows.Scan(&i.ID, &i.ConversationID, &i.Seq); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMessagesWithUnkeyedReactions = `-- name: ListMessagesWithUnkeyedReactions :many
 select distinct message_id
 from reactions
@@ -1157,6 +1211,41 @@ func (q *Queries) ListRepliesBefore(ctx context.Context, arg ListRepliesBeforePa
 	return items, nil
 }
 
+const listRepliesToPurge = `-- name: ListRepliesToPurge :many
+select id
+from messages
+where space_id = $1
+  and thread_root_id = any ($2::uuid[])
+limit $3
+`
+
+type ListRepliesToPurgeParams struct {
+	SpaceID uuid.UUID
+	RootIds []uuid.UUID
+	MaxRows int32
+}
+
+// The replies to these messages, which go before them: a message takes all of its replies along, however many.
+func (q *Queries) ListRepliesToPurge(ctx context.Context, arg ListRepliesToPurgeParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listRepliesToPurge, arg.SpaceID, arg.RootIds, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listThreadFollowers = `-- name: ListThreadFollowers :many
 select ts.member_id
 from thread_subscriptions ts
@@ -1365,6 +1454,27 @@ func (q *Queries) LockMessagesForReactionKeys(ctx context.Context, arg LockMessa
 	return items, nil
 }
 
+const lockMessagesToPurge = `-- name: LockMessagesToPurge :exec
+select 1
+from messages
+where space_id = $1
+  and id = any ($2::uuid[])
+order by id
+for update
+`
+
+type LockMessagesToPurgeParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// Before messages go for good: whoever notes the picture of a preview on one of them right now is waited for, as their
+// removal would wait for them. In the order of their ID, as the search index jobs lock several messages.
+func (q *Queries) LockMessagesToPurge(ctx context.Context, arg LockMessagesToPurgeParams) error {
+	_, err := q.db.Exec(ctx, lockMessagesToPurge, arg.SpaceID, arg.Ids)
+	return err
+}
+
 const markMessageDeleted = `-- name: MarkMessageDeleted :one
 update messages
 set body       = '',
@@ -1511,6 +1621,27 @@ func (q *Queries) PassOwnReply(ctx context.Context, arg PassOwnReplyParams) erro
 		arg.MemberID,
 	)
 	return err
+}
+
+const purgeMessages = `-- name: PurgeMessages :execrows
+delete from messages
+where space_id = $1
+  and id = any ($2::uuid[])
+`
+
+type PurgeMessagesParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// With each message goes what hangs on it. The policy allows it only in a deleted channel or a Space whose removal has
+// begun.
+func (q *Queries) PurgeMessages(ctx context.Context, arg PurgeMessagesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeMessages, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const removeReaction = `-- name: RemoveReaction :execrows

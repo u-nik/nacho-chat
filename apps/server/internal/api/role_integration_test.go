@@ -161,6 +161,7 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 	want := web.PublicConfig{
 		Registration: true, AppName: "Acme Chat", LinkPreviews: true, OutboundIntegrations: true, Captcha: true,
 		PasswordSignIn: true, Providers: []web.SignInProvider{{ID: testProvider, Name: "Test"}}, Calls: true, ConnectedApplications: true,
+		ClientErrorReports: true,
 	}
 	if got := a.publicConfig(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("public configuration %+v, want %+v", got, want)
@@ -220,9 +221,9 @@ func TestEveryOptionReachesTheRole(t *testing.T) {
 		counted[family.GetName()] = true
 	}
 	for _, name := range []string{
-		"nacho_events_failed_total", "nacho_http_requests_total", "nacho_mcp_calls_total", "nacho_media_requests_total",
+		"nacho_client_errors_total", "nacho_events_failed_total", "nacho_http_requests_total", "nacho_mcp_calls_total", "nacho_media_requests_total",
 		"nacho_outbound_requests_total", "nacho_rate_limited_total", "nacho_sign_in_failures_total",
-		"nacho_web_assets_fallback_total", "nacho_workflow_runs_total",
+		"nacho_web_assets_fallback_total", "nacho_workflow_runs_total", "nacho_workflow_unknown_definitions_total",
 	} {
 		if !counted[name] {
 			t.Errorf("the metrics of the role lack %s", name)

@@ -138,6 +138,7 @@ func (w world) bodies() map[string]struct {
 		"createIdentityLookup":       {body: object{"token": "not a link"}},
 		"createIdentityRejection":    {body: object{"token": "not a link"}},
 		"createIdentityConfirmation": {body: object{"token": "not a link"}},
+		"createClientError":          {body: object{"build": "dev", "kind": "uncaught", "name": "TypeError", "stack": []string{}}},
 		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
 		"deleteAccountIdentity":      {body: object{"password": "not a password"}},
 		// The account's security in the settings of the sign-in.
@@ -544,7 +545,7 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 		}
 		got := a.send(t, anonymous, w, op, w.space.Id, w.member, a.writing())
 		if op.Public {
-			if got.status != http.StatusOK {
+			if got.status != http.StatusOK && got.status != http.StatusNoContent {
 				t.Errorf("%s is open, but answers without a session with status %d", op.ID, got.status)
 			}
 			continue

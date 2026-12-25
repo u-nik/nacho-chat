@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -164,7 +165,7 @@ func TestARunKeepsTheMessageNotItsText(t *testing.T) {
 		t.Errorf("variables of a reaction = %+v", values)
 	}
 	for _, placeholder := range []string{"{{trigger.message.text}}", "{{trigger.message.link}}", "{{trigger.message}}"} {
-		if _, ok := render(placeholder, values, time.UTC); ok {
+		if _, failure := render(placeholder, values, time.UTC); failure != openapi.WorkflowRunFailureInvalid {
 			t.Errorf("%s fills without being read", placeholder)
 		}
 	}
@@ -176,12 +177,12 @@ func TestARunKeepsTheMessageNotItsText(t *testing.T) {
 
 // The hook reads the stored trigger of a workflow; one only a later release knows matches nothing here.
 func TestAStoredTriggerIsReadForTheHook(t *testing.T) {
-	read, ok := storedTrigger([]byte(`{"kind":"message_posted","keywords":["outage"],"includeReplies":true}`))
-	if !ok || read.kind != triggerMessagePosted || !slices.Equal(read.keywords, []string{"outage"}) || !read.includeReplies {
-		t.Errorf("stored trigger = %+v, %v", read, ok)
+	read, err := readStoredTrigger([]byte(`{"kind":"message_posted","keywords":["outage"],"includeReplies":true}`))
+	if err != nil || read.kind != triggerMessagePosted || !slices.Equal(read.keywords, []string{"outage"}) || !read.includeReplies {
+		t.Errorf("stored trigger = %+v, %v", read, err)
 	}
 	for _, raw := range []string{`{"kind":"form_submitted","form":"leave"}`, `not json`, `{}`} {
-		if _, ok := storedTrigger([]byte(raw)); ok {
+		if _, err := readStoredTrigger([]byte(raw)); err == nil {
 			t.Errorf("%s is read as a trigger", raw)
 		}
 	}

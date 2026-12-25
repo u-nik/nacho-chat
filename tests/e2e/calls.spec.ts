@@ -213,6 +213,7 @@ test("the desktop app offers no calls: its notification and the entry lead to no
 });
 
 test("whoever loses the channel loses the call in it", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const channel = await createChannel(page, space, `anruf-${unique()}`, { private: true });

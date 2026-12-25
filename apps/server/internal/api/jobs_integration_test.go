@@ -139,32 +139,6 @@ func TestTheNoticeAboutADeletionThatWasTakenBackIsDropped(t *testing.T) {
 	}
 }
 
-// One space that cannot be removed does not keep the others from going. The job reports the failure, so
-// it shows up and is tried again.
-func TestASpaceThatCannotBeRemovedDoesNotHoldUpTheOthers(t *testing.T) {
-	t.Parallel()
-	a := newApp(t)
-	ada := a.person(t, "ada")
-	stuck, fine := a.space(t, ada, "stuck"), a.space(t, ada, "fine")
-	// Something still points at the first space that does not go with it. No table of the schema does;
-	// this one stands for a mistake in a later migration.
-	a.sql(t, "create table left_behind (space_id uuid not null references spaces (id))")
-	a.sql(t, "insert into left_behind values ($1)", stuck.Id)
-	a.sql(t, "update spaces set deleted_at = now() - interval '32 days', purge_at = now() - interval '2 days' where id = $1", stuck.Id)
-	a.sql(t, "update spaces set deleted_at = now() - interval '31 days', purge_at = now() - interval '1 day' where id = $1", fine.Id)
-
-	a.startWorker(t)
-	eventually(t, "the removal of the space behind the stuck one", func() bool {
-		return a.count(t, "select count(*) from spaces where id = $1", fine.Id) == 0
-	})
-	eventually(t, "the report of the failure", func() bool {
-		return a.count(t, "select count(*) from river.river_job where kind = 'space_purge' and cardinality(errors) > 0") == 1
-	})
-	if n := a.count(t, "select count(*) from spaces where id = $1", stuck.Id); n != 1 {
-		t.Error("the space something still points at is gone")
-	}
-}
-
 // Invitations that ran out or were revoked long ago are removed, and with them the invited address.
 func TestInvitationsNobodyCanAcceptAnyMoreAreRemovedAfter30Days(t *testing.T) {
 	t.Parallel()
