@@ -17,6 +17,8 @@ export interface MentionScope {
   groupMentions: readonly { id: string; handle: string }[];
   // The emoji of the Space the message shows (Message.customEmoji), with name and picture.
   customEmoji: readonly { id: string; name: string; imageUrl: string }[];
+  // The message is nothing but a few emoji and shows them large (src/lib/large-emoji.ts).
+  largeEmoji: boolean;
 }
 
 export const MentionScopeContext = createContext<MentionScope | null>(null);
