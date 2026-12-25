@@ -1,0 +1,53 @@
+---
+title: Apps for computer and phone
+description: How to install Nacho as an app from the browser, on the Home Screen of an iPhone or Android phone, or as a desktop app for macOS, Windows and Linux.
+---
+
+Nacho runs completely in the browser. An app gives it a window and an icon of its own, and on the iPhone it is the only way to get notifications.
+
+| You use | Recommended |
+| --- | --- |
+| a computer | [Install from the browser](#install-from-the-browser) or the [desktop app](#desktop-app) |
+| an iPhone or iPad | [Add to the Home Screen](#iphone-and-ipad) |
+| an Android phone | [Install from Chrome](#android) |
+
+Supported are the current versions of Chrome, Firefox, Safari and Edge, on phones Safari on iOS and Chrome on Android.
+
+## Install from the browser
+
+In Chrome and Edge, open the account menu at the bottom left and choose **Install app**. The entry appears only while the browser offers the installation. Other browsers have their own way, for example Safari on the Mac under “File → Add to Dock”.
+
+The icon of the installed app shows how many direct messages and mentions are unread in all your spaces.
+
+## iPhone and iPad
+
+1. Open Nacho in Safari and sign in.
+2. Tap the share button and choose “Add to Home Screen”.
+3. Open Nacho from the Home Screen.
+4. Allow notifications there: [Notifications](../account/notifications.md#turn-on-notifications-in-a-browser).
+
+Notifications need iOS or iPadOS 16.4 or later and work only in the app on the Home Screen, not in the Safari tab.
+
+## Android
+
+Open Nacho in Chrome, then choose “Install app” or “Add to Home screen” in the menu of the browser, or **Install app** in Nacho’s account menu.
+
+## Desktop app
+
+The desktop app for macOS, Windows and Linux keeps running in the menu bar or notification area when you close its window, so messages arrive without an open browser.
+
+1. Get the package for your system from the administrator of your installation or, where one is published, from the [releases on GitHub](https://github.com/u-nik/nacho-chat/releases).
+2. Start the app and enter the address of your installation, for example `chat.example.com`.
+3. Choose “Sign in”. Your browser opens, and you sign in there.
+4. Confirm **Sign in to the app** in the browser. The app takes over.
+
+:::note
+The packages are not signed yet. macOS and Windows warn about this at the first start.
+:::
+
+Good to know:
+
+- The app can remember several installations and shows one at a time.
+- “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
+- Links that begin with `nacho://` open in the app.
+- [Calls](../messages/calls.md) are not available in the desktop app. Join them in the browser.

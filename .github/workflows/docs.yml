@@ -1,0 +1,65 @@
+# Publishes the user documentation (apps/docs, docs/specification.md 7.5) to GitHub Pages after every change on main.
+# What a pull request changes there is checked by CI (`task check` runs `task docs:check`); this workflow only builds
+# and publishes. It needs Pages switched on once, with "GitHub Actions" as the source (README, "User documentation").
+#
+# The actions are pinned to commits, with their version as a comment: this workflow publishes under the address of the
+# repository, and a tag of an action could point elsewhere by now.
+name: User documentation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - apps/docs/**
+      - .github/workflows/docs.yml
+  # Manually, for example after Pages was switched on: Actions → User documentation → Run workflow.
+  workflow_dispatch:
+
+# One deployment at a time; a newer push replaces a run that is still waiting, never one that is publishing.
+concurrency:
+  group: docs
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  build:
+    name: Build
+    # A fork has no Pages of this address; other branches do not publish.
+    if: github.repository == 'u-nik/nacho-chat' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/docs/package-lock.json
+      - run: npm ci
+        working-directory: apps/docs
+      # Fails on a link that leads nowhere (apps/docs/scripts/check-site.ts).
+      - run: npm run build
+        working-directory: apps/docs
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: apps/docs/dist
+
+  deploy:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

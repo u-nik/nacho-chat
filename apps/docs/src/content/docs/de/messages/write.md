@@ -1,0 +1,79 @@
+---
+title: Nachrichten schreiben
+description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und löschst, wo Entwürfe bleiben und wie du einen Link zu einer Nachricht kopierst.
+---
+
+Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels.
+
+![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+
+## Eine Nachricht senden
+
+1. Klick in das Feld am unteren Rand der Unterhaltung.
+2. Schreib deinen Text, bis zu 10.000 Zeichen.
+3. Drück <kbd>Enter</kbd> oder wähle **Senden**.
+
+<kbd>Umschalt</kbd>+<kbd>Enter</kbd> beginnt eine neue Zeile. Auf einem Touchscreen beginnt <kbd>Enter</kbd> eine neue Zeile, und der Knopf sendet.
+
+Ohne Verbindung steht an der Nachricht **Nicht gesendet.** Wähle dort **Erneut versuchen**, sobald du wieder online bist; sie kommt nicht doppelt an.
+
+## Text formatieren
+
+Markiere Text und nutze die Leiste, ein Tastenkürzel oder tippe die Zeichen von Markdown selbst. Nacho macht daraus beim Tippen die Formatierung.
+
+![Eine Nachricht mit einem Codeblock, Code in der Zeile und fettem Text im Verlauf](../../../../assets/screenshots/de/messages/formatted.webp)
+
+| Format | Getippt | Kürzel |
+| --- | --- | --- |
+| Fett | `**Text**` | <kbd>Mod</kbd>+<kbd>B</kbd> |
+| Kursiv | `*Text*` | <kbd>Mod</kbd>+<kbd>I</kbd> |
+| Durchgestrichen | `~~Text~~` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>X</kbd> |
+| Code in der Zeile | `` `Text` `` | <kbd>Mod</kbd>+<kbd>E</kbd> |
+| Link | `[Text](https://example.com)` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>U</kbd> |
+| Aufzählung | `- Punkt` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>8</kbd> |
+| Nummerierte Liste | `1. Punkt` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>7</kbd> |
+| Zitat | `> Text` | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>9</kbd> |
+| Codeblock | drei Backticks davor und danach | <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>C</kbd> |
+
+Nenne nach den ersten drei Backticks die Sprache, etwa `js` oder `python`, dann erscheint der Codeblock in Farbe. Überschriften, Tabellen und HTML gibt es nicht; sie bleiben einfacher Text.
+
+### Markdown in einem einfachen Feld schreiben
+
+Wenn du lieber die Zeichen als das Ergebnis siehst, schalte **Formatierter Text** am Ende der Leiste aus. Die Wahl wird mit deinem Account gespeichert. Die Nachricht sieht in beiden Fällen gleich aus.
+
+## Emoji
+
+Wähle **Emoji einfügen** oder tippe `:` und einen Teil eines Namens, etwa `:party`, und wähle aus der Liste. Die Emoji deines Space stehen im Tab **Dieser Space**: [Emoji eines Space](../space/emoji.md). Eine Nachricht aus ein bis drei Emoji und sonst nichts zeigt sie groß.
+
+Deine Hautfarbe für alle Emoji wählst du oben in der Emoji-Auswahl. Halte ein Emoji gedrückt oder klick mit der rechten Maustaste darauf, um einmal einen anderen Ton zu nehmen.
+
+## Eine Nachricht ändern oder löschen
+
+![Das Menü einer Nachricht mit ihren Aktionen](../../../../assets/screenshots/de/messages/actions.webp)
+
+Zeig auf die Nachricht und öffne das Menü mit den drei Punkten. Auf dem Telefon hältst du die Nachricht gedrückt.
+
+- **Bearbeiten** öffnet deine Nachricht zum Ändern, ohne zeitliche Grenze. Andere sehen daneben **(bearbeitet)**; frühere Fassungen werden nicht aufbewahrt.
+- **Löschen …** entfernt Text und Dateien für alle. An ihrer Stelle bleibt die Zeile **Nachricht gelöscht**, damit Antworten ihren Zusammenhang behalten.
+
+Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channel lässt sich nichts ändern oder löschen. Owner und Admins können Nachrichten anderer löschen; das steht dann im [Audit-Protokoll](../space/audit-log.md), ohne den Text.
+
+## Auf eine Nachricht verweisen
+
+- **Link kopieren** gibt dir eine Adresse, die genau zu dieser Nachricht führt. Sie funktioniert nur für alle, die zur Unterhaltung gehören.
+- **Als ungelesen markieren** setzt die Nachricht und alles danach auf ungelesen, als Erinnerung für später.
+- Soll eine Nachricht für alle griffbereit bleiben, [hefte sie an](./pins.md).
+
+## Vorschauen für Links
+
+Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Beschreibung und Bild der Seite. Willst du das bei einer deiner Nachrichten nicht, wähle an der Karte **Vorschau entfernen**. Owner und Admins können Vorschauen für den ganzen Space abschalten. Nachrichten, die über eine [verbundene Anwendung](../integrations/ai-assistants.md) geschrieben wurden, bekommen keine.
+
+## Entwürfe
+
+Was du nicht gesendet hast, bleibt für jede Unterhaltung getrennt im Feld stehen, bis du zurückkommst. Entwürfe liegen im Browser und sind auf deinen anderen Geräten nicht zu sehen.
+
+## Verwandte Seiten
+
+- [Threads](./threads.md) halten eine längere Diskussion aus dem Weg.
+- [Erwähnungen](./mentions.md) sorgen dafür, dass jemand eine Nachricht sieht.
+- [Später senden](./schedule.md) plant eine Nachricht.
