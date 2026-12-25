@@ -11,8 +11,10 @@ type CodeOf = (text: string) => readonly CodeRange[];
 // name, as the server checks it (`checkEmojiName` in apps/server/internal/spaces).
 
 const ID = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
-const TOKEN = new RegExp(`^<:(${ID})>$`);
-const TOKENS = new RegExp(`<:(${ID})>`, "g");
+// As the source of a pattern, for whoever looks for it among other things (large-emoji.ts).
+export const CUSTOM_EMOJI_TOKEN = `<:(${ID})>`;
+const TOKEN = new RegExp(`^${CUSTOM_EMOJI_TOKEN}$`);
+const TOKENS = new RegExp(CUSTOM_EMOJI_TOKEN, "g");
 // A name between colons, as far as it could be one: lowercase letters, digits, `-` and `_`.
 const COLON_NAME = /:([a-z0-9_-]+)(?=:)/g;
 const WORD = /[\p{L}\p{N}]/u;

@@ -177,6 +177,7 @@ export const MessageRow = memo(function MessageRow({
           mentionsAll={message.mentionsAll}
           groupMentions={message.groupMentions}
           customEmoji={message.customEmoji}
+          inSentence={message.kind === "action"}
           {...(edited ? { className: FLOWING } : {})}
         />
       )}
