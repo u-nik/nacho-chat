@@ -35,7 +35,7 @@ func clientError() object {
 // reported is how often the metric counts errors of the web client of the kind and of this build.
 func (a *app) reported(t *testing.T, kind string) int {
 	t.Helper()
-	registry := a.deps.Metrics.(*prometheus.Registry)
+	registry := a.Deps.Metrics.(*prometheus.Registry)
 	families, err := registry.Gather()
 	if err != nil {
 		t.Fatal(err)
@@ -86,7 +86,7 @@ func collectLog(t *testing.T) *logged {
 
 // An error of the web client counts, with and without a session, and its line in the log says nothing about whom it
 // met (docs/specification.md 4.4).
-func TestAnErrorOfTheClientIsCountedAndLogged(t *testing.T) {
+func TestAnErrorOfTheClientIsCountedAndLogged(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	log := collectLog(t)
@@ -123,7 +123,7 @@ func TestAnErrorOfTheClientIsCountedAndLogged(t *testing.T) {
 }
 
 // What does not fit is refused as a whole: nothing of it counts, and nothing of it gets into the log.
-func TestAReportThatDoesNotFitIsNotNoted(t *testing.T) {
+func TestAReportThatDoesNotFitIsNotNoted(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	log := collectLog(t)
@@ -166,10 +166,11 @@ func TestAReportThatDoesNotFitIsNotNoted(t *testing.T) {
 
 // Every session has a bucket of its own; those without one share that of the address they come from.
 func TestReportsAreBrakedPerSessionAndAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	adasPhone := a.device(t, ada, "phone")
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{
 		ratelimit.ClientErrors:   {Burst: 2, Every: time.Hour},
 		ratelimit.StrangerErrors: {Burst: 1, Every: time.Hour},
 	}, nil))
@@ -224,7 +225,7 @@ func TestReportsAreBrakedPerSessionAndAddress(t *testing.T) {
 }
 
 // The browser sends a violation without the header of the client and in the form of its standards.
-func TestTheBrowserReportsViolationsOfThePolicy(t *testing.T) {
+func TestTheBrowserReportsViolationsOfThePolicy(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	a := newApp(t)
 	log := collectLog(t)
 	browser := a.browser(t)

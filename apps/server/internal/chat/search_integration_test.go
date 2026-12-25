@@ -139,6 +139,7 @@ func (e *explained) note(t *testing.T, notice *pgconn.Notice) {
 // A search uses the index of the words although row-level security applies to the application: before, it read every
 // message of the space. The plans come from auto_explain, because explain itself does not look into a function.
 func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
+	t.Parallel()
 	database := newArchive(t)
 	// auto_explain takes a superuser to load; everything after that runs as the application.
 	admin := testenv.Admin(t)
@@ -217,6 +218,7 @@ func TestTheSearchUsesTheIndexOfTheWordsAsTheApplication(t *testing.T) {
 // the space, page by page, in the same order: for a member who may read hardly any of them, with every filter, and
 // without what was deleted.
 func TestTheSearchFindsTheSameWhereverItsPagesEnd(t *testing.T) {
+	t.Parallel()
 	database := newArchive(t)
 	owner := database.Owner(t)
 	app, err := pgx.Connect(t.Context(), db.DSN(database.App, "nacho-test"))

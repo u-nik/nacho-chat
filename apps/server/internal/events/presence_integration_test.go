@@ -34,6 +34,7 @@ func probeStore(t *testing.T) (*PresenceStore, jetstream.JetStream) {
 }
 
 func TestThePresenceStoreWritesAnEntryOnlyAtTheRevisionItWasReadAt(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	store, stream := probeStore(t)
@@ -90,6 +91,7 @@ func TestThePresenceStoreWritesAnEntryOnlyAtTheRevisionItWasReadAt(t *testing.T)
 // NATS keeps the bucket in memory: when it restarts, the bucket is gone. The store makes it anew, after a
 // pause in which it fails at once instead of asking for every entry.
 func TestThePresenceStoreMakesItsBucketAnewWhenItIsGone(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	store, stream := probeStore(t)
@@ -123,6 +125,7 @@ func TestThePresenceStoreMakesItsBucketAnewWhenItIsGone(t *testing.T) {
 // A caller that gives up while the store is asked says nothing about the store: the next caller is served,
 // without the pause that follows a failure.
 func TestACallerThatGivesUpDoesNotTakeThePresenceStoreFromTheOthers(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	store, _ := probeStore(t)

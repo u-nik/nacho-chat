@@ -40,6 +40,7 @@ func wrote(message openapi.Message) bool {
 // An application writes as the person: everybody reads the message as theirs, with a mark that names the application,
 // and a call repeated with the same clientId sends nothing twice.
 func TestAnApplicationWritesAsThePerson(t *testing.T) {
+	t.Parallel()
 	for _, revision := range revisions {
 		t.Run(revision, func(t *testing.T) {
 			a := newApp(t)
@@ -121,6 +122,7 @@ func TestAnApplicationWritesAsThePerson(t *testing.T) {
 // Only the person's own messages can be edited. An edit through an application marks the message; one by hand leaves
 // the mark, since nobody can say how much of the text is still the model's.
 func TestAnApplicationEditsWhatThePersonWrote(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -150,6 +152,7 @@ func TestAnApplicationEditsWhatThePersonWrote(t *testing.T) {
 
 // An application calls nobody together, whatever the person may do.
 func TestAnApplicationMentionsNobodyAtOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -187,6 +190,7 @@ func TestAnApplicationMentionsNobodyAtOnce(t *testing.T) {
 
 // A preview calls the address in a message: with one that a model wrote, what it read could leave in it.
 func TestAMessageThroughAnApplicationGetsNoPreviews(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	ada := a.person(t, "ada")
@@ -229,6 +233,7 @@ func TestAMessageThroughAnApplicationGetsNoPreviews(t *testing.T) {
 // A message for later carries the mark through its waiting to the conversation, also when the connection has ended by
 // then; the person sees it and can take it back.
 func TestAnApplicationSchedulesAMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, beta := a.space(t, ada, "acme"), a.space(t, ada, "beta")
@@ -301,6 +306,7 @@ func TestAnApplicationSchedulesAMessage(t *testing.T) {
 // What an application says tells nothing about what the person has read: what was unread stays so, in the conversation
 // and in the thread. Where nothing was, their own message does not count as unread.
 func TestWritingThroughAnApplicationMarksNothingAsRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -340,6 +346,7 @@ func TestWritingThroughAnApplicationMarksNothingAsRead(t *testing.T) {
 // Whoever begins to follow a thread by a reply of their application has not read what a mention of a group told them
 // about there: it stays unread, and so does the notification.
 func TestFollowingThroughAnApplicationKeepsWhatAGroupWasToldAbout(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -366,6 +373,7 @@ func TestFollowingThroughAnApplicationKeepsWhatAGroupWasToldAbout(t *testing.T) 
 
 // A pod of the previous release that deletes a message leaves the mark in the row; nobody reads it any more.
 func TestADeletedMessageCarriesNoMark(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -383,6 +391,7 @@ func TestADeletedMessageCarriesNoMark(t *testing.T) {
 
 // The other Space of a shared channel reads the mark as well.
 func TestTheCopyOfAMessageThroughAnApplicationIsMarked(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	pages := a.site(t)
 	s := a.sharing(t)
@@ -403,6 +412,7 @@ func TestTheCopyOfAMessageThroughAnApplicationIsMarked(t *testing.T) {
 
 // Without the right to write, a writing tool says which right is missing and does nothing.
 func TestAnApplicationThatMayOnlyReadWritesNothing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

@@ -68,6 +68,7 @@ func lineUp(err error) bool {
 
 // Every space that is due gets a removal of its own, however many there are, and never a second one.
 func TestEverySpaceThatIsDueGetsOneRemovalOfItsOwn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	due := []openapi.Space{a.space(t, ada, "one"), a.space(t, ada, "two"), a.space(t, ada, "three")}
@@ -108,6 +109,7 @@ func TestEverySpaceThatIsDueGetsOneRemovalOfItsOwn(t *testing.T) {
 // A removal goes in batches, each for itself: a run that breaks off takes back its batch alone, and the next one goes on
 // with what is left (docs/specification.md 5.9). A thread is no exception, however long it is.
 func TestAnInterruptedRemovalOfASpaceGoesOnWhereItStopped(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, kept := a.space(t, ada, "acme"), a.space(t, ada, "kept")
@@ -141,7 +143,7 @@ func TestAnInterruptedRemovalOfASpaceGoesOnWhereItStopped(t *testing.T) {
 	broken := make(chan error, 1)
 	go func() { broken <- one(ctx) }()
 	eventually(t, "the batch to wait for the reactions", func() bool {
-		return a.count(t, "select count(*) from pg_locks where relation = 'reactions'::regclass and not granted") > 0
+		return a.count(t, "select count(*) from pg_locks where relation = 'reactions'::regclass and not granted and database = (select oid from pg_database where datname = current_database())") > 0
 	})
 	cancel()
 	if err := <-broken; err == nil || lineUp(err) {
@@ -187,6 +189,7 @@ func TestAnInterruptedRemovalOfASpaceGoesOnWhereItStopped(t *testing.T) {
 // Once the removal has begun, nobody restores or exports the space any more, and the API says so instead of pretending
 // that there is no such space (docs/specification.md 3.2).
 func TestASpaceCannotBeRestoredOnceItsRemovalHasBegun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -238,6 +241,7 @@ func TestASpaceCannotBeRestoredOnceItsRemovalHasBegun(t *testing.T) {
 // An owner restores the space in the last moment, while the removal is about to begin: it waits for them and then
 // removes nothing. A pod of the previous release restores without looking at the note; the schema refuses that.
 func TestARestoreInTheLastMomentStopsTheRemoval(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -286,6 +290,7 @@ func TestARestoreInTheLastMomentStopsTheRemoval(t *testing.T) {
 // The deletion of an account takes its member out of a deleted space as well, and removes what goes with the messages in
 // another order than a batch does. Both hold the space first, so neither waits for the other halfway.
 func TestABatchOfARemovalWaitsForWhoeverHoldsTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -336,6 +341,7 @@ func TestABatchOfARemovalWaitsForWhoeverHoldsTheSpace(t *testing.T) {
 // The last step of a removal goes on where a statement of its role would have been broken off, as the batches do
 // (docs/specification.md 5.5).
 func TestTheLastStepOfARemovalHasALimitOfItsOwn(t *testing.T) {
+	t.Parallel()
 	const limit = time.Second
 	a := newLimitedApp(t, 5, config.DatabaseTimeouts{Statement: limit})
 	ada := a.person(t, "ada")
@@ -366,6 +372,7 @@ func TestTheLastStepOfARemovalHasALimitOfItsOwn(t *testing.T) {
 
 // The removal of a deleted channel goes in batches as well, and touches no other channel of the space.
 func TestAnInterruptedRemovalOfAChannelGoesOnWhereItStopped(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -420,6 +427,7 @@ func TestAnInterruptedRemovalOfAChannelGoesOnWhereItStopped(t *testing.T) {
 // Several spaces are due and one cannot be removed: the others go, whatever their place in the line, the stuck one
 // reports its failure, is tried again and keeps saying that its removal has begun.
 func TestASpaceThatCannotBeRemovedDoesNotHoldUpTheOthers(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	stuck := a.space(t, ada, "stuck")

@@ -62,6 +62,7 @@ func (a *app) callsDue(t *testing.T, w watched) {
 // A space whose addresses never answer, with far more calls waiting than a pod has slots, does not hold up the calls of
 // another: they arrive within seconds, as its own take a quarter of the slots.
 func TestASpaceWithSlowAddressesHoldsUpNoOther(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	slow, fast := a.watched(t, ada, "slow", 5), a.watched(t, ada, "fast", 1)
@@ -88,6 +89,7 @@ func TestASpaceWithSlowAddressesHoldsUpNoOther(t *testing.T) {
 // The calls of a space take their share of the slots of each pod, and its budget is one for all pods. What goes beyond
 // it waits for the next minute, without using up an attempt, and holds up no other space.
 func TestTheLimitsOfASpaceHoldAcrossPods(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, globex := a.watched(t, ada, "acme", 5), a.watched(t, ada, "globex", 1)
@@ -142,6 +144,7 @@ func TestTheLimitsOfASpaceHoldAcrossPods(t *testing.T) {
 // An address that times out five times in a row is left alone for a while: its calls wait without a slot, and after
 // that one of them tries it again, alone. Another timeout makes the next wait longer, an answer ends it.
 func TestAnAddressThatKeepsTimingOutLosesItsPlace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.watched(t, ada, "acme", 1)
@@ -196,6 +199,7 @@ func TestAnAddressThatKeepsTimingOutLosesItsPlace(t *testing.T) {
 // A call that comes to try an address while an answer ends the hold is not kept waiting as if another call tried it: it
 // comes back at once.
 func TestACallWhoseHoldEndsMeanwhileComesBackAtOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.watched(t, ada, "acme", 1)
@@ -231,6 +235,7 @@ func TestACallWhoseHoldEndsMeanwhileComesBackAtOnce(t *testing.T) {
 // disabling: the address has failed until its last try, whichever call that was. Enabling the subscription again, a new
 // address and a new secret start without the timeouts of before.
 func TestAnAddressThatOnlyTimesOutIsDisabledAfterADay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.watched(t, ada, "acme", 1)
@@ -276,6 +281,7 @@ func TestAnAddressThatOnlyTimesOutIsDisabledAfterADay(t *testing.T) {
 
 // The more calls of a space wait, the later its next ones come: those of a space with few waiting pass them.
 func TestCallsOfASpaceThatHasFallenBehindComeLater(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.watched(t, ada, "acme", 2)

@@ -35,6 +35,7 @@ func purgeDelay(t *testing.T, collector *worker.SpacePurgeDelay) (seconds float6
 // The delay is that of the space that has waited longest since it was due, begun or not; one within its grace period
 // does not count.
 func TestThePurgeDelayIsThatOfTheSpaceDueForLongest(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	owner := database.Owner(t)
 	put := func(slug, purgeAt string, begun bool) {
@@ -61,6 +62,7 @@ func TestThePurgeDelayIsThatOfTheSpaceDueForLongest(t *testing.T) {
 
 // A database that does not answer leaves the metric out, instead of saying that nothing is overdue.
 func TestThePurgeDelaySaysNothingWithoutTheDatabase(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
 	if err != nil {

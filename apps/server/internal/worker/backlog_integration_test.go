@@ -59,6 +59,7 @@ func waiting(t *testing.T, backlog *worker.Backlog) map[string]float64 {
 // The backlog is what is ready and no worker has taken: not what runs, waits for its time or its next
 // attempt, or is done. Every queue of the role is named, also an empty one, and no other.
 func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", 3)
 	putJobs(t, database, "default", "running", 2)
@@ -84,6 +85,7 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 
 // However far a queue has fallen behind, the count stops at the limit, and the other queues keep theirs.
 func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", worker.BacklogLimit+7)
 	putJobs(t, database, "push", "available", 2)
@@ -97,6 +99,7 @@ func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
 // A database that does not answer leaves the metric out: The scrape still succeeds and says nothing about
 // the queues instead of a number that is not true.
 func TestBacklogSaysNothingWithoutTheDatabase(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", 3)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
@@ -111,7 +114,7 @@ func TestBacklogSaysNothingWithoutTheDatabase(t *testing.T) {
 }
 
 // While the database is down, every scrape fails to count; the log says so once a minute, not every time.
-func TestBacklogWarnsSeldomWithoutTheDatabase(t *testing.T) {
+func TestBacklogWarnsSeldomWithoutTheDatabase(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	database := testenv.Database(t)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
 	if err != nil {

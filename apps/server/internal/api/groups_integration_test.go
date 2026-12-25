@@ -92,6 +92,7 @@ func (a *app) spaceSettings(t *testing.T, who *person, space openapi.Space, sett
 // Owners and admins manage groups; with the setting, a member creates groups and manages those of their own,
 // and nobody else's. Every member sees every group with its members (docs/specification.md 3.21).
 func TestGroupsAreManagedByOwnersAndAdminsOrWhoCreatedThem(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -225,6 +226,7 @@ func (a *app) mainMember(t *testing.T, who *person, space openapi.Space) uuid.UU
 
 // A space has at most 200 groups and a group at most 1000 members, deactivated ones included.
 func TestGroupsHaveLimits(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -286,6 +288,7 @@ func TestGroupsHaveLimits(t *testing.T) {
 // Only active members join a group; a deactivated member stays and counts for nothing, and whoever leaves
 // the space or is removed leaves its groups.
 func TestWhoLeavesTheSpaceLeavesItsGroups(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -332,6 +335,7 @@ func TestWhoLeavesTheSpaceLeavesItsGroups(t *testing.T) {
 // sending, as if each had been named: for the counters and for notifications. Later changes to the group
 // do not rewrite the past, and a deleted group's token stays text.
 func TestAGroupMentionCountsForItsMembersInTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -445,6 +449,7 @@ func TestAGroupMentionCountsForItsMembersInTheConversation(t *testing.T) {
 // A group of more than 50 active members is a broadcast: in a channel it needs the right of @channel. Below,
 // and in a direct message, anybody may mention it.
 func TestALargeGroupIsABroadcast(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -493,6 +498,7 @@ func TestALargeGroupIsABroadcast(t *testing.T) {
 // In an answer, a group mention notifies the members of the group who belong to the conversation, as a
 // mention, but makes nobody follow the thread. The notification stays unread until they read the thread.
 func TestAGroupMentionInAnAnswerNotifiesWithoutFollowing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -562,6 +568,7 @@ func TestAGroupMentionInAnAnswerNotifiesWithoutFollowing(t *testing.T) {
 // "Add" in a channel takes a group: its active members who are not in the channel join once, and the
 // channel keeps no link to the group.
 func TestAddingAGroupToAChannelAddsItsMembersOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -634,6 +641,7 @@ func TestAddingAGroupToAChannelAddsItsMembersOnce(t *testing.T) {
 // A group belongs to its space: from another space it does not exist, not by its id in a route, not as a
 // mention and not to be added to a channel.
 func TestAGroupOfAnotherSpaceDoesNotExist(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -680,6 +688,7 @@ func TestAGroupOfAnotherSpaceDoesNotExist(t *testing.T) {
 // Whom a message mentions through its groups may be more than a page of the job: they are told page by
 // page, all of them, before anybody else.
 func TestAGroupMentionTellsEveryMemberInPages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -703,6 +712,7 @@ func TestAGroupMentionTellsEveryMemberInPages(t *testing.T) {
 // Every member of the space hears that its groups changed, and nobody outside it. Whoever leaves the space and
 // thereby its groups makes the members news: the browsers reload the groups with them.
 func TestTheSpaceHearsOfItsGroups(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

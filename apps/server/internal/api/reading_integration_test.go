@@ -197,6 +197,7 @@ func (a *app) direct(t *testing.T, who *person, space openapi.Space, members ...
 }
 
 func TestAnApplicationReadsWhatThePersonReads(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, mia := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "mia")
 	acme, beta := a.space(t, ada, "acme"), a.space(t, bob, "beta")
@@ -351,6 +352,7 @@ func TestAnApplicationReadsWhatThePersonReads(t *testing.T) {
 
 // Going back and forth through a history: the positions of an answer lead to the next one, without gaps.
 func TestAnApplicationReadsInPages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -418,6 +420,7 @@ func TestAnApplicationReadsInPages(t *testing.T) {
 // The isolation test of the issue, for every tool: a Space the person did not choose, one they are no member of, a
 // private channel and a direct message they do not belong to. Each answers as what does not exist, and says nothing.
 func TestAnApplicationReachesNothingElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, mia, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "mia"), a.person(t, "eve")
 	acme, beta, other := a.space(t, ada, "acme"), a.space(t, ada, "beta"), a.space(t, eve, "other")
@@ -553,6 +556,7 @@ func TestAnApplicationReachesNothingElse(t *testing.T) {
 
 // Whatever takes the access away counts with the next request, not when the token runs out.
 func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -637,6 +641,7 @@ func TestTheAccessOfAnApplicationEndsWithTheNextRequest(t *testing.T) {
 
 // Only the access token of a connection opens the endpoint, and nothing next to it.
 func TestTheEndpointTakesOnlyTheTokenOfAConnection(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -684,6 +689,7 @@ func TestTheEndpointTakesOnlyTheTokenOfAConnection(t *testing.T) {
 
 // A connection holds on while it is used, up to its last day, and says at most once an hour that it was.
 func TestTheUseOfAConnectionIsNoted(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -708,13 +714,14 @@ func TestTheUseOfAConnectionIsNoted(t *testing.T) {
 // The frequent actions of an application count in buckets of its connection, at half the burst of the person
 // (docs/specification.md 5.7).
 func TestAnApplicationIsBrakedApartFromThePerson(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
 	a.openToApps(t, acme, true)
 	first := a.application(t, a.connected(t, ada, false, acme).AccessToken, "")
 	second := a.application(t, a.connected(t, ada, false, acme).AccessToken, "")
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Search: {Burst: 4, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.Search: {Burst: 4, Every: time.Hour}}, nil))
 	search := object{"query": "anything"}
 	for range 2 {
 		if answer, code := first.use(t, "search_messages", search); code != "" {

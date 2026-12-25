@@ -60,6 +60,7 @@ func (f *providerFixture) lookUp(t *testing.T, link string, visitor auth.LinkVis
 
 // In the browser that began the sign-in, the link works as it is, and its page names what it links.
 func TestALinkWorksInTheBrowserThatBeganTheSignIn(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
@@ -84,6 +85,7 @@ func TestALinkWorksInTheBrowserThatBeganTheSignIn(t *testing.T) {
 // In another browser, whoever opens the link links nothing to an account that exists: not without a session, not with
 // that of another account, only with one of the account itself.
 func TestALinkInAnotherBrowserAsksForTheAccount(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
@@ -156,6 +158,7 @@ func TestALinkInAnotherBrowserAsksForTheAccount(t *testing.T) {
 // An account that would only be created is created in the browser that began the sign-in and nowhere else, whoever is
 // signed in there.
 func TestALinkCreatesNoAccountInAnotherBrowser(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	_, strangerSession := f.register(t, "stranger@example.com", "another horse battery")
@@ -187,6 +190,7 @@ func TestALinkCreatesNoAccountInAnotherBrowser(t *testing.T) {
 // release wrote over a link of this one: it leaves the columns it does not know as they were, and neither the browser
 // nor the identity of the sign-in before counts for the new one.
 func TestALinkOfTheReleaseBeforeCountsAsOpenedInAnotherBrowser(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]string{
 		"written before": "update email_links set browser_hash = null, identity = null, details_of = null where purpose = 'link_identity'",
 		"written over by a pod of the release before": "update email_links set id = gen_random_uuid(), subject = 'sub-of-the-other' where purpose = 'link_identity'",
@@ -226,6 +230,7 @@ func TestALinkOfTheReleaseBeforeCountsAsOpenedInAnotherBrowser(t *testing.T) {
 // "This was not me" makes the link invalid, for whoever holds it and in every browser; a link that was used says so
 // instead of claiming that nothing was linked.
 func TestARejectedLinkLinksNothing(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, session := f.register(t, "owner@example.com", "correct horse battery")
@@ -272,6 +277,7 @@ func TestARejectedLinkLinksNothing(t *testing.T) {
 // The page says at once that a link holds no more where confirming it could only fail: one-time codes turned on since,
 // an account whose deletion has begun, another identity of the provider linked meanwhile.
 func TestThePageOfALinkThatCannotWorkSaysSo(t *testing.T) {
+	t.Parallel()
 	for name, change := range map[string]string{
 		"one-time codes":       "insert into account_totp (account_id, secret) values ($1, '\\x00')",
 		"a deletion":           "update accounts set deleted_at = now() where id = $1",
@@ -295,6 +301,7 @@ func TestThePageOfALinkThatCannotWorkSaysSo(t *testing.T) {
 
 // Where people sign in with no password, the page offers none, and only providers the installation still has.
 func TestThePageOfALinkOffersOnlyWaysInThatWork(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")
@@ -312,6 +319,7 @@ func TestThePageOfALinkOffersOnlyWaysInThatWork(t *testing.T) {
 // The password sign-in in the browser that began, or the settings, may link the identity before anybody opens the link:
 // then the link holds no more, and nobody hears that nothing was linked. The link of another identity stays.
 func TestALinkGoesOnceItsIdentityIsLinked(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	ctx := context.Background()
 	accountID, _ := f.register(t, "owner@example.com", "correct horse battery")

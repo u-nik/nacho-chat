@@ -14,6 +14,7 @@ import (
 
 // Against the clamd of the test run, with the settings of the chart (.infra/files/clamd.conf).
 func TestClamdJudgesWhatItCanAndSaysWhatItCannot(t *testing.T) {
+	t.Parallel()
 	client := New(testenv.ClamdAddress(t))
 	for _, c := range []struct {
 		name    string

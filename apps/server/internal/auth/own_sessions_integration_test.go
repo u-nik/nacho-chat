@@ -61,6 +61,7 @@ func near(got, want time.Time) bool {
 // A session of Nacho's own ends after 30 days without activity and after 90 days at the latest. Its end moves forward
 // at most once an hour, and nothing asks a provider for it.
 func TestTheEndOfASessionOfNachosOwnMovesForwardAtMostHourly(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -112,6 +113,7 @@ func TestTheEndOfASessionOfNachosOwnMovesForwardAtMostHourly(t *testing.T) {
 // Signing out a session of Nacho's own ends it at once and queues nothing for a provider; a job that a pod of the
 // previous release queues for it all the same does nothing.
 func TestSigningOutASessionOfNachosOwnEndsNothingAtAProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	accountID := f.account(t, "leaving@example.com")
@@ -132,6 +134,7 @@ func TestSigningOutASessionOfNachosOwnEndsNothingAtAProvider(t *testing.T) {
 // The platform admins are the addresses in the values (docs/specification.md 5.3): decided with every request, in any
 // case.
 func TestPlatformAdminsAreTheAddressesInTheValues(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	f.manager.WithPlatformAdmins(installation.PlatformAdmins{"admin@example.com"})
 	ctx := context.Background()
@@ -163,6 +166,7 @@ func TestPlatformAdminsAreTheAddressesInTheValues(t *testing.T) {
 // An address belongs to one account, without regard to case, among those not deleted (docs/specification.md 5.3).
 // A deleted account frees its address for a new one.
 func TestAnAddressBelongsToOneAccount(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	first := f.account(t, "jörg@example.org")
@@ -193,6 +197,7 @@ func TestAnAddressBelongsToOneAccount(t *testing.T) {
 // The desktop app's copy of a session of Nacho's own keeps the start of the sign-in: copying again and again does not
 // carry it past 90 days (docs/specification.md 5.3).
 func TestACopyForTheDesktopAppKeepsTheStartOfTheSignIn(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	start := time.Now().Add(-89 * 24 * time.Hour).Truncate(time.Second)

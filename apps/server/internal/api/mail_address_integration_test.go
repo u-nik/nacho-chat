@@ -21,6 +21,7 @@ func (a *app) noticesDone(t *testing.T) {
 // E-mail to an account goes to the address it holds now (docs/specification.md 5.3), such as one changed since the
 // person last signed in; an account without an address gets none.
 func TestEmailsToAnAccountGoToTheAddressItHoldsNow(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -65,6 +66,7 @@ func TestEmailsToAnAccountGoToTheAddressItHoldsNow(t *testing.T) {
 
 // The e-mail about what is unread goes to the address the account holds when it is sent.
 func TestTheEmailAboutWhatIsUnreadGoesToTheAddressTheAccountHoldsNow(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

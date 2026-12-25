@@ -49,6 +49,7 @@ func (a *app) hold(t *testing.T, locks ...string) (release func()) {
 // Whatever runs into the limit for a statement or for a lock tells the client to try again, changes nothing and gives
 // its connection back (docs/specification.md 5.5, 5.7).
 func TestARequestThatRunsIntoALimitOfTheDatabaseCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	for name, timeouts := range map[string]config.DatabaseTimeouts{
 		"statement": {Statement: time.Second},
 		"lock":      {Statement: 30 * time.Second, Lock: 500 * time.Millisecond},
@@ -95,6 +96,7 @@ func TestARequestThatRunsIntoALimitOfTheDatabaseCanBeTriedAgain(t *testing.T) {
 // What takes long for a good reason has a limit of its own, for its transaction alone: removing for good, retention and
 // exports go on where a statement of their role would have been broken off (docs/specification.md 5.5).
 func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
+	t.Parallel()
 	const limit = time.Second
 	// Enough connections that nothing below waits for one instead of for a table.
 	a := newLimitedApp(t, 20, config.DatabaseTimeouts{Statement: limit})

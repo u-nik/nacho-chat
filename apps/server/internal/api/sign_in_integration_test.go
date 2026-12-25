@@ -59,6 +59,7 @@ func cookieNamed(answer answer, name string) *http.Cookie {
 }
 
 func TestTheBuiltInSignInThroughHTTP(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	browser := a.browser(t)
@@ -153,6 +154,7 @@ func TestTheBuiltInSignInThroughHTTP(t *testing.T) {
 // password in its settings (docs/specification.md 5.3, #195), and its refusals say nothing an outsider could read: a
 // locked account, a wrong password and an unknown address answer alike, whatever cookie comes along.
 func TestALockedAccountIsUsedFromABrowserItKnows(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const password = "correct horse battery"
@@ -209,6 +211,7 @@ func TestALockedAccountIsUsedFromABrowserItKnows(t *testing.T) {
 
 // The link of a reset makes the browser known, before anybody signed in there; a sign-in through a provider does not.
 func TestAResetMakesTheBrowserKnown(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -237,6 +240,7 @@ func TestAResetMakesTheBrowserKnown(t *testing.T) {
 
 // /auth/login and /auth/register lead to the pages of the client, with an invitation's address filled in.
 func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	browser := a.browser(t)
 	for path, want := range map[string]string{
@@ -274,6 +278,7 @@ func TestTheRoutesOfTheSignInLeadToThePages(t *testing.T) {
 // password, so it has none here, only its user at Keycloak in keycloak_id, and migration 00054 ended its sessions. It
 // gets in through "forgot password" and finds its Spaces (review of #164).
 func TestAnAccountFromBeforeTheUpgradeGetsInThroughForgotPassword(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -315,6 +320,7 @@ var identityLink = regexp.MustCompile(`https://\S+/confirm-identity#([A-Za-z0-9_
 // The link of a sign-in through a provider through HTTP (docs/specification.md 5.3, #194): the callback names the
 // browser in a cookie of its own, and the link works there, or in a browser that is signed in to the account.
 func TestTheLinkOfAProviderThroughHTTP(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	owner := a.registered(t, "owner@example.com", "correct horse battery", 0)
@@ -424,6 +430,7 @@ func TestTheLinkOfAProviderThroughHTTP(t *testing.T) {
 // Whoever signs in for the page of a link is signed in to another account or to none: the way through a provider asks
 // anew instead of leading straight back.
 func TestThePageOfALinkAsksForANewSignIn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	grace := a.person(t, "grace")
 	straight := a.do(t, grace.client, http.MethodGet, auth.ProviderLoginPath+testProvider+"?returnTo=%2Fs%2Facme", nil)

@@ -31,15 +31,12 @@ import (
 // lastAttemptOf reads the newest job of a kind that waits in the queue, as the last attempt at it.
 func lastAttemptOf[T river.JobArgs](t *testing.T, a *app) *river.Job[T] {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	var (
 		args    T
 		encoded []byte
 	)
 	row := &rivertype.JobRow{Kind: args.Kind()}
-	err := a.owner.QueryRow(t.Context(), `
+	err := a.Owner(t).QueryRow(t.Context(), `
 		select id, args, max_attempts, max_attempts, created_at from river.river_job
 		where kind = $1 and state in ('available', 'scheduled') order by id desc limit 1`, row.Kind).
 		Scan(&row.ID, &encoded, &row.Attempt, &row.MaxAttempts, &row.CreatedAt)
@@ -96,6 +93,7 @@ func (a *app) servicesCalling(t *testing.T, caller spaces.EventCaller) (*spaces.
 }
 
 func TestACallOfASubscriptionStandsTheStopOfItsPod(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -137,6 +135,7 @@ func TestACallOfASubscriptionStandsTheStopOfItsPod(t *testing.T) {
 }
 
 func TestAWebRequestStepStandsTheStopOfItsPod(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -192,6 +191,7 @@ func TestAWebRequestStepStandsTheStopOfItsPod(t *testing.T) {
 
 // The mail server took the e-mail while the pod stopped: the next attempt finds nothing left to say.
 func TestAnEmailAboutUnreadMessagesGoesOutOnceAlsoWhenItsPodStops(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -214,6 +214,7 @@ func TestAnEmailAboutUnreadMessagesGoesOutOnceAlsoWhenItsPodStops(t *testing.T) 
 
 // Jobs that note at their last attempt that they failed do not when only their pod stopped.
 func TestTheStopOfAPodIsNoFailureOfItsJobs(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

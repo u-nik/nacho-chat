@@ -78,10 +78,7 @@ func (a *app) queueRun(t *testing.T, space openapi.Space, run uuid.UUID) int64 {
 // texts returns the column of the rows a statement reads, as the owner of the tables.
 func (a *app) texts(t *testing.T, statement string, args ...any) []string {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	rows, err := a.owner.Query(context.Background(), statement, args...)
+	rows, err := a.Owner(t).Query(context.Background(), statement, args...)
 	if err != nil {
 		t.Fatalf("%s: %v", statement, err)
 	}
@@ -113,6 +110,7 @@ func (a *app) jobDone(t *testing.T, job int64) {
 // A delay makes the run wait, says until when, counts toward the caps, and goes on at its time with the job queued
 // for it; a job that is not the one the run names does nothing, and the one it names, run twice, goes on once.
 func TestADelayWaitsAndGoesOnAtItsTime(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -177,6 +175,7 @@ func TestADelayWaitsAndGoesOnAtItsTime(t *testing.T) {
 
 // Cancelling a waiting run, and removing its workflow, take back the job queued for the end of its wait.
 func TestCancellingAWaitingRunTakesBackItsJob(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -213,6 +212,7 @@ func TestCancellingAWaitingRunTakesBackItsJob(t *testing.T) {
 // What applies after the wait is what stands then: an archived channel and a bot taken out of it fail the run as they
 // would at once.
 func TestAfterTheWaitWhatStandsThenApplies(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -252,6 +252,7 @@ func TestAfterTheWaitWhatStandsThenApplies(t *testing.T) {
 // A condition goes on only if all of its comparisons hold; one that does not hold stops the run, which is no failure
 // and counts for nothing.
 func TestAConditionStopsARunThatDoesNotMeetIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -295,6 +296,7 @@ func TestAConditionStopsARunThatDoesNotMeetIt(t *testing.T) {
 // The text of a message is compared without regard to case as it stands when the step runs: once the message is
 // deleted it is empty.
 func TestAConditionReadsTheTextOfTheMessageWhenItRuns(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -346,6 +348,7 @@ func TestAConditionReadsTheTextOfTheMessageWhenItRuns(t *testing.T) {
 // The bot reacts to the message that started the run, also twice with the same emoji; its reaction starts no
 // workflow. A message deleted by then fails the run with message_gone.
 func TestAWorkflowReactsToTheMessageThatStartedIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -396,6 +399,7 @@ func TestAWorkflowReactsToTheMessageThatStartedIt(t *testing.T) {
 
 // Publishing a step that reacts needs a trigger with a message; a draft may have it under any trigger.
 func TestAStepThatReactsNeedsATriggerWithAMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -411,6 +415,7 @@ func TestAStepThatReactsNeedsATriggerWithAMessage(t *testing.T) {
 // The bot adds whoever a variable holds or a member it names to the run's channel or another one; somebody in it
 // already is no error, somebody who left the Space fails the run.
 func TestAWorkflowAddsSomebodyToAChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben, cy := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben"), a.person(t, "cy")
@@ -463,6 +468,7 @@ func TestAWorkflowAddsSomebodyToAChannel(t *testing.T) {
 // Whoever publishes lets the bot into the channel a step adds to, under the rule of every other channel in a step: a
 // member who may not add others there may not publish, and a channel of another Space is none.
 func TestPublishingAStepThatAddsChecksTheChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, uma := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "uma")
 	acme := a.space(t, ada, "acme")
@@ -519,6 +525,7 @@ func TestPublishingAStepThatAddsChecksTheChannel(t *testing.T) {
 // A workflow that adds whoever joins A to B, and one in B that adds whoever joins to A, each run once: somebody who
 // is in a channel already does not join it again.
 func TestWorkflowsThatAddEachOtherEndByThemselves(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, ben := a.person(t, "ada"), a.person(t, "ben")
@@ -552,6 +559,7 @@ func TestWorkflowsThatAddEachOtherEndByThemselves(t *testing.T) {
 // bot joins a channel only when somebody lets it in. Publishing refuses either as the member a step names, and a run
 // whose variable holds one fails with invalid and adds nobody (3.25).
 func TestAWorkflowAddsNoGuestAndNotItsOwnBot(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, gus := a.person(t, "ada"), a.person(t, "gus")
@@ -615,6 +623,7 @@ func TestAWorkflowAddsNoGuestAndNotItsOwnBot(t *testing.T) {
 // What the issue is done with: a workflow marks a request with a reaction, brings its author into a second channel and
 // goes on only if a certain person sent it (#106, docs/specification.md 3.25).
 func TestARequestIsMarkedItsAuthorBroughtInAndOnlyTheLeadGoesOn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

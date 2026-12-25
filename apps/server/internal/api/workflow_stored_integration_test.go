@@ -69,6 +69,7 @@ func tooLong(limit int) string { return strings.Repeat("a", limit+1) }
 // A release lowers a limit. A workflow published before it that is above the limit by now runs on, to its end or until
 // it waits, as every other; the API shows all of it, and saving it anew says what has to change and changes nothing.
 func TestAWorkflowAboveALimitOfTodayRunsOn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -85,7 +86,7 @@ func TestAWorkflowAboveALimitOfTodayRunsOn(t *testing.T) {
 	}
 	elsewhere := object{"to": object{"kind": "run_channel"}}
 	// Opened here, the connection past the checks outlives the first subtest.
-	a.owner = a.database.Owner(t)
+	a.Owner(t)
 
 	for name, test := range map[string]struct {
 		steps []object
@@ -301,6 +302,7 @@ func sameSteps(t *testing.T, shown []openapi.WorkflowStep, stored []object) bool
 // What protects the running system holds while a workflow runs, whatever a release let somebody save: a run that could
 // go beyond it fails before its first step does anything, and says so.
 func TestARunBeyondWhatOneMayTakeFails(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -330,6 +332,7 @@ func TestARunBeyondWhatOneMayTakeFails(t *testing.T) {
 // workflow shows that it needs a newer version, starts nothing whatever happens, and stays as it is. Once a version
 // that knows it reads it, it goes on by itself.
 func TestAWorkflowOfALaterReleaseWaitsForItsVersion(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -474,6 +477,7 @@ func TestAWorkflowOfALaterReleaseWaitsForItsVersion(t *testing.T) {
 // A run under way that a later release started stays where it is on a pod of this one: its job comes again later, and
 // nothing of the run changes or is sent until a version that knows its steps takes it.
 func TestARunOfALaterReleaseStaysWhereItIs(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

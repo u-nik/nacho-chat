@@ -39,6 +39,7 @@ func (a *app) found(t *testing.T, who *person, space openapi.Space, words string
 }
 
 func TestTheSearchFindsByWordsWhatSomebodyMayRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -169,6 +170,7 @@ func TestTheSearchFindsByWordsWhatSomebodyMayRead(t *testing.T) {
 // Two spaces share the index of the words: a search finds what its own space says, also when only the other one says
 // it, and somebody who belongs to both finds in each what is there.
 func TestTheSearchStaysInItsSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -201,6 +203,7 @@ func TestTheSearchStaysInItsSpace(t *testing.T) {
 }
 
 func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -323,6 +326,7 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 }
 
 func TestTheSearchStemsWordsInTheLanguageOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, uwe := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "uwe")
 	acme := a.space(t, ada, "acme")
@@ -376,6 +380,7 @@ func TestTheSearchStemsWordsInTheLanguageOfTheSpace(t *testing.T) {
 }
 
 func TestMessagesFromBeforeTheSearchAreIndexedByAJob(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -425,6 +430,7 @@ func (a *app) blockedBy(t *testing.T, holder *pgx.Conn) {
 // and then write what the message says: not the text from before the edit, and nothing for a message that
 // is gone.
 func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -479,6 +485,7 @@ func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
 // A message is stemmed in the language the space has when the message is written, even if the language
 // changed while the message waited for its conversation (docs/specification.md 3.12).
 func TestAMessageIsIndexedInTheLanguageTheSpaceHasWhenItIsWritten(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

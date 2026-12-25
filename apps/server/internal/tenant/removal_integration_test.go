@@ -70,6 +70,7 @@ func (w *world) removeForGood(t *testing.T, space uuid.UUID) {
 // Whatever a later migration adds goes with its space as well: the test reads the schema, and newWorld puts rows into
 // every table of it (TestEveryTenantTableIsGuardedByRowLevelSecurity).
 func TestNothingOfASpaceIsLeftAfterItsRemoval(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	before, other := rowsOf(t, w.owner, w.acme), rowsOf(t, w.owner, w.globex)
@@ -108,6 +109,7 @@ func TestNothingOfASpaceIsLeftAfterItsRemoval(t *testing.T) {
 // What was said stays, as a row without text if need be: a message goes only where its channel or its space is being
 // removed for good, and the schema holds that (docs/specification.md 5.5).
 func TestAMessageGoesOnlyWithItsChannelOrItsSpace(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	ctx := context.Background()
 	exec := func(statement string, args ...any) {
@@ -165,6 +167,7 @@ func TestAMessageGoesOnlyWithItsChannelOrItsSpace(t *testing.T) {
 // index reads all rows of the space each time, and the removal of a large one no longer ends (docs/specification.md
 // 5.6). An index that leaves out rows does only where it leaves out those that refer to nothing.
 func TestEveryKeyToAMessageOrAConversationHasAnIndex(t *testing.T) {
+	t.Parallel()
 	w := newWorld(t)
 	// Rows that are gone with their messages by the time the conversations go, or that a space has only a few of.
 	without := map[string]bool{

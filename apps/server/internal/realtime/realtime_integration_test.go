@@ -26,6 +26,7 @@ import (
 // The whole way of a sign-out: api deletes the session and announces it on NATS, realtime closes the
 // connections of that session and of no other.
 func TestSignOutClosesTheConnectionsOfThatSession(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 	box, err := secret.NewBox([][]byte{bytes.Repeat([]byte{5}, 32)})

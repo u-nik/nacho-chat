@@ -39,6 +39,7 @@ func inTx(t *testing.T, database *testenv.DB, statements ...string) {
 // Every test with a database of testenv fails when a transaction locks in the wrong order. The one that does so is
 // TestATransactionInTheWrongOrder, in a run of its own.
 func TestAWrongOrderFailsTheTest(t *testing.T) {
+	t.Parallel()
 	run := exec.Command(os.Args[0], "-test.run=^TestATransactionInTheWrongOrder$", "-test.v")
 	run.Env = append(os.Environ(), runsWrongly+"=1")
 	output, err := run.CombinedOutput()
@@ -52,6 +53,7 @@ func TestAWrongOrderFailsTheTest(t *testing.T) {
 }
 
 func TestATransactionInTheWrongOrder(t *testing.T) {
+	t.Parallel()
 	if os.Getenv(runsWrongly) == "" {
 		t.Skip("run by TestAWrongOrderFailsTheTest")
 	}
@@ -59,6 +61,7 @@ func TestATransactionInTheWrongOrder(t *testing.T) {
 }
 
 func TestTheRightOrderPasses(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	inTx(t, database, lockSpace, lockMember)
 	// The end of a transaction gives its locks back: the next one on the same connection begins anew.

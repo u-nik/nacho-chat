@@ -53,6 +53,7 @@ func (f *builtInFixture) lastSubject(t *testing.T, address string) string {
 // A new password needs the current one, which counts toward the lockout like a sign-in; the other sessions end, the
 // one that changed it stays, and the address gets a notice.
 func TestChangingThePasswordEndsTheOtherSessions(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, here := f.register(t, "changer@example.com", "correct horse battery")
@@ -95,6 +96,7 @@ func TestChangingThePasswordEndsTheOtherSessions(t *testing.T) {
 // An account without a password (one that only a provider signs in, or one created from the command line before its
 // password) sets one without a current password, but only within ten minutes of signing in.
 func TestWithoutAPasswordAChangeNeedsAFreshSignIn(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, err := f.signIn.CreateAccount(ctx, "fresh@example.com", "en")
@@ -127,6 +129,7 @@ func TestWithoutAPasswordAChangeNeedsAFreshSignIn(t *testing.T) {
 // A new address changes only through the link that went to it; the old address gets a notice, and the answer does
 // not tell whether another account carries the address.
 func TestAnAddressChangesThroughALinkToIt(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, session := f.register(t, "old@example.com", "correct horse battery")
@@ -194,6 +197,7 @@ func TestAnAddressChangesThroughALinkToIt(t *testing.T) {
 // One-time codes go on with a code of the app for the proposed secret and the password; they bring ten recovery codes,
 // which new ones replace, and going off removes both.
 func TestOneTimeCodesGoOnWithACodeOfTheApp(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, session := f.register(t, "guarded@example.com", "correct horse battery")
@@ -274,6 +278,7 @@ func TestOneTimeCodesGoOnWithACodeOfTheApp(t *testing.T) {
 // What whoever runs the installation does from the command line: an account that gets a link to set its password,
 // removing a second factor that is lost, ending every session.
 func TestTheOperatorsCommands(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{Mode: installation.RegistrationOff}, nil)
 	ctx := context.Background()
 	accountID, err := f.signIn.CreateAccount(ctx, " Made@Example.com ", "en")
@@ -343,6 +348,7 @@ func TestTheOperatorsCommands(t *testing.T) {
 // A link to set the password of an account made by the operator signs nobody in once the account has one-time codes:
 // the email alone must not pass over them (review of #164). The password is set all the same.
 func TestASetPasswordLinkPassesNoOneTimeCodes(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{Mode: installation.RegistrationOff}, nil)
 	ctx := context.Background()
 	accountID, err := f.signIn.CreateAccount(ctx, "guarded@example.com", "en")
@@ -366,6 +372,7 @@ func TestASetPasswordLinkPassesNoOneTimeCodes(t *testing.T) {
 // address sets no password, a link to set or reset a password confirms no address, and an expired link to a new
 // address or to set a password changes nothing. An account that carried no address takes a new one without a notice.
 func TestALinkHoldsOnlyForItsPurpose(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, session := f.register(t, "purpose@example.com", "correct horse battery")
@@ -442,6 +449,7 @@ func TestALinkHoldsOnlyForItsPurpose(t *testing.T) {
 // A reset or a new password voids a new address asked for before: whoever asked for it with a password they should not
 // have had cannot finish the change after the owner took the account back.
 func TestAResetVoidsAPendingAddress(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, session := f.register(t, "owner@example.com", "correct horse battery")
@@ -478,6 +486,7 @@ func TestAResetVoidsAPendingAddress(t *testing.T) {
 // A link that somebody asks for at the moment the account's links go does not stay behind: neither one that replaces a
 // link the change is about to remove, nor one to the address the account is just giving up.
 func TestNoLinkOutlivesAChangeAtTheSameMoment(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	hold := func(t *testing.T) (pgx.Tx, int) {
@@ -554,6 +563,7 @@ func TestNoLinkOutlivesAChangeAtTheSameMoment(t *testing.T) {
 // A locked account changes nothing in its settings, not even with the right password: the lockout holds as at the
 // sign-in.
 func TestALockedAccountChangesNothing(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, session := f.register(t, "locked@example.com", "correct horse battery")
@@ -575,6 +585,7 @@ func TestALockedAccountChangesNothing(t *testing.T) {
 // A notice to an old address that will not go out goes, and the address with it: when the mail server refuses it for
 // good, and after the last attempt; until then it waits for the next one.
 func TestANoticeThatCannotGoLeavesNoAddress(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	moved := func(from, to string) uuid.UUID {
