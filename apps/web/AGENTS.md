@@ -458,4 +458,5 @@ The style reference with all tokens, roles and rules is in `DESIGN.md` next to t
   of their forms. The steps of Nacho's own sign-in are in `../../tests/e2e/support/nacho-sign-in.ts`, which specs import
   through `support/sign-in.ts`, and `Person` and `newPerson` in `support/person.ts`.
 - Run `npm run format` before committing. `npm run typecheck`, `npm run build`, `npm run test:unit`, `npm run lint` and
-  `npm run api:check` must be green (`task web:check` in the repository root). No `any`, no `@ts-ignore`.
+  `npm run api:check` must be green (`task web:check` in the repository root); CI runs them on every pull request. No
+  `any`, no `@ts-ignore`.
