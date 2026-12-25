@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useId, useRef } from "react";
 import { CharacterCounter } from "@/components/composer/character-counter";
 import { FormatToolbar } from "@/components/composer/format-toolbar";
 import { ModeToggle } from "@/components/composer/mode-toggle";
@@ -185,6 +185,8 @@ export function MessageEditor({
       save();
     }
   };
+  // Safari gives a clicked button no focus but the list behind it, which would look as if the person had moved on.
+  const keepFocus = (event: MouseEvent) => event.preventDefault();
   const fieldElement = () => (controller !== null ? rich.root.current : inputRef.current);
   const richShown = controller !== null;
   const toggle = <ModeToggle setting={mode} field={rich} size="icon" testId="message-editor-mode" />;
@@ -262,10 +264,17 @@ export function MessageEditor({
           {enterSaves ? texts.editHint : texts.editHintTouch}
         </p>
         {!richShown && toggle}
-        <Button variant="outline" size="sm" disabled={saving} onClick={onCancel} data-testid="message-editor-cancel">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving}
+          onMouseDown={keepFocus}
+          onClick={onCancel}
+          data-testid="message-editor-cancel"
+        >
           {messages.common.cancel}
         </Button>
-        <Button type="submit" size="sm" disabled={!canSave} data-testid="message-editor-save">
+        <Button type="submit" size="sm" disabled={!canSave} onMouseDown={keepFocus} data-testid="message-editor-save">
           {saving ? messages.common.saving : messages.common.save}
         </Button>
       </div>

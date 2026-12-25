@@ -22,6 +22,7 @@ import {
   archiveChannel,
   bodies,
   bodyAt,
+  call,
   type Conversation,
   conversationLink,
   createChannel,
@@ -987,6 +988,43 @@ test("whoever moves on while the change is being saved keeps their focus there",
     await expect(bodyAt(page, 1)).toHaveText(`Fassung ${index + 1}`);
     await expect(elsewhere).toBeFocused();
   }
+});
+
+test("saving and cancelling with the mouse lead back to the composer too, and the message leaves the focus alone afterwards", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  const message = await sendMessage(page, "Erste Fassung");
+  const input = page.getByTestId("composer-input");
+  const field = page.getByTestId("message-editor-input");
+
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await page.getByTestId("message-editor-cancel").click();
+  await expect(field).toHaveCount(0);
+  await expect(input).toBeFocused();
+
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await page.keyboard.type(" mit Nachtrag");
+  await page.getByTestId("message-editor-save").click();
+  await expect(bodyAt(page, 1)).toHaveText("Erste Fassung mit Nachtrag");
+  await expect(input).toBeFocused();
+
+  // The person gives the focus up, and then the message changes: it does not take the focus.
+  await input.blur();
+  await expect(page.locator("body")).toBeFocused();
+  const [stored] = await storedMessages(page, main);
+  await call(
+    page,
+    "PUT",
+    `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${stored?.id}/reactions/${encodeURIComponent("👍")}`,
+  );
+  await expect(reaction(message, "👍")).toBeVisible();
+  await expect(page.locator("body")).toBeFocused();
 });
 
 test("an owner deletes the message of a member; only whoever wrote it can edit it", async ({

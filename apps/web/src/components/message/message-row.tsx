@@ -1,5 +1,5 @@
 import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useEffect, useEffectEvent, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { CallEntry } from "@/components/call/call-entry";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
@@ -126,11 +126,14 @@ export const MessageRow = memo(function MessageRow({
   const { openThread } = handlers;
   const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
 
-  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page.
+  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page. It
+  // begins anew with each edit and after it: where the focus goes then is said below, and the field that went with the
+  // edit is no reason to take the focus back later.
+  const kept = removable ? (editing ? "edit" : "message") : null;
   useEffect(() => {
     const row = rowRef.current;
-    return removable && row !== null ? keepFocusIn(row) : undefined;
-  }, [removable]);
+    return kept !== null && row !== null ? keepFocusIn(row) : undefined;
+  }, [kept]);
   const wide = useWideLayout();
   const coarse = useCoarsePointer();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -150,6 +153,7 @@ export const MessageRow = memo(function MessageRow({
 
   // After editing, focus returns to where it began: to the composer or to this message's menu. With the field, the focus
   // in it is gone; whoever has gone on elsewhere while the change was on its way, also to a reaction here, stays there.
+  // Within the commit that removes the field: keepFocusIn acts right after it.
   const wasEditing = useRef(editing);
   const editOver = useEffectEvent(() => {
     const active = document.activeElement;
@@ -158,7 +162,7 @@ export const MessageRow = memo(function MessageRow({
       menuRef.current?.focus();
     }
   });
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (wasEditing.current && !editing) {
       editOver();
     }
