@@ -1,0 +1,35 @@
+---
+title: Emoji of a space
+description: How to add your own pictures as emoji, use them in messages and reactions, and remove them.
+---
+
+A space can have emoji of its own: the logo, a mascot, the running joke. Everybody in the space uses them in messages and as reactions.
+
+![The page with the emoji of the space and the button to add one](../../../../assets/screenshots/en/space/emoji.webp)
+
+## Add an emoji
+
+1. Open the menu behind the name of the space and choose **Emoji**.
+2. Choose **Add emoji** and **Choose picture**.
+3. Check the **Name** Nacho suggests: 2 to 32 lower-case letters, digits, `-` and `_`.
+4. Choose **Add**.
+
+Square pictures with a transparent background look best. Nacho scales them down to 128 × 128 pixels; of an animation, only the first picture stays.
+
+All members can add emoji unless the [settings](./settings.md) restrict it.
+
+## Use an emoji
+
+- Type `:` and the beginning of the name in a message.
+- Or open the emoji picker and choose the tab **This space**. The same tab is there for reactions.
+
+## Remove an emoji
+
+Click the bin next to the emoji and choose **Remove emoji**. Owners and admins can remove every emoji, members the ones they added. Messages that already use it keep showing it, and the name is free again.
+
+## Limits
+
+- 500 emoji per space.
+- PNG, JPEG, GIF and WebP.
+- Guests use the emoji but do not add any.
+- In [shared channels](../channels/shared-channels.md), the other space sees only the name of the emoji.

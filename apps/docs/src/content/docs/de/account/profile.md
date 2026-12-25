@@ -1,0 +1,52 @@
+---
+title: Profil und Darstellung
+description: Wie du Name, Bild, Sprache, helle oder dunkle Darstellung und die Farben eines Space änderst, für alle Spaces oder nur für einen.
+---
+
+Dein Profil gilt in allen Spaces. In einem einzelnen Space kannst du unter einem anderen Namen, mit einem anderen Bild und in eigenen Farben auftreten.
+
+## Dein Profil öffnen
+
+Klick unten links auf dein Bild und wähle **Profil**.
+
+![Das geöffnete Account-Menü mit Profil, Tastenkürzeln und Abmelden](../../../../assets/screenshots/de/account/menu.webp)
+
+![Das Profil mit Bild, Name, Sprache und Benachrichtigungen](../../../../assets/screenshots/de/account/profile.webp)
+
+| Einstellung | Was sie tut |
+| --- | --- |
+| **Bild** | Steht neben deinem Namen. Nacho schneidet es quadratisch zu. Ohne Bild stehen dort deine Initialen. |
+| **Name** | So sehen dich andere. |
+| **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
+| **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
+| **Darstellung** | Hell, dunkel oder wie dein System. |
+| **Anmeldung und Sicherheit** | Siehe [Anmeldung und Sicherheit](./security.md). |
+
+Name und Sprache gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
+
+## Hell oder dunkel
+
+![Die Wahl zwischen System, Hell und Dunkel](../../../../assets/screenshots/de/account/appearance.webp)
+
+**System** folgt der Einstellung deines Geräts. Die Wahl gilt auf allen deinen Geräten.
+
+## Ein anderer Name oder ein anderes Bild in einem Space
+
+1. Öffne im Space das Menü hinter seinem Namen und wähle **Mitglieder**.
+2. Öffne das Menü in deiner eigenen Zeile und wähle **Dein Profil in diesem Space**.
+3. Fülle **Anzeigename** aus oder wähle ein **Bild** und speichere.
+
+Bleibt ein Feld leer, gilt die Angabe aus deinem Profil. Verlässt du den Space, wird das Bild entfernt; der Name bleibt an dem stehen, was du geschrieben hast.
+
+## Farben für einen Space
+
+Farben helfen, mehrere Spaces auf einen Blick zu unterscheiden. Nur du siehst sie.
+
+![Die Auswahl der Farben für einen Space mit zehn fertigen und dem Eintrag für eigene Farben](../../../../assets/screenshots/de/account/colors.webp)
+
+1. Öffne das Menü hinter dem Namen des Space und wähle **Deine Farben in diesem Space**.
+2. Klick auf eine Kachel. Die Farben gelten sofort.
+
+Mit **Eigene Farben …** legst du vier Farben selbst fest: Navigation, ausgewählter Eintrag, Akzent und Hintergrund. Alles andere leitet Nacho daraus ab und hält Text auf jeder Farbe lesbar. **Code kopieren** gibt dir einen kurzen Code mit deinen Farben, den jemand anderes unter **Code zum Teilen** einfügen kann.
+
+**Nacho** bringt die normalen Farben mit deiner hellen oder dunklen Darstellung zurück.

@@ -192,6 +192,7 @@ tasks:
       - task: server:check
       - task: web:check
       - task: e2e:check
+      - task: docs:check
       - task: chart:check
       - task: desktop:version
       - task: agents:check
@@ -256,6 +257,43 @@ tasks:
       - npm run test:unit
       - npm run api:check
       - npm run build
+
+  # --- User documentation (apps/docs, docs/specification.md 7.5) ---------------------------------------
+
+  docs:install:
+    internal: true
+    dir: apps/docs
+    sources: [package.json, package-lock.json]
+    generates: [node_modules/.package-lock.json]
+    cmds:
+      - npm ci
+
+  docs:check:
+    desc: "Check the user documentation: both languages alike, labels as in the web client, links, build"
+    dir: apps/docs
+    deps: [docs:install]
+    cmds:
+      - npm run lint
+      - npm run typecheck
+      - npm run build
+
+  docs:dev:
+    desc: User documentation with hot reload (http://localhost:4321/nacho-chat/)
+    dir: apps/docs
+    deps: [docs:install]
+    cmds:
+      - npm run dev
+
+  docs:screenshots:
+    desc: "Take the screenshots of the user documentation from the cluster (task up); single ones: task docs:screenshots -- --no-deps --project en -g search"
+    dir: tests/e2e
+    deps: [e2e:install]
+    env:
+      NODE_EXTRA_CA_CERTS: "{{.LOCAL}}/certs/ca.pem"
+      NACHO_DOCS_ORIGIN: '{{.DOCS_ORIGIN | default .ORIGIN}}'
+    cmds:
+      - npx playwright install chromium
+      - npx playwright test -c playwright.docs.config.ts {{.CLI_ARGS}}
 
   # The desktop client needs Rust and, on Linux, the libraries of its web view, which `task check` does not need; its
   # checks are a task of their own, which CI runs on macOS, Windows and Linux (.github/workflows/desktop.yml,

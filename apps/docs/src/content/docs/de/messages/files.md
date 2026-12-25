@@ -1,0 +1,50 @@
+---
+title: Dateien
+description: Wie du Dateien und Bilder sendest, was die Prüfung auf Viren bedeutet, wer eine Datei öffnen kann und wie du eine entfernst.
+---
+
+![Das Eingabefeld mit zwei angehängten Dateien, jede mit Name und Größe](../../../../assets/screenshots/de/messages/files.webp)
+
+## Dateien senden
+
+1. Wähle **Dateien anhängen** (die Büroklammer), zieh Dateien in die Unterhaltung oder füge sie aus der Zwischenablage ein.
+2. Warte, bis sie hochgeladen sind. Schreib einen Text dazu, wenn du magst.
+3. Sende die Nachricht.
+
+Eine Nachricht kann auch nur aus Dateien bestehen. Bilder in PNG, JPEG, GIF und WebP erscheinen im Verlauf, andere Dateien als Karte mit Name, Typ und Größe. Klick auf ein Bild oder auf den Knopf zum Herunterladen an der Karte, um die Datei in einem neuen Tab zu öffnen.
+
+## Die Prüfung auf Viren
+
+Hat deine Installation einen Virenscanner, wird jede Datei geprüft, bevor sie jemand öffnen kann. Ohne ihn steht an jeder Datei **Nicht geprüft**.
+
+| An der Datei steht | Bedeutung |
+| --- | --- |
+| **Wird geprüft …** | Die Prüfung läuft, meist nur Sekunden. Öffnen lässt sich die Datei noch nicht. |
+| **Blockiert** | Die Prüfung hat etwas gefunden. Niemand kann die Datei öffnen, und wer sie gesendet hat, erfährt den Grund. |
+| **Nicht geprüft** | Es gibt keinen Scanner, oder er kann nicht hineinsehen, zum Beispiel weil ein Archiv verschlüsselt ist. Die Datei lässt sich öffnen; tu das nur, wenn du dem Absender vertraust. |
+
+## Wer eine Datei öffnen kann
+
+Genau die Personen, die die Unterhaltung lesen können, in der sie gesendet wurde. Eine kopierte Adresse funktioniert für niemanden sonst.
+
+## Eine Datei entfernen
+
+Öffne das Menü mit den drei Punkten an der Datei und wähle **Datei entfernen**. Der Text und die anderen Dateien bleiben. Das kann, wer die Datei gesendet hat, außerdem Owner und Admins. Hat die Nachricht weder Text noch eine andere Datei, lösche stattdessen die Nachricht.
+
+Mit einer Nachricht werden auch ihre Dateien gelöscht.
+
+## Grenzen
+
+| Grenze | Wert |
+| --- | --- |
+| Dateien je Nachricht | 10 |
+| Größe einer Datei | 100 MB |
+| Dateien je Person und Stunde in einem Space | 200 |
+| Speicher eines Space | 5 GB |
+| Speicher eines Space mit gelöschten Dateien | 10 GB |
+
+Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten gelöscht sind. Eine gelöschte Datei macht dort sofort Platz, Nacho bewahrt sie aber noch 30 Tage auf. Erreichen alle Dateien zusammen, auch diese, die 10 GB, geht das Hochladen erst wieder, wenn alte Dateien endgültig entfernt sind. Owner und Admins sehen beides unter **Speicher** in den [Einstellungen](../space/settings.md#speicher).
+
+## Verwandte Seiten
+
+- Die [Suche](./search.md) findet Dateien nach ihrem Namen, nicht nach ihrem Inhalt.
