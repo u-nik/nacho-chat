@@ -708,7 +708,9 @@ test("followed threads asked for before an interruption are asked for again afte
 test("leaving a channel and coming back on another device clears the marks of a history that stays in view", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const annasId = await ownMemberId(page, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -770,7 +772,12 @@ test("after an interruption a conversation does not open with the marks from bef
   await expect(summary).toHaveAttribute("data-unread", "0");
 });
 
-test("for whoever is removed from a channel, its thread stops counting at once", async ({ page, newSession }) => {
+test("for whoever is removed from a channel, its thread stops counting at once", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
   const { space, bensPage, main } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const side = await createChannel(page, space, `runde-${unique()}`);
@@ -2535,6 +2542,34 @@ test("a code block with a language is highlighted, one without stays plain", asy
   await expect(plain).toContainText("nur Text");
   await expect(plain).toHaveAttribute("data-language", "");
   await expect(plain).toHaveAttribute("data-highlighted", "false");
+});
+
+test("a code block too expensive to highlight stays plain, and its readers keep working", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  // One rule of CSS runs for minutes on this: on the page itself, the window of every reader would freeze.
+  const expensive = "a\\".repeat(60);
+  await postMessages(bensPage, main, [`\`\`\`css\n${expensive}\n\`\`\``]);
+
+  for (const view of [page, bensPage]) {
+    await expect(messageAt(view, 1).getByTestId("code-block")).toHaveText(expensive);
+    const input = view.getByTestId("composer-input");
+    await input.pressSequentially("noch da");
+    await expectField(input).toHaveValue("noch da");
+  }
+
+  await postMessages(bensPage, main, ["```css\na { color: red; }\n```", "```ts\nconst answer = 42;\n```"]);
+  for (const view of [page, bensPage]) {
+    // The blocks behind it get their colors: the worker is done with the expensive one, which stays as it was typed.
+    await expect(messageAt(view, 2).getByTestId("code-block")).toHaveAttribute("data-highlighted", "true");
+    await expect(messageAt(view, 3).getByTestId("code-block")).toHaveAttribute("data-highlighted", "true");
+    const block = messageAt(view, 1).getByTestId("code-block");
+    await expect(block).toHaveAttribute("data-language", "css");
+    await expect(block).toHaveAttribute("data-highlighted", "false");
+    await expect(block).toHaveText(expensive);
+  }
 });
 
 test("emoji reach the composer through a keyword after a colon and through the picker", async ({ page }) => {

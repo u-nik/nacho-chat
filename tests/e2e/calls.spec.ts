@@ -1,5 +1,5 @@
 import type { Locator, Page } from "@playwright/test";
-import { conversationUrl, openView } from "./support/app.ts";
+import { conversationUrl, openView, signOut } from "./support/app.ts";
 import {
   addToChannel,
   createChannel,
@@ -12,6 +12,7 @@ import {
 } from "./support/chat.ts";
 import { desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { expect, test } from "./support/fixtures.ts";
+import type { PageGuard } from "./support/guard.ts";
 import { unique } from "./support/unique.ts";
 
 // The calls need the media server of the installation (docs/specification.md 3.29, 5.15). Chromium hands out its fake
@@ -39,6 +40,46 @@ function tileOf(page: Page, memberId: string): Locator {
 
 async function expectLive(page: Page): Promise<void> {
   await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", MEDIA);
+}
+
+/** From its next load on, the page keeps what it gets of microphone, camera and screen, copies included. */
+async function watchDevices(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const tracks: MediaStreamTrack[] = [];
+    Object.assign(window, { nachoE2eTracks: tracks });
+    for (const ask of ["getUserMedia", "getDisplayMedia"] as const) {
+      const original = navigator.mediaDevices[ask].bind(navigator.mediaDevices);
+      navigator.mediaDevices[ask] = async (constraints) => {
+        const stream = await original(constraints);
+        tracks.push(...stream.getTracks());
+        return stream;
+      };
+    }
+    const { clone } = MediaStreamTrack.prototype;
+    MediaStreamTrack.prototype.clone = function (this: MediaStreamTrack) {
+      const copy = clone.call(this);
+      tracks.push(copy);
+      return copy;
+    };
+  });
+}
+
+/** The devices the page uses now, as `audio` for the microphone and `video` for camera and screen. */
+function usedDevices(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const { nachoE2eTracks } = window as unknown as { nachoE2eTracks: MediaStreamTrack[] };
+    const kinds = nachoE2eTracks.filter((track) => track.readyState === "live").map((track) => track.kind);
+    return [...new Set(kinds)].sort();
+  });
+}
+
+/** Whoever goes while the other side still sends or receives: livekit-client logs what it can no longer deliver. */
+function allowAbruptLeave(guard: PageGuard): void {
+  // A track still on its way reaches the other person after its sender is out; livekit-client drops it.
+  guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
+  // The media server closes the data channels before the client has handled the leave.
+  guard.allowConsole(/^DataChannel error on \w+: User-Initiated Abort/);
+  guard.allowConsole(/^publisher data channel '\w+' closed unexpectedly/);
 }
 
 test("two people talk in a channel, one shares the screen, and the call ends with the last one", async ({
@@ -172,6 +213,7 @@ test("the desktop app offers no calls: its notification and the entry lead to no
 });
 
 test("whoever loses the channel loses the call in it", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const bensId = await ownMemberId(bensPage, space);
   const channel = await createChannel(page, space, `anruf-${unique()}`, { private: true });
@@ -188,14 +230,83 @@ test("whoever loses the channel loses the call in it", async ({ page, newSession
   guard.allowStatus(404, CONVERSATION_PATH);
   guard.allowStatus(404, READ_STATE_PATH);
   guard.allowStatus(404, MESSAGES_PATH);
-  // A track of Ben's still on its way reaches Anna after he is out; livekit-client drops it with a console error.
-  guard.allowConsole(/^Tried to add a track for a participant, that's not present\./);
-  // The media server closes Ben's data channels before his client has handled the leave; livekit-client logs errors.
-  guard.allowConsole(/^DataChannel error on \w+: User-Initiated Abort/);
-  guard.allowConsole(/^publisher data channel '\w+' closed unexpectedly/);
+  allowAbruptLeave(guard);
   await removeFromChannel(page, channel, bensId);
   await expect(bensPage.getByTestId("toast-call-end-removed")).toBeVisible(MEDIA);
   await expect(bensPage.getByTestId("call-stage")).toHaveCount(0);
   await expect(bensPage.getByTestId("call-dock")).toHaveCount(0);
   await expect(page.getByTestId("call-tile")).toHaveCount(1, MEDIA);
+});
+
+for (const { where, inSecondTab } of [
+  { where: "in the tab of the call", inSecondTab: false },
+  { where: "in a second tab", inSecondTab: true },
+]) {
+  test(`signing out ${where} ends the call for the person who signs out`, async ({ page, newSession, guard }) => {
+    const { bensPage } = await spaceWithTwo(page, newSession);
+    await watchDevices(bensPage);
+    await bensPage.reload();
+    await page.getByTestId("call-start").click();
+    await expectLive(page);
+    await bensPage.getByTestId("call-join").click();
+    await expectLive(bensPage);
+    await bensPage.getByTestId("call-camera").click();
+    await expect(page.getByTestId("call-tile")).toHaveCount(2, MEDIA);
+    await expect.poll(() => usedDevices(bensPage), MEDIA).toEqual(["audio", "video"]);
+    // Ben hears Anna.
+    await expect(bensPage.locator("[data-call-audio]")).toHaveCount(1, MEDIA);
+
+    allowAbruptLeave(guard);
+    guard.allowSignedOut();
+    if (inSecondTab) {
+      const secondTab = await bensPage.context().newPage();
+      await secondTab.goto("/");
+      await signOut(secondTab);
+      await expect(bensPage.getByTestId("signed-out")).toBeVisible();
+    } else {
+      await signOut(bensPage);
+    }
+    // Without closing the tab: it uses no device and plays nothing, and Anna is alone in the call.
+    await expect.poll(() => usedDevices(bensPage)).toEqual([]);
+    await expect(bensPage.locator("[data-call-audio]")).toHaveCount(0);
+    await expect(page.getByTestId("call-tile")).toHaveCount(1, MEDIA);
+    await expectLive(page);
+  });
+}
+
+test("signing out while a call is being joined joins nothing", async ({ page, newSession, guard }) => {
+  guard.allowSignedOut();
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await watchDevices(bensPage);
+  await bensPage.reload();
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+
+  // The server has handed out the token, which reaches Ben's page only after he has signed out.
+  let handOver = () => {};
+  const signedOut = new Promise<void>((resolve) => {
+    handOver = resolve;
+  });
+  let handedOver = false;
+  // Only the paths: the address of a connection to the media server carries the token.
+  const connections: string[] = [];
+  bensPage.on("websocket", (socket) => connections.push(new URL(socket.url()).pathname));
+  await bensPage.route(/\/calls\/[^/]+\/tokens$/, async (route) => {
+    const response = await route.fetch();
+    await signedOut;
+    await route.fulfill({ response });
+    handedOver = true;
+  });
+  await bensPage.getByTestId("call-join").click();
+  await expect(bensPage.getByTestId("call-stage")).toHaveAttribute("data-status", "joining");
+  await signOut(bensPage);
+  handOver();
+  await expect.poll(() => handedOver).toBe(true);
+
+  // Time enough to join, had the page gone on with it: it does not connect to the media server and asks for no device,
+  // and Anna stays alone.
+  await bensPage.waitForTimeout(3_000);
+  expect(connections.filter((path) => path.startsWith("/rtc"))).toEqual([]);
+  await expect(page.getByTestId("call-tile")).toHaveCount(1);
+  expect(await usedDevices(bensPage)).toEqual([]);
 });

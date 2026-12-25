@@ -33,6 +33,7 @@ func (a *app) invitations(t *testing.T, who *person, space openapi.Space) []open
 }
 
 func TestAnInvitationByEmailIsBoundToItsAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
@@ -153,6 +154,7 @@ func TestAnInvitationByEmailIsBoundToItsAddress(t *testing.T) {
 // Inviting an address again does not pile up invitations: the one that is open gets a new link and a new
 // deadline, and the old link is dead.
 func TestInvitingAgainRenewsTheInvitation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
@@ -258,6 +260,7 @@ func TestInvitingAgainRenewsTheInvitation(t *testing.T) {
 }
 
 func TestInvitationLinks(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -369,6 +372,7 @@ func TestInvitationLinks(t *testing.T) {
 
 // Two people use the last place of a link at the same moment: one gets it.
 func TestTheLastPlaceOfALinkIsGivenOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -398,6 +402,7 @@ func TestTheLastPlaceOfALinkIsGivenOnce(t *testing.T) {
 
 // What was sent to the address of an account is offered to it after sign-in, without the e-mail at hand.
 func TestInvitationsToAnAccountAreOfferedWithoutTheLink(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme, globex, initech := a.space(t, ada, "acme"), a.space(t, eve, "globex"), a.space(t, eve, "initech")
@@ -509,6 +514,7 @@ func TestInvitationsToAnAccountAreOfferedWithoutTheLink(t *testing.T) {
 
 // An address matches in any case, beyond ASCII as well: The collation of the database folds only ASCII.
 func TestAnInvitedAddressMatchesInAnyCase(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, zoe := a.person(t, "ada"), a.person(t, "zoe")
 	acme := a.space(t, ada, "acme")
@@ -528,6 +534,7 @@ func TestAnInvitedAddressMatchesInAnyCase(t *testing.T) {
 }
 
 func TestWhoMayInvite(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -577,6 +584,7 @@ func TestWhoMayInvite(t *testing.T) {
 }
 
 func TestASpaceSendsAtMost200InvitationsADay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, other := a.space(t, ada, "acme"), a.space(t, ada, "other")
@@ -621,6 +629,7 @@ func TestASpaceSendsAtMost200InvitationsADay(t *testing.T) {
 // Whoever follows the link of an invitation by e-mail without being signed in gets the page of the sign-in with the
 // invited address, the registration if nobody has an account with it yet; a provider gets the address as a hint.
 func TestSignInThroughAnInvitationStartsWithTheInvitedAddress(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")

@@ -150,7 +150,7 @@ type pinCursor struct {
 // ListPins returns a page of the pinned messages and replies of a conversation, the newest pin first, each
 // as the history shows it.
 func (s *Service) ListPins(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, cursor *string, limit *int) (openapi.PinList, error) {
-	list := openapi.PinList{Items: []openapi.Message{}}
+	var list openapi.PinList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -165,6 +165,7 @@ func (s *Service) ListPins(ctx context.Context, who tenant.Principal, spaceID, c
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.PinList{Items: []openapi.Message{}}
 		if _, err := readable(ctx, scope, conversationID); err != nil {
 			return err
 		}

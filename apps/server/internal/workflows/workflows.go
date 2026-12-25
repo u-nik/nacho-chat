@@ -102,6 +102,9 @@ type Service struct {
 	public *urls.Public
 	now    func() time.Time
 	ended  *prometheus.CounterVec
+	// unknown counts what this version met and could not run, and left logs which workflow it was (stored.go).
+	unknown *prometheus.CounterVec
+	left    seldom
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, public *urls.Public) *Service {
@@ -115,12 +118,20 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, publ
 			ended.WithLabelValues(trigger, result)
 		}
 	}
-	return &Service{tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended}
+	return &Service{
+		tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended, unknown: newUnknownCounter(),
+	}
 }
 
-func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }
+func (s *Service) Describe(ch chan<- *prometheus.Desc) {
+	s.ended.Describe(ch)
+	s.unknown.Describe(ch)
+}
 
-func (s *Service) Collect(ch chan<- prometheus.Metric) { s.ended.Collect(ch) }
+func (s *Service) Collect(ch chan<- prometheus.Metric) {
+	s.ended.Collect(ch)
+	s.unknown.Collect(ch)
+}
 
 func isNoRows(err error) bool {
 	return errors.Is(err, pgx.ErrNoRows)
@@ -160,13 +171,16 @@ func record(ctx context.Context, scope *tenant.Scope, action string, workflowID 
 }
 
 // inactiveReason says why a workflow starts no run anywhere, nil if it does where it is switched on. A bot that is
-// gone comes first: it is the one reason nothing about the workflow itself mends. off says that it calls out where
-// the installation switched outbound integrations off.
-func inactiveReason(state string, botActive, off bool) *openapi.WorkflowInactiveReason {
+// gone comes first: it is the one reason nothing about the workflow itself mends. newer says that only a later release
+// knows all of it (needsNewer), which also keeps a draft from being edited here; off that it calls out where the
+// installation switched outbound integrations off.
+func inactiveReason(state string, botActive, newer, off bool) *openapi.WorkflowInactiveReason {
 	reason := openapi.WorkflowInactiveReason("")
 	switch {
 	case !botActive:
 		reason = openapi.WorkflowInactiveReasonBotGone
+	case newer:
+		reason = openapi.WorkflowInactiveReasonNewerVersion
 	case state == stateDraft:
 		reason = openapi.WorkflowInactiveReasonDraft
 	case off:
@@ -187,8 +201,8 @@ func (s *Service) switchedOff(steps []byte) bool {
 
 // inactiveInChannel says why a workflow starts no run in one channel: for its own reason, because the channel is
 // archived, or because its bot is no longer in the channel.
-func inactiveInChannel(state string, botActive, off, channelOpen, botInChannel bool) *openapi.WorkflowInactiveReason {
-	reason := inactiveReason(state, botActive, off)
+func inactiveInChannel(state string, botActive, newer, off, channelOpen, botInChannel bool) *openapi.WorkflowInactiveReason {
+	reason := inactiveReason(state, botActive, newer, off)
 	switch {
 	case reason != nil:
 	case !channelOpen:
@@ -221,7 +235,7 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 	}
 	for _, one := range rows {
 		row := one.row
-		off := s.switchedOff(row.Steps)
+		off, newer := s.switchedOff(row.Steps), needsNewer(row) != nil
 		view := openapi.Workflow{
 			Id:              row.ID,
 			Etag:            etag.Of(row.Version),
@@ -231,7 +245,7 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 			TimeZone:        row.TimeZone,
 			Bot:             refs[row.MemberID],
 			State:           openapi.WorkflowState(row.State),
-			InactiveReason:  inactiveReason(row.State, one.botActive, off),
+			InactiveReason:  inactiveReason(row.State, one.botActive, newer, off),
 			MentionChannel:  row.MentionChannel,
 			ChannelCount:    int(one.channelCount),
 			HasSecret:       row.Secret != nil,
@@ -240,9 +254,9 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 			CreatedAt:       row.CreatedAt,
 			UpdatedAt:       row.UpdatedAt,
 		}
-		// A workflow that runs nowhere has no next time, even while its job waits: its bot is gone, or it calls a
-		// system outside while outbound integrations are off.
-		if row.State == statePublished && one.botActive && !off {
+		// A workflow that runs nowhere has no next time, even while its job waits: its bot is gone, only a later
+		// release knows all of it, or it calls a system outside while outbound integrations are off.
+		if row.State == statePublished && one.botActive && !newer && !off {
 			view.NextRunAt = row.NextRunAt
 		}
 		if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {
@@ -301,7 +315,7 @@ type cursor struct {
 
 // List returns a page of the workflows of a space that are not removed, by name.
 func (s *Service) List(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, after *string, limit *int) (openapi.WorkflowList, error) {
-	list := openapi.WorkflowList{Items: []openapi.Workflow{}}
+	var list openapi.WorkflowList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -315,6 +329,7 @@ func (s *Service) List(ctx context.Context, who tenant.Principal, spaceID uuid.U
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.WorkflowList{Items: []openapi.Workflow{}}
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}
@@ -477,6 +492,9 @@ func (s *Service) Create(ctx context.Context, who tenant.Principal, language str
 	var signing *string
 	gaps := []openapi.WorkflowGap{}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		signing, gaps = nil, []openapi.WorkflowGap{}
+		// What a source fills in stays with this run of the transaction.
+		read, made, mentionChannel := read, made, mentionChannel
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -756,27 +774,29 @@ func storedSteps(raw []byte) ([]openapi.WorkflowStep, error) {
 // complete checks what only the database knows of a workflow that is to run, for the member who publishes or saves
 // it: its bot is still a member of the space; every member a step names is an active member, and not the bot itself
 // where the bot sends to them, lets them choose a button or adds them to a channel, nor a guest where it adds them;
-// every channel a step sends into or adds somebody to is one the bot may act in (chat.AdmitBot), which lets the bot
-// in; and every channel a condition or a branch compares with is one whoever saves it sees. It looks at every step of
-// the tree. It locks the channels the bot acts in
-// in the order of their ID; the caller holds the lock of the space and locks the workflow only after this.
-func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) error {
+// every channel a step sends into or adds somebody to is one the bot may act in (chat.AdmitBot); and every channel a
+// condition or a branch compares with is one whoever saves it sees. It looks at every step of the tree. It locks the
+// channels the bot acts in, in the order of their ID, and returns them; the caller holds the lock of the space, locks
+// the workflow only after this and then lets the bot into the channels (letIn).
+func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow stored, made definition) ([]chat.BotChannel, error) {
 	// A bot that was removed joins no channel and sends nothing: the workflow runs nowhere any more.
 	if !workflow.botActive {
-		return apierror.WorkflowInactive(apierror.CodeWorkflowBotGone)
+		return nil, apierror.WorkflowInactive(apierror.CodeWorkflowBotGone)
 	}
 	botID := workflow.row.MemberID
 	fields := &validate.Fields{}
+	var channels []chat.BotChannel
 	missing := map[uuid.UUID]bool{}
 	for _, conversationID := range channelsNamed(made.steps) {
-		err := s.channels.AdmitBot(ctx, scope, conversationID, botID)
+		channel, err := chat.AdmitBot(ctx, scope, conversationID, botID)
 		if errors.Is(err, chat.ErrNoSuchChannel) {
 			missing[conversationID] = true
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
+		channels = append(channels, channel)
 	}
 	// A condition only compares with a channel: the bot joins none of them, and they need no lock.
 	unseen := map[uuid.UUID]bool{}
@@ -787,7 +807,7 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 			continue
 		}
 		if err != nil {
-			return err
+			return nil, err
 		}
 	}
 	// gone is who is no active member, absent who is not even there for a comparison; guests a bot adds nowhere.
@@ -795,7 +815,7 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 	if named := membersNamed(made.steps); len(named) > 0 {
 		refs, err := chat.MemberRefs(ctx, scope, named)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, memberID := range named {
 			ref, ok := refs[memberID]
@@ -843,7 +863,17 @@ func (s *Service) complete(ctx context.Context, scope *tenant.Scope, workflow st
 			fields.Add(path+"to.memberId", apierror.FieldInvalid)
 		}
 	})
-	return fields.Err()
+	return channels, fields.Err()
+}
+
+// letIn puts the bot of a workflow into the channels its steps name, where it is not yet.
+func (s *Service) letIn(ctx context.Context, scope *tenant.Scope, channels []chat.BotChannel, botID uuid.UUID) error {
+	for _, channel := range channels {
+		if err := s.channels.LetBotIn(ctx, scope, channel, botID); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Update saves the whole record of a workflow, based on the state the caller has read. A draft may be incomplete;
@@ -865,6 +895,7 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 	var view openapi.Workflow
 	var signing *string
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		view, signing = openapi.Workflow{}, nil
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -900,8 +931,9 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		if runs && made.trigger.kind != before {
 			return invalidField("trigger.kind", apierror.FieldNotAllowed)
 		}
+		var channels []chat.BotChannel
 		if runs {
-			if err := s.complete(ctx, scope, current, made); err != nil {
+			if channels, err = s.complete(ctx, scope, current, made); err != nil {
 				return err
 			}
 		}
@@ -911,6 +943,9 @@ func (s *Service) Update(ctx context.Context, who tenant.Principal, spaceID, wor
 		}
 		if row.Version != version {
 			return apierror.PreconditionFailed()
+		}
+		if err := s.letIn(ctx, scope, channels, row.MemberID); err != nil {
+			return err
 		}
 		trigger, list, err := made.stored()
 		if err != nil {
@@ -1031,11 +1066,15 @@ func (s *Service) Publish(ctx context.Context, who tenant.Principal, spaceID, wo
 		if len(hosts) > 0 && !s.requests.enabled {
 			return apierror.IntegrationsOff()
 		}
-		if err := s.complete(ctx, scope, current, made); err != nil {
+		channels, err := s.complete(ctx, scope, current, made)
+		if err != nil {
 			return err
 		}
 		row, err := lockWorkflow(ctx, scope, workflowID)
 		if err != nil {
+			return err
+		}
+		if err := s.letIn(ctx, scope, channels, row.MemberID); err != nil {
 			return err
 		}
 		if row.State != statePublished {

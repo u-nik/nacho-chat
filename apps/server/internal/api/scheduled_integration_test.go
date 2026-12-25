@@ -64,6 +64,7 @@ func (b *tab) awaits(t *testing.T, kind string) event {
 }
 
 func TestAScheduledMessageIsSentAtItsTimeAsIfItsAuthorSentItThen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -162,6 +163,7 @@ func TestAScheduledMessageIsSentAtItsTimeAsIfItsAuthorSentItThen(t *testing.T) {
 // What sending checks, it checks at the time: whatever changed meanwhile fails the message with the reason,
 // on every device of its author, and nothing tries again on its own.
 func TestAScheduledMessageThatCannotBeSentAtItsTimeFailsAndSaysWhy(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -271,6 +273,7 @@ func TestAScheduledMessageThatCannotBeSentAtItsTimeFailsAndSaysWhy(t *testing.T)
 // A new time hands the message to a new job; the job of the old time does nothing, however often it runs.
 // So does the job of a message that is sent.
 func TestAScheduledMessageGoesOutOnceWhateverItsJobsDo(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -347,6 +350,7 @@ func TestAScheduledMessageGoesOutOnceWhateverItsJobsDo(t *testing.T) {
 // What the server refuses when a message is scheduled: a time too close or too far, what a message may not
 // carry, a conversation that takes no message from the member, and more than the limit.
 func TestSchedulingChecksWhatSendingWouldAndKeepsToTheLimit(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -438,6 +442,7 @@ func TestSchedulingChecksWhatSendingWouldAndKeepsToTheLimit(t *testing.T) {
 // One's scheduled messages are one's own: nobody else in the space sees them, changes them or deletes them,
 // not even who owns the space.
 func TestScheduledMessagesAreTheirAuthorsAlone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -468,6 +473,7 @@ func TestScheduledMessagesAreTheirAuthorsAlone(t *testing.T) {
 // Deleting a scheduled message deletes its files with it. While it waits, the files are not taken back after a day
 // like files nobody sent, and cannot be taken back on their own.
 func TestTheFilesOfAScheduledMessageWaitWithIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -517,6 +523,7 @@ func TestTheFilesOfAScheduledMessageWaitWithIt(t *testing.T) {
 // Whoever leaves the space or is removed takes their scheduled messages and their files along: nothing is sent
 // in their name any more. A channel that is deleted takes along what was to be sent there.
 func TestScheduledMessagesEndWithTheirAuthorsMembershipAndTheirChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -558,6 +565,7 @@ func TestScheduledMessagesEndWithTheirAuthorsMembershipAndTheirChannel(t *testin
 // An account whose deletion has begun sends nothing more, although its memberships last until account_delete
 // takes them.
 func TestADeletedAccountSendsNoScheduledMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -579,6 +587,7 @@ func TestADeletedAccountSendsNoScheduledMessage(t *testing.T) {
 
 // The export of an account has what its owner scheduled and has not been sent, with the reason of a failure.
 func TestTheExportOfAnAccountHasItsScheduledMessages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

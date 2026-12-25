@@ -643,9 +643,9 @@ func TestAFormIsSentAsTheRunHasIt(t *testing.T) {
 	title, intro, key := "Trip <@channel>", "Where to?", "trip"
 	fields := []openapi.FormField{{Key: "where", Label: "Where", Type: openapi.FormFieldText}}
 	step := openapi.WorkflowStepForm{Key: &key, Title: &title, Intro: &intro, Fields: &fields}
-	text, ok := formText(step)
-	if !ok || text != `**Trip <\@channel>**`+"\n\nWhere to?" {
-		t.Errorf("text = %q, %v", text, ok)
+	text, failure := formText(step)
+	if failure != "" || text != `**Trip <\@channel>**`+"\n\nWhere to?" {
+		t.Errorf("text = %q, %q", text, failure)
 	}
 	if text, _ := formText(openapi.WorkflowStepForm{Title: &title}); text != `**Trip <\@channel>**` {
 		t.Errorf("text without an introduction = %q", text)

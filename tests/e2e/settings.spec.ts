@@ -27,7 +27,6 @@ import { newPerson } from "./support/sign-in.ts";
 const SPACE_PATH = /^\/api\/v1\/spaces\/[^/]+$/;
 const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
 // The list of the person's own conversations in a Space.
-const CONVERSATIONS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
 const DELETION_PATH = /^\/api\/v1\/spaces\/[^/]+\/deletion$/;
 const INVITATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/invitations$/;
 const CHANNEL_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/channels$/;
@@ -316,6 +315,7 @@ test('two tabs: "Load the new version" discards the unsaved input', async ({ con
 });
 
 test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -323,10 +323,6 @@ test("deleting and restoring a Space", async ({ page, newSession, guard }) => {
   const bensPage = await newSession();
   await signUp(bensPage, ben);
   await addMember(page, bensPage, space);
-  // Ben's joining makes both pages refetch the list of conversations, spread over one second. If the fetch hits the
-  // Space that was just deleted, the Space no longer exists; the page learns this at the same moment through its
-  // connection.
-  guard.allowStatus(404, CONVERSATIONS_PATH);
 
   await openView(page, "settings");
   await page.getByTestId("delete-space").click();
@@ -409,6 +405,7 @@ test("if the membership has been lost by the time of the deletion, the message s
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const anna = newPerson();
   const ben = newPerson();
   await signUp(page, anna);
@@ -558,6 +555,47 @@ test("if restoring fails because of an outdated state, the page then shows the s
   await expectInSpace(secondTab, space);
   await expect(secondTab.getByTestId("deleted-space")).toHaveCount(0);
   await expect(railItem(secondTab, space.slug)).toHaveAttribute("data-deleted", "false");
+});
+
+test("once the final removal of a Space has begun, the page says so and offers neither restoring nor exporting", async ({
+  page,
+  guard,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  await openView(page, "settings");
+  await deleteSpace(page, space);
+  await expect(page.getByTestId("deleted-space-purge")).toHaveAttribute("data-removing", "false");
+  await expect(page.getByTestId("deleted-space-export")).toBeVisible();
+
+  // The removal begins 30 days later, while the page is still open: from then on the server refuses to restore the
+  // Space, and its list says why.
+  await page.route(
+    (url) => SPACE_LIST_PATH.test(url.pathname),
+    async (route) => {
+      const response = await route.fetch();
+      const list = (await response.json()) as { items: { slug: string; deletion?: object | null }[] };
+      const items = list.items.map((item) =>
+        item.slug === space.slug && item.deletion != null
+          ? { ...item, deletion: { ...item.deletion, purgeStartedAt: new Date().toISOString() } }
+          : item,
+      );
+      await route.fulfill({ response, json: { ...list, items } });
+    },
+  );
+  await page.route(
+    (url) => DELETION_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(409, "space_purge_started")),
+  );
+  guard.allowStatus(409, DELETION_PATH);
+  await page.getByTestId("restore-space").click();
+  await expect(page.getByTestId("deleted-space-purge")).toHaveAttribute("data-removing", "true");
+  await expect(page.getByTestId("restore-space")).toHaveCount(0);
+  await expect(page.getByTestId("deleted-space-export")).toHaveCount(0);
+  await expect(page.getByTestId("restore-error")).toHaveCount(0);
+  // The button that had the focus is gone; it stays next to the text that says why.
+  await expect(page.locator(":focus").getByTestId("deleted-space-purge")).toBeVisible();
+  await expect(railItem(page, space.slug)).toHaveAttribute("data-deleted", "true");
 });
 
 test("the error from restoring one Space does not show at the next deleted one", async ({ page, guard }) => {

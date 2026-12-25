@@ -38,6 +38,16 @@ type AccountAvatar struct {
 	CreatedAt time.Time
 }
 
+type AccountBrowser struct {
+	ID             uuid.UUID
+	AccountID      uuid.UUID
+	FailedAttempts int32
+	LastFailedAt   *time.Time
+	LockedUntil    *time.Time
+	CreatedAt      time.Time
+	ExpiresAt      time.Time
+}
+
 type AccountCredential struct {
 	AccountID      uuid.UUID
 	PasswordHash   string
@@ -52,6 +62,18 @@ type AccountIdentity struct {
 	Provider  string
 	Subject   string
 	CreatedAt time.Time
+}
+
+type AccountPasskey struct {
+	ID             uuid.UUID
+	AccountID      uuid.UUID
+	CredentialID   []byte
+	PublicKey      []byte
+	SignCount      int64
+	BackupEligible bool
+	Transports     []string
+	Name           string
+	CreatedAt      time.Time
 }
 
 type AccountRecoveryCode struct {
@@ -162,6 +184,14 @@ type Call struct {
 	StartedBy      uuid.UUID
 	StartedAt      time.Time
 	EndedAt        *time.Time
+}
+
+type CallJoin struct {
+	SpaceID   uuid.UUID
+	CallID    uuid.UUID
+	SessionID uuid.UUID
+	ID        uuid.UUID
+	MemberID  uuid.UUID
 }
 
 type CallParticipant struct {
@@ -293,17 +323,20 @@ type CustomEmojiUse struct {
 }
 
 type EmailLink struct {
-	ID        uuid.UUID
-	TokenHash []byte
-	Purpose   string
-	AccountID *uuid.UUID
-	Email     string
-	Locale    string
-	ExpiresAt time.Time
-	CreatedAt time.Time
-	Provider  *string
-	Subject   *string
-	Name      *string
+	ID          uuid.UUID
+	TokenHash   []byte
+	Purpose     string
+	AccountID   *uuid.UUID
+	Email       string
+	Locale      string
+	ExpiresAt   time.Time
+	CreatedAt   time.Time
+	Provider    *string
+	Subject     *string
+	Name        *string
+	BrowserHash []byte
+	Identity    *string
+	DetailsOf   *uuid.UUID
 }
 
 type EmailNotice struct {
@@ -335,6 +368,12 @@ type EventDelivery struct {
 	FinishedAt     *time.Time
 }
 
+type EventDeliveryBudget struct {
+	SpaceID     uuid.UUID
+	WindowStart time.Time
+	Used        int32
+}
+
 type EventSubscription struct {
 	SpaceID      uuid.UUID
 	ID           uuid.UUID
@@ -350,6 +389,8 @@ type EventSubscription struct {
 	PausedUntil  *time.Time
 	Generation   int32
 	GapSince     *time.Time
+	Timeouts     int32
+	HeldUntil    *time.Time
 }
 
 type ExternalMember struct {
@@ -383,6 +424,8 @@ type File struct {
 	CreatedAt          time.Time
 	ScheduledMessageID *uuid.UUID
 	OriginalID         *uuid.UUID
+	Arrived            *bool
+	ThumbnailSize      *int64
 }
 
 type IncomingWebhook struct {
@@ -413,6 +456,7 @@ type Invitation struct {
 	CreatedAt     time.Time
 	Role          string
 	GuestUntil    *time.Time
+	RenewedAt     *time.Time
 }
 
 type InvitationChannel struct {
@@ -475,6 +519,7 @@ type Membership struct {
 	Colors        *string
 	GuestUntil    *time.Time
 	ExternalSpace *string
+	EndedAt       *time.Time
 }
 
 type Mention struct {
@@ -684,6 +729,7 @@ type Space struct {
 	GuestsMayMentionChannel  bool
 	MembersMayAddEmoji       bool
 	MembersMayConnectApps    bool
+	PurgeStartedAt           *time.Time
 }
 
 type SpaceIcon struct {
@@ -701,6 +747,11 @@ type ThreadSubscription struct {
 	ConversationID uuid.UUID
 	LastReadSeq    int64
 	CreatedAt      time.Time
+}
+
+type UsedPasskeyChallenge struct {
+	ChallengeHash []byte
+	ExpiresAt     time.Time
 }
 
 type UserGroup struct {

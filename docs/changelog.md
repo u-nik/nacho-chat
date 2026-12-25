@@ -1,5 +1,96 @@
 # Changelog
 
+## [0.44.0](https://github.com/u-nik/nacho-chat/compare/v0.43.0...v0.44.0) (2026-12-24)
+
+
+### Features
+
+* passkeys as a second factor of the built-in sign-in ([#158](https://github.com/u-nik/nacho-chat/issues/158)) ([#219](https://github.com/u-nik/nacho-chat/issues/219)) ([796c102](https://github.com/u-nik/nacho-chat/commit/796c102b423d0281f2f40273aaa5568615722344))
+
+
+### Bug Fixes
+
+* **ci:** run the browser tests on hosted runners ([#241](https://github.com/u-nik/nacho-chat/issues/241)) ([3159703](https://github.com/u-nik/nacho-chat/commit/31597033d1a56d59ef9dcbc38079a39ccc70f3fb))
+
+## [0.43.0](https://github.com/u-nik/nacho-chat/compare/v0.42.0...v0.43.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* NATS credentials for the roles, Secret and TLS for an external NATS ([#196](https://github.com/u-nik/nacho-chat/issues/196)) (#216)
+* **infra:** uninstalling or renaming the chart does not delete the database ([#197](https://github.com/u-nik/nacho-chat/issues/197)) (#215)
+* known vulnerabilities fail the checks, regular updates, images by digest ([#193](https://github.com/u-nik/nacho-chat/issues/193)) (#211)
+* database pool per role, timeouts and readiness on a connection of its own ([#178](https://github.com/u-nik/nacho-chat/issues/178)) (#188)
+* built-in sign-in, phase 5: Keycloak leaves chart, images and repository ([#155](https://github.com/u-nik/nacho-chat/issues/155)) (#164)
+* **chart:** minimal defaults and a production profile that comes with the chart ([#140](https://github.com/u-nik/nacho-chat/issues/140))
+* **chart:** extension points for existing clusters, helm test and chart metadata ([#139](https://github.com/u-nik/nacho-chat/issues/139))
+
+### Features
+
+* a locked account can still be used from a browser it knows ([#195](https://github.com/u-nik/nacho-chat/issues/195)) ([#213](https://github.com/u-nik/nacho-chat/issues/213)) ([7f60f9f](https://github.com/u-nik/nacho-chat/commit/7f60f9fd256d0ae992b053d7749be7e99201d303))
+* audio and video calls, screen sharing ([#55](https://github.com/u-nik/nacho-chat/issues/55)) ([#152](https://github.com/u-nik/nacho-chat/issues/152)) ([6076921](https://github.com/u-nik/nacho-chat/commit/6076921d7d297321fcbbb7cba233bd25efda6700))
+* back up files every hour, alert on stuck rollouts and full volumes, add a runbook ([#198](https://github.com/u-nik/nacho-chat/issues/198)) ([#218](https://github.com/u-nik/nacho-chat/issues/218)) ([41d90a3](https://github.com/u-nik/nacho-chat/commit/41d90a302f22dc82bf022cfcc13bf168db5099e0))
+* bound what a Space occupies, deleted files included ([#203](https://github.com/u-nik/nacho-chat/issues/203)) ([#223](https://github.com/u-nik/nacho-chat/issues/223)) ([735865e](https://github.com/u-nik/nacho-chat/commit/735865e2c86a17fc58df17d4ea8f2b597eff16a6))
+* built-in sign-in, phase 1: identities, credentials and links in the schema ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#160](https://github.com/u-nik/nacho-chat/issues/160)) ([5f8c02f](https://github.com/u-nik/nacho-chat/commit/5f8c02fa6b90dcfdefc9837463560f699448972a))
+* built-in sign-in, phase 2: registration, sign-in and recovery on Nacho's pages ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#161](https://github.com/u-nik/nacho-chat/issues/161)) ([98b9f1b](https://github.com/u-nik/nacho-chat/commit/98b9f1b56e57ae3181eba9a8fe2f00d809cc5e0c))
+* built-in sign-in, phase 3: account security in the settings ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#162](https://github.com/u-nik/nacho-chat/issues/162)) ([261aa99](https://github.com/u-nik/nacho-chat/commit/261aa992f96639cdae3f93d4abfeea7539056670))
+* built-in sign-in, phase 4: identity providers over OpenID Connect ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#163](https://github.com/u-nik/nacho-chat/issues/163)) ([f498264](https://github.com/u-nik/nacho-chat/commit/f49826405fefc6eb76653d74bd2d5adffc1fae0d))
+* built-in sign-in, phase 5: Keycloak leaves chart, images and repository ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#164](https://github.com/u-nik/nacho-chat/issues/164)) ([cdf640e](https://github.com/u-nik/nacho-chat/commit/cdf640ea365925b23e2f30ec4909cf526551cbbf))
+* buttons in messages and the workflow step that waits for a choice ([#108](https://github.com/u-nik/nacho-chat/issues/108)) ([#133](https://github.com/u-nik/nacho-chat/issues/133)) ([e8ad6d5](https://github.com/u-nik/nacho-chat/commit/e8ad6d572366d65e339bc20abb63be6ca6c1ca73))
+* **chart:** a job generates the Secrets that need only random values ([#143](https://github.com/u-nik/nacho-chat/issues/143)) ([8ca0304](https://github.com/u-nik/nacho-chat/commit/8ca030473c065e95a183c77728e17b61c8df0e8e))
+* **chart:** extension points for existing clusters, helm test and chart metadata ([#139](https://github.com/u-nik/nacho-chat/issues/139)) ([54aa970](https://github.com/u-nik/nacho-chat/commit/54aa970f18aabbc71bab748f38e617c55893bd00))
+* **chart:** minimal defaults and a production profile that comes with the chart ([#140](https://github.com/u-nik/nacho-chat/issues/140)) ([5f5707f](https://github.com/u-nik/nacho-chat/commit/5f5707f749e959b7658314e0922e5822f4069a7c))
+* connected applications, phase 1: connecting over OAuth 2.1 ([#166](https://github.com/u-nik/nacho-chat/issues/166)) ([#167](https://github.com/u-nik/nacho-chat/issues/167)) ([4e4edb0](https://github.com/u-nik/nacho-chat/commit/4e4edb02782565e8da0fccbb39b27d163ee612b1))
+* connected applications, phase 2: reading over MCP ([#166](https://github.com/u-nik/nacho-chat/issues/166)) ([#168](https://github.com/u-nik/nacho-chat/issues/168)) ([ccda247](https://github.com/u-nik/nacho-chat/commit/ccda247025e8b05cb42168147f662033fed93e7a))
+* connected applications, phase 3: settings ([#166](https://github.com/u-nik/nacho-chat/issues/166)) ([#169](https://github.com/u-nik/nacho-chat/issues/169)) ([81ed2ee](https://github.com/u-nik/nacho-chat/commit/81ed2ee81c000bf29d00cc1b9f5e760b3515e515))
+* connected applications, phase 4: writing, with "via …" on every message ([#166](https://github.com/u-nik/nacho-chat/issues/166)) ([#170](https://github.com/u-nik/nacho-chat/issues/170)) ([7be9545](https://github.com/u-nik/nacho-chat/commit/7be95452e64241a3f15ee19d6d041d83cdccf36f))
+* custom emoji of a space ([#32](https://github.com/u-nik/nacho-chat/issues/32)) ([#145](https://github.com/u-nik/nacho-chat/issues/145)) ([b737e4e](https://github.com/u-nik/nacho-chat/commit/b737e4ed21c8c3d46266d84804c0eef5829cde82))
+* desktop client ([#52](https://github.com/u-nik/nacho-chat/issues/52)) ([#150](https://github.com/u-nik/nacho-chat/issues/150)) ([34f39f3](https://github.com/u-nik/nacho-chat/commit/34f39f3ed63c6cd7ce8f79cf30b29ac093ea16d8))
+* **desktop:** packages for macOS, Windows and Linux in CI and every release ([#156](https://github.com/u-nik/nacho-chat/issues/156)) ([#165](https://github.com/u-nik/nacho-chat/issues/165)) ([0bb65e1](https://github.com/u-nik/nacho-chat/commit/0bb65e1f1c62ec92255318a71c6b90c8e26be95d))
+* event subscriptions of bots (outgoing webhooks) ([#122](https://github.com/u-nik/nacho-chat/issues/122)) ([4984c30](https://github.com/u-nik/nacho-chat/commit/4984c3041127740aedcaedece82c05b95d821384))
+* guest access ([#81](https://github.com/u-nik/nacho-chat/issues/81)) ([f9fed07](https://github.com/u-nik/nacho-chat/commit/f9fed07cce8eb267a85ccacb7514ce3c3d70256c))
+* keyboard shortcuts as sequences and across devices; sidebar width in pixels ([#131](https://github.com/u-nik/nacho-chat/issues/131)) ([fad6924](https://github.com/u-nik/nacho-chat/commit/fad692413a422db697dbb63403ab676e19e090f4))
+* known vulnerabilities fail the checks, regular updates, images by digest ([#193](https://github.com/u-nik/nacho-chat/issues/193)) ([#211](https://github.com/u-nik/nacho-chat/issues/211)) ([3ee22ac](https://github.com/u-nik/nacho-chat/commit/3ee22accafbe37b49fd90b710bc480a701c803e8))
+* members see each other's email addresses inside a Space ([#129](https://github.com/u-nik/nacho-chat/issues/129)) ([4e4b94b](https://github.com/u-nik/nacho-chat/commit/4e4b94beffb3a95393d64d64efd11f8d2c463219))
+* NATS credentials for the roles, Secret and TLS for an external NATS ([#196](https://github.com/u-nik/nacho-chat/issues/196)) ([#216](https://github.com/u-nik/nacho-chat/issues/216)) ([f400918](https://github.com/u-nik/nacho-chat/commit/f400918b77bd2e7e324117bed3ec0def838edc5e))
+* refuse common passwords, and brake failures before sign-in per IP address ([#192](https://github.com/u-nik/nacho-chat/issues/192)) ([#210](https://github.com/u-nik/nacho-chat/issues/210)) ([012a4eb](https://github.com/u-nik/nacho-chat/commit/012a4ebebf10a36178de95fced6d5c0c71535038))
+* shared channels between Spaces ([#54](https://github.com/u-nik/nacho-chat/issues/54)) ([#128](https://github.com/u-nik/nacho-chat/issues/128)) ([4ea9dc6](https://github.com/u-nik/nacho-chat/commit/4ea9dc6f462c17c919c19b0c5d419adabb0a734d))
+* the start of a channel says who created it and when ([#113](https://github.com/u-nik/nacho-chat/issues/113)) ([#146](https://github.com/u-nik/nacho-chat/issues/146)) ([1128a9d](https://github.com/u-nik/nacho-chat/commit/1128a9d7c1ccf82453f8c48b64e8a5e212153059))
+* thumbnails for lossless and animated WebP ([#130](https://github.com/u-nik/nacho-chat/issues/130)) ([bdf904e](https://github.com/u-nik/nacho-chat/commit/bdf904e3eeefcea1689ef034342e0c83beef19cf))
+* update risk label configuration and model version in agentic worker ([30cefe5](https://github.com/u-nik/nacho-chat/commit/30cefe5e5ad17d41c35c749f93dab029d6893733))
+* **web:** rich-text composer ([#57](https://github.com/u-nik/nacho-chat/issues/57)) ([#154](https://github.com/u-nik/nacho-chat/issues/154)) ([d236c3f](https://github.com/u-nik/nacho-chat/commit/d236c3f81b9d2ae165774524c1bde2d2e5eaccce))
+* **web:** workflows: list, editor, activation and start ([#102](https://github.com/u-nik/nacho-chat/issues/102)) ([#123](https://github.com/u-nik/nacho-chat/issues/123)) ([ba2001d](https://github.com/u-nik/nacho-chat/commit/ba2001d69f67f1a93f3fb84ce1d3311c7aeb64f0))
+* workflow branches ([#110](https://github.com/u-nik/nacho-chat/issues/110)) ([#144](https://github.com/u-nik/nacho-chat/issues/144)) ([72557e0](https://github.com/u-nik/nacho-chat/commit/72557e06af0929c48c759790c3b1eaf66511a5a1))
+* workflow forms collect answers in a dialog ([#109](https://github.com/u-nik/nacho-chat/issues/109)) ([#137](https://github.com/u-nik/nacho-chat/issues/137)) ([7bc7831](https://github.com/u-nik/nacho-chat/commit/7bc7831e6025e391384feb9281380232adfd7646))
+* workflow step that sends a signed web request ([#107](https://github.com/u-nik/nacho-chat/issues/107)) ([#142](https://github.com/u-nik/nacho-chat/issues/142)) ([09bd6b0](https://github.com/u-nik/nacho-chat/commit/09bd6b0405f0974be3a0acf8284a36165b09b71b))
+* workflow steps that wait, continue only if, react and add to a channel ([#138](https://github.com/u-nik/nacho-chat/issues/138)) ([a82a8fe](https://github.com/u-nik/nacho-chat/commit/a82a8fe4cd887e428d5e279fbf54eb9a082795f4))
+* workflow templates, copies, export and import ([#111](https://github.com/u-nik/nacho-chat/issues/111)) ([#147](https://github.com/u-nik/nacho-chat/issues/147)) ([dfa1518](https://github.com/u-nik/nacho-chat/commit/dfa15184a7392341a7cfaa44ec464237b9b5e6c9))
+* workflow triggers on a keyword, a reaction or a person joining ([#132](https://github.com/u-nik/nacho-chat/issues/132)) ([a0a4287](https://github.com/u-nik/nacho-chat/commit/a0a4287e79381249aedcfc7b14ae35d33470e800))
+* workflows start from a webhook, with variables ([#105](https://github.com/u-nik/nacho-chat/issues/105)) ([#136](https://github.com/u-nik/nacho-chat/issues/136)) ([84b2a7b](https://github.com/u-nik/nacho-chat/commit/84b2a7b31d09cfc54c48c5b7bd10f020a4cc5896))
+* workflows start on a schedule ([#104](https://github.com/u-nik/nacho-chat/issues/104)) ([#134](https://github.com/u-nik/nacho-chat/issues/134)) ([3aa9818](https://github.com/u-nik/nacho-chat/commit/3aa98182aa3916c214eb0610d28d88bcf27139db))
+* workflows: definition, activation per channel, runs and the start by hand ([#101](https://github.com/u-nik/nacho-chat/issues/101)) ([#120](https://github.com/u-nik/nacho-chat/issues/120)) ([a3ba3d3](https://github.com/u-nik/nacho-chat/commit/a3ba3d3a53f6aeadba1579f5250c12df7f04ed66))
+
+
+### Bug Fixes
+
+* a Space with slow addresses holds up only its own event subscriptions ([#202](https://github.com/u-nik/nacho-chat/issues/202)) ([#222](https://github.com/u-nik/nacho-chat/issues/222)) ([fb9ccfa](https://github.com/u-nik/nacho-chat/commit/fb9ccfa575f251f0e9cf124a8cece99f12cf0066))
+* a stopped or crashed worker does not leave its jobs standing for an hour ([#199](https://github.com/u-nik/nacho-chat/issues/199)) ([#217](https://github.com/u-nik/nacho-chat/issues/217)) ([dc9bee1](https://github.com/u-nik/nacho-chat/commit/dc9bee1b42d73c73de90e14c41e691ed1dd49d27))
+* database pool per role, timeouts and readiness on a connection of its own ([#178](https://github.com/u-nik/nacho-chat/issues/178)) ([#188](https://github.com/u-nik/nacho-chat/issues/188)) ([91109c1](https://github.com/u-nik/nacho-chat/commit/91109c1a4c1d39321324f152dba3358983f1cc66))
+* **infra:** an emptied backup storage does not empty the off-site copy ([#177](https://github.com/u-nik/nacho-chat/issues/177)) ([#187](https://github.com/u-nik/nacho-chat/issues/187)) ([258917c](https://github.com/u-nik/nacho-chat/commit/258917cc6e834e54d60604e90bf9a8e1fd13f4e0))
+* **infra:** uninstalling or renaming the chart does not delete the database ([#197](https://github.com/u-nik/nacho-chat/issues/197)) ([#215](https://github.com/u-nik/nacho-chat/issues/215)) ([4e2bf04](https://github.com/u-nik/nacho-chat/commit/4e2bf04241033c19ead8575729b25a990f58a4fe))
+* lock in one order everywhere, and check it in the integration tests ([#200](https://github.com/u-nik/nacho-chat/issues/200)) ([#220](https://github.com/u-nik/nacho-chat/issues/220)) ([698d625](https://github.com/u-nik/nacho-chat/commit/698d6252741a2ee2bcc4d80305b590c6d231d878))
+* **server:** bound the work of decoding an image ([#173](https://github.com/u-nik/nacho-chat/issues/173)) ([#182](https://github.com/u-nik/nacho-chat/issues/182)) ([a533258](https://github.com/u-nik/nacho-chat/commit/a533258c3ae457b8298af36f92b478492aabbb44))
+* the end of a session ends the call joined with it ([#175](https://github.com/u-nik/nacho-chat/issues/175)) ([#186](https://github.com/u-nik/nacho-chat/issues/186)) ([f5ad3aa](https://github.com/u-nik/nacho-chat/commit/f5ad3aafc158889074dabc6274110b3c502e50ae))
+* the link of a sign-in through a provider links nothing by itself ([#194](https://github.com/u-nik/nacho-chat/issues/194)) ([#212](https://github.com/u-nik/nacho-chat/issues/212)) ([7b1833a](https://github.com/u-nik/nacho-chat/commit/7b1833ac83553deb71b1ab44cb6f2d3964f373b1))
+* **web:** highlight code in a worker with a time limit ([#174](https://github.com/u-nik/nacho-chat/issues/174)) ([#183](https://github.com/u-nik/nacho-chat/issues/183)) ([818ef30](https://github.com/u-nik/nacho-chat/commit/818ef308164d2c4ef5e7b95190460195707067f4))
+* whoever was removed or left comes back only through a newer invitation ([#191](https://github.com/u-nik/nacho-chat/issues/191)) ([#209](https://github.com/u-nik/nacho-chat/issues/209)) ([1f29eef](https://github.com/u-nik/nacho-chat/commit/1f29eef6a0baa2ed1a584537d38a5728937ef18b))
+
+
+### Documentation
+
+* built-in sign-in, phase 0: decisions and specification ([#155](https://github.com/u-nik/nacho-chat/issues/155)) ([#159](https://github.com/u-nik/nacho-chat/issues/159)) ([05c361b](https://github.com/u-nik/nacho-chat/commit/05c361b00a06167efb481cfa380e7fc62f35a54c))
+* the repository's settings are set, and it stays public ([#172](https://github.com/u-nik/nacho-chat/issues/172)) ([#214](https://github.com/u-nik/nacho-chat/issues/214)) ([0e48494](https://github.com/u-nik/nacho-chat/commit/0e48494c1e809d7d808bafc7f83cbebd7ab537d0))
+
 ## [0.42.0](https://github.com/u-nik/nacho-chat/compare/v0.41.0...v0.42.0) (2026-12-14)
 
 

@@ -167,28 +167,38 @@ where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id;
 
--- name: LockChannelsOfMember :many
--- The channels of a member, locked in a fixed order before the member leaves them all: whoever is writing
--- there right now finishes first.
+-- name: ListChannelsOfMember :many
+-- The channels of a member, deleted ones that wait for their purge included: what leaving the Space takes them out of.
 select c.id
 from conversations c
 join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id
 where c.space_id = @space_id
   and cm.member_id = @member_id
-  and c.kind in ('public', 'private')
-order by c.id
-for update of c;
+  and c.kind in ('public', 'private');
+
+-- name: LockConversations :exec
+-- Several conversations, locked in the order of their ID: whoever is writing there right now finishes first.
+select id
+from conversations
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+order by id
+for update;
 
 -- name: RemoveMemberFromChannels :many
 -- Whoever leaves the Space leaves their channels; direct messages keep their participants.
-delete from conversation_members cm
-using conversations c
-where cm.space_id = @space_id
-  and cm.member_id = @member_id
-  and c.space_id = cm.space_id
-  and c.id = cm.conversation_id
-  and c.kind in ('public', 'private')
-returning cm.conversation_id;
+delete from conversation_members d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.conversation_id in (select cm.conversation_id
+                            from conversation_members cm
+                            join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+                            where cm.space_id = @space_id
+                              and cm.member_id = @member_id
+                              and c.kind in ('public', 'private')
+                            order by cm.conversation_id
+                            for update of cm)
+returning d.conversation_id;
 
 -- name: DecrementConversationMemberCounts :many
 update conversations
@@ -319,17 +329,17 @@ where c.space_id = @space_id
   and c.deleted_at is null
 order by c.id;
 
--- name: LockInvitationChannels :many
--- The channels an invitation puts its guest into, locked in the order of their ID before the invitation and
--- the member are (AGENTS.md). Deleted and archived ones are left out: nobody joins them.
-select c.id, c.kind, c.last_seq
-from invitation_channels ic
-join conversations c on c.space_id = ic.space_id and c.id = ic.conversation_id
-where ic.space_id = @space_id
-  and ic.invitation_id = @invitation_id
-  and c.deleted_at is null
-  and c.archived_at is null
-  and not c.is_main
+-- name: LockChannelsOfNewcomer :many
+-- The channels that whoever comes through an invitation may be put into: the default channels of the Space and those
+-- the invitation names, locked in one go in the order of their IDs, before the invitation and the member are
+-- (AGENTS.md). invited says which of them a guest joins: no deleted, no archived one and not the main channel.
+select c.id, c.kind, c.last_seq,
+       (i.conversation_id is not null and c.deleted_at is null and c.archived_at is null and not c.is_main)::boolean as invited
+from conversations c
+left join invitation_channels i
+  on i.space_id = c.space_id and i.conversation_id = c.id and i.invitation_id = @invitation_id
+where c.space_id = @space_id
+  and (c.is_default or i.conversation_id is not null)
 order by c.id
 for update of c;
 

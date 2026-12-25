@@ -1,7 +1,8 @@
 # What tests/chart/external.yaml expects from outside the chart, for task test:install:external: PostgreSQL in its
-# minimum version with TLS, NATS with JetStream on three nodes, two S3 services (files, and backups with the offsite
-# copy) and clamd with the test signature, without volumes. dev/scripts/external-stores.sh applies it into a
-# namespace of its own after the Secrets it references; tests/chart/install/external.yaml points the chart here.
+# minimum version with TLS, NATS with JetStream on three nodes, with TLS and a user, two S3 services (files, and
+# backups with the offsite copy) and clamd with the test signature, without volumes. dev/scripts/external-stores.sh
+# applies it into a namespace of its own after the Secrets it references; tests/chart/install/external.yaml points the
+# chart here.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,6 +37,10 @@ spec:
             - ssl_cert_file=/etc/postgres-tls/tls.crt
             - -c
             - ssl_key_file=/etc/postgres-tls/tls.key
+            # What docs/operations.md, "Database connections", gives for one pod per role with the pools of the
+            # production profile: 144.
+            - -c
+            - max_connections=150
           envFrom:
             # POSTGRES_PASSWORD for the administrator, and the logins the init script creates.
             - secretRef: { name: postgres }
@@ -102,7 +107,8 @@ spec:
       port: 5432
       targetPort: postgres
 ---
-# NATS with JetStream in memory on three nodes, as externalNats.replicas in the value set says.
+# NATS with JetStream in memory on three nodes, as externalNats.replicas in the value set says. It takes only TLS and
+# only the user of the Secret nats, which dev/scripts/external-stores.sh makes from the application's.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -112,6 +118,15 @@ data:
     server_name: $POD_NAME
     listen: 0.0.0.0:4222
     http: 0.0.0.0:8222
+    tls {
+      cert_file: /etc/nats-tls/tls.crt
+      key_file: /etc/nats-tls/tls.key
+    }
+    authorization {
+      # In single quotes in the Secret: NATS reads a variable as a piece of configuration.
+      user: $NATS_USER
+      password: $NATS_PASSWORD
+    }
     jetstream {
       # Only in memory; the cluster keeps its own state in the directory.
       store_dir: /tmp/jetstream
@@ -158,6 +173,8 @@ spec:
             - name: POD_NAME
               valueFrom:
                 fieldRef: { fieldPath: metadata.name }
+          envFrom:
+            - secretRef: { name: nats }
           ports:
             - { name: client, containerPort: 4222 }
             - { name: cluster, containerPort: 6222 }
@@ -174,10 +191,13 @@ spec:
             limits: { memory: 512Mi }
           volumeMounts:
             - { name: config, mountPath: /etc/nats }
+            - { name: tls, mountPath: /etc/nats-tls, readOnly: true }
             - { name: tmp, mountPath: /tmp }
       volumes:
         - name: config
           configMap: { name: nats }
+        - name: tls
+          secret: { secretName: nats-tls }
         - name: tmp
           emptyDir: {}
 ---

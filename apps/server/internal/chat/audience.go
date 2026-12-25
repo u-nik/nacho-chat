@@ -42,10 +42,11 @@ const maxGuestContacts = 20000
 // guests of a space instead of the whole space. Next to that it says who the account is in each of those
 // spaces, and whom it sees there as a guest.
 func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error) {
-	subjects := []string{events.ToAccount(accountID)}
+	var subjects []string
 	var members []events.Member
-	guestIn := map[uuid.UUID]bool{}
 	err := a.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
+		subjects, members = []string{events.ToAccount(accountID)}, nil
+		guestIn := map[uuid.UUID]bool{}
 		memberships, err := work.Queries.ListOwnMemberships(ctx, maxAudienceSpaces)
 		if err != nil {
 			return fmt.Errorf("list memberships of account: %w", err)
@@ -90,8 +91,10 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			continue
 		}
 		// Whom a guest sees is a question inside the space, asked as the guest.
+		var contacts []uuid.UUID
 		err := a.tenants.InSpace(ctx, tenant.Person(accountID), member.SpaceID, tenant.Live, func(scope *tenant.Scope) error {
-			contacts, err := scope.Queries.ListContactsOfGuest(ctx, dbgen.ListContactsOfGuestParams{
+			var err error
+			contacts, err = scope.Queries.ListContactsOfGuest(ctx, dbgen.ListContactsOfGuestParams{
 				SpaceID: member.SpaceID, GuestID: member.ID, MaxRows: maxGuestContacts,
 			})
 			if err != nil {
@@ -100,7 +103,6 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 			if len(contacts) == maxGuestContacts {
 				slog.WarnContext(ctx, "guest sees more members than a connection hears the status of", "spaceId", member.SpaceID)
 			}
-			members[i].Contacts = contacts
 			return nil
 		})
 		var refusal *apierror.Error
@@ -111,6 +113,7 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 		if err != nil {
 			return events.Audience{}, err
 		}
+		members[i].Contacts = contacts
 	}
 	return events.Audience{Subjects: subjects, Members: members}, nil
 }

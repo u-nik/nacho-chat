@@ -328,12 +328,14 @@ func (s *Service) AcceptChannelInvitation(ctx context.Context, who tenant.Princi
 		return result, err
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		result = openapi.SharedChannelCreated{}
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
+		people := slices.Clone(people)
 		if !slices.Contains(people, scope.Member.ID) {
 			people = append(people, scope.Member.ID)
 		}
@@ -438,8 +440,9 @@ func sharedChannelView(link dbgen.SharedConversation, name, kind string, members
 // ListSharedChannels returns the channels the space shares with other spaces now, for its owners and admins: those
 // they see, as everywhere (SeesConversation).
 func (s *Service) ListSharedChannels(ctx context.Context, who tenant.Principal, spaceID uuid.UUID) (openapi.SharedChannelList, error) {
-	list := openapi.SharedChannelList{Items: []openapi.SharedChannel{}}
+	var list openapi.SharedChannelList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.SharedChannelList{Items: []openapi.SharedChannel{}}
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
@@ -523,6 +526,9 @@ func (s *Service) EndSharedChannel(ctx context.Context, who tenant.Principal, sp
 		if !scope.Member.Can(authz.ShareChannels, scope.Settings()) {
 			return apierror.Forbidden()
 		}
+		if err := lockEnding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
+			return err
+		}
 		link, conversation, err := sharedChannel(ctx, scope.Queries, spaceID, conversationID, true, &scope.Member)
 		if err != nil {
 			return err
@@ -531,8 +537,43 @@ func (s *Service) EndSharedChannel(ctx context.Context, who tenant.Principal, sp
 	})
 }
 
+// lockEnding locks channels whose sharing may end in this transaction, together with the direct messages that end with
+// it if it was the last shared with the other space (endDirectLinks): all of them in the order of their IDs, and before
+// a member or anything else that comes after a conversation (internal/lockorder). With leaving, somebody leaves these
+// channels, and only a private one can go with that. The caller holds the lock of the space, under which every link
+// starts: what is locked here is all that can end.
+func lockEnding(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, channelIDs []uuid.UUID, leaving bool) error {
+	direct, err := queries.ListDirectMessagesSharedAlong(ctx, dbgen.ListDirectMessagesSharedAlongParams{SpaceID: spaceID, ChannelIds: channelIDs, PrivateOnly: leaving})
+	if err != nil {
+		return fmt.Errorf("list direct messages shared along with channels: %w", err)
+	}
+	if err := queries.LockConversations(ctx, dbgen.LockConversationsParams{SpaceID: spaceID, Ids: slices.Concat(channelIDs, direct)}); err != nil {
+		return fmt.Errorf("lock channels with the direct messages shared along: %w", err)
+	}
+	return nil
+}
+
+// lockDiscarding locks what goes with channels that may be taken out of use (discard): what may end with their sharing
+// (lockEnding), and then the calls that run in them with the sessions that joined them, which come before members too.
+// leaving is as there.
+func lockDiscarding(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UUID, channelIDs []uuid.UUID, leaving bool) error {
+	if err := lockEnding(ctx, queries, spaceID, channelIDs, leaving); err != nil {
+		return err
+	}
+	err := queries.LockCallsOfChannels(ctx, dbgen.LockCallsOfChannelsParams{SpaceID: spaceID, ChannelIds: channelIDs, PrivateOnly: leaving})
+	if err != nil {
+		return fmt.Errorf("lock the calls of channels: %w", err)
+	}
+	err = queries.LockJoinsOfChannels(ctx, dbgen.LockJoinsOfChannelsParams{SpaceID: spaceID, ChannelIds: channelIDs, PrivateOnly: leaving})
+	if err != nil {
+		return fmt.Errorf("lock who joined the calls of channels: %w", err)
+	}
+	return nil
+}
+
 // unshare ends the link of a conversation from this side, as whoever acts or the system (actor uuid.Nil), and tells
-// the other space to end its side. The caller holds the lock of the space and of the conversation.
+// the other space to end its side. The caller holds the lock of the space and has locked the conversation with
+// lockEnding.
 func (s *Service) unshare(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation, link dbgen.SharedConversation, actor uuid.UUID) error {
 	if err := s.endLink(ctx, tx, queries, outbox, conversation, link, actor, endedHere); err != nil {
 		return err
@@ -549,8 +590,8 @@ func (s *Service) unshare(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 // endLink ends the link of a conversation in this space: nothing is copied any more. The external members of the
 // other space leave a channel but stay the authors of what they wrote, and the participant of a direct message stays
 // in it; whoever belongs to no conversation shared with that space any more counts as removed. With the last channel
-// the two spaces share, their direct messages end as well. The caller holds the lock of the space and of the
-// conversation.
+// the two spaces share, their direct messages end as well. The caller holds the lock of the space and has locked the
+// conversation with lockEnding.
 func (s *Service) endLink(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, conversation dbgen.Conversation, link dbgen.SharedConversation, actor uuid.UUID, by string) error {
 	spaceID := conversation.SpaceID
 	if _, err := queries.EndSharedConversation(ctx, dbgen.EndSharedConversationParams{SpaceID: spaceID, ConversationID: conversation.ID}); err != nil {
@@ -598,9 +639,10 @@ func (s *Service) endLink(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 }
 
 // endDirectLinks ends the links of the direct messages with the people of another space once this space shares no
-// channel with it any more. The other space does the same when its side of the last channel ends. It locks each direct
-// message, in the order of their IDs, after the channel its caller holds: every caller holds the lock of the space as
-// well, so no other transaction locks them the other way round.
+// channel with it any more. The other space does the same when its side of the last channel ends. The caller has locked
+// these direct messages along with the channel (lockEnding), before any member: a job that notifies about a message in
+// one of them holds the conversation and then waits for its members, and holds no lock of the space. What is locked
+// here is therefore held already, and is read again.
 func (s *Service) endDirectLinks(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, peerSpaceID uuid.UUID) error {
 	remaining, err := queries.ListSharedConversationsWithPeer(ctx, dbgen.ListSharedConversationsWithPeerParams{SpaceID: spaceID, PeerSpaceID: peerSpaceID})
 	if err != nil {
@@ -643,7 +685,8 @@ func (s *Service) endDirectLinks(ctx context.Context, tx pgx.Tx, queries *dbgen.
 	return nil
 }
 
-// endSharingOf ends the link of a conversation that is going away (discard), if it has one.
+// endSharingOf ends the link of a conversation that is going away (discard), if it has one. The caller has locked the
+// conversation with lockEnding.
 func (s *Service) endSharingOf(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	link, err := activeLink(ctx, queries, spaceID, conversationID)
 	if err != nil || link == nil {
@@ -667,10 +710,13 @@ func (s *Service) SpaceDeleting(ctx context.Context, change Change) error {
 	if err != nil {
 		return fmt.Errorf("list shared channels: %w", err)
 	}
-	// Several conversations are locked in the order of their IDs (AGENTS.md).
-	slices.SortFunc(rows, func(a, b dbgen.ListSharedChannelsRow) int {
-		return slices.Compare(a.ConversationID[:], b.ConversationID[:])
-	})
+	channelIDs := make([]uuid.UUID, 0, len(rows))
+	for _, row := range rows {
+		channelIDs = append(channelIDs, row.ConversationID)
+	}
+	if err := lockEnding(ctx, change.Queries, change.SpaceID, channelIDs, false); err != nil {
+		return err
+	}
 	for _, row := range rows {
 		link, conversation, err := sharedChannel(ctx, change.Queries, change.SpaceID, row.ConversationID, true, nil)
 		if isNotFound(err) {
@@ -798,14 +844,14 @@ func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbg
 		return fmt.Errorf("lock shared channel: %w", err)
 	}
 	if standIn != uuid.Nil {
+		if err := forgetChannel(ctx, queries, spaceID, conversation.ID, standIn); err != nil {
+			return err
+		}
 		removed, err := queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{SpaceID: spaceID, ConversationID: conversation.ID, MemberID: standIn})
 		if err != nil {
 			return fmt.Errorf("take stand-in out of shared channel: %w", err)
 		}
 		if removed > 0 {
-			if err := forgetChannel(ctx, queries, spaceID, conversation.ID, standIn); err != nil {
-				return err
-			}
 			if err := countMembers(ctx, queries, &conversation, -1); err != nil {
 				return err
 			}

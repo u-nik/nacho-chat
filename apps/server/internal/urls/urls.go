@@ -44,6 +44,12 @@ func (p *Public) Host() string {
 	return p.base.Host
 }
 
+// Hostname is the host of the application without a port, in lower case: what the passkeys of the installation belong to
+// (docs/specification.md 5.3).
+func (p *Public) Hostname() string {
+	return strings.ToLower(p.base.Hostname())
+}
+
 // WebSocketOrigin is the origin of the WebSocket endpoint, for the connect-src of the content security
 // policy.
 func (p *Public) WebSocketOrigin() string {
@@ -53,7 +59,7 @@ func (p *Public) WebSocketOrigin() string {
 // Owns reports whether host is the application's or lies below it: a link there leads into the
 // installation itself and gets no preview (docs/specification.md 3.20).
 func (p *Public) Owns(host string) bool {
-	own := strings.ToLower(p.base.Hostname())
+	own := p.Hostname()
 	host = strings.TrimSuffix(strings.ToLower(host), ".")
 	return host == own || strings.HasSuffix(host, "."+own)
 }
@@ -84,13 +90,13 @@ const (
 	createPasswordPath  = "/create-password"
 	resetPasswordPath   = "/reset-password"
 	confirmEmailPath    = "/confirm-email"
-	confirmIdentityPath = "/confirm-identity"
+	ConfirmIdentityPath = "/confirm-identity"
 )
 
 // IdentityLink is the address in an email that links an identity of a provider to an account, or creates the
 // account for it.
 func (p *Public) IdentityLink(token string) string {
-	return p.Absolute(confirmIdentityPath) + "#" + url.PathEscape(token)
+	return p.Absolute(ConfirmIdentityPath) + "#" + url.PathEscape(token)
 }
 
 // ConfirmEmailLink is the address in an email that confirms a new address of an account.
@@ -224,6 +230,16 @@ func InvitationIcon(token, picture string) string {
 
 func AccountInvitationIcon(invitationID, picture string) string {
 	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+// PolicyReportsPath is where browsers report what the content security policy of a document blocked
+// (docs/specification.md 4.4), as the header of the document names it.
+const PolicyReportsPath = "/api/v1/csp-reports"
+
+// PolicyReports is the address for the documents of build: the request of a browser does not say itself which one it
+// is about.
+func (p *Public) PolicyReports(build string) string {
+	return p.Absolute(PolicyReportsPath) + "?build=" + url.QueryEscape(build)
 }
 
 // HooksPrefix is where the incoming webhooks are, outside /api/v1 and its session (docs/specification.md 3.23);

@@ -72,7 +72,7 @@ func newFixture(t *testing.T) *fixture {
 // start signs in through the provider with its answer tokens, as its callback does, and returns the session's token.
 func (f *fixture) start(t *testing.T, tokens auth.Tokens) string {
 	t.Helper()
-	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "en")
+	result, err := f.signIn.SignInThrough(context.Background(), f.provider, tokens, "", "en")
 	if err != nil || result.SessionToken == "" {
 		t.Fatalf("SignInThrough: %+v, %v", result, err)
 	}
@@ -137,6 +137,7 @@ func eventually(t *testing.T, what string, condition func() bool) {
 // The worker role starts with the rights of the application role, runs the cleanup once at start and
 // stops when asked to.
 func TestWorkerRemovesExpiredSessions(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 
@@ -163,6 +164,7 @@ func TestWorkerRemovesExpiredSessions(t *testing.T) {
 // A sign-out ends the session at the provider that follows it as well, also when the provider does not answer at that
 // moment: the job waits and is tried again.
 func TestWorkerEndsSignedOutSessionsAtTheProvider(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t)
 	ctx := context.Background()
 	token := f.start(t, authtest.Tokens("kc-1", "ada@example.com", "refresh-1"))
@@ -199,4 +201,25 @@ func TestWorkerEndsSignedOutSessionsAtTheProvider(t *testing.T) {
 	if out := f.idp.LoggedOut(); out[0] != "refresh-1" {
 		t.Fatalf("sessions ended at the provider = %v", out)
 	}
+}
+
+// A pod died while it sent an email of the sign-in. Another takes the job up once it stands for longer than such a job
+// may take, and the email goes out well within the five minutes that docs/specification.md 5.9 names.
+func TestAnEmailOfTheSignInGoesOutAfterACrash(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.signIn.Register(ctx, "grace@example.com", "", "en"); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := f.database.Pool.Exec(ctx, `
+		update river.river_job set state = 'running', attempt = 1, attempted_at = now() - interval '3 minutes',
+		       attempted_by = array['a pod that died']
+		where kind = $1`, auth.SignInLinkArgs{}.Kind())
+	if err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("leave the job behind: %d jobs, %v", tag.RowsAffected(), err)
+	}
+	stop := f.run(t)
+	defer stop()
+	eventually(t, "the email goes out", func() bool { return len(f.outbox.To("grace@example.com")) == 1 })
 }

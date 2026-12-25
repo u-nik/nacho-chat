@@ -64,6 +64,7 @@ func (s *Service) VerifyHook(ctx context.Context, activationID, presented string
 	found := false
 	if parseErr == nil {
 		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			stored, found = noSecret, false
 			var err error
 			row, err = queries.WorkflowHookOf(ctx, id)
 			if isNoRows(err) {
@@ -113,8 +114,11 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		return openapi.WorkflowHookStarted{}, err
 	}
 	var started openapi.WorkflowHookStarted
+	var newer unknownWorkflow
 	capped := false
 	err = s.tenants.InSpaceAsSystem(ctx, hook.spaceID, func(scope *tenant.Scope) error {
+		started = openapi.WorkflowHookStarted{}
+		newer = unknownWorkflow{}
 		capped = false
 		if scope.Space.DeletedAt != nil {
 			return apierror.NotFound()
@@ -170,10 +174,6 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		} else if kind != triggerWebhook {
 			return apierror.NotFound()
 		}
-		made, err := readStored(row.Trigger, row.Steps)
-		if err != nil {
-			return err
-		}
 		channel, err := scope.Queries.GetWorkflowChannel(ctx, dbgen.GetWorkflowChannelParams{
 			SpaceID: spaceID, WorkflowID: row.ID, ConversationID: current.ConversationID,
 		})
@@ -185,17 +185,14 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		}
 		// A workflow that does not run in the channel answers like an address that does not exist; only an archived
 		// channel says so, as for an incoming webhook.
-		if inactiveInChannel(row.State, workflow.botActive, s.switchedOff(row.Steps), true, channel.BotInChannel) != nil {
+		if inactiveInChannel(row.State, workflow.botActive, false, s.switchedOff(row.Steps), true, channel.BotInChannel) != nil {
 			return apierror.NotFound()
-		}
-		if len(made.steps) == 0 {
-			// A published workflow has a step; this would be a row nobody checked.
-			return fmt.Errorf("published workflow %s has no step", row.ID)
 		}
 		var key *uuid.UUID
 		if call.IdempotencyKey != nil {
 			// From the activation and the key: two activations of one workflow keep their keys apart. Before the values
-			// are checked: a call that comes again gets its first run, also after the variables of the trigger changed.
+			// are checked: a call that comes again gets its first run, also after the variables of the trigger changed or a
+			// later release wrote the workflow.
 			named := uuid.NewSHA1(hook.id, []byte(*call.IdempotencyKey))
 			existing, err := scope.Queries.GetWorkflowRunByTriggerKey(ctx, dbgen.GetWorkflowRunByTriggerKeyParams{
 				SpaceID: spaceID, WorkflowID: row.ID, TriggerKey: &named,
@@ -208,6 +205,23 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 				return fmt.Errorf("look up run of key: %w", err)
 			}
 			key = &named
+		}
+		if err := needsNewer(row); err != nil {
+			if !channel.ChannelOpen {
+				return apierror.ConversationArchived()
+			}
+			// It would run here otherwise. Not "no such address": during a rollout the next pod may know the
+			// workflow, so the call is worth another try.
+			newer = unknownWorkflow{id: row.ID, err: err}
+			return apierror.TemporarilyUnavailable("the workflow needs a newer version of the server", unknownDefinitionRetry)
+		}
+		made, err := readStored(row.Trigger, row.Steps)
+		if err != nil {
+			return err
+		}
+		if len(made.steps) == 0 {
+			// A published workflow has a step; this would be a row nobody checked.
+			return fmt.Errorf("published workflow %s has no step", row.ID)
 		}
 		values, err := hookValues(ctx, scope, made.trigger.variables, call.Body)
 		if err != nil {
@@ -247,6 +261,7 @@ func (s *Service) StartFromHook(ctx context.Context, hook Hook, call HookCall) (
 		started.RunId = runID
 		return nil
 	})
+	s.leave(ctx, metByWebhook, hook.spaceID, newer)
 	// The space went for good while the call came.
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return openapi.WorkflowHookStarted{}, apierror.NotFound()

@@ -64,7 +64,7 @@ func TestTokenLetsTheMemberJoinTheirRoomOnly(t *testing.T) {
 	if s.URL() != "wss://calls.nacho.example" {
 		t.Errorf("URL = %q", s.URL())
 	}
-	token, expires, err := s.Token(Grant{Room: "room-1", Identity: "member-1", Name: "Ada"})
+	token, expires, err := s.Token(Grant{Room: "room-1", Identity: "member-1", Name: "Ada", Metadata: "join-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestTokenLetsTheMemberJoinTheirRoomOnly(t *testing.T) {
 		t.Errorf("expires = %v", expires)
 	}
 	claims := decode(t, token)
-	if claims["iss"] != key || claims["sub"] != "member-1" || claims["name"] != "Ada" {
+	if claims["iss"] != key || claims["sub"] != "member-1" || claims["name"] != "Ada" || claims["metadata"] != "join-1" {
 		t.Errorf("claims = %v", claims)
 	}
 	if claims["exp"] != float64(moment.Add(TokenLifetime).Unix()) {
@@ -82,7 +82,7 @@ func TestTokenLetsTheMemberJoinTheirRoomOnly(t *testing.T) {
 	if video["room"] != "room-1" || video["roomJoin"] != true || video["canPublish"] != true || video["canSubscribe"] != true {
 		t.Errorf("video = %v", video)
 	}
-	if video["roomAdmin"] != nil || video["roomCreate"] != nil || video["roomList"] != nil || video["roomRecord"] != nil {
+	if video["roomAdmin"] != nil || video["roomCreate"] != nil || video["roomList"] != nil || video["roomRecord"] != nil || video["canUpdateOwnMetadata"] != nil {
 		t.Errorf("a browser's token is no more than a join: %v", video)
 	}
 	got, _ := video["canPublishSources"].([]any)
@@ -110,7 +110,7 @@ func report(t *testing.T, s *Server, body string, change func(*claims)) string {
 }
 
 const joined = `{"event":"participant_joined","room":{"sid":"RM_1","name":"room-1","creationTime":"1766145500"},` +
-	`"participant":{"sid":"PA_1","identity":"member-1","state":"ACTIVE","joinedAt":"1766145600"},` +
+	`"participant":{"sid":"PA_1","identity":"member-1","state":"ACTIVE","metadata":"join-1","joinedAt":"1766145600"},` +
 	`"id":"EV_1","createdAt":"1766145600"}`
 
 func TestEventReadsASignedReport(t *testing.T) {
@@ -121,7 +121,7 @@ func TestEventReadsASignedReport(t *testing.T) {
 	}
 	want := Event{
 		ID: "EV_1", Kind: ParticipantJoined, Room: "room-1",
-		Participant: Participant{Identity: "member-1", Session: "PA_1"}, At: time.Unix(1766145600, 0),
+		Participant: Participant{Identity: "member-1", Session: "PA_1", Metadata: "join-1"}, At: time.Unix(1766145600, 0),
 	}
 	if event != want {
 		t.Errorf("event = %+v", event)
@@ -204,7 +204,7 @@ func (r *roomService) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			Participants []map[string]any `json:"participants"`
 		}
 		for _, identity := range people {
-			answer.Participants = append(answer.Participants, map[string]any{"sid": "PA_" + identity, "identity": identity, "joinedAt": "1766145600"})
+			answer.Participants = append(answer.Participants, map[string]any{"sid": "PA_" + identity, "identity": identity, "metadata": "join-" + identity, "joinedAt": "1766145600"})
 		}
 		_ = json.NewEncoder(w).Encode(answer)
 	case "/twirp/livekit.RoomService/RemoveParticipant":
@@ -231,7 +231,7 @@ func TestParticipantsAndRemove(t *testing.T) {
 	ctx := context.Background()
 
 	people, err := s.Participants(ctx, "room-1")
-	if err != nil || len(people) != 2 || people[0] != (Participant{Identity: "member-1", Session: "PA_member-1"}) {
+	if err != nil || len(people) != 2 || people[0] != (Participant{Identity: "member-1", Session: "PA_member-1", Metadata: "join-member-1"}) {
 		t.Fatalf("participants = %+v, %v", people, err)
 	}
 	// A room that does not exist has nobody in it.

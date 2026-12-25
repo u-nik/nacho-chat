@@ -4,6 +4,9 @@ package api_test
 
 import (
 	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -12,10 +15,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media/mediatest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 func (a *app) startCall(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID) openapi.Call {
@@ -104,6 +114,7 @@ func presentIDs(call *openapi.Call) []uuid.UUID {
 // A call runs from its start until the last person has left: the conversation shows who is in it, and the history
 // keeps one entry that says how long it took and how many took part (docs/specification.md 3.29).
 func TestACallRunsUntilTheLastPersonLeaves(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -221,6 +232,7 @@ func TestACallRunsUntilTheLastPersonLeaves(t *testing.T) {
 // Only who belongs to a conversation calls there, as only they read it; and a call takes as many people as the
 // installation allows.
 func TestACallIsForTheMembersOfItsConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob, cy, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -282,6 +294,7 @@ func TestACallIsForTheMembersOfItsConversation(t *testing.T) {
 // Whoever may no longer be in a call is taken out of its room: who leaves its conversation or the Space, who is
 // deactivated, and who joined with a token from before.
 func TestWhoMayNoLongerBeInACallIsTakenOut(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob, cy := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "cy")
@@ -335,9 +348,502 @@ func TestWhoMayNoLongerBeInACallIsTakenOut(t *testing.T) {
 	}
 }
 
+// joinCall joins the room of a call with a token who gets for it, as the browser does, and reports it.
+func (a *app) joinCall(t *testing.T, who *person, space openapi.Space, conversation, call uuid.UUID) mediatest.Participant {
+	t.Helper()
+	name, p := a.livekit.JoinWith(t, into[openapi.CallToken](t, a.callToken(t, who, space, conversation, call), http.StatusOK).Token)
+	if name != room(space, conversation, call) {
+		t.Fatalf("the token opens the room %q", name)
+	}
+	if code := a.report(t, mediatest.Joined(name, p)); code != http.StatusOK {
+		t.Fatalf("report of joining: status %d", code)
+	}
+	return p
+}
+
+// device signs who in on one more device, under a sign-in of its own at the provider.
+func (a *app) device(t *testing.T, who *person, sid string) *person {
+	t.Helper()
+	tokens := authtest.Tokens("kc-"+who.name, who.email, "refresh-"+sid)
+	tokens.SessionID = sid
+	device := &person{name: who.name, email: who.email, client: a.browser(t), id: who.id}
+	a.signInWith(t, device.client, tokens)
+	return device
+}
+
+// workNow queues a periodic job that is due only later, for the worker to work now.
+func (a *app) workNow(t *testing.T, args river.JobArgs) {
+	t.Helper()
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := jobs.Insert(context.Background(), args, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// leavesDone waits until every removal from a call that is queued has been worked.
+func (a *app) leavesDone(t *testing.T) {
+	t.Helper()
+	eventually(t, "the removals from calls worked", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'call_leave' and state <> 'completed'") == 0
+	})
+}
+
+// Whatever ends a session takes whoever joined a call with it out of the room, and nobody else: not the others in the
+// call, and not the same person where they are in it with another session (docs/specification.md 3.29).
+func TestTheEndOfASessionEndsTheCallJoinedWithIt(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	adaMember := acme.Membership.MemberId
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	adaIn := a.joinCall(t, ada, acme, general.Id, call.Id)
+	a.idp.LogoutTokens = map[string]auth.LogoutToken{}
+	// The owner's connection belongs to the whole test, not to the first case that asks for it.
+	a.sql(t, "select 1")
+
+	signOut := func(t *testing.T, device *person) {
+		t.Helper()
+		if got := a.call(t, device, http.MethodDelete, "/api/v1/session", nil); got.status != http.StatusNoContent {
+			t.Fatalf("sign out: status %d, body %q", got.status, got.body)
+		}
+	}
+	sessionOf := "(select id from sessions where keycloak_session_id = 'test:' || $1)"
+	for way, end := range map[string]func(t *testing.T, device *person, sid string){
+		"signing out": func(t *testing.T, device *person, _ string) { signOut(t, device) },
+		"the provider reporting the end": func(t *testing.T, _ *person, sid string) {
+			a.idp.LogoutTokens[sid] = auth.LogoutToken{Subject: "kc-mia", SessionID: sid}
+			if response := a.backchannelLogout(sid); response.Code != http.StatusOK {
+				t.Fatalf("logout over the back channel: status %d", response.Code)
+			}
+		},
+		"the provider refusing to renew it": func(t *testing.T, device *person, sid string) {
+			a.sql(t, "update sessions set token_expires_at = now() - interval '1 second' where id = "+sessionOf, sid)
+			if got := a.call(t, device, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusUnauthorized {
+				t.Fatalf("a request after the end at the provider: status %d", got.status)
+			}
+		},
+		"running out": func(t *testing.T, _ *person, sid string) {
+			a.sql(t, "update sessions set expires_at = now() - interval '1 second' where id = "+sessionOf, sid)
+			a.workNow(t, worker.SessionCleanupArgs{})
+			eventually(t, "the session cleaned up", func() bool {
+				return a.count(t, "select count(*) from sessions where id = "+sessionOf, sid) == 0
+			})
+		},
+	} {
+		t.Run(way, func(t *testing.T) {
+			sid := strings.ReplaceAll(way, " ", "-")
+			// Alone in the call with the session that ends.
+			laptop := a.device(t, mia, sid)
+			in := a.joinCall(t, laptop, acme, general.Id, call.Id)
+			end(t, laptop, sid)
+			eventually(t, "mia out of the call", func() bool { return slices.Equal(a.livekit.In(name), []mediatest.Participant{adaIn}) })
+			if code := a.report(t, mediatest.Left(name, in)); code != http.StatusOK {
+				t.Fatalf("report of leaving: status %d", code)
+			}
+			if got := presentIDs(a.conversation(t, ada, acme, general.Id).Call); !slices.Equal(got, []uuid.UUID{adaMember}) {
+				t.Errorf("present after the end of the session: %v", got)
+			}
+
+			// In it on another device by then: the end of the first session takes nobody out.
+			before := len(a.livekit.Removed())
+			laptop, phone := a.device(t, mia, sid+"-2"), a.device(t, mia, sid+"-phone")
+			a.joinCall(t, laptop, acme, general.Id, call.Id)
+			onPhone := a.joinCall(t, phone, acme, general.Id, call.Id)
+			end(t, laptop, sid+"-2")
+			a.leavesDone(t)
+			if got := a.livekit.Removed(); len(got) != before {
+				t.Errorf("the end of a session mia is no longer in the call with took out %v", got[before:])
+			}
+			if got := a.livekit.In(name); !slices.Equal(got, []mediatest.Participant{adaIn, onPhone}) {
+				t.Errorf("in the room: %v", got)
+			}
+			// Until that session ends as well.
+			signOut(t, phone)
+			eventually(t, "mia out of the call on the phone", func() bool { return slices.Equal(a.livekit.In(name), []mediatest.Participant{adaIn}) })
+			a.exit(t, name, onPhone)
+		})
+	}
+	if slices.Contains(a.livekit.Removed(), name+" "+adaMember.String()) {
+		t.Error("ada was taken out of the call as well")
+	}
+
+	// Whoever deletes their account leaves with all their sessions.
+	a.joinCall(t, mia, acme, general.Id, call.Id)
+	if got := a.call(t, mia, http.MethodPut, "/api/v1/account/deletion", object{"email": mia.email}); got.status != http.StatusNoContent {
+		t.Fatalf("delete account: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "mia out of the call with the account", func() bool { return slices.Equal(a.livekit.In(name), []mediatest.Participant{adaIn}) })
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'call_leave' and args ->> 'memberId' = $1 and args ? 'joinId'", miaMember.String()); n == 0 {
+		t.Error("the end of the sessions of the deleted account queued no removal")
+	}
+
+	// The end of the call forgets which sessions joined it.
+	a.exit(t, name, adaIn)
+	a.livekit.Finish(name)
+	if code := a.report(t, mediatest.Finished(name)); code != http.StatusOK {
+		t.Fatalf("report of the end: %d", code)
+	}
+	if n := a.count(t, "select count(*) from call_joins"); n != 0 {
+		t.Errorf("%d sessions are noted with an ended call", n)
+	}
+}
+
+// A new password ends the sessions it is to end: a change every other one, a reset all of them. Whoever is in a call
+// with one of them is taken out; the session that changed the password stays in it. So is whoever signs in anew in the
+// same browser, which replaces the session there.
+func TestANewPasswordEndsTheCallsOfTheSessionsItEnds(t *testing.T) {
+	t.Parallel()
+	a := newBuiltInApp(t, everybody)
+	a.startWorker(t)
+	const address, first, second, third = "grace@example.com", "correct horse battery", "a new horse battery", "another horse battery"
+	grace := &person{name: "grace", email: address, client: a.registered(t, address, first, 0)}
+	a.sql(t, "update accounts set name = 'Grace' where email = $1", address)
+	acme := a.space(t, grace, "acme")
+	general := a.mainChannel(t, grace, acme)
+	call := a.startCall(t, grace, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	signInAs := func(device *person, password string) {
+		t.Helper()
+		if got := a.postBefore(t, device.client, "/auth/sign-ins", map[string]string{"email": address, "password": password}); got.status != http.StatusOK {
+			t.Fatalf("sign-in: status %d, body %q", got.status, got.body)
+		}
+	}
+	signIn := func(password string) *person {
+		t.Helper()
+		device := &person{name: "grace", email: address, client: a.browser(t)}
+		signInAs(device, password)
+		return device
+	}
+	change := func(from, to string) {
+		t.Helper()
+		if got := a.call(t, grace, http.MethodPut, "/api/v1/account/password", object{"currentPassword": from, "newPassword": to}); got.status != http.StatusNoContent {
+			t.Fatalf("password change: status %d, body %q", got.status, got.body)
+		}
+	}
+	empty := func() bool { return len(a.livekit.In(name)) == 0 }
+
+	other := signIn(first)
+	a.joinCall(t, other, acme, general.Id, call.Id)
+	signInAs(other, first)
+	eventually(t, "out of the call after signing in anew in the same browser", empty)
+
+	a.joinCall(t, other, acme, general.Id, call.Id)
+	change(first, second)
+	eventually(t, "the other device out of the call after the change", empty)
+
+	// This device stays, though the other one had joined as well.
+	a.joinCall(t, signIn(second), acme, general.Id, call.Id)
+	here := a.joinCall(t, grace, acme, general.Id, call.Id)
+	change(second, first)
+	a.leavesDone(t)
+	if got := a.livekit.In(name); !slices.Equal(got, []mediatest.Participant{here}) {
+		t.Fatalf("in the room after a change on this device: %v", got)
+	}
+
+	if got := a.postBefore(t, a.browser(t), "/auth/password-resets", map[string]string{"email": address}); got.status != http.StatusAccepted {
+		t.Fatalf("reset: status %d", got.status)
+	}
+	// The link of the registration, the notices of the two changes, the link of the reset.
+	link := ""
+	eventually(t, "the link to reset the password", func() bool {
+		for _, message := range a.outbox.To(address) {
+			if _, after, ok := strings.Cut(message.Body, "/reset-password#"); ok {
+				link = strings.Fields(after)[0]
+			}
+		}
+		return link != ""
+	})
+	if got := a.postBefore(t, a.browser(t), "/auth/passwords", map[string]string{"token": link, "password": third}); got.status != http.StatusOK {
+		t.Fatalf("new password: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "out of the call after the reset", empty)
+}
+
+// Unlinking a provider ends the sessions signed in through it, and with them the calls joined with those.
+func TestUnlinkingAProviderEndsTheCallsJoinedThroughIt(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	const password = "correct horse battery"
+	if got := a.postBefore(t, a.browser(t), "/auth/password-resets", map[string]string{"email": ada.email}); got.status != http.StatusAccepted {
+		t.Fatalf("forgot password: status %d", got.status)
+	}
+	if got := a.postBefore(t, a.browser(t), "/auth/passwords", map[string]string{"token": a.secretIn(t, ada.email, 1), "password": password}); got.status != http.StatusOK {
+		t.Fatalf("the first password: status %d, body %q", got.status, got.body)
+	}
+	own := &person{name: ada.name, email: ada.email, client: a.browser(t), id: ada.id}
+	if got := a.postBefore(t, own.client, "/auth/sign-ins", map[string]string{"email": ada.email, "password": password}); got.status != http.StatusOK {
+		t.Fatalf("sign-in: status %d, body %q", got.status, got.body)
+	}
+	a.joinCall(t, a.device(t, ada, "laptop"), acme, general.Id, call.Id)
+	if got := a.call(t, own, http.MethodDelete, "/api/v1/account/identities/"+testProvider, object{"password": password}); got.status != http.StatusNoContent {
+		t.Fatalf("unlink: status %d, body %q", got.status, got.body)
+	}
+	eventually(t, "ada out of the call on the laptop", func() bool { return len(a.livekit.In(name)) == 0 })
+}
+
+// The token of a session that has ended opens the room for a moment still, and a removal may be lost: whoever is there
+// with an ended session is taken out when they join and when worker compares the call with its room. Whoever joined
+// through a pod of the previous release names no session and stays.
+func TestAnEndedSessionJoinsNoCall(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	old := a.enter(t, name, acme.Membership.MemberId)
+	present := func() []uuid.UUID { return presentIDs(a.conversation(t, ada, acme, general.Id).Call) }
+
+	laptop := a.device(t, mia, "laptop")
+	token := into[openapi.CallToken](t, a.callToken(t, laptop, acme, general.Id, call.Id), http.StatusOK).Token
+	// Everybody in the call can read what the token says: it names the session to nobody but this server.
+	raw, _ := json.Marshal(mediatest.Claims(token))
+	var session uuid.UUID
+	if err := a.database.Pool.QueryRow(context.Background(), "select id from sessions where keycloak_session_id = 'test:laptop'").Scan(&session); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), session.String()) {
+		t.Errorf("the token names the session: %s", raw)
+	}
+	if got := a.call(t, laptop, http.MethodDelete, "/api/v1/session", nil); got.status != http.StatusNoContent {
+		t.Fatalf("sign out: status %d", got.status)
+	}
+	a.leavesDone(t)
+	_, late := a.livekit.JoinWith(t, token)
+	if code := a.report(t, mediatest.Joined(name, late)); code != http.StatusOK {
+		t.Fatalf("report of joining: status %d", code)
+	}
+	eventually(t, "mia out again after joining with the token of an ended session", func() bool {
+		return slices.Equal(a.livekit.In(name), []mediatest.Participant{old})
+	})
+	if got := present(); slices.Contains(got, miaMember) {
+		t.Errorf("mia counts as present: %v", got)
+	}
+
+	// Neither the report nor the end reaches anybody, as when a pod of the previous release ended the session: the
+	// comparison takes mia out, and leaves ada, whose token names no session, where she is.
+	desktop := a.device(t, mia, "desktop")
+	a.joinCall(t, desktop, acme, general.Id, call.Id)
+	a.sql(t, "delete from sessions where keycloak_session_id = 'test:desktop'")
+	a.checkCallsNow(t)
+	eventually(t, "mia out with the comparison", func() bool { return slices.Equal(a.livekit.In(name), []mediatest.Participant{old}) })
+	a.callsChecked(t)
+	if got := present(); !slices.Equal(got, []uuid.UUID{acme.Membership.MemberId}) {
+		t.Errorf("present after the comparison: %v", got)
+	}
+
+	// A session that ran out joins nothing either.
+	phone := a.device(t, mia, "phone")
+	token = into[openapi.CallToken](t, a.callToken(t, phone, acme, general.Id, call.Id), http.StatusOK).Token
+	a.sql(t, "update sessions set expires_at = now() - interval '1 second' where keycloak_session_id = 'test:phone'")
+	_, late = a.livekit.JoinWith(t, token)
+	if code := a.report(t, mediatest.Joined(name, late)); code != http.StatusOK {
+		t.Fatalf("report of joining: status %d", code)
+	}
+	eventually(t, "mia out again after joining with the token of an expired session", func() bool {
+		return slices.Equal(a.livekit.In(name), []mediatest.Participant{old})
+	})
+}
+
+// A session that ends while its person is being handed a token takes them out all the same: the end waits for the
+// token, and then knows of the join.
+func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	acme := a.space(t, ada, "acme")
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	laptop := a.device(t, ada, "laptop")
+
+	// Held right after the join is noted, before its transaction ends.
+	ctx := context.Background()
+	joining, err := a.database.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = joining.Rollback(ctx) }()
+	pid := joining.Conn().PgConn().PID()
+	if err := tenant.Enter(ctx, joining, acme.Id); err != nil {
+		t.Fatal(err)
+	}
+	var session uuid.UUID
+	if err := joining.QueryRow(ctx, "select id from sessions where keycloak_session_id = 'test:laptop'").Scan(&session); err != nil {
+		t.Fatal(err)
+	}
+	join, err := dbgen.New(joining).NoteCallJoin(ctx, dbgen.NoteCallJoinParams{
+		SpaceID: acme.Id, CallID: call.Id, MemberID: acme.Membership.MemberId, SessionID: session,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ended := a.requestAsync(laptop.client, http.MethodDelete, "/api/v1/session", a.writing(), "")
+	eventually(t, "the end of the session waiting for the join", func() bool {
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	if err := joining.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := answered(t, "sign out", ended); got.status != http.StatusNoContent {
+		t.Fatalf("sign out: status %d, body %q", got.status, got.body)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'call_leave' and args ->> 'joinId' = $1", join.String()); n != 1 {
+		t.Errorf("%d removals queued for the join the end waited for, want 1", n)
+	}
+	// The other way round, the session is gone before the join is noted: no token.
+	if err := pgx.BeginFunc(ctx, a.database.Pool, func(tx pgx.Tx) error {
+		if err := tenant.Enter(ctx, tx, acme.Id); err != nil {
+			return err
+		}
+		_, err := dbgen.New(tx).NoteCallJoin(ctx, dbgen.NoteCallJoinParams{
+			SpaceID: acme.Id, CallID: call.Id, MemberID: acme.Membership.MemberId, SessionID: session,
+		})
+		return err
+	}); !errors.Is(err, pgx.ErrNoRows) {
+		t.Errorf("noting a join of an ended session: %v", err)
+	}
+}
+
+// A session belongs to no Space: its end takes the person out of the calls of all of them, and only of the calls joined
+// with it.
+func TestTheEndOfASessionReachesTheCallsOfEverySpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	laptop, phone := a.device(t, mia, "laptop"), a.device(t, mia, "phone")
+
+	type joined struct {
+		name  string
+		stays mediatest.Participant
+	}
+	var left []joined
+	for _, slug := range []string{"acme", "bolt"} {
+		space := a.space(t, ada, slug)
+		a.join(t, ada, space, mia, "member")
+		general := a.mainChannel(t, ada, space)
+		call := a.startCall(t, ada, space, general.Id)
+		adaIn := a.joinCall(t, ada, space, general.Id, call.Id)
+		a.joinCall(t, laptop, space, general.Id, call.Id)
+		left = append(left, joined{name: room(space, general.Id, call.Id), stays: adaIn})
+	}
+	other := a.space(t, ada, "corp")
+	a.join(t, ada, other, mia, "member")
+	general := a.mainChannel(t, ada, other)
+	call := a.startCall(t, ada, other, general.Id)
+	onPhone := a.joinCall(t, phone, other, general.Id, call.Id)
+
+	// The function passes over a session that has not ended, whoever asks.
+	ctx := context.Background()
+	rows, err := a.database.Pool.Query(ctx, "select id from sessions")
+	if err != nil {
+		t.Fatal(err)
+	}
+	live, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ended, err := dbgen.New(a.database.Pool).EndCallJoins(ctx, live); err != nil || len(ended) != 0 {
+		t.Errorf("joins ended for sessions that go on: %v, %v", ended, err)
+	}
+	if n := a.count(t, "select count(*) from call_joins"); n != 5 {
+		t.Errorf("%d joins noted, want 5", n)
+	}
+
+	if got := a.call(t, laptop, http.MethodDelete, "/api/v1/session", nil); got.status != http.StatusNoContent {
+		t.Fatalf("sign out: status %d, body %q", got.status, got.body)
+	}
+	for _, in := range left {
+		eventually(t, "mia out of "+in.name, func() bool {
+			return slices.Equal(a.livekit.In(in.name), []mediatest.Participant{in.stays})
+		})
+	}
+	a.leavesDone(t)
+	if got := a.livekit.In(room(other, general.Id, call.Id)); !slices.Equal(got, []mediatest.Participant{onPhone}) {
+		t.Errorf("in the call joined with the other session: %v", got)
+	}
+	if n := a.count(t, "select count(*) from call_joins"); n != 3 {
+		t.Errorf("%d joins noted after the end of the session, want 3", n)
+	}
+}
+
+// Somebody whose session ended joins with another one while a comparison is under way, after it has asked who is in the
+// room: they stay in the call, and the conversation goes on showing them.
+func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	a.startWorker(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	general := a.mainChannel(t, ada, acme)
+	call := a.startCall(t, ada, acme, general.Id)
+	name := room(acme, general.Id, call.Id)
+	laptop, phone := a.device(t, mia, "laptop"), a.device(t, mia, "phone")
+	a.joinCall(t, laptop, acme, general.Id, call.Id)
+	token := into[openapi.CallToken](t, a.callToken(t, phone, acme, general.Id, call.Id), http.StatusOK).Token
+	// The session is gone, and nobody has taken mia out of the call. One that has run out would do as well, but worker may
+	// clean it up, and take her out, before the comparison asks.
+	a.sql(t, "delete from sessions where keycloak_session_id = 'test:laptop'")
+
+	// The call is held, so that the comparison asks the media server and then waits.
+	ctx := context.Background()
+	joining, err := a.database.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = joining.Rollback(ctx) }()
+	pid := joining.Conn().PgConn().PID()
+	if err := tenant.Enter(ctx, joining, acme.Id); err != nil {
+		t.Fatal(err)
+	}
+	queries := dbgen.New(joining)
+	if _, err := queries.LockCall(ctx, dbgen.LockCallParams{SpaceID: acme.Id, ID: call.Id}); err != nil {
+		t.Fatal(err)
+	}
+	a.checkCallsNow(t)
+	eventually(t, "the comparison waiting for the call", func() bool {
+		return a.count(t, "select count(*) from pg_locks where not granted and $1 = any (pg_blocking_pids(pid))", pid) > 0
+	})
+	_, onPhone := a.livekit.JoinWith(t, token)
+	if err := queries.JoinCall(ctx, dbgen.JoinCallParams{
+		SpaceID: acme.Id, CallID: call.Id, MemberID: miaMember, Session: onPhone.Session, At: time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := joining.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	a.callsChecked(t)
+	if got := a.livekit.In(name); !slices.Equal(got, []mediatest.Participant{onPhone}) {
+		t.Errorf("in the room: %v", got)
+	}
+	if got := presentIDs(a.conversation(t, ada, acme, general.Id).Call); !slices.Equal(got, []uuid.UUID{miaMember}) {
+		t.Errorf("present after the comparison: %v", got)
+	}
+}
+
 // Worker compares a running call with its room every minute: it notes who joined or left without a report, takes out
 // who may not be there, and ends a call whose room is gone or that nobody joined.
 func TestWorkerComparesACallWithItsRoom(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -417,6 +923,7 @@ func TestWorkerComparesACallWithItsRoom(t *testing.T) {
 // A channel archived or a Space deleted while its call runs loses everybody with the next comparison; the call ends
 // once they are out of its room, not before.
 func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -465,9 +972,37 @@ func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
 	goes("the space was deleted", inGeneral.Id, generalRoom)
 }
 
+// A private channel goes with its last member, and its call with it: whether they leave the channel or the whole space.
+func TestACallEndsWithTheLastMemberOfItsChannel(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia := a.person(t, "ada"), a.person(t, "mia")
+	acme := a.space(t, ada, "acme")
+	miaMember := a.join(t, ada, acme, mia, "member").Id
+	den, attic := a.channel(t, mia, acme, "den", object{"private": true}), a.channel(t, mia, acme, "attic", object{"private": true})
+	inDen, inAttic := a.startCall(t, mia, acme, den.Id), a.startCall(t, mia, acme, attic.Id)
+	running := func() int {
+		return a.count(t, "select count(*) from calls where id = any($1) and ended_at is null", []uuid.UUID{inDen.Id, inAttic.Id})
+	}
+
+	if got := a.call(t, mia, http.MethodDelete, conversationPath(acme, den.Id, "/members/", miaMember.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("leave the channel: status %d, body %q", got.status, got.body)
+	}
+	if n := running(); n != 1 {
+		t.Errorf("%d calls run after mia left one of the channels, want the other's", n)
+	}
+	if got := a.call(t, ada, http.MethodDelete, memberPath(acme, miaMember), nil); got.status != http.StatusNoContent {
+		t.Fatalf("remove mia: status %d, body %q", got.status, got.body)
+	}
+	if n := running(); n != 0 {
+		t.Errorf("%d calls run after mia left the space, want none", n)
+	}
+}
+
 // A channel deleted while its call runs ends the call at once and closes its room: the purge of the channel takes the
 // call along within seconds, before any comparison. Whoever joins the room later with an old token closes it again.
 func TestACallEndsWhenItsChannelIsDeleted(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -517,6 +1052,7 @@ func TestACallEndsWhenItsChannelIsDeleted(t *testing.T) {
 // A call in a direct message rings: the other person is notified, and the notification offers to join while the call
 // runs.
 func TestACallInADirectMessageRings(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -543,6 +1079,7 @@ func TestACallInADirectMessageRings(t *testing.T) {
 
 // What claims to come from the media server counts only with its signature; a room of no call changes nothing.
 func TestReportsOfTheMediaServerAreSigned(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

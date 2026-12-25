@@ -1,0 +1,17 @@
+{
+  "steps": [
+    {
+      "emoji": "✅",
+      "id": "01900000-0000-7000-8000-000000000001",
+      "type": "add_reaction"
+    }
+  ],
+  "trigger": {
+    "includeReplies": true,
+    "keywords": [
+      "outage",
+      "down for everyone"
+    ],
+    "kind": "message_posted"
+  }
+}

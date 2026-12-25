@@ -104,7 +104,10 @@ expect 1 "the annotation of the host name files" "example.com/ingress: files" ro
 expect 1 "the request size of the host name files" "example.com/body-size: 101m" routes.yaml
 expect 1 "the limit before sign-in, on /auth/ and /hooks/" "example.com/limit-rps" routes.yaml
 expect 1 "the route before sign-in on the application's host name" "name: nacho-app-sign-in" routes.yaml
+expect 1 "the errors of the web client on the route before sign-in" "path: /api/v1/client-errors" routes.yaml
+expect 1 "what browsers report of the policy on the route before sign-in" "path: /api/v1/csp-reports" routes.yaml
 expect 0 "no Traefik middleware without signInRateLimit" "router.middlewares"
+expect 1 "the number of proxies, for api alone" "name: NACHO_TRUSTED_PROXIES" server.yaml
 expect 0 "no route of Traefik for TURN with calls.turn.route none" "kind: IngressRouteTCP"
 # Labels on every resource of the chart (NATS' own carry its chart), digests, further manifests through tpl.
 chart_labels=$(grep -c -F "helm.sh/chart: nacho-" <<<"$all" || true)

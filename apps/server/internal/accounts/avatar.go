@@ -43,9 +43,10 @@ func (s *Service) noteAvatar(ctx context.Context, caller Caller, picture *uuid.U
 }
 
 // SetAvatar makes the uploaded image the picture of the account, in every space it is a member of. Others
-// see it at once where their browsers show the member.
+// see it at once where their browsers show the member. There is no right to check before decoding it: whoever
+// is signed in may give their account a picture.
 func (s *Service) SetAvatar(ctx context.Context, caller Caller, upload []byte) (openapi.Account, error) {
-	picture, err := pictures.New(upload)
+	picture, err := pictures.New(ctx, upload)
 	if err != nil {
 		return openapi.Account{}, err
 	}

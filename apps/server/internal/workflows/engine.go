@@ -20,7 +20,9 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -90,14 +92,14 @@ func (w *RunWorker) Timeout(*river.Job[RunArgs]) time.Duration {
 
 func (w *RunWorker) Work(ctx context.Context, job *river.Job[RunArgs]) error {
 	err := w.service.execute(ctx, job.Args, job.ID)
-	if errors.Is(err, errUnknownDefinition) {
+	var newer unknownWorkflow
+	if errors.As(err, &newer) {
 		// A later release wrote the run during a rollout. A snooze counts no attempt: the job waits for a pod of
 		// that release instead of failing the run here.
-		slog.WarnContext(ctx, "run of workflow holds what this version does not know; waiting for a newer worker",
-			"spaceId", job.Args.SpaceID, "runId", job.Args.RunID)
+		w.service.leave(ctx, metByRun, job.Args.SpaceID, newer)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: the history says that the run did not go through instead of showing it as running.
@@ -137,8 +139,8 @@ type due struct {
 	// threadRoot is the thread a reply of the step goes into: the message of the trigger, or the message whose
 	// thread it stands in; nil where the message is gone.
 	threadRoot *uuid.UUID
-	// refused is why the run fails before the step acts: a member or a channel the call of a webhook handed over
-	// leads nowhere (checkInput). Empty otherwise.
+	// refused is why the run fails before the step acts: its steps go beyond what one run may take (overRunLimits), or
+	// a member or a channel the call of a webhook handed over leads nowhere (checkInput). Empty otherwise.
 	refused openapi.WorkflowRunFailure
 }
 
@@ -170,18 +172,18 @@ func (s *Service) execute(ctx context.Context, args RunArgs, jobID int64) error 
 	}
 }
 
-// refusedLate is what a first step that the check of a call's values refused comes to: the message an attempt before
-// this one sent, if it is a step that sends one and that attempt did, and otherwise the refusal. The check passed for
-// that attempt; only what changed since, a member who left in between, makes it fail now, and what is sent stays
-// sent. The run goes on with that message, as sentBefore finds it, without sending again: a direct message to a
-// member who left would fail as recipient_gone.
+// refusedLate is what a step refused before it acts comes to, by the limits of a run or a first one by the check of a
+// call's values: the message an attempt before this one sent, if it is a step that sends one and that attempt did, and
+// otherwise the refusal. The check passed for that attempt; only what changed since, a member who left in between or a
+// release with a lower limit, makes it fail now, and what is sent stays sent. The run goes on with that message, as
+// sentBefore finds it, without sending again: a direct message to a member who left would fail as recipient_gone.
 func (s *Service) refusedLate(ctx context.Context, spaceID uuid.UUID, next due) (acted, error) {
 	refused := acted{failure: next.refused}
 	to := next.step.destination()
 	if to == nil || (next.step.kind != stepSendMessage && next.step.kind != stepSendButtons && next.step.kind != stepForm) {
 		return refused, nil
 	}
-	sent, err := s.sentBefore(ctx, spaceID, next, *to)
+	sent, err := s.sentBefore(ctx, spaceID, next, *to, next.refused)
 	if err != nil || sent.failure != "" {
 		return refused, err
 	}
@@ -225,6 +227,7 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 	var found *due
 	gone := false
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		found, gone = nil, false
 		run, err := scope.Queries.ReadWorkflowRun(ctx, dbgen.ReadWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil
@@ -243,7 +246,7 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 			gone = true
 			return nil
 		}
-		made, err := readStored(run.Trigger, run.Steps)
+		made, err := readRun(run)
 		if err != nil {
 			return err
 		}
@@ -271,6 +274,10 @@ func (s *Service) read(ctx context.Context, args RunArgs, jobID int64) (*due, er
 			if found.threadRoot, err = threadOf(ctx, scope, run.ConversationID, values); err != nil {
 				return err
 			}
+		}
+		if overRunLimits(made.steps) {
+			found.refused = openapi.WorkflowRunFailureLimitExceeded
+			return nil
 		}
 		// What a call of a webhook handed over is resolved before the first step (docs/specification.md 3.25): once,
 		// not again when a first step that waits goes on.
@@ -554,10 +561,10 @@ func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (ac
 		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 	}
 	var text string
-	ok := false
+	var unwritten openapi.WorkflowRunFailure
 	switch body := next.step.text(); {
 	case next.step.kind == stepForm:
-		text, ok = formText(next.step.form)
+		text, unwritten = formText(next.step.form)
 	case body == nil:
 		return acted{failure: openapi.WorkflowRunFailureInvalid}, nil
 	default:
@@ -565,15 +572,23 @@ func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (ac
 		if err != nil || failure != "" {
 			return acted{failure: failure}, err
 		}
-		text, ok = render(*body, values, next.zone)
+		text, unwritten = render(*body, values, next.zone)
 	}
-	if !ok || text == "" || utf8.RuneCountInString(text) > chat.MaxMessageLength {
+	switch {
+	case unwritten != "":
+	case text == "":
+		unwritten = openapi.WorkflowRunFailureInvalid
+	case utf8.RuneCountInString(text) > chat.MaxMessageLength:
+		unwritten = openapi.WorkflowRunFailureLimitExceeded
+	}
+	if unwritten != "" {
 		// An attempt before this one may have sent it, with the text the quoted message had then: what is sent
 		// stays sent, and the run goes on with it.
-		return s.sentBefore(ctx, spaceID, next, *to)
+		return s.sentBefore(ctx, spaceID, next, *to, unwritten)
 	}
 	toOne := directAtRun(*to, next.values)
 	var actions *chat.Actions
+	ok := false
 	switch next.step.kind {
 	case stepSendButtons:
 		if actions, ok = buttonsOf(next.step.ask, next.values, toOne); !ok {
@@ -614,10 +629,10 @@ func (s *Service) sendStep(ctx context.Context, spaceID uuid.UUID, next due) (ac
 }
 
 // formText is the text of the message of a form: its title in bold and its introduction, both inserted as text
-// values, which mention nobody.
-func formText(form openapi.WorkflowStepForm) (string, bool) {
+// values, which mention nobody. It says why there is none, as render does.
+func formText(form openapi.WorkflowStepForm) (string, openapi.WorkflowRunFailure) {
 	if form.Title == nil || *form.Title == "" {
-		return "", false
+		return "", openapi.WorkflowRunFailureInvalid
 	}
 	values := map[string]value{"form.title": {Type: typeText, Value: *form.Title}}
 	template := "**{{form.title}}**"
@@ -644,8 +659,8 @@ func clientIDOf(next due) uuid.UUID {
 }
 
 // sentBefore is what a step that can no longer write its text came to: what an attempt before this one sent, if one
-// did, and otherwise invalid. It looks without opening a direct message.
-func (s *Service) sentBefore(ctx context.Context, spaceID uuid.UUID, next due, to openapi.WorkflowDestination) (acted, error) {
+// did, and otherwise why it cannot (unwritten). It looks without opening a direct message.
+func (s *Service) sentBefore(ctx context.Context, spaceID uuid.UUID, next due, to openapi.WorkflowDestination, unwritten openapi.WorkflowRunFailure) (acted, error) {
 	invalid := acted{failure: openapi.WorkflowRunFailureInvalid}
 	conversationID, recipient := uuid.Nil, uuid.Nil
 	switch to.Kind {
@@ -677,7 +692,7 @@ func (s *Service) sentBefore(ctx context.Context, spaceID uuid.UUID, next due, t
 	}
 	switch {
 	case !sent:
-		return invalid, nil
+		return acted{failure: unwritten}, nil
 	case next.step.kind == stepSendButtons || next.step.kind == stepForm:
 		return acted{waitFor: messageID}, nil
 	default:
@@ -1004,6 +1019,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 	failure := result.failure
 	ended, outcome, trigger := true, "", ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		ended, outcome, trigger = true, "", ""
 		var answers map[string]string
 		if result.waitFor != uuid.Nil {
 			// The message comes before the run: held until the run waits, a choice, the expiry or the deletion of the
@@ -1045,7 +1061,7 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 			}
 			return nil
 		}
-		made, err := readStored(run.Trigger, run.Steps)
+		made, err := readRun(run)
 		if err != nil {
 			return err
 		}
@@ -1095,9 +1111,8 @@ func (s *Service) note(ctx context.Context, args RunArgs, jobID int64, done *ste
 		case stopped:
 			executed.Outcome = stepStopped
 		case result.way != nil:
-			// A position among at most MaxBranchesPerStep branches, or otherwise; the history keeps the name the
-			// branch has in the run's copy of the steps, taken when the run started, since that copy goes when the
-			// run ends.
+			// A position among the branches, or otherwise; the history keeps the name the branch has in the run's
+			// copy of the steps, taken when the run started, since that copy goes when the run ends.
 			taken := int16(*result.way)
 			executed.Branch = &taken
 			if branches := branchesOf(current); *result.way >= 0 && *result.way < len(branches) {
@@ -1283,12 +1298,17 @@ func NewActionsSettledWorker(service *Service) *ActionsSettledWorker {
 
 func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.ActionsSettledArgs]) error {
 	err := w.service.settle(ctx, job.Args)
-	if errors.Is(err, errUnknownDefinition) || errors.Is(err, errUnknownOutcome) {
-		slog.WarnContext(ctx, "a run waits for buttons in a way this version does not know; waiting for a newer worker",
-			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID)
+	var newer unknownWorkflow
+	if errors.As(err, &newer) {
+		w.service.leave(ctx, metByRun, job.Args.SpaceID, newer)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
-	if err == nil || job.Attempt < job.MaxAttempts {
+	if errors.Is(err, errUnknownOutcome) {
+		slog.WarnContext(ctx, "a run waits for buttons in a way this version does not know; waiting for a newer worker",
+			"spaceId", job.Args.SpaceID, "messageId", job.Args.MessageID, "error", err)
+		return river.JobSnooze(unknownDefinitionRetry)
+	}
+	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
 		return err
 	}
 	// The last attempt: discarded, the job would leave the run waiting for good, its buttons no longer able to tell
@@ -1309,6 +1329,7 @@ func (w *ActionsSettledWorker) Work(ctx context.Context, job *river.Job[chat.Act
 func (s *Service) failWaiting(ctx context.Context, args chat.ActionsSettledArgs) error {
 	var triggers []string
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		triggers = nil
 		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
@@ -1419,6 +1440,7 @@ func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) erro
 	type ending struct{ trigger, state string }
 	var endings []ending
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		endings = nil
 		waiting, err := scope.Queries.FindRunWaitingFor(ctx, dbgen.FindRunWaitingForParams{SpaceID: args.SpaceID, MessageID: &args.MessageID})
 		if err != nil {
 			return fmt.Errorf("find run waiting for buttons: %w", err)
@@ -1449,7 +1471,7 @@ func (s *Service) settle(ctx context.Context, args chat.ActionsSettledArgs) erro
 			if run.EndedAt != nil || run.State != runWaiting || run.Position == nil || run.WaitingMessageID == nil || *run.WaitingMessageID != args.MessageID {
 				continue
 			}
-			made, err := readStored(run.Trigger, run.Steps)
+			made, err := readRun(run)
 			if err != nil {
 				return err
 			}
@@ -1533,6 +1555,7 @@ func (s *Service) count(ctx context.Context, scope *tenant.Scope, workflow dbgen
 func (s *Service) cancel(ctx context.Context, args RunArgs, jobID int64) error {
 	trigger := ""
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		trigger = ""
 		run, err := scope.Queries.LockWorkflowRun(ctx, dbgen.LockWorkflowRunParams{SpaceID: args.SpaceID, ID: args.RunID})
 		if isNoRows(err) {
 			return nil
@@ -1576,6 +1599,10 @@ type RunCleanupArgs struct{}
 
 func (RunCleanupArgs) Kind() string { return "workflow_run_cleanup" }
 
+func (RunCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type RunCleanupWorker struct {
 	river.WorkerDefaults[RunCleanupArgs]
 	service *Service
@@ -1609,7 +1636,10 @@ func (w *RunCleanupWorker) Work(ctx context.Context, _ *river.Job[RunCleanupArgs
 		total, done := int64(0), false
 		for range runCleanupRounds {
 			var removed int32
-			err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+				if err := db.AllowLonger(ctx, tx, runCleanupTimeout); err != nil {
+					return err
+				}
 				var err error
 				removed, err = sweep.remove(queries)
 				return err

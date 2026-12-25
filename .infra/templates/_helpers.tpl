@@ -30,6 +30,22 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{ include "nacho.commonLabels" . }}
 {{- end }}
 
+{{- /*
+The annotations that keep the database when the release goes, its name changes or ArgoCD prunes
+(postgres.keepOnUninstall, docs/specification.md 7.1): on the Cluster, whose volumes go with it, and on what it needs to
+go on writing its backup. Neither Helm nor ArgoCD then deletes them; nothing without the switch.
+*/}}
+{{- define "nacho.keepAnnotations" -}}
+{{- if .Values.postgres.keepOnUninstall -}}
+helm.sh/resource-policy: keep
+{{ include "nacho.argoKeepAnnotation" . }}
+{{- end -}}
+{{- end }}
+
+{{- define "nacho.argoKeepAnnotation" -}}
+argocd.argoproj.io/sync-options: Prune=false,Delete=false
+{{- end }}
+
 {{- /* What selects the pods of a component: (dict "root" . "component" "api") */}}
 {{- define "nacho.selectorLabels" -}}
 app.kubernetes.io/name: nacho
@@ -161,19 +177,49 @@ is localhost, as Docker reads it.
 {{- end }}
 
 {{- /*
-An image from repository, tag and digest under image: (dict "root" . "image" .Values.image.rclone "tag" <tag if the
-image's is empty>). With a digest, the runtime pulls exactly that image; the tag then only names it.
+The chart's own image of a component, by tag and digest (files/image-values.yaml): (dict "root" . "name" "rclone").
+*/}}
+{{- define "nacho.defaultImage" -}}
+{{- $images := .root.Files.Get "files/image-values.yaml" | fromYaml -}}
+{{- get (get $images .name) "image" | required (printf "files/image-values.yaml names no image for %s" .name) -}}
+{{- end }}
+
+{{- /*
+The image of a component under image, with repository, tag and digest: (dict "root" . "name" "rclone"). What the values
+leave empty comes from the chart's own image. Its digest belongs to its repository and tag: once the values name another
+of either, it would pull the old image under the new name, so then only a digest of the values counts.
 */}}
 {{- define "nacho.imageOf" -}}
-{{- $ref := printf "%s:%s" .image.repository (.image.tag | default .tag) -}}
-{{- with .image.digest -}}
+{{- $image := index .root.Values.image .name -}}
+{{- $default := splitList "@" (include "nacho.defaultImage" .) -}}
+{{- $repository := $image.repository | default (regexReplaceAll ":[^:/]+$" (first $default) "") -}}
+{{- $tag := $image.tag | default (regexFind "[^:/]+$" (first $default)) -}}
+{{- $ref := printf "%s:%s" $repository $tag -}}
+{{- $digest := $image.digest -}}
+{{- if not (or $image.repository $image.tag $image.digest) -}}
+{{- $digest = last $default -}}
+{{- end -}}
+{{- with $digest -}}
 {{- $ref = printf "%s@%s" $ref . -}}
 {{- end -}}
 {{- include "nacho.image" (dict "root" .root "ref" $ref) -}}
 {{- end }}
 
+{{- define "nacho.postgresImage" -}}
+{{- $ref := .Values.image.postgres | default (include "nacho.defaultImage" (dict "root" . "name" "postgres")) -}}
+{{- include "nacho.image" (dict "root" . "ref" $ref) -}}
+{{- end }}
+
+{{- /*
+The tag of the server's image is the version of the chart, unless the values name one.
+*/}}
 {{- define "nacho.serverImage" -}}
-{{- include "nacho.imageOf" (dict "root" . "image" .Values.image.server "tag" .Chart.AppVersion) -}}
+{{- $image := .Values.image.server -}}
+{{- $ref := printf "%s:%s" $image.repository ($image.tag | default .Chart.AppVersion) -}}
+{{- with $image.digest -}}
+{{- $ref = printf "%s@%s" $ref . -}}
+{{- end -}}
+{{- include "nacho.image" (dict "root" . "ref" $ref) -}}
 {{- end }}
 
 {{- /*
@@ -205,24 +251,6 @@ https://{{ .host | lower }}{{ if and $port (ne $port "443") }}:{{ $port }}{{ end
 {{- end -}}
 {{- end }}
 
-{{- /* The name of the NATS subchart's resources, built the way the subchart builds it. */}}
-{{- define "nacho.natsName" -}}
-{{- if .Values.nats.fullnameOverride -}}
-{{ .Values.nats.fullnameOverride | trunc 63 | trimSuffix "-" }}
-{{- else -}}
-{{- $name := default "nats" .Values.nats.nameOverride -}}
-{{ ternary .Release.Name (printf "%s-%s" .Release.Name $name) (contains $name .Release.Name) | trunc 63 | trimSuffix "-" }}
-{{- end -}}
-{{- end }}
-
-{{- define "nacho.natsURL" -}}
-{{- if .Values.nats.enabled -}}
-nats://{{ include "nacho.natsName" . }}:4222
-{{- else -}}
-{{ required "externalNats.url is missing (nats.enabled=false)" .Values.externalNats.url }}
-{{- end -}}
-{{- end }}
-
 {{/* How api and worker reach the object storage. */}}
 {{- define "nacho.objectStoreEndpoint" -}}
 {{- if .Values.objectStore.enabled -}}
@@ -241,20 +269,6 @@ http://{{ include "nacho.fullname" . }}-object-store:9000
 {{- end -}}
 {{- end }}
 
-{{/* The number of NATS nodes that store who is online: all nodes of the cluster. */}}
-{{- define "nacho.natsReplicas" -}}
-{{- $replicas := 1 -}}
-{{- if not .Values.nats.enabled -}}
-{{- $replicas = int .Values.externalNats.replicas -}}
-{{- else if .Values.nats.config.cluster.enabled -}}
-{{- $replicas = int .Values.nats.config.cluster.replicas -}}
-{{- end -}}
-{{- if not (has $replicas (list 1 3 5)) -}}
-{{- fail (printf "NATS has %d nodes; JetStream spreads a store across 1, 3 or 5" $replicas) -}}
-{{- end -}}
-{{- $replicas -}}
-{{- end }}
-
 {{/* Connection to the application's database, without the login. */}}
 {{- define "nacho.dbEnv" -}}
 - name: NACHO_DB_HOST
@@ -265,6 +279,16 @@ http://{{ include "nacho.fullname" . }}-object-store:9000
   value: {{ ternary "nacho" .Values.postgres.external.database .Values.postgres.enabled | quote }}
 - name: NACHO_DB_SSLMODE
   value: {{ .Values.postgres.sslmode | quote }}
+{{- end }}
+
+{{- /*
+The settings of PostgreSQL. The copy of the restore check has them as well: PostgreSQL replays the WAL of a cluster only
+with at least as many connections as that cluster had.
+*/}}
+{{- define "nacho.postgresParameters" -}}
+postgresql:
+  parameters:
+    max_connections: {{ .Values.postgres.maxConnections | quote }}
 {{- end }}
 
 {{- /* Where worker reaches clamd; empty without a virus scan. */}}
@@ -317,6 +341,11 @@ With replicas of 4 or more, the pods form a distributed setup that spreads every
 erasure coding (docs/specification.md 10, question 2); they find each other through a headless Service. serviceName
 and podManagementPolicy cannot be changed on a StatefulSet, and a single drive does not become a distributed setup:
 a single pod therefore keeps the shape it had before the distributed setup.
+Kubernetes and Helm leave the volumes when the StatefulSet goes. ArgoCD does not where it tracks by the label
+app.kubernetes.io/instance: Kubernetes copies the labels of the selector to every claim, and without the StatefulSet
+ArgoCD takes the claims for resources of the application that are no longer wanted. The annotation keeps them
+(docs/specification.md 7.1). volumeClaimTemplates cannot be changed either: a StatefulSet from before the annotation goes
+on without it where lookup sees it, that is, with Helm.
 (dict "root" . "component" "object-store" "secret" <Secret with accessKey and secretKey> "values" <storage,
 resources, replicas and the pod settings of nacho.podSpec> "affinity" <affinity of the pod or nothing>)
 */}}
@@ -326,6 +355,10 @@ resources, replicas and the pod settings of nacho.podSpec> "affinity" <affinity 
 {{- $replicas := int (.values.replicas | default 1) }}
 {{- if or (lt $replicas 1) (and (gt $replicas 1) (lt $replicas 4)) (gt $replicas 16) }}
 {{- fail (printf "%s: replicas is 1 or 4 to 16; RustFS forms a distributed setup only from four pods on" .component) }}
+{{- end }}
+{{- $annotated := true }}
+{{- range dig "spec" "volumeClaimTemplates" list (lookup "apps/v1" "StatefulSet" $root.Release.Namespace $name) }}
+{{- $annotated = hasKey (.metadata.annotations | default dict) "argocd.argoproj.io/sync-options" }}
 {{- end }}
 apiVersion: apps/v1
 kind: StatefulSet
@@ -363,7 +396,7 @@ spec:
         fsGroup: 10001
       containers:
         - name: rustfs
-          image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.objectStore) | quote }}
+          image: {{ include "nacho.imageOf" (dict "root" $root "name" "objectStore") | quote }}
           ports:
             - name: s3
               containerPort: 9000
@@ -415,6 +448,10 @@ spec:
   volumeClaimTemplates:
     - metadata:
         name: data
+        {{- if $annotated }}
+        annotations:
+          {{- include "nacho.argoKeepAnnotation" $root | nindent 10 }}
+        {{- end }}
       spec:
         accessModes: [ReadWriteOnce]
         {{- with .values.storage.storageClass }}
@@ -505,8 +542,8 @@ An rclone remote for S3 storage, from the environment:
 {{- end }}
 
 {{- /*
-The names of the Secrets from `secrets`, as YAML: each the value, or <prefix>-<suffix> if it is empty. Templates
-read them with `$secrets := include "nacho.secrets" . | fromYaml`.
+The names of the Secrets from `secrets`, as YAML: each the value, or <prefix>-<suffix> if it is empty (nats:
+nacho.natsSecret). Templates read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 */}}
 {{- define "nacho.secrets" -}}
 {{- $prefix := include "nacho.fullname" . -}}
@@ -514,6 +551,7 @@ read them with `$secrets := include "nacho.secrets" . | fromYaml`.
 {{- range $key, $suffix := $suffixes }}
 {{ $key }}: {{ get $.Values.secrets $key | default (printf "%s-%s" $prefix $suffix) | quote }}
 {{- end }}
+nats: {{ include "nacho.natsSecret" . | quote }}
 {{- end }}
 
 {{- /* registration.domains in lower case, comma-separated, for api and worker. */}}

@@ -1,7 +1,7 @@
 {
   "uid": "nacho",
   "title": "Nacho",
-  "description": "Roles, jobs, sign-in, calls and backup of Nacho (docs/specification.md 4.4).",
+  "description": "Roles, jobs, sign-in, calls, backup and web client of Nacho (docs/specification.md 4.4).",
   "tags": [
     "nacho"
   ],
@@ -743,7 +743,7 @@
       "type": "timeseries",
       "id": 16,
       "title": "Refused sign-ins",
-      "description": "Sign-ins per minute that api refused for a wrong address, password or one-time code, or on a locked account.",
+      "description": "Sign-ins per minute that api refused for a wrong address, password, one-time code or passkey, on a locked account, or after too many failures from one IP address.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -864,7 +864,7 @@
       "type": "stat",
       "id": 19,
       "title": "Age of the backups",
-      "description": "Time since the most recent successful backup. The alert follows the schedule (interval between runs plus two hours), for the database 26 hours; red from 26 hours on, as with the default.",
+      "description": "Time since the most recent successful backup. The alert follows the schedule (interval between runs plus two hours), for the database 26 hours; red as with the default schedules: the files and the copy outside the cluster from three hours on, the database from 26.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -890,7 +890,36 @@
             ]
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "nacho-backup-(files|offsite)"
+            },
+            "properties": [
+              {
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "orange",
+                      "value": 7200
+                    },
+                    {
+                      "color": "red",
+                      "value": 10800
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "reduceOptions": {
@@ -1165,6 +1194,297 @@
         "x": 16,
         "y": 54,
         "w": 8,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Database",
+      "id": 25,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 62,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 26,
+      "title": "Connections in use",
+      "description": "Share of the pool of each pod that is in use. At 100%, whatever needs a connection waits.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (role, pod) (nacho_db_connections{namespace=\"$namespace\", state=\"in_use\"}) / sum by (role, pod) (nacho_db_connections_max{namespace=\"$namespace\"})",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 63,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 27,
+      "title": "Waiting for a connection",
+      "description": "How many requests or jobs of a pod wait for a connection at a time; the alert is at 1.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (role, pod) (rate(nacho_db_connection_wait_seconds_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "legendFormat": "{{pod}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 63,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 28,
+      "title": "Deadlocks",
+      "description": "Transactions that PostgreSQL ended because they and others waited for each other, per role. Nacho runs its own once more; the alert is at the first one.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0,
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (role) (increase(nacho_db_deadlocks_total{namespace=\"$namespace\"}[$__rate_interval]))",
+          "legendFormat": "{{role}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 71,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "Web client",
+      "id": 29,
+      "collapsed": false,
+      "gridPos": {
+        "x": 0,
+        "y": 79,
+        "w": 24,
+        "h": 1
+      },
+      "panels": []
+    },
+    {
+      "type": "timeseries",
+      "id": 30,
+      "title": "Errors of the web client",
+      "description": "Errors browsers reported to api, per hour, by build of the client and kind; every build but that of the answering pod counts as other. api's log has a line for each (docs/specification.md 4.4).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            }
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (build, kind) (rate(nacho_client_errors_total{namespace=\"$namespace\"}[$__rate_interval])) * 3600",
+          "legendFormat": "{{build}} {{kind}}"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 80,
+        "w": 12,
+        "h": 8
+      }
+    },
+    {
+      "type": "timeseries",
+      "id": 31,
+      "title": "Errors per open connection",
+      "description": "Errors of the web client per open connection and hour, by build, over the last hour, without violations of the content security policy; the alert is at 0.2, or at three times the worst hour of the builds before.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "refId": "A",
+          "expr": "sum by (build) (rate(nacho_client_errors_total{namespace=\"$namespace\", build!=\"other\", kind!=\"csp\"}[1h])) * 3600 / scalar(clamp_min(avg_over_time(sum(nacho_realtime_connections{namespace=\"$namespace\"})[1h:]), 1))",
+          "legendFormat": "{{build}}"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 80,
+        "w": 12,
         "h": 8
       }
     }

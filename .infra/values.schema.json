@@ -130,6 +130,50 @@
       "type": "string",
       "description": "Digest of the image (sha256:…); the runtime then pulls exactly that image.",
       "pattern": "^(sha256:[a-f0-9]{64})?$"
+    },
+    "database": {
+      "type": "object",
+      "description": "The connections of a pod to PostgreSQL and how long each may take.",
+      "properties": {
+        "poolSize": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 1000,
+          "description": "The most connections in the pool of a pod."
+        },
+        "connectTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long opening a connection may take."
+        },
+        "statementTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long one statement may take."
+        },
+        "lockTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a statement may wait for one lock."
+        },
+        "idleInTransactionTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a transaction may do nothing."
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "poolSize",
+        "connectTimeoutSeconds",
+        "statementTimeoutSeconds",
+        "lockTimeoutSeconds",
+        "idleInTransactionTimeoutSeconds"
+      ]
     }
   },
   "properties": {
@@ -213,113 +257,82 @@
           ]
         },
         "postgres": {
-          "type": "string",
-          "minLength": 1
+          "type": "string"
         },
         "objectStore": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "clamav": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "rclone": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "kubectl": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         },
         "livekit": {
           "type": "object",
           "properties": {
             "repository": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "tag": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "digest": {
               "$ref": "#/definitions/digest"
             }
           },
-          "additionalProperties": false,
-          "required": [
-            "repository",
-            "tag"
-          ]
+          "additionalProperties": false
         }
       },
       "additionalProperties": false,
@@ -432,6 +445,15 @@
           "minimum": 1,
           "maximum": 1000
         },
+        "database": {
+          "$ref": "#/definitions/database"
+        },
+        "trustedProxies": {
+          "type": "integer",
+          "description": "How many proxies stand between the browser and api, the ingress controller included; 0: not named.",
+          "minimum": 0,
+          "maximum": 10
+        },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
         },
@@ -478,7 +500,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "realtime": {
@@ -496,6 +519,9 @@
           "type": "integer",
           "minimum": 0
         },
+        "database": {
+          "$ref": "#/definitions/database"
+        },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
         },
@@ -542,7 +568,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "worker": {
@@ -555,6 +582,9 @@
         "resources": {
           "type": "object",
           "description": "Kubernetes resources: requests and limits."
+        },
+        "database": {
+          "$ref": "#/definitions/database"
         },
         "nodeSelector": {
           "$ref": "#/definitions/nodeSelector"
@@ -599,7 +629,8 @@
       "additionalProperties": false,
       "required": [
         "replicas",
-        "resources"
+        "resources",
+        "database"
       ]
     },
     "autoscaling": {
@@ -865,6 +896,10 @@
         "enabled": {
           "type": "boolean"
         },
+        "keepOnUninstall": {
+          "type": "boolean",
+          "description": "Whether the database stays when the release is uninstalled, renamed or pruned."
+        },
         "instances": {
           "type": "integer",
           "minimum": 1
@@ -900,6 +935,23 @@
             "verify-ca",
             "verify-full"
           ]
+        },
+        "maxConnections": {
+          "type": "integer",
+          "minimum": 25,
+          "maximum": 10000,
+          "description": "max_connections of the bundled PostgreSQL."
+        },
+        "reservedConnections": {
+          "type": "integer",
+          "minimum": 10,
+          "description": "Connections left for migration, backup, operator and administration."
+        },
+        "migrationLockTimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600,
+          "description": "How long a migration waits for one lock."
         },
         "recovery": {
           "type": "object",
@@ -966,7 +1018,11 @@
       },
       "additionalProperties": false,
       "required": [
-        "enabled"
+        "enabled",
+        "keepOnUninstall",
+        "maxConnections",
+        "reservedConnections",
+        "migrationLockTimeoutSeconds"
       ]
     },
     "signIn": {
@@ -1284,6 +1340,18 @@
       ]
     },
     "outboundIntegrations": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enabled"
+      ]
+    },
+    "clientErrorReports": {
       "type": "object",
       "properties": {
         "enabled": {
@@ -1696,10 +1764,25 @@
     },
     "nats": {
       "type": "object",
-      "description": "Values of the NATS subchart.",
+      "description": "Values of the NATS subchart, and credentials, which the chart adds.",
       "properties": {
         "enabled": {
           "type": "boolean"
+        },
+        "credentials": {
+          "type": "object",
+          "properties": {
+            "required": {
+              "type": "boolean",
+              "description": "Refuses connections without credentials. false only for the first of two steps of an upgrade or of a change of the password."
+            },
+            "secret": {
+              "type": "string",
+              "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$",
+              "description": "Name of the Secret with username, password and routePassword. Empty: the name of the NATS resources."
+            }
+          },
+          "additionalProperties": false
         }
       }
     },
@@ -1708,7 +1791,16 @@
       "properties": {
         "url": {
           "type": "string",
-          "pattern": "^(nats://.+)?$"
+          "pattern": "^((nats|tls)://.+)?$|@",
+          "description": "Address without credentials. tls:// connects only over TLS. An address with an @ passes here, because the schema would repeat its password; the templates refuse it."
+        },
+        "auth": {
+          "enum": [
+            "none",
+            "password",
+            "credentials"
+          ],
+          "description": "What the roles sign in with, from the Secret secrets.nats."
         },
         "replicas": {
           "enum": [
@@ -1923,6 +2015,11 @@
             },
             "pathStyle": {
               "type": "boolean"
+            },
+            "maxDeletePercent": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 99
             }
           },
           "additionalProperties": false,
@@ -1988,6 +2085,10 @@
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         },
         "calls": {
+          "type": "string",
+          "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
+        },
+        "nats": {
           "type": "string",
           "pattern": "^([a-z0-9]([-a-z0-9.]*[a-z0-9])?)?$"
         }

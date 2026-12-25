@@ -16,6 +16,12 @@ ingress:
     app: nacho-app-tls
     files: nacho-files-tls
 
+api:
+  # How many proxies stand in front of api. 1 for Traefik alone, once it sees the browsers' addresses
+  # (externalTrafficPolicy: Local or the PROXY protocol), and one more for each proxy in front of it. Until then 0: a
+  # number that is too low can lock everybody out (docs/operations.md, The brake per IP address).
+  trustedProxies: 0
+
 signInRateLimit:
   # If there is a proxy in front of Traefik that passes on the address only in X-Forwarded-For: how many (7.1).
   ipDepth: 0
@@ -62,8 +68,8 @@ backup:
   store:
     storage:
       size: 500Gi
-  # The target outside the cluster: an S3 service at another provider or at another location, with object lock
-  # (specification 10, question 1).
+  # The target outside the cluster: an S3 service at another provider or at another location, with versioning
+  # switched on (docs/operations.md, The target outside the cluster; specification 10, question 1).
   offsite:
     enabled: true
     endpoint: https://s3.offsite.example

@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -35,7 +36,7 @@ func (s *Service) AccountDeletionCheck(ctx context.Context, accountID uuid.UUID)
 	check := openapi.AccountDeletionCheck{LastOwnerOf: []openapi.OwnedSpace{}}
 	err := s.tenants.AsAccount(ctx, accountID, func(work *tenant.Account) error {
 		blocking, err := lastOwnerOf(ctx, work, false)
-		check.LastOwnerOf = append(check.LastOwnerOf, blocking...)
+		check.LastOwnerOf = append([]openapi.OwnedSpace{}, blocking...)
 		return err
 	})
 	return check, err
@@ -106,6 +107,9 @@ func (s *Service) endAndQueue(ctx context.Context, work *tenant.Account, account
 	}
 	for _, sessionID := range ended {
 		work.Outbox.Emit(events.SessionEnded(sessionID), nil)
+	}
+	if err := chat.LeaveCallsOfSessions(ctx, work.Tx, s.jobs, ended); err != nil {
+		return err
 	}
 	_, err = work.Queries.EndAppConnections(ctx, dbgen.EndAppConnectionsParams{
 		AccountID: accountID, Reason: audit.ConnectionAccountDeleted, ByPerson: true,
@@ -215,6 +219,9 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	}
 	for _, membership := range memberships {
 		err := w.tenants.InSpaceAsSystem(ctx, membership.SpaceID, func(scope *tenant.Scope) error {
+			if err := db.AllowLonger(ctx, scope.Tx, accountDeleteTimeout); err != nil {
+				return err
+			}
 			return w.spaces.leaveForGood(ctx, scope, accountID, membership.ID)
 		})
 		if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
@@ -223,6 +230,9 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 	}
 	var deleted bool
 	err = w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, accountDeleteTimeout); err != nil {
+			return err
+		}
 		// Every space that holds a stand-in of the account forgets it, with the account (docs/specification.md 3.27).
 		if err := w.spaces.channels.ForgetAccount(ctx, tx, queries, accountID); err != nil {
 			return err

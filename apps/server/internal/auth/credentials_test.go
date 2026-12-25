@@ -5,6 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth/commonpasswords"
 )
 
 // testPasswordParams keep the tests fast; DefaultPasswordParams are checked once below.
@@ -137,20 +143,121 @@ func TestTheRulesOfANewPassword(t *testing.T) {
 	for _, tc := range []struct {
 		password, email, want string
 	}{
-		{"0123456789", "ada@example.com", ""},
+		{"8402756193", "ada@example.com", ""},
 		{"äöüßäöüßäö", "ada@example.com", ""},
 		{"012345678", "ada@example.com", apierror.FieldTooShort},
+		{"  password  ", "ada@example.com", apierror.FieldTooShort},
+		{"            ", "ada@example.com", apierror.FieldTooShort},
 		{"", "ada@example.com", apierror.FieldRequired},
 		{"Ada@Example.com", "ada@example.com", apierror.FieldNotAllowed},
 		{" ada@example.com ", "ada@example.com", apierror.FieldNotAllowed},
 		{"\xff\xfe0123456789", "ada@example.com", apierror.FieldInvalid},
 		{"0123456789\x00", "ada@example.com", apierror.FieldInvalid},
-		{strings.Repeat("a", MaxPasswordBytes), "ada@example.com", ""},
+		{strings.Repeat("ab", MaxPasswordBytes/2), "ada@example.com", ""},
 		{strings.Repeat("a", MaxPasswordBytes+1), "ada@example.com", apierror.FieldTooLong},
 	} {
 		if got := CheckPassword(tc.password, tc.email); got != tc.want {
 			t.Errorf("CheckPassword(%q) = %q, want %q", tc.password, got, tc.want)
 		}
+	}
+}
+
+// A password on the list and one that follows a simple pattern are refused with codes of their own; what only looks a
+// little like one is not (docs/specification.md 5.3).
+func TestCommonAndSimplePasswordsAreRefused(t *testing.T) {
+	const email = "niklas.boehm+chat@example.com"
+	for password, want := range map[string]string{
+		"password123":   apierror.FieldTooCommon,
+		" PassWord123 ": apierror.FieldTooCommon,
+		"1234567890":    apierror.FieldTooCommon,
+		"§§§§§§§§§§§§":  apierror.FieldTooSimple,
+		"ÄÄÄÄÄäääää":    apierror.FieldTooSimple,
+		// Longer than any list has them, over the end of the row, and backwards.
+		"34567890123456789012": apierror.FieldTooSimple,
+		"98765432109876543":    apierror.FieldTooSimple,
+		"uvwxyzabcdefghijk":    apierror.FieldTooSimple,
+		"KJIHGFEDCBAZYXWV":     apierror.FieldTooSimple,
+		// The product, the installation's own name, the person's, and what the address says of it.
+		"Nacho-20261223":      apierror.FieldTooSimple,
+		"2026 Acme Chat 7!":   apierror.FieldTooSimple,
+		"acme19850417":        apierror.FieldTooSimple,
+		"Ada_19850417":        apierror.FieldTooSimple,
+		"Lovelace1985!":       apierror.FieldTooSimple,
+		"AdaLovelace1985":     apierror.FieldTooSimple,
+		"ada.lovelace.1985":   apierror.FieldTooSimple,
+		"Boehm1985-04-17":     apierror.FieldTooSimple,
+		"niklas.boehm1985":    apierror.FieldTooSimple,
+		"niklasundada1985":    "",
+		"8402756193":          "",
+		"a8402756193":         "",
+		"aaaaaaaaab":          "",
+		"1234567890 Möwen":    "",
+		"Ada mag Leuchttürme": "",
+		"nacho-e2e-7f3k":      "",
+	} {
+		if got := CheckPassword(password, email, "Nacho", "Acme Chat", "Ada Lovelace"); got != want {
+			t.Errorf("CheckPassword(%q) = %q, want %q", password, got, want)
+		}
+	}
+	// Names nobody knows make no rule: an installation without a name of its own, an account without one.
+	if got := CheckPassword("8402756193", "", "Nacho", "", ""); got != "" {
+		t.Errorf("without names: %q", got)
+	}
+}
+
+// The list begins where the shortest password does: a shorter minimum would let through common passwords that the list
+// leaves out.
+func TestTheListCoversEveryLengthAPasswordMayHave(t *testing.T) {
+	if commonpasswords.MinLength > MinPasswordLength {
+		t.Errorf("the list holds passwords from %d characters on, a password may have %d", commonpasswords.MinLength, MinPasswordLength)
+	}
+}
+
+// Whatever stores a password a person chose holds it against the rules first: a new way to set one that forgets them
+// fails here.
+func TestEverythingThatSetsAPasswordChecksIt(t *testing.T) {
+	setters := 0
+	err := filepath.WalkDir("../..", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && entry.Name() == "dbgen" {
+			return filepath.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, declared := range file.Decls {
+			function, ok := declared.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			names := map[string]bool{}
+			ast.Inspect(function, func(node ast.Node) bool {
+				if selector, ok := node.(*ast.SelectorExpr); ok {
+					names[selector.Sel.Name] = true
+				}
+				return true
+			})
+			if !names["SetPasswordParams"] {
+				continue
+			}
+			setters++
+			if !names["checkPassword"] {
+				t.Errorf("%s: %s sets a password without checkPassword", path, function.Name.Name)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if setters != 2 {
+		t.Errorf("%d functions set a password, want the link (SetPassword) and the settings (ChangePassword)", setters)
 	}
 }
 

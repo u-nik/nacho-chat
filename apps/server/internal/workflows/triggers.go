@@ -15,7 +15,6 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
-	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
@@ -134,11 +133,15 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 	}
 	listening := map[place][]listener{}
 	for _, row := range rows {
-		// A trigger a later release wrote is left to its pods; this one does not know what it matches.
-		if t, ok := storedTrigger(row.Trigger); ok {
-			at := place{row.ConversationID, t.kind}
-			listening[at] = append(listening[at], listener{id: row.WorkflowID, trigger: t, at: row.At})
+		t, err := readStoredTrigger(row.Trigger)
+		if err != nil {
+			// A trigger a later release wrote is left to its pods; this one does not know what it matches. The
+			// transaction is the caller's: one that runs again counts it again.
+			s.leave(ctx, metByEvent, spaceID, unknownWorkflow{id: row.WorkflowID, err: err})
+			continue
 		}
+		at := place{row.ConversationID, t.kind}
+		listening[at] = append(listening[at], listener{id: row.WorkflowID, trigger: t, at: row.At})
 	}
 	var jobs []river.InsertManyParams
 	joined := map[uuid.UUID]bool{}
@@ -193,21 +196,6 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 		return fmt.Errorf("queue start of workflows: %w", err)
 	}
 	return nil
-}
-
-// storedTrigger reads a stored trigger; ok is false for one this version does not know.
-func storedTrigger(raw []byte) (trigger, bool) {
-	var given openapi.WorkflowTrigger
-	if err := json.Unmarshal(raw, &given); err != nil {
-		return trigger{}, false
-	}
-	kind, err := given.Discriminator()
-	if err != nil || triggerVariables[kind] == nil {
-		return trigger{}, false
-	}
-	fields := &validate.Fields{}
-	found := readTrigger(fields, kind, given, false)
-	return found, fields.Err() == nil
 }
 
 // EventWorker starts the workflows that what happened in a conversation matches.
@@ -413,11 +401,13 @@ type candidate struct {
 	row  dbgen.Workflow
 	made definition
 	runs bool
+	// unknown says what of it only a later release knows; it starts nothing here then.
+	unknown error
 }
 
 // candidates lists the published workflows with the trigger that are switched on in the channel, with their
-// definitions, in the order of their ID. A workflow that holds what only a later release knows is left out: it
-// starts once a pod of that release takes the job of the next change.
+// definitions, in the order of their ID. A workflow that holds what only a later release knows says so: it starts
+// once a pod of that release takes the job of the next change.
 func candidates(ctx context.Context, scope *tenant.Scope, args EventArgs) ([]candidate, error) {
 	rows, err := scope.Queries.ListTriggeredWorkflows(ctx, dbgen.ListTriggeredWorkflowsParams{
 		SpaceID: scope.Space.ID, ConversationID: args.ConversationID, Kind: args.Trigger,
@@ -428,22 +418,22 @@ func candidates(ctx context.Context, scope *tenant.Scope, args EventArgs) ([]can
 	found := make([]candidate, 0, len(rows))
 	for _, row := range rows {
 		made, err := readStored(row.Workflow.Trigger, row.Workflow.Steps)
+		one := candidate{row: row.Workflow, made: made, runs: row.Runs}
 		if errors.Is(err, errUnknownDefinition) {
-			// Only during a rollout; no line per change, which would fill the log of a busy channel.
-			continue
-		}
-		if err != nil {
+			one.unknown = err
+		} else if err != nil {
 			return nil, err
 		}
-		found = append(found, candidate{row: row.Workflow, made: made, runs: row.Runs})
+		found = append(found, one)
 	}
 	return found, nil
 }
 
-// starts reports whether a candidate starts a run now: it runs in the channel, and the installation does not keep it
-// from running, as it does a workflow with a web request step where outbound integrations are off.
+// starts reports whether a candidate starts a run now: it runs in the channel, this version knows all of it, and the
+// installation does not keep it from running, as it does a workflow with a web request step where outbound integrations
+// are off.
 func (s *Service) starts(one candidate) bool {
-	return one.runs && (s.requests.enabled || len(webRequests(one.made.steps)) == 0)
+	return one.runs && one.unknown == nil && (s.requests.enabled || len(webRequests(one.made.steps)) == 0)
 }
 
 // pendingRun is a run the job is about to store, with the job of the queue that executes it.
@@ -460,8 +450,9 @@ type pendingRun struct {
 // starts nothing.
 func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(context.Context, pgx.Tx) error) (int, error) {
 	capped := 0
+	var newer []unknownWorkflow
 	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		capped = 0
+		capped, newer = 0, nil
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
@@ -477,8 +468,12 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(
 		}
 		var chosen []uuid.UUID
 		for _, one := range listed {
-			if s.starts(one) && slices.Contains(args.WorkflowIDs, one.row.ID) {
+			switch {
+			case !slices.Contains(args.WorkflowIDs, one.row.ID):
+			case s.starts(one):
 				chosen = append(chosen, one.row.ID)
+			case one.runs && one.unknown != nil:
+				newer = append(newer, unknownWorkflow{id: one.row.ID, err: one.unknown})
 			}
 		}
 		if len(chosen) == 0 {
@@ -566,6 +561,10 @@ func (s *Service) startTriggered(ctx context.Context, args EventArgs, done func(
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
 		return 0, nil
+	}
+	if err == nil {
+		// A job that failed comes again and meets them again.
+		s.leave(ctx, metByEvent, args.SpaceID, newer...)
 	}
 	return capped, err
 }

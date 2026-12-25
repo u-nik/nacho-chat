@@ -413,25 +413,80 @@ limit @max_rows;
 
 -- name: DeleteThreadSubscriptionsOfMember :exec
 -- Whoever leaves the Space no longer follows any thread in it.
-delete from thread_subscriptions
-where space_id = @space_id
-  and member_id = @member_id;
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = @space_id
+                      and l.member_id = @member_id
+                    order by l.root_id
+                    for update);
 
 -- name: DeleteThreadSubscriptionsOfMemberIn :exec
 -- Whoever leaves a channel no longer follows any thread in it; back in the channel, they follow nothing.
-delete from thread_subscriptions
-where space_id = @space_id
-  and conversation_id = @conversation_id
-  and member_id = @member_id;
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and d.member_id = @member_id
+  and d.root_id in (select l.root_id
+                    from thread_subscriptions l
+                    where l.space_id = @space_id
+                      and l.conversation_id = @conversation_id
+                      and l.member_id = @member_id
+                    order by l.root_id
+                    for update);
 
 -- name: DeleteThreadSubscriptionsLeftIn :exec
 -- What members who no longer belong to the conversation still follow there: rows from before leaving a
 -- channel removed them. Before everyone is added to the channel at once. No index leads to the
 -- subscriptions of a conversation: the statement reads those of the Space, once per such change.
-delete from thread_subscriptions ts
-where ts.space_id = @space_id
-  and ts.conversation_id = @conversation_id
-  and not exists (select 1 from conversation_members cm
-                  where cm.space_id = ts.space_id
-                    and cm.conversation_id = ts.conversation_id
-                    and cm.member_id = ts.member_id);
+delete from thread_subscriptions d
+where d.space_id = @space_id
+  and (d.root_id, d.member_id) in (select ts.root_id, ts.member_id
+                                   from thread_subscriptions ts
+                                   where ts.space_id = @space_id
+                                     and ts.conversation_id = @conversation_id
+                                     and not exists (select 1 from conversation_members cm
+                                                     where cm.space_id = ts.space_id
+                                                       and cm.conversation_id = ts.conversation_id
+                                                       and cm.member_id = ts.member_id)
+                                   order by ts.root_id, ts.member_id
+                                   for update of ts);
+
+-- name: ListMessagesToPurge :many
+-- The next messages outside threads of the conversations up to last_conversation, for the job that removes a channel or a
+-- Space for good. It starts behind the message the job removed last: what is gone stays in the index for a while, and
+-- each batch would otherwise pass over all of it again.
+select id, conversation_id, seq
+from messages
+where space_id = @space_id
+  and thread_root_id is null
+  and (conversation_id, seq) > (@after_conversation::uuid, @after_seq::bigint)
+  and conversation_id <= @last_conversation::uuid
+order by conversation_id, seq
+limit @max_rows;
+
+-- name: ListRepliesToPurge :many
+-- The replies to these messages, which go before them: a message takes all of its replies along, however many.
+select id
+from messages
+where space_id = @space_id
+  and thread_root_id = any (@root_ids::uuid[])
+limit @max_rows;
+
+-- name: LockMessagesToPurge :exec
+-- Before messages go for good: whoever notes the picture of a preview on one of them right now is waited for, as their
+-- removal would wait for them. In the order of their ID, as the search index jobs lock several messages.
+select 1
+from messages
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+order by id
+for update;
+
+-- name: PurgeMessages :execrows
+-- With each message goes what hangs on it. The policy allows it only in a deleted channel or a Space whose removal has
+-- begun.
+delete from messages
+where space_id = @space_id
+  and id = any (@ids::uuid[]);

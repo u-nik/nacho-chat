@@ -46,7 +46,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   insufficient_scope: { tone: "error", retryable: false },
   integrations_off: { tone: "warning", retryable: false },
   internal: { tone: "error", retryable: true },
-  // Address, password or code did not sign anybody in; the form says so.
+  // Address, password, code or passkey did not sign anybody in; the form says so.
   invalid_credentials: { tone: "warning", retryable: false },
   invalid_request: { tone: "error", retryable: false },
   invitation_gone: { tone: "warning", retryable: false },
@@ -55,11 +55,15 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   limit_reached: { tone: "warning", retryable: false },
   // A link from an email that is used, expired or unknown: the page offers to ask for a new one.
   link_invalid: { tone: "warning", retryable: false },
+  // The link of a sign-in through a provider, opened in another browser than the one that began it: the account signs in
+  // there first.
+  link_other_browser: { tone: "warning", retryable: false },
   // Unlinking a provider would leave the account without a way to sign in.
   last_way_in: { tone: "warning", retryable: false },
   main_channel: { tone: "warning", retryable: false },
   member_deactivated: { tone: "warning", retryable: false },
   member_of_other_space: { tone: "warning", retryable: false },
+  membership_ended: { tone: "warning", retryable: false },
   message_would_be_empty: { tone: "warning", retryable: false },
   name_required: { tone: "warning", retryable: false },
   not_found: { tone: "warning", retryable: false },
@@ -70,9 +74,15 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   rate_limited: { tone: "warning", retryable: true },
   // A change to the sign-in that needs a recent sign-in, where the account has no password to confirm it with.
   reauthentication_required: { tone: "info", retryable: false },
-  // The step between password and one-time code is over: the sign-in starts again.
+  // The step between password and second factor is over: the sign-in starts again.
   sign_in_expired: { tone: "info", retryable: false },
   slug_taken: { tone: "warning", retryable: false },
+  // The final removal of a deleted Space has begun; the list shows it once it has reloaded.
+  space_purge_started: { tone: "warning", retryable: false },
+  // Deleted files still fill the storage of the Space; only their final removal, days later, makes room.
+  storage_occupied: { tone: "warning", retryable: false },
+  // The database broke off a statement that took too long: a moment later the call can succeed.
+  temporarily_unavailable: { tone: "warning", retryable: true },
   unauthenticated: { tone: "info", retryable: false },
   unknown_command: { tone: "warning", retryable: false },
   upload_incomplete: { tone: "warning", retryable: false },
@@ -80,6 +90,7 @@ export const ERROR_POLICIES: Record<KnownErrorCode, ErrorPolicy> = {
   workflow_bot_gone: { tone: "warning", retryable: false },
   workflow_draft: { tone: "warning", retryable: false },
   workflow_failing: { tone: "warning", retryable: false },
+  workflow_newer_version: { tone: "warning", retryable: false },
   workflow_no_access: { tone: "warning", retryable: false },
   network: { tone: "warning", retryable: true },
   timeout: { tone: "warning", retryable: true },

@@ -45,13 +45,14 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off 
 	if err != nil {
 		return nil, err
 	}
+	newer := needsNewer(workflow.row) != nil
 	for _, row := range rows {
 		shown = append(shown, openapi.WorkflowChannel{
 			Id:             row.ID,
 			ConversationId: row.ConversationID,
 			ActivatedBy:    refs[row.ActivatedBy],
 			ActivatedAt:    row.ActivatedAt,
-			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, off, row.ChannelOpen, row.BotInChannel),
+			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, newer, off, row.ChannelOpen, row.BotInChannel),
 			HasAddress:     row.HasAddress,
 		})
 	}
@@ -61,8 +62,9 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off 
 // ListChannels returns the channels a workflow is switched on in, as far as the acting member sees them, and how
 // many more there are in private channels they do not belong to.
 func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID) (openapi.WorkflowChannelList, error) {
-	list := openapi.WorkflowChannelList{Items: []openapi.WorkflowChannel{}}
+	var list openapi.WorkflowChannelList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.WorkflowChannelList{Items: []openapi.WorkflowChannel{}}
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}
@@ -303,8 +305,9 @@ func (s *Service) Deactivate(ctx context.Context, who tenant.Principal, spaceID,
 // out. A direct message has none. A guest sees none of what the space has built for itself, in their own channel
 // either (docs/specification.md 3.3).
 func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) (openapi.ChannelWorkflowList, error) {
-	list := openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
+	var list openapi.ChannelWorkflowList
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ChannelWorkflowList{Items: []openapi.ChannelWorkflow{}}
 		if !scope.Member.SeesWholeSpace() {
 			return apierror.Forbidden()
 		}
@@ -329,7 +332,8 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 			if err != nil {
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
-			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && !s.switchedOff(row.Steps)
+			_, unknown := readStored(row.Trigger, row.Steps)
+			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && unknown == nil && !s.switchedOff(row.Steps)
 			if kind == triggerManual {
 				view.Form = startForm(row.Steps)
 			}

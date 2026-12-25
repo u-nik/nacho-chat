@@ -42,14 +42,17 @@ const (
 	// other host, whatever a push or a page tells it.
 	workerPolicy = "default-src 'none'; connect-src 'self'; img-src 'self'"
 	// scriptPolicy goes with every script under assets/. A page ignores it; a worker started from one of them
-	// (the one that reads long messages, apps/web/src/lib/markdown-worker.ts) is bound by it and may load and
-	// call nothing.
+	// (those that read long messages and highlight code, apps/web/src/lib/markdown-worker.ts and
+	// highlight-worker.ts) is bound by it and may load and call nothing.
 	scriptPolicy = "default-src 'none'"
 	// filePolicy goes with every other file under assets/. A stylesheet, font or image is not bound by it; a file
 	// opened as a page is, and runs nothing: the object store answers for other builds (5.12), and whatever lies
 	// there under a name of the right form would otherwise be a page of the application.
 	filePolicy        = "default-src 'none'; sandbox"
 	configPlaceholder = `"__NACHO_PUBLIC_CONFIG__"`
+	// policyGroup names the address for violations of the policy in the headers of a document. Not "default": to that
+	// one browsers would also send reports of other kinds.
+	policyGroup = "csp"
 	// manifestFile is the web app manifest of the client (apps/web/public/manifest.webmanifest): with it, browsers
 	// install the client as an app. api serves it with the name of the installation.
 	manifestFile = "manifest.webmanifest"
@@ -83,6 +86,9 @@ type PublicConfig struct {
 	// ConnectedApplications says whether people may connect applications (docs/specification.md 3.30); without, the
 	// client shows nothing of it.
 	ConnectedApplications bool `json:"connectedApplications"`
+	// ClientErrorReports says whether the client reports its errors (docs/specification.md 4.4). Only pods with the
+	// route name it, so that a client of the next release reports to none that lacks it.
+	ClientErrorReports bool `json:"clientErrorReports"`
 }
 
 // SignInProvider is a button of the sign-in page: the provider's ID, for its address, and its name.
@@ -104,6 +110,8 @@ type Features struct {
 	Calls *url.URL
 	// ConnectedApplications: people may connect applications.
 	ConnectedApplications bool
+	// ClientErrorReports: the client reports its errors, and browsers what the content security policy blocked.
+	ClientErrorReports bool
 }
 
 type Site struct {
@@ -123,6 +131,8 @@ type Site struct {
 	// permissions is the Permissions-Policy of a document: camera, microphone and screen for the page itself where the
 	// installation has calls, for nobody otherwise.
 	permissions string
+	// policyReports is where browsers report what the content security policy blocked; empty without reports.
+	policyReports string
 	// own are the names of the files under assets/ of this build, sorted.
 	own []string
 	// assets are the files of every build in the object store; nil serves only those of this build.
@@ -176,28 +186,34 @@ func NewSite(dir string, public *urls.Public, fileOrigin string, registration in
 		Providers:             append([]SignInProvider{}, features.Providers...),
 		Calls:                 features.Calls != nil,
 		ConnectedApplications: features.ConnectedApplications,
+		ClientErrorReports:    features.ClientErrorReports,
 	})
 	if err != nil {
 		return nil, err
 	}
 	index = bytes.ReplaceAll(index, []byte(configPlaceholder), config)
 	sum := sha256.Sum256(manifest)
+	var policyReports string
+	if features.ClientErrorReports {
+		policyReports = public.PolicyReports(buildinfo.Build)
+	}
 	return &Site{
-		index:        index,
-		manifest:     manifest,
-		manifestTag:  `"` + hex.EncodeToString(sum[:8]) + `"`,
-		files:        http.FileServerFS(root),
-		root:         root,
-		public:       public,
-		fileOrigin:   fileOrigin,
-		mediaOrigins: mediaOrigins(features.Calls),
-		permissions:  permissionsPolicy(features.Calls != nil),
-		own:          own,
-		assets:       assets,
-		started:      time.Now(),
-		again:        publishInterval,
-		now:          time.Now,
-		appName:      name,
+		index:         index,
+		manifest:      manifest,
+		manifestTag:   `"` + hex.EncodeToString(sum[:8]) + `"`,
+		files:         http.FileServerFS(root),
+		root:          root,
+		public:        public,
+		fileOrigin:    fileOrigin,
+		mediaOrigins:  mediaOrigins(features.Calls),
+		permissions:   permissionsPolicy(features.Calls != nil),
+		policyReports: policyReports,
+		own:           own,
+		assets:        assets,
+		started:       time.Now(),
+		again:         publishInterval,
+		now:           time.Now,
+		appName:       name,
 	}, nil
 }
 
@@ -341,7 +357,7 @@ func (s *Site) policy(nonce string, linkPage bool) string {
 	if linkPage {
 		files, media = "", ""
 	}
-	return strings.Join([]string{
+	directives := []string{
 		"default-src 'self'",
 		"script-src 'self' 'nonce-" + nonce + "'",
 		"style-src 'self' 'nonce-" + nonce + "'",
@@ -357,7 +373,12 @@ func (s *Site) policy(nonce string, linkPage bool) string {
 		// check where a form's redirects go against this directive as well.
 		"form-action 'self' nacho:",
 		"frame-ancestors 'none'",
-	}, "; ")
+	}
+	if s.policyReports != "" {
+		// Browsers that know report-to pass over report-uri; the others know only that.
+		directives = append(directives, "report-uri "+s.policyReports, "report-to "+policyGroup)
+	}
+	return strings.Join(directives, "; ")
 }
 
 func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -413,6 +434,9 @@ func (s *Site) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	header.Set("Cache-Control", "no-store")
 	linkPage := slices.Contains(linkPages, name)
 	header.Set("Content-Security-Policy", s.policy(nonce, linkPage))
+	if s.policyReports != "" {
+		header.Set("Reporting-Endpoints", policyGroup+`="`+s.policyReports+`"`)
+	}
 	if linkPage {
 		header.Set("Referrer-Policy", "no-referrer")
 	} else {

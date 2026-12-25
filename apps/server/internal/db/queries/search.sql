@@ -36,11 +36,53 @@ delete from message_search
 where space_id = @space_id
   and message_id = @message_id;
 
+-- name: SearchCandidates :many
+-- The next messages of the Space of the transaction that match the query, the newest first, from the index of the
+-- words (nacho_search_candidates). They come from every conversation, also from those the member does not belong to:
+-- only SearchAmongCandidates says which of them the member finds.
+select c.message_id::uuid
+from nacho_search_candidates(websearch_to_tsquery(nacho_search_config(@search_language), @query), @before_id, @max_rows)
+    as c (message_id)
+order by c.message_id desc;
+
+-- name: SearchAmongCandidates :many
+-- SearchMessages, looking only at the given candidates instead of everything before a message. All other conditions
+-- are the same and stay in step with it.
+select sqlc.embed(m),
+       ts_headline(nacho_search_config(@search_language),
+                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
+                   websearch_to_tsquery(nacho_search_config(@search_language), @query),
+                   'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
+from (
+    select x.message_id
+    from message_search x
+    join messages h on h.space_id = x.space_id and h.id = x.message_id
+    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+    join conversation_members cm
+      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
+    where x.space_id = @space_id
+      and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
+      and x.message_id = any (@candidates::uuid[])
+      and h.deleted_at is null
+      and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
+      and (sqlc.narg('author_id')::uuid is null or h.author_id = sqlc.narg('author_id'))
+      and (sqlc.narg('since')::timestamptz is null or h.created_at >= sqlc.narg('since'))
+      and (sqlc.narg('until')::timestamptz is null or h.created_at < sqlc.narg('until'))
+      and (not @has_file::boolean or exists (
+          select 1 from files f
+          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+    order by x.message_id desc
+    limit @max_rows
+) hit
+join messages m on m.space_id = @space_id and m.id = hit.message_id
+order by m.id desc;
+
 -- name: SearchMessages :many
 -- Messages whose text or file names match the query, the newest first; only from conversations the member
 -- belongs to. before_id is the last message of the previous page. marked is the text with the words that
 -- matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
--- page.
+-- page. Under row-level security it cannot use the index of the words (specification 5.11): for a word that hardly
+-- occurs it reads the whole Space. It is for what the candidates of the index leave open.
 select sqlc.embed(m),
        ts_headline(nacho_search_config(@search_language),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),

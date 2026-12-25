@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/jsonstream"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -34,6 +35,10 @@ const exportPage = 500
 // exportMemberPage is how many members a page of the export of a space reads: each can bring a picture of
 // their own, up to a few hundred kilobytes, and a page is held in memory until it is written.
 const exportMemberPage = 50
+
+// exportPartTimeout is what one statement of an export may take, longer than the others of api: a page has to look
+// through what a person wrote in years, and a file that breaks off is of no use.
+const exportPartTimeout = time.Minute
 
 // Export is a file that is written after its first part has been checked.
 type Export struct {
@@ -92,16 +97,32 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 		if err != nil {
 			return fmt.Errorf("load sign-in: %w", err)
 		}
+		passkeys, err := work.Queries.ListPasskeys(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list passkeys: %w", err)
+		}
 		identities, err := work.Queries.ListAccountIdentities(ctx, accountID)
 		if err != nil {
 			return fmt.Errorf("list identities: %w", err)
+		}
+		browsers, err := work.Queries.ListAccountBrowsers(ctx, accountID)
+		if err != nil {
+			return fmt.Errorf("list known browsers: %w", err)
 		}
 		signIn = openapi.ExportedSignIn{
 			EmailConfirmedAt:  security.EmailConfirmedAt,
 			PasswordChangedAt: security.PasswordChangedAt,
 			OneTimeCodesSince: security.OneTimeCodesSince,
 			RecoveryCodesLeft: int(security.RecoveryCodesLeft),
+			Passkeys:          make([]openapi.ExportedPasskey, 0, len(passkeys)),
 			Providers:         make([]openapi.ExportedSignInProvider, 0, len(identities)),
+			KnownBrowsers:     make([]openapi.ExportedKnownBrowser, 0, len(browsers)),
+		}
+		for _, browser := range browsers {
+			signIn.KnownBrowsers = append(signIn.KnownBrowsers, openapi.ExportedKnownBrowser{Since: browser.CreatedAt, ExpiresAt: browser.ExpiresAt})
+		}
+		for _, passkey := range passkeys {
+			signIn.Passkeys = append(signIn.Passkeys, openapi.ExportedPasskey{Name: passkey.Name, AddedAt: passkey.CreatedAt})
 		}
 		for _, identity := range identities {
 			signIn.Providers = append(signIn.Providers, openapi.ExportedSignInProvider{Provider: identity.Provider, Since: identity.CreatedAt})
@@ -216,7 +237,16 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		conversations []openapi.ExportedConversationMembership
 		all           []uuid.UUID
 	)
-	err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+	// read runs fn for one part, in a transaction of its own.
+	read := func(fn func(scope *tenant.Scope) error) error {
+		return s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+			if err := db.AllowLonger(ctx, scope.Tx, exportPartTimeout); err != nil {
+				return err
+			}
+			return fn(scope)
+		})
+	}
+	err := read(func(scope *tenant.Scope) error {
 		row, err := scope.Queries.GetMembershipForExport(ctx, dbgen.GetMembershipForExportParams{SpaceID: space.ID, ID: scope.Member.ID})
 		if err != nil {
 			return fmt.Errorf("load membership: %w", err)
@@ -240,7 +270,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		if err != nil {
 			return fmt.Errorf("list conversations: %w", err)
 		}
-		conversations = []openapi.ExportedConversationMembership{}
+		conversations, all = []openapi.ExportedConversationMembership{}, nil
 		for _, row := range rows {
 			// What the account wrote counts in every conversation that still exists, also in one it has left.
 			all = append(all, row.ID)
@@ -282,7 +312,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	after := uuid.Nil
 	for len(all) > 0 {
 		var page []openapi.ExportedMessage
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = exportMessages(ctx, scope, all, &author, after, s.now())
 			return err
@@ -306,7 +336,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterMessage, afterKey := uuid.Nil, ""
 	for len(all) > 0 {
 		var page []dbgen.ListOwnReactionsForExportRow
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnReactionsForExport(ctx, dbgen.ListOwnReactionsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all,
@@ -338,7 +368,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterPin := uuid.Nil
 	for len(all) > 0 {
 		var page []dbgen.ListOwnPinsForExportRow
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnPinsForExport(ctx, dbgen.ListOwnPinsForExportParams{
 				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterPin, MaxRows: exportPage,
@@ -367,7 +397,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterAt, afterID := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
 	for {
 		var page []openapi.ExportedScheduledMessage
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = exportScheduled(ctx, scope, author, afterAt, afterID)
 			return err
@@ -391,7 +421,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterRun := uuid.Nil
 	for {
 		var page []dbgen.ListOwnWorkflowRunsForExportRow
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnWorkflowRunsForExport(ctx, dbgen.ListOwnWorkflowRunsForExportParams{
 				SpaceID: space.ID, MemberID: &author, After: afterRun, MaxRows: exportPage,
@@ -423,7 +453,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	choiceAt, choiceMessage := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
 	for len(all) > 0 {
 		var page []dbgen.ListOwnChoicesForExportRow
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnChoicesForExport(ctx, dbgen.ListOwnChoicesForExportParams{
 				SpaceID: space.ID, MemberID: &author, ConversationIds: all, AfterAt: choiceAt, AfterMessage: choiceMessage, MaxRows: exportPage,
@@ -468,7 +498,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 	afterForm := uuid.Nil
 	for {
 		var page []dbgen.ListOwnFormAnswersForExportRow
-		err := s.tenants.InSpace(ctx, tenant.Person(accountID), space.ID, tenant.OwnPart, func(scope *tenant.Scope) error {
+		err := read(func(scope *tenant.Scope) error {
 			var err error
 			page, err = scope.Queries.ListOwnFormAnswersForExport(ctx, dbgen.ListOwnFormAnswersForExportParams{
 				SpaceID: space.ID, MemberID: author.String(), After: afterForm, MaxRows: exportPage,
@@ -732,8 +762,8 @@ func exportActions(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID, no
 
 // ExportSpace is everything in the space that the owner can read: settings, members, the public channels
 // and the conversations the owner belongs to, with their messages, and the audit log. Only owners export,
-// also from a space that is deleted and can still be restored; the export goes into the audit log. An
-// owner who loses the role meanwhile gets no further page.
+// also from a space that is deleted, until worker begins to remove it for good; the export goes into the audit
+// log. An owner who loses the role meanwhile gets no further page, nor does anybody once the removal has begun.
 func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID) (*Export, error) {
 	var (
 		exporter      uuid.UUID
@@ -760,6 +790,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 		}
 		// The owner exports what they see: every public channel, a private channel or a direct conversation
 		// only as a member of it.
+		conversations = nil
 		for _, row := range rows {
 			if chat.SeesConversation(scope.Member, row.Kind, row.JoinedAt != nil) {
 				conversations = append(conversations, row)
@@ -802,6 +833,12 @@ func (s *Service) asExporter(ctx context.Context, accountID, spaceID uuid.UUID, 
 	return s.tenants.InSpace(ctx, tenant.Person(accountID), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
 		if !scope.Member.Can(authz.ExportSpace, scope.Settings()) {
 			return apierror.Forbidden()
+		}
+		if scope.Space.PurgeStartedAt != nil {
+			return apierror.SpacePurgeStarted()
+		}
+		if err := db.AllowLonger(ctx, scope.Tx, exportPartTimeout); err != nil {
+			return err
 		}
 		return fn(scope)
 	})
@@ -873,9 +910,10 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 	w.Array("conversations")
 	for start := 0; start < len(conversations); start += exportPage {
 		batch := conversations[start:min(start+exportPage, len(conversations))]
-		members := make([][]uuid.UUID, len(batch))
-		pins := make([][]openapi.ExportedPin, len(batch))
+		var members [][]uuid.UUID
+		var pins [][]openapi.ExportedPin
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
+			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
 			for i, conversation := range batch {
 				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {

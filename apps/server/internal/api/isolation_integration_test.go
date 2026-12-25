@@ -101,13 +101,16 @@ func (a *app) world(t *testing.T) world {
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
-		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.endpoint("planted"),
+		channel: channel, message: message.Id, file: file.Id, scheduled: scheduled.Id, pushEndpoint: a.pushes.Endpoint("planted"),
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
 		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id,
 	}
 }
+
+// passkeyAnswer has the parts of an answer of an authenticator, for making a passkey and for using one.
+var passkeyAnswer = object{"id": "AA", "clientDataJSON": "e30", "attestationObject": "oA", "authenticatorData": "AA", "signature": "AA"}
 
 // bodies are requests the owner of the space could send with success, one for every operation of the
 // description that takes a body. Whoever is refused is refused for who they are, not for what they sent.
@@ -128,10 +131,14 @@ func (w world) bodies() map[string]struct {
 		"createRegistration":         {body: object{"email": "nobody@example.com", "captcha": ""}},
 		"createSignIn":               {body: object{"email": "nobody@example.com", "password": "not a password"}},
 		"createSignInCode":           {body: object{"code": "123456"}},
+		"createSignInPasskey":        {body: object{"challengeToken": "not a challenge", "credential": passkeyAnswer}},
 		"createPasswordReset":        {body: object{"email": "nobody@example.com"}},
 		"createPassword":             {body: object{"token": "not a link", "password": "not a password"}},
 		"createEmailConfirmation":    {body: object{"token": "not a link"}},
+		"createIdentityLookup":       {body: object{"token": "not a link"}},
+		"createIdentityRejection":    {body: object{"token": "not a link"}},
 		"createIdentityConfirmation": {body: object{"token": "not a link"}},
+		"createClientError":          {body: object{"build": "dev", "kind": "uncaught", "name": "TypeError", "stack": []string{}}},
 		"createIdentityLink":         {body: object{"provider": "company", "password": "not a password"}},
 		"deleteAccountIdentity":      {body: object{"password": "not a password"}},
 		// The account's security in the settings of the sign-in.
@@ -140,6 +147,9 @@ func (w world) bodies() map[string]struct {
 		"putOneTimeCodes":     {body: object{"setupToken": "not a proposal", "code": "123456", "password": "not a password"}},
 		"deleteOneTimeCodes":  {body: object{"password": "not a password"}},
 		"createRecoveryCodes": {body: object{"password": "not a password"}},
+		"createPasskeySetup":  {body: object{"password": "not a password"}},
+		"createPasskey":       {body: object{"setupToken": "not a challenge", "name": "Laptop", "credential": passkeyAnswer}},
+		"deletePasskey":       {body: object{"password": "not a password"}},
 		"putAccountDeletion":  {body: object{"email": "somebody@example.com"}},
 		"createSpace":         {body: object{"name": "Another", "slug": "another"}},
 		"updateSpace":         {body: object{"name": "Taken over"}, header: ifMatch(w.space.Etag)},
@@ -235,6 +245,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{emojiId}", w.emoji.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
+		"{passkeyId}", uuid.NewString(),
 	).Replace(pattern)
 }
 
@@ -275,11 +286,8 @@ func (a *app) send(t *testing.T, client *http.Client, w world, op api.Operation,
 // said in them, the audit log and the queue: equal before and after means nothing was written.
 func (a *app) fingerprint(t *testing.T) string {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	var sum string
-	err := a.owner.QueryRow(context.Background(), `
+	err := a.Owner(t).QueryRow(context.Background(), `
 		select md5(string_agg(row, '|' order by row)) from (
 			select 'space ' || t::text as row from spaces t
 			union all select 'membership ' || t::text from memberships t
@@ -292,6 +300,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'pin ' || t::text from pinned_messages t
 			union all select 'call ' || t::text from calls t
 			union all select 'call participant ' || t::text from call_participants t
+			union all select 'call join ' || t::text from call_joins t
 			union all select 'mention ' || t::text from mentions t
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
@@ -321,6 +330,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'command response ' || t::text from command_responses t
 			union all select 'event subscription ' || t::text from event_subscriptions t
 			union all select 'event delivery ' || t::text from event_deliveries t
+			union all select 'event delivery budget ' || t::text from event_delivery_budgets t
 			union all select 'workflow ' || t::text from workflows t
 			union all select 'workflow channel ' || t::text from workflow_channels t
 			union all select 'workflow run ' || t::text from workflow_runs t
@@ -356,6 +366,7 @@ func withoutRequestID(t *testing.T, body []byte) string {
 // gets the answer of a space that does not exist, and changes nothing. A new operation under
 // /spaces/{spaceId} is covered the moment it enters the description.
 func TestEveryOperationOnASpaceIsClosedToOutsiders(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -441,6 +452,7 @@ var pastTheMembership = map[string]bool{"deletePrivateChannel": true}
 // space. A new operation under /conversations/{conversationId} is covered the moment it enters the
 // description.
 func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	ada := w.owner
@@ -518,6 +530,7 @@ func TestEveryOperationOnAConversationIsClosedToWhoIsNotInIt(t *testing.T) {
 // Every operation except the open ones needs a session, and every writing one the header and the origin
 // of the web client (docs/specification.md 5.3), whatever else it checks.
 func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	w := a.world(t)
 	anonymous := a.browser(t)
@@ -532,7 +545,7 @@ func TestEveryOperationNeedsASessionAndWritingOnesTheMarksOfTheClient(t *testing
 		}
 		got := a.send(t, anonymous, w, op, w.space.Id, w.member, a.writing())
 		if op.Public {
-			if got.status != http.StatusOK {
+			if got.status != http.StatusOK && got.status != http.StatusNoContent {
 				t.Errorf("%s is open, but answers without a session with status %d", op.ID, got.status)
 			}
 			continue

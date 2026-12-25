@@ -156,28 +156,6 @@ export function wantsPush(access: NotificationAccess, enabled: boolean): boolean
   return access === "granted" && enabled;
 }
 
-// The server's public key arrives as base64url; the browser wants the bytes. null for anything that is not such a key.
-export function keyBytes(key: string): Uint8Array<ArrayBuffer> | null {
-  if (key === "" || !/^[A-Za-z0-9_-]+$/.test(key)) {
-    return null;
-  }
-  const padded = key
-    .replaceAll("-", "+")
-    .replaceAll("_", "/")
-    .padEnd(Math.ceil(key.length / 4) * 4, "=");
-  let decoded: string;
-  try {
-    decoded = atob(padded);
-  } catch {
-    return null;
-  }
-  const bytes = new Uint8Array(decoded.length);
-  for (let index = 0; index < decoded.length; index += 1) {
-    bytes[index] = decoded.charCodeAt(index);
-  }
-  return bytes;
-}
-
 // Whether a subscription with the push service exists for this key: subscribed with a different one, the push service
 // would accept nothing from the server.
 export function sameKey(current: ArrayBuffer | null | undefined, key: Uint8Array): boolean {

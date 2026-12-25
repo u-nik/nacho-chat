@@ -74,6 +74,7 @@ func mention(member uuid.UUID) string {
 }
 
 func TestAnswersFormAThreadNextToTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -196,6 +197,7 @@ func (a *app) joinChannel(t *testing.T, who *person, space openapi.Space, conver
 }
 
 func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -324,6 +326,7 @@ func TestWhoWritesInAThreadOrIsMentionedThereFollowsIt(t *testing.T) {
 // row of who follows refers to both, and PostgreSQL locks them for it. Taken in different orders, the two
 // wait for each other until the database ends one of them, and that one fails for no reason of its own.
 func TestFollowingAndAnsweringAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -370,6 +373,7 @@ func TestFollowingAndAnsweringAtTheSameTimeDoNotWaitForEachOther(t *testing.T) {
 // The routes below a message find it in its own conversation only: with the address of another
 // conversation one belongs to, a message of a private channel is not there.
 func TestThreadsAndReactionsOfAMessageAreOnlyUnderItsConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -412,6 +416,7 @@ func TestThreadsAndReactionsOfAMessageAreOnlyUnderItsConversation(t *testing.T) 
 // Whoever left the conversation of a thread they follow hears nothing of what is answered there: the
 // event would tell them when somebody writes in a channel that is none of theirs any more.
 func TestAThreadTellsNothingToWhoLeftItsConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -448,6 +453,7 @@ func TestAThreadTellsNothingToWhoLeftItsConversation(t *testing.T) {
 // Leaving a channel, or being removed from it, takes along what only the member saw of it: the threads
 // they followed there and their notifications from it. What they have in other conversations stays.
 func TestWhoLeavesAChannelFollowsNothingThereAndIsToldNothingOfIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -528,6 +534,7 @@ func TestWhoLeavesAChannelFollowsNothingThereAndIsToldNothingOfIt(t *testing.T) 
 // What members left behind in channels before leaving removed it is removed by a job, once: rows of who
 // is not in the conversation any more, and nothing of anybody who is.
 func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	eve := a.person(t, "eve")
@@ -633,6 +640,7 @@ func TestWhatMembersLeftBehindInChannelsIsRemoved(t *testing.T) {
 // Back in a channel a member follows nothing there, whatever they left behind: also rows from before
 // leaving removed them, which the job has not reached yet.
 func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -714,6 +722,7 @@ func TestWhoComesBackToAChannelFollowsNothingLeftBehindThere(t *testing.T) {
 // lock the leaving takes: it waits and then tells nobody who is gone, so the leaving does not leave a
 // notification behind that came in after it cleared them.
 func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -800,6 +809,7 @@ func TestLeavingAChannelUnderWayKeepsTheJobFromTellingWhoIsGone(t *testing.T) {
 // Leaving a channel and clearing what was the member's there are one transaction: if the clearing fails,
 // the member is still in the channel and follows what they followed.
 func TestLeavingAChannelIsUndoneIfClearingWhatWasTheirsFails(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -845,6 +855,7 @@ func TestLeavingAChannelIsUndoneIfClearingWhatWasTheirsFails(t *testing.T) {
 // The migration that brings the function of the job also inserts the job, once and an hour ahead, and
 // worker works what it inserted.
 func TestTheMigrationQueuesTheCleanupOfLeftChannelsOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -918,6 +929,7 @@ func TestTheMigrationQueuesTheCleanupOfLeftChannelsOnce(t *testing.T) {
 }
 
 func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -1043,6 +1055,7 @@ func TestTheThreadsSomebodyFollowsAreListedByTheirLatestAnswer(t *testing.T) {
 // one is not in, and of a conversation of another space, there is as little to learn as of one that does
 // not exist.
 func TestTheThreadsOfAConversationAreOnlyForWhoIsInIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, sam, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "sam"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -1102,6 +1115,7 @@ func TestTheThreadsOfAConversationAreOnlyForWhoIsInIt(t *testing.T) {
 // The permalink of an answer opens a long thread at that answer: the client asks for the page that holds it
 // in its middle, by the sequence number behind it, and from there for more in both directions.
 func TestAThreadIsReadInPagesAroundAnAnswer(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1201,6 +1215,7 @@ func summary(reactions []openapi.Reaction) []string {
 }
 
 func TestMembersReactToAMessageOncePerEmoji(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -1330,6 +1345,7 @@ func TestMembersReactToAMessageOncePerEmoji(t *testing.T) {
 // "❤" and "❤️" differ only in a variation selector and are one reaction: one counter under the spelling
 // that arrived first, whoever sends which (docs/specification.md 3.9).
 func TestTwoSpellingsOfAnEmojiAreOneReaction(t *testing.T) {
+	t.Parallel()
 	const plain, picture = "❤", "❤\ufe0f"
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
@@ -1434,6 +1450,7 @@ func TestTwoSpellingsOfAnEmojiAreOneReaction(t *testing.T) {
 // no key and may hold an emoji twice per message. They read as one from the start, and the job reaction_keys
 // makes the rows say so (docs/specification.md 3.9, 5.9).
 func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
+	t.Parallel()
 	const plain, picture = "❤", "❤\ufe0f"
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
@@ -1451,11 +1468,8 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 
 	// The rows from before the key are placed relative to one moment, read from the database once: comparing their
 	// age with now() later would depend on how long the test took.
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	var base time.Time
-	if err := a.owner.QueryRow(t.Context(), "select date_trunc('second', clock_timestamp())").Scan(&base); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select date_trunc('second', clock_timestamp())").Scan(&base); err != nil {
 		t.Fatal(err)
 	}
 	old := func(space openapi.Space, target, member uuid.UUID, emoji string, minutesAgo int) {
@@ -1597,11 +1611,8 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	shown("after the job")
 	rows := func(target uuid.UUID) []string {
 		t.Helper()
-		if a.owner == nil {
-			a.owner = a.database.Owner(t)
-		}
 		// A row from before shows how many minutes before the moment it was placed; one the API wrote shows "new".
-		found, err := a.owner.Query(t.Context(), `select emoji || ' ' || emoji_key || ' ' || (select coalesce(nullif(m.display_name, ''), x.name)
+		found, err := a.Owner(t).Query(t.Context(), `select emoji || ' ' || emoji_key || ' ' || (select coalesce(nullif(m.display_name, ''), x.name)
 				from memberships m join accounts x on x.id = m.account_id where m.id = r.member_id) || ' ' ||
 				case when mod(extract(epoch from $2::timestamptz - created_at), 60) = 0
 				     then (extract(epoch from $2::timestamptz - created_at) / 60)::int::text else 'new' end
@@ -1662,17 +1673,15 @@ func TestReactionsWithoutAKeyAreMerged(t *testing.T) {
 	}
 }
 
-func TestMentionsAreIdsInTheTextAndCountForWhoIsMeant(t *testing.T) {
+// For whom a mention counts is tested in internal/chat.
+func TestMentionsAreIdsInTheText(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
 	bobMember := a.join(t, ada, acme, bob, "member")
 	cyMember := a.join(t, ada, acme, cy, "member")
 	general := a.mainChannel(t, ada, acme)
-	mentions := func(who *person) int64 {
-		t.Helper()
-		return a.conversation(t, who, acme, general.Id).Membership.MentionCount
-	}
 
 	stranger := uuid.New()
 	text := "hi " + mention(bobMember.Id) + " and " + mention(stranger) + ", again " + mention(bobMember.Id)
@@ -1683,14 +1692,6 @@ func TestMentionsAreIdsInTheTextAndCountForWhoIsMeant(t *testing.T) {
 	if got := refNames(first.Mentions); !slices.Equal(got, []string{"Bob"}) || first.MentionsAll {
 		t.Errorf("mentions = %v, everybody %t; want Bob once and the unknown id left as text", got, first.MentionsAll)
 	}
-	for who, want := range map[*person]int64{ada: 0, bob: 1, cy: 0} {
-		if got := mentions(who); got != want {
-			t.Errorf("%s is mentioned in %d unread messages, want %d", who.name, got, want)
-		}
-		if got := a.unread(t, who, acme).MentionCount; got != want {
-			t.Errorf("the counter of the space says %d mentions for %s, want %d", got, who.name, want)
-		}
-	}
 	// A name that changes shows at once: the text holds the id.
 	renamed := a.call(t, bob, http.MethodPatch, spacePath(acme, "/members/", bobMember.Id.String()), object{"displayName": "Robert"})
 	if renamed.status != http.StatusOK {
@@ -1700,51 +1701,25 @@ func TestMentionsAreIdsInTheTextAndCountForWhoIsMeant(t *testing.T) {
 		t.Errorf("after the rename the message mentions %v", got)
 	}
 
-	// Everybody at once, with either word; one's own message never counts.
+	// Everybody at once, with either word.
 	all := a.say(t, bob, acme, general.Id, "lunch <@channel>")
 	here := a.say(t, bob, acme, general.Id, "anyone <@here>?")
 	if !all.MentionsAll || !here.MentionsAll || len(all.Mentions) != 0 {
 		t.Errorf("messages to everybody: %+v, %+v", all, here)
 	}
-	for who, want := range map[*person]int64{ada: 2, bob: 0, cy: 2} {
-		if got := mentions(who); got != want {
-			t.Errorf("%s is mentioned in %d unread messages, want %d", who.name, got, want)
-		}
-	}
-	// A message that names somebody and everybody counts once.
-	a.say(t, ada, acme, general.Id, mention(cyMember.Id)+" <@channel> standup")
-	if got := mentions(cy); got != 3 {
-		t.Errorf("cy is mentioned in %d unread messages, want 3", got)
-	}
-	// Reading takes them off the counter, marking unread puts them back.
-	if got := into[openapi.ReadState](t, a.readState(t, cy, acme, general.Id, 3), http.StatusOK); got.MentionCount != 1 || got.UnreadCount != 1 {
-		t.Errorf("after reading up to the third message: %+v", got)
-	}
-	if got := into[openapi.ReadState](t, a.readState(t, cy, acme, general.Id, 0), http.StatusOK); got.MentionCount != 3 {
+	// What cy sees counts them, wherever it says so.
+	if got := into[openapi.ReadState](t, a.readState(t, cy, acme, general.Id, 0), http.StatusOK); got.MentionCount != 2 {
 		t.Errorf("after marking everything unread: %+v", got)
 	}
 	listed := a.conversations(t, cy, acme)
-	if len(listed) != 1 || listed[0].Membership.MentionCount != 3 {
+	if len(listed) != 1 || listed[0].Membership.MentionCount != 2 {
 		t.Errorf("the list of conversations says %+v", listed[0].Membership)
 	}
 
-	// An edit can add and take away mentions; a deleted message mentions nobody. Ada has read everything
-	// by writing; she looks at it as unread again.
-	if got := into[openapi.ReadState](t, a.readState(t, ada, acme, general.Id, 1), http.StatusOK); got.MentionCount != 2 {
-		t.Fatalf("ada, with everything after her first message unread: %+v", got)
-	}
+	// An edit can add and take away mentions.
 	edited := into[openapi.Message](t, a.call(t, bob, http.MethodPatch, messagePath(acme, general.Id, all.Id), object{"body": "lunch " + mention(cyMember.Id)}), http.StatusOK)
 	if edited.MentionsAll || !slices.Equal(refNames(edited.Mentions), []string{"Cy"}) {
 		t.Errorf("edited message = %+v", edited)
-	}
-	if got, cys := mentions(ada), mentions(cy); got != 1 || cys != 3 {
-		t.Errorf("after the edit ada is mentioned %d times and cy %d times, want 1 and 3", got, cys)
-	}
-	if got := a.call(t, bob, http.MethodDelete, messagePath(acme, general.Id, here.Id), nil); got.status != http.StatusNoContent {
-		t.Fatalf("delete: status %d", got.status)
-	}
-	if got, cys := mentions(ada), mentions(cy); got != 0 || cys != 2 {
-		t.Errorf("after the deletion ada is mentioned %d times and cy %d times, want 0 and 2", got, cys)
 	}
 
 	// More names than a message takes.
@@ -1784,6 +1759,7 @@ func TestMentionsAreIdsInTheTextAndCountForWhoIsMeant(t *testing.T) {
 }
 
 func TestMembersAreFoundByAPartOfTheirName(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, bo := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "bo")
 	acme := a.space(t, ada, "acme")
@@ -1849,6 +1825,7 @@ func TestMembersAreFoundByAPartOfTheirName(t *testing.T) {
 }
 
 func TestThreadsReactionsAndMentionsReachWhoTheyConcern(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")

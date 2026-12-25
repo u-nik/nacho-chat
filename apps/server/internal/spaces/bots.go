@@ -129,7 +129,7 @@ type botCursor struct {
 
 // ListBots returns a page of the bots of a space that have not been removed, by name.
 func (s *Service) ListBots(ctx context.Context, actor Actor, spaceID uuid.UUID, cursor *string, limit *int) (openapi.BotList, error) {
-	list := openapi.BotList{Items: []openapi.Bot{}}
+	var list openapi.BotList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -143,6 +143,7 @@ func (s *Service) ListBots(ctx context.Context, actor Actor, spaceID uuid.UUID, 
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.BotList{Items: []openapi.Bot{}}
 		if err := mayManageBots(scope); err != nil {
 			return err
 		}
@@ -372,10 +373,6 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		if err != nil {
 			return fmt.Errorf("revoke tokens of bot: %w", err)
 		}
-		// Its event subscriptions go with it, and their calls that wait (docs/specification.md 3.26).
-		if err := scope.Queries.DeleteEventSubscriptionsOfBot(ctx, dbgen.DeleteEventSubscriptionsOfBotParams{SpaceID: spaceID, MemberID: botID}); err != nil {
-			return fmt.Errorf("remove event subscriptions of bot: %w", err)
-		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{
 			Action: audit.BotRemoved, Actor: scope.Member.ID, TargetType: audit.TargetMember, Target: botID,
 			Data: map[string]any{"revokedTokens": len(revoked)},
@@ -393,6 +390,11 @@ func (s *Service) RemoveBot(ctx context.Context, actor Actor, spaceID, botID uui
 		// Somebody may have put the bot into a group, so that mentioning the group reaches it.
 		if err := leaveGroups(ctx, scope, botID); err != nil {
 			return err
+		}
+		// Its event subscriptions go with it, and their calls that wait (docs/specification.md 3.26). They come after
+		// everything else that is locked here.
+		if err := scope.Queries.DeleteEventSubscriptionsOfBot(ctx, dbgen.DeleteEventSubscriptionsOfBotParams{SpaceID: spaceID, MemberID: botID}); err != nil {
+			return fmt.Errorf("remove event subscriptions of bot: %w", err)
 		}
 		noted.tell()
 		// Its picture went with the membership: whoever shows it shows its initials.
@@ -456,7 +458,17 @@ func (s *Service) noteBotPicture(ctx context.Context, actor Actor, spaceID, botI
 
 // SetBotPicture makes the uploaded image the picture of a bot. The server writes it anew, as an avatar.
 func (s *Service) SetBotPicture(ctx context.Context, actor Actor, spaceID, botID uuid.UUID, upload []byte) (openapi.Bot, error) {
-	picture, err := pictures.New(upload)
+	err := s.mayStorePicture(ctx, actor, spaceID, func(scope *tenant.Scope) error {
+		if err := mayManageBots(scope); err != nil {
+			return err
+		}
+		_, err := loadBot(ctx, scope.Queries, spaceID, botID)
+		return err
+	})
+	if err != nil {
+		return openapi.Bot{}, err
+	}
+	picture, err := pictures.New(ctx, upload)
 	if err != nil {
 		return openapi.Bot{}, err
 	}
@@ -491,8 +503,9 @@ func tokenView(id uuid.UUID, name string, scopes []string, createdAt time.Time, 
 
 // ListBotTokens returns the tokens of a bot that are not revoked, the valid ones first, each the newest first.
 func (s *Service) ListBotTokens(ctx context.Context, actor Actor, spaceID, botID uuid.UUID) (openapi.BotTokenList, error) {
-	list := openapi.BotTokenList{Items: []openapi.BotToken{}}
+	var list openapi.BotTokenList
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.BotTokenList{Items: []openapi.BotToken{}}
 		if err := mayManageBots(scope); err != nil {
 			return err
 		}

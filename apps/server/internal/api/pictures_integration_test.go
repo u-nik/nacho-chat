@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 )
 
@@ -89,6 +90,7 @@ func (a *app) shown(t *testing.T, who *person, address string) (answer, image.Po
 // An account gives itself a picture, sees it, replaces and removes it. What the server keeps is its own
 // square of it; the version of the profile, which the form of the profile saves against, stays.
 func TestAnAccountSetsShowsAndRemovesItsAvatar(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	before := into[openapi.Account](t, a.call(t, ada, http.MethodGet, "/api/v1/account", nil), http.StatusOK)
@@ -153,6 +155,7 @@ func TestAnAccountSetsShowsAndRemovesItsAvatar(t *testing.T) {
 // The picture of an account shows wherever the person does in their spaces: in the list of members, next
 // to what they say and react with. Whoever shares no space with them does not get it.
 func TestTheMembersOfASpaceSeeTheAvatarOfEachOtherAndNobodyElseDoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -219,6 +222,7 @@ func TestTheMembersOfASpaceSeeTheAvatarOfEachOtherAndNobodyElseDoes(t *testing.T
 // their account wherever the space shows them, in their other spaces the avatar of the account stays. Only
 // the member sets it, others see the square the server wrote, and removing it brings the avatar back.
 func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -341,6 +345,7 @@ func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
 // The picture in a space goes with the membership: whoever leaves or is removed shows the avatar of their
 // account there again, next to what they said, and whoever shows them hears of it.
 func TestLeavingOrBeingRemovedTakesThePictureInTheSpaceAlong(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -386,6 +391,7 @@ func TestLeavingOrBeingRemovedTakesThePictureInTheSpaceAlong(t *testing.T) {
 // The icon of a space is for those who may change the space to set, and for all its members to see. The
 // emoji stays next to it, and the version the settings are saved against does not move.
 func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -449,6 +455,7 @@ func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
 // A deleted space shows its icon to its owners, who still see the space and may restore it, and to nobody
 // else: for admins and members the space is gone.
 func TestTheIconOfADeletedSpaceIsForItsOwnersOnly(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, mia := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -481,6 +488,7 @@ func TestTheIconOfADeletedSpaceIsForItsOwnersOnly(t *testing.T) {
 // What is no PNG or JPEG, too large or with too long a side is refused with the field `image`, and
 // nothing is stored. A picture larger than any JSON body the API takes goes through.
 func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -498,6 +506,7 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 		{"an SVG", []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>`), "image: invalid"},
 		{"a GIF", []byte("GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff!\xf9\x04\x01\x00\x00\x00\x00,\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02D\x01\x00;"), "image: invalid"},
 		{"a PNG with too long a side", asPNG(t, plain(pictures.MaxSourceSide+1, 8, color.NRGBA{A: 255})), "image: invalid"},
+		{"a JPEG with too many scans", imagingtest.Progressive(256, 256, 101), "image: invalid"},
 		{"a body over the limit", tooLarge, "image: too_long"},
 		{"an empty body", []byte{}, "image: required"},
 	}
@@ -523,6 +532,110 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 	}
 }
 
+// Whoever may not store a picture somewhere hears so before the server looks at what they sent: also with data that
+// is no image, which whoever may store one is told.
+func TestWhoMayNotStoreAPictureIsRefusedBeforeItIsRead(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, mia, gil, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "gil"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, mia, "member")
+	lobby := a.channel(t, ada, acme, "lobby", nil)
+	a.guest(t, ada, acme, gil, lobby.Id)
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": false})
+
+	icon, botPicture := spacePath(acme, "/icon"), botPath(acme, bot.Id, "/picture")
+	adas, mias := memberPath(acme, acme.Membership.MemberId)+"/avatar", memberPath(acme, member.Id)+"/avatar"
+	const emoji = "the emoji"
+	const forbidden, notFound = http.StatusForbidden, http.StatusNotFound
+	codes := map[int]string{forbidden: "forbidden", notFound: "not_found"}
+	for _, c := range []struct {
+		name   string
+		who    *person
+		path   string
+		status int
+	}{
+		{"a member", mia, icon, forbidden},
+		{"a guest", gil, icon, forbidden},
+		{"somebody else", eve, icon, notFound},
+		{"a member against the setting", mia, emoji, forbidden},
+		{"a guest", gil, emoji, forbidden},
+		{"somebody else", eve, emoji, notFound},
+		{"a member", mia, botPicture, forbidden},
+		{"a guest", gil, botPicture, forbidden},
+		{"somebody else", eve, botPicture, notFound},
+		{"the owner, of a bot that is none", ada, botPath(acme, uuid.New(), "/picture"), notFound},
+		{"another member", mia, adas, forbidden},
+		{"the owner", ada, mias, forbidden},
+		{"the owner, of a member who is none", ada, memberPath(acme, uuid.New()) + "/avatar", notFound},
+		{"a guest who does not see the member", gil, mias, notFound},
+		{"somebody else", eve, mias, notFound},
+	} {
+		var got answer
+		if c.path == emoji {
+			got = a.addEmoji(t, c.who, acme, "pic", []byte("no image at all"))
+		} else {
+			got = a.setPicture(t, c.who, c.path, []byte("no image at all"))
+		}
+		if !got.failed(t, c.status, codes[c.status]) {
+			t.Errorf("%s stores no image at %s: status %d, body %q, want %d", c.name, c.path, got.status, got.body, c.status)
+		}
+	}
+	// Whoever may is told what is wrong with it.
+	for _, path := range []string{icon, botPicture, adas} {
+		if got := a.setPicture(t, ada, path, []byte("no image at all")); !got.failed(t, http.StatusBadRequest, "invalid_request") {
+			t.Errorf("the owner stores no image at %s: status %d, body %q", path, got.status, got.body)
+		}
+	}
+}
+
+// The right is checked before the picture is made, and once more where it is stored: whoever loses it in between
+// stores nothing.
+func TestTheRightToStoreAPictureIsCheckedAgainWhereItIsStored(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, cy := a.person(t, "ada"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	member := a.join(t, ada, acme, cy, "admin")
+	bot := a.bot(t, ada, acme, "Deploy")
+	a.spaceSettings(t, ada, acme, object{"membersMayAddEmoji": false})
+	picture := string(asPNG(t, plain(16, 16, color.NRGBA{B: 200, A: 255})))
+	holder := a.database.Owner(t)
+
+	for _, c := range []struct{ name, method, path, stored string }{
+		{"the icon", http.MethodPut, spacePath(acme, "/icon"), "select count(*) from space_icons"},
+		{"an emoji", http.MethodPost, spacePath(acme, "/emoji?name=pic"), "select count(*) from custom_emoji"},
+		{"the picture of a bot", http.MethodPut, botPath(acme, bot.Id, "/picture"), "select count(*) from member_avatars"},
+	} {
+		a.sql(t, "update memberships set role = 'admin' where id = $1", member.Id)
+		hold, err := holder.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := hold.Exec(t.Context(), "select 1 from spaces where id = $1 for update", acme.Id); err != nil {
+			t.Fatal(err)
+		}
+		header := a.writing()
+		header["Content-Type"] = "application/octet-stream"
+		answer := a.requestAsync(cy.client, c.method, c.path, header, picture)
+		// The picture is made and waits for the space: the first check has let it through.
+		a.blockedBy(t, holder)
+		if _, err := hold.Exec(t.Context(), "update memberships set role = 'member' where id = $1", member.Id); err != nil {
+			t.Fatal(err)
+		}
+		if err := hold.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if got := answered(t, c.name, answer); !got.failed(t, http.StatusForbidden, "forbidden") {
+			t.Errorf("%s, by an admin who is one no longer: status %d, body %q", c.name, got.status, got.body)
+		}
+		if n := a.count(t, c.stored); n != 0 {
+			t.Errorf("%s is stored %d times", c.name, n)
+		}
+	}
+}
+
 // version is the picture an address of the API names.
 func version(t *testing.T, address string) string {
 	t.Helper()
@@ -537,6 +650,7 @@ func version(t *testing.T, address string) string {
 // to them, and nowhere else: not through a link that no longer counts, and not under the address the space
 // gives its members.
 func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
@@ -684,6 +798,7 @@ func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 // An invitation to the address of an account is offered to it with the picture of the space, without the
 // link at hand. The picture goes to that account alone, and only as long as the invitation is offered.
 func TestAnInvitationOfferedToAnAccountShowsThePictureOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme, globex, initech := a.space(t, ada, "acme"), a.space(t, eve, "globex"), a.space(t, eve, "initech")

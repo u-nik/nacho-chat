@@ -1,0 +1,15 @@
+{
+  "steps": [
+    {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "text": "{{trigger.member}} in {{trigger.channel}} at {{trigger.time}}: {{workflow.name}}",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "kind": "manual"
+  }
+}

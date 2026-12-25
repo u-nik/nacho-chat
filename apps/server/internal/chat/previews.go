@@ -17,6 +17,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
 	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
@@ -408,6 +409,7 @@ func (w *LinkPreviewWorker) resolve(ctx context.Context, spaceID uuid.UUID, link
 	var earlier *dbgen.LinkPreview
 	var budget dbgen.SpendPreviewBudgetRow
 	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		earlier, budget = nil, dbgen.SpendPreviewBudgetRow{}
 		since := now.Add(-previewReuse)
 		found, err := scope.Queries.FindPreviewResult(ctx, dbgen.FindPreviewResultParams{SpaceID: spaceID, Url: link, Since: &since})
 		if err == nil {
@@ -621,6 +623,9 @@ func (s *Service) removeRemovedPreviewImages(ctx context.Context, spaceID uuid.U
 		keys = append(keys, image.ObjectKey)
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		if err := db.AllowLonger(ctx, scope.Tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		return scope.Queries.ForgetPreviewImagesRemovedBefore(ctx, dbgen.ForgetPreviewImagesRemovedBeforeParams{SpaceID: spaceID, ObjectKeys: keys, RemovedBefore: removedBefore})
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {

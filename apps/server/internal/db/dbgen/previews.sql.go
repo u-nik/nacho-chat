@@ -13,13 +13,19 @@ import (
 )
 
 const claimPendingPreviews = `-- name: ClaimPendingPreviews :many
-update link_previews
+update link_previews d
 set claimed_by = $1,
     claimed_at = $2
-where space_id = $3
-  and message_id = $4
-  and state = 'pending'
-  and (claimed_by is null or claimed_by = $1 or claimed_at < $5)
+where d.space_id = $3
+  and d.message_id = $4
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $3
+                       and l.message_id = $4
+                       and l.state = 'pending'
+                       and (l.claimed_by is null or l.claimed_by = $1 or l.claimed_at < $5)
+                     order by l.position
+                     for no key update)
 returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 `
 
@@ -117,10 +123,15 @@ func (q *Queries) FindPreviewResult(ctx context.Context, arg FindPreviewResultPa
 }
 
 const forgetPreviewImagesRemovedBefore = `-- name: ForgetPreviewImagesRemovedBefore :exec
-delete from link_preview_images_removed
-where space_id = $1
-  and object_key = any ($2::text[])
-  and removed_at < $3
+delete from link_preview_images_removed d
+where d.space_id = $1
+  and d.object_key in (select r.object_key
+                       from link_preview_images_removed r
+                       where r.space_id = $1
+                         and r.object_key = any ($2::text[])
+                         and r.removed_at < $3
+                       order by r.object_key
+                       for update)
 `
 
 type ForgetPreviewImagesRemovedBeforeParams struct {
@@ -360,11 +371,12 @@ func (q *Queries) ListShownPreviews(ctx context.Context, arg ListShownPreviewsPa
 	return items, nil
 }
 
-const lockDeletedConversation = `-- name: LockDeletedConversation :exec
+const lockDeletedConversation = `-- name: LockDeletedConversation :execrows
 select 1
 from conversations
 where space_id = $1
   and id = $2
+  and deleted_at is not null
 for update
 `
 
@@ -373,10 +385,14 @@ type LockDeletedConversationParams struct {
 	ID      uuid.UUID
 }
 
-// The purge holds the deleted channel before its messages, in the order every transaction locks them.
-func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedConversationParams) error {
-	_, err := q.db.Exec(ctx, lockDeletedConversation, arg.SpaceID, arg.ID)
-	return err
+// The purge holds the deleted channel before its messages, in the order every transaction locks them. No row if the
+// channel is gone already, or was never deleted.
+func (q *Queries) LockDeletedConversation(ctx context.Context, arg LockDeletedConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, lockDeletedConversation, arg.SpaceID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const lockMessageOfPreviews = `-- name: LockMessageOfPreviews :one
@@ -428,28 +444,6 @@ func (q *Queries) LockMessageOfPreviews(ctx context.Context, arg LockMessageOfPr
 	return i, err
 }
 
-const lockMessagesOfConversation = `-- name: LockMessagesOfConversation :exec
-select 1
-from messages
-where space_id = $1
-  and conversation_id = $2
-order by id
-for update
-`
-
-type LockMessagesOfConversationParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
-}
-
-// Before a deleted channel goes for good: whoever notes a picture on one of its messages right now is waited
-// for, as the removal of the messages would wait for them. In the order of their ID, as the search index
-// jobs lock several messages.
-func (q *Queries) LockMessagesOfConversation(ctx context.Context, arg LockMessagesOfConversationParams) error {
-	_, err := q.db.Exec(ctx, lockMessagesOfConversation, arg.SpaceID, arg.ConversationID)
-	return err
-}
-
 const markPreviewRemoved = `-- name: MarkPreviewRemoved :exec
 update link_previews
 set state        = 'removed',
@@ -477,7 +471,7 @@ func (q *Queries) MarkPreviewRemoved(ctx context.Context, arg MarkPreviewRemoved
 }
 
 const notePreview = `-- name: NotePreview :execrows
-update link_previews
+update link_previews d
 set state        = $1,
     title        = $2,
     description  = $3,
@@ -486,10 +480,16 @@ set state        = $1,
     image_width  = $6,
     image_height = $7,
     fetched_at   = $8
-where space_id = $9
-  and message_id = $10
-  and url = $11
-  and state = 'pending'
+where d.space_id = $9
+  and d.message_id = $10
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $9
+                       and l.message_id = $10
+                       and l.url = $11
+                       and l.state = 'pending'
+                     order by l.position
+                     for no key update)
 `
 
 type NotePreviewParams struct {
@@ -527,26 +527,26 @@ func (q *Queries) NotePreview(ctx context.Context, arg NotePreviewParams) (int64
 	return result.RowsAffected(), nil
 }
 
-const notePreviewImagesOfConversationRemoved = `-- name: NotePreviewImagesOfConversationRemoved :exec
+const notePreviewImagesOfMessagesRemoved = `-- name: NotePreviewImagesOfMessagesRemoved :exec
 insert into link_preview_images_removed (space_id, object_key)
 select distinct l.space_id, l.image_key
 from link_previews l
-         join messages m on m.space_id = l.space_id and m.id = l.message_id
 where l.space_id = $1
-  and m.conversation_id = $2
+  and l.message_id = any ($2::uuid[])
   and l.image_key is not null
 order by l.image_key
 on conflict (space_id, object_key) do update set removed_at = excluded.removed_at
 `
 
-type NotePreviewImagesOfConversationRemovedParams struct {
-	SpaceID        uuid.UUID
-	ConversationID uuid.UUID
+type NotePreviewImagesOfMessagesRemovedParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
 }
 
-// Then the pictures of its previews are noted for removal, each once, also where several previews share one.
-func (q *Queries) NotePreviewImagesOfConversationRemoved(ctx context.Context, arg NotePreviewImagesOfConversationRemovedParams) error {
-	_, err := q.db.Exec(ctx, notePreviewImagesOfConversationRemoved, arg.SpaceID, arg.ConversationID)
+// The pictures of the previews of messages that are about to go for good are noted for removal, each once, also where
+// several previews share one. The messages are locked before (LockMessagesToPurge).
+func (q *Queries) NotePreviewImagesOfMessagesRemoved(ctx context.Context, arg NotePreviewImagesOfMessagesRemovedParams) error {
+	_, err := q.db.Exec(ctx, notePreviewImagesOfMessagesRemoved, arg.SpaceID, arg.MessageIds)
 	return err
 }
 
@@ -570,11 +570,19 @@ func (q *Queries) NotePreviewImagesRemoved(ctx context.Context, arg NotePreviewI
 }
 
 const removePreviewsOfMessage = `-- name: RemovePreviewsOfMessage :exec
-with removed as (
-    delete from link_previews
-    where link_previews.space_id = $1
-      and link_previews.message_id = $2
-    returning link_previews.space_id, link_previews.image_key)
+with held as (
+    select l.position
+    from link_previews l
+    where l.space_id = $1
+      and l.message_id = $2
+    order by l.position
+    for update),
+removed as (
+    delete from link_previews d
+    where d.space_id = $1
+      and d.message_id = $2
+      and d.position in (select held.position from held)
+    returning d.space_id, d.image_key)
 insert into link_preview_images_removed (space_id, object_key)
 select removed.space_id, removed.image_key
 from removed
@@ -657,9 +665,15 @@ func (q *Queries) SpendPreviewBudget(ctx context.Context, arg SpendPreviewBudget
 }
 
 const takePreviewsOfMessage = `-- name: TakePreviewsOfMessage :many
-delete from link_previews
-where space_id = $1
-  and message_id = $2
+delete from link_previews d
+where d.space_id = $1
+  and d.message_id = $2
+  and d.position in (select l.position
+                     from link_previews l
+                     where l.space_id = $1
+                       and l.message_id = $2
+                     order by l.position
+                     for update)
 returning space_id, message_id, position, url, state, title, description, site_name, image_key, image_width, image_height, fetched_at, claimed_by, claimed_at, created_at
 `
 

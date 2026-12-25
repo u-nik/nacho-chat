@@ -22,6 +22,10 @@ metadata:
   name: {{ $fullname }}-postgres
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   instances: {{ .Values.postgres.instances }}
   {{- if eq (int .Values.postgres.instances) 1 }}
@@ -29,8 +33,9 @@ spec:
   # would only block the drain for good.
   enablePDB: false
   {{- end }}
-  imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+  imageName: {{ include "nacho.postgresImage" . | quote }}
   {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-postgres" $fullname)) | nindent 2 }}
+  {{- include "nacho.postgresParameters" . | nindent 2 }}
   storage:
     size: {{ .Values.postgres.storage.size }}
     {{- with .Values.postgres.storage.storageClass }}

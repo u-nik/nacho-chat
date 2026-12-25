@@ -165,7 +165,9 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 	if err != nil {
 		return run, false, err
 	}
+	var newer unknownWorkflow
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		run, started, newer = openapi.WorkflowRun{}, false, unknownWorkflow{}
 		// A bot starts no workflow: without this, a run could start a run. Neither does a guest, who uses
 		// nothing the space has built for itself (docs/specification.md 3.3).
 		if scope.Member.Bot || !scope.Member.SeesWholeSpace() {
@@ -227,16 +229,20 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		} else if kind != triggerManual {
 			return apierror.NotFound()
 		}
-		made, err := readStored(row.Trigger, row.Steps)
-		if err != nil {
-			return err
-		}
 		if !open {
 			return apierror.ConversationArchived()
 		}
-		off := !s.requests.enabled && len(webRequests(made.steps)) > 0
-		if reason := inactiveInChannel(row.State, workflow.botActive, off, open, activation.BotInChannel); reason != nil {
+		if reason := inactiveInChannel(row.State, workflow.botActive, false, s.switchedOff(row.Steps), open, activation.BotInChannel); reason != nil {
 			return apierror.WorkflowInactive(inactiveCode(*reason))
+		}
+		// Last: only this keeps it from running here.
+		if err := needsNewer(row); err != nil {
+			newer = unknownWorkflow{id: row.ID, err: err}
+			return apierror.WorkflowInactive(apierror.CodeWorkflowNewerVersion)
+		}
+		made, err := readStored(row.Trigger, row.Steps)
+		if err != nil {
+			return err
 		}
 		if len(made.steps) == 0 {
 			// A published workflow has a step; this would be a row nobody checked.
@@ -292,11 +298,13 @@ func (s *Service) Start(ctx context.Context, who tenant.Principal, spaceID, conv
 		run, err = showRun(ctx, scope, storedRun{row: created, visible: true})
 		return err
 	})
+	s.leave(ctx, metByStart, spaceID, newer)
 	return run, started, err
 }
 
 // inactiveCode is the code a start answers with for a workflow that does not run in the channel. An archived
-// channel has a code of its own, which the start answers before it asks this.
+// channel has a code of its own, which the start answers before it asks this, and so has one a later release wrote,
+// which it asks behind it.
 func inactiveCode(reason openapi.WorkflowInactiveReason) apierror.Code {
 	switch reason {
 	case openapi.WorkflowInactiveReasonDraft:
@@ -321,7 +329,7 @@ type runCursor struct {
 // ListRuns returns a page of the runs of a workflow, newest first; with state only those in that state. Each page
 // says how many runs the caps kept a trigger from starting in the last 24 hours.
 func (s *Service) ListRuns(ctx context.Context, who tenant.Principal, spaceID, workflowID uuid.UUID, state, after *string, limit *int) (openapi.WorkflowRunList, error) {
-	list := openapi.WorkflowRunList{Items: []openapi.WorkflowRun{}}
+	var list openapi.WorkflowRunList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -337,6 +345,7 @@ func (s *Service) ListRuns(ctx context.Context, who tenant.Principal, spaceID, w
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.WorkflowRunList{Items: []openapi.WorkflowRun{}}
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}
@@ -497,6 +506,7 @@ func (s *Service) cancelRun(ctx context.Context, who tenant.Principal, spaceID, 
 	var detail openapi.WorkflowRunDetail
 	trigger := ""
 	err := s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		trigger = ""
 		if err := spaces.MayManageBots(scope); err != nil {
 			return err
 		}

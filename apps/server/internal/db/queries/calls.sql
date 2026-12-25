@@ -20,6 +20,14 @@ from calls
 where space_id = @space_id
   and id = @id;
 
+-- name: HoldCall :one
+-- A call somebody is about to join: its end waits until the transaction ends.
+select *
+from calls
+where space_id = @space_id
+  and id = @id
+for share;
+
 -- name: LockCall :one
 -- A call for a change.
 select *
@@ -36,6 +44,33 @@ where space_id = @space_id
   and ended_at is null
   and (sqlc.narg('conversation_id')::uuid is null or conversation_id = sqlc.narg('conversation_id'))
 order by started_at, id;
+
+-- name: LockCallsOfChannels :exec
+-- The calls that run in channels which may be deleted, with private_only only those of private channels: they end with
+-- the channel, and come before its members in the order of locks.
+select l.id
+from calls l
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where l.space_id = @space_id
+  and l.conversation_id = any (@channel_ids::uuid[])
+  and l.ended_at is null
+  and (not @private_only::boolean or c.kind = 'private')
+order by l.id
+for no key update of l;
+
+-- name: LockJoinsOfChannels :exec
+-- Which sessions joined these calls (LockCallsOfChannels), in the order in which nacho_end_call_joins locks them: they are
+-- forgotten with the call, and whoever ends a session holds its joins before what else the person is signed in with.
+select j.call_id, j.session_id
+from call_joins j
+join calls l on l.space_id = j.space_id and l.id = j.call_id
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where j.space_id = @space_id
+  and l.conversation_id = any (@channel_ids::uuid[])
+  and l.ended_at is null
+  and (not @private_only::boolean or c.kind = 'private')
+order by j.call_id, j.session_id
+for update of j;
 
 -- name: EndCall :one
 -- The end of a call: when the last person left, as far as the media server reported it, or @at when somebody is still
@@ -59,6 +94,53 @@ set present = false, changed_at = @ended_at
 where space_id = @space_id
   and call_id = @call_id
   and present;
+
+-- name: NoteCallJoin :one
+-- With which session a member is about to join a call, before the token is handed out that names the row returned. One
+-- row per session and call: whoever joins again with the same session keeps it. Nothing if the session has ended
+-- meanwhile; one that ends later waits for this and finds the row (nacho_end_call_joins).
+insert into call_joins (space_id, call_id, session_id, member_id)
+select @space_id, @call_id, s.id, @member_id
+from sessions s
+where s.id = @session_id
+  and s.expires_at > now()
+for key share of s
+on conflict (space_id, call_id, session_id) do update
+set member_id = excluded.member_id
+returning id;
+
+-- name: ListLiveCallJoins :many
+-- Which of @ids, as tokens name them, belong to a session that has not ended.
+select j.id
+from call_joins j
+join sessions s on s.id = j.session_id and s.expires_at > now()
+where j.space_id = @space_id
+  and j.call_id = @call_id
+  and j.id = any (@ids::uuid[]);
+
+-- name: ForgetCallJoins :exec
+-- An ended call takes nobody in and nobody out any more: which sessions joined it is of no use. The rows are locked in
+-- the order of their key, as nacho_end_call_joins does.
+with held as (
+    select c.space_id, c.call_id, c.session_id
+    from call_joins c
+    where c.space_id = @space_id
+      and c.call_id = @call_id
+    order by c.session_id
+    for update
+)
+delete from call_joins j
+using held h
+where j.space_id = h.space_id
+  and j.call_id = h.call_id
+  and j.session_id = h.session_id;
+
+-- name: EndCallJoins :many
+-- After the deletion of sessions, in its transaction and in a statement of its own, so that it sees a join that the
+-- deletion waited for: the running calls they had joined, in every Space (nacho_end_call_joins).
+select space_id::uuid as space_id, conversation_id::uuid as conversation_id, call_id::uuid as call_id,
+       member_id::uuid as member_id, join_id::uuid as join_id
+from nacho_end_call_joins(@ended::uuid[]);
 
 -- name: JoinCall :exec
 -- Somebody joined, under a session of the media server: the first time adds them, every later time marks them as

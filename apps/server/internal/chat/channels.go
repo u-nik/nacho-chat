@@ -69,7 +69,7 @@ type conversationCursor struct {
 // ListConversations returns a page of the conversations the member belongs to: channels and direct
 // messages, each with the read state.
 func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int) (openapi.ConversationList, error) {
-	list := openapi.ConversationList{Items: []openapi.Conversation{}}
+	var list openapi.ConversationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -79,6 +79,7 @@ func (s *Service) ListConversations(ctx context.Context, who tenant.Principal, s
 		return list, err
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ConversationList{Items: []openapi.Conversation{}}
 		rows, err := scope.Queries.ListConversationsOfMember(ctx, dbgen.ListConversationsOfMemberParams{
 			SpaceID:  spaceID,
 			MemberID: scope.Member.ID,
@@ -145,7 +146,7 @@ type channelCursor struct {
 // A private channel is missing from the answer like one that does not exist (docs/specification.md 3.5). A
 // bot and a guest have no such directory: they get only the channels they belong to (3.3, 3.22).
 func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, cursor *string, limit *int, query *string, ids *[]uuid.UUID) (openapi.ConversationList, error) {
-	list := openapi.ConversationList{Items: []openapi.Conversation{}}
+	var list openapi.ConversationList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -176,6 +177,7 @@ func (s *Service) ListChannels(ctx context.Context, who tenant.Principal, spaceI
 		search = strings.ToLower(strings.TrimSpace(*query))
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		list = openapi.ConversationList{Items: []openapi.Conversation{}}
 		rows, err := scope.Queries.ListPublicChannels(ctx, dbgen.ListPublicChannelsParams{
 			SpaceID:    spaceID,
 			MemberID:   scope.Member.ID,
@@ -710,7 +712,8 @@ func demoteMain(ctx context.Context, scope *tenant.Scope) error {
 }
 
 // discard takes a channel out of use for good: it is gone for everybody at once, and a job removes it
-// together with what was said in it. What was to be sent there later goes at once; its authors hear of it.
+// together with what was said in it. What was to be sent there later goes at once; its authors hear of it. The caller
+// has locked it with lockDiscarding.
 func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID uuid.UUID) error {
 	// A channel shared with another space ends its connection as it goes; the other space keeps its copy (3.27).
 	if err := s.endSharingOf(ctx, tx, queries, outbox, spaceID, conversationID); err != nil {
@@ -736,6 +739,9 @@ func (s *Service) discard(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries
 func (s *Service) DeleteConversation(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID) error {
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		if err := scope.Lock(ctx); err != nil {
+			return err
+		}
+		if err := lockDiscarding(ctx, scope.Queries, spaceID, []uuid.UUID{conversationID}, false); err != nil {
 			return err
 		}
 		conversation, _, err := lock(ctx, scope, conversationID)

@@ -24,6 +24,7 @@ func (a *app) account(t *testing.T, who *person) (openapi.Account, answer) {
 // A provider such as Google or Microsoft knows the name of a person, and the profile starts with it.
 // After that the name belongs to the profile: a later sign-in does not overwrite what the person chose.
 func TestFirstSignInTakesTheNameOfTheProviderOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := &person{client: a.browser(t)}
 	tokens := authtest.Tokens("kc-ada", "ada@example.com", "refresh-1")
@@ -67,6 +68,7 @@ func TestFirstSignInTakesTheNameOfTheProviderOnce(t *testing.T) {
 }
 
 func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	account, _ := a.account(t, ada)
@@ -122,6 +124,7 @@ func TestProfileChangesAreBasedOnTheStateThatWasRead(t *testing.T) {
 // The skin tone for emoji is a setting of the account like the language: saved with the profile against the
 // state that was read, and the same on every device (docs/specification.md 3.9).
 func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	tone := func(account openapi.Account) string {
@@ -182,6 +185,7 @@ func TestTheSkinToneForEmojiIsPartOfTheProfile(t *testing.T) {
 // The sound is no channel of its own, but it is saved with the profile like the channels: off for a new
 // account, and only what the request names changes.
 func TestThePlayingOfASoundIsSavedWithTheProfile(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	account, _ := a.account(t, ada)
@@ -226,9 +230,35 @@ func (a *app) backchannelLogout(token string) *httptest.ResponseRecorder {
 	return recorder
 }
 
+// A session follows the provider it began at: once its token has run out, the next request renews it there, and it ends
+// where the provider says that it is over (docs/specification.md 5.3).
+func TestASessionIsRenewedAtTheProviderItFollows(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	runOut := func() {
+		t.Helper()
+		a.sql(t, "update sessions set token_expires_at = now() - interval '1 second'")
+	}
+	a.idp.SetOnRefresh(func(string) (auth.Tokens, error) { return authtest.Tokens("kc-ada", ada.email, "refresh-next"), nil })
+	runOut()
+	if got := a.call(t, ada, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusOK {
+		t.Errorf("after the renewal: status %d, body %q", got.status, got.body)
+	}
+	a.idp.SetOnRefresh(nil)
+	runOut()
+	if got := a.call(t, ada, http.MethodGet, "/api/v1/account", nil); got.status != http.StatusUnauthorized {
+		t.Errorf("after the provider ended the session: status %d, body %q", got.status, got.body)
+	}
+	if got, want := a.idp.Refreshed(), []string{"refresh-ada", "refresh-next"}; !slices.Equal(got, want) {
+		t.Errorf("renewed with %v, want %v", got, want)
+	}
+}
+
 // An admin ends a session at a provider that the sessions follow, or the person signs out there: the provider tells
 // the application, and the session here ends with it (docs/specification.md 5.3).
 func TestAProviderEndsSessionsOverTheBackChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	signIn := func(subject, refresh, sid string) *person {
 		t.Helper()

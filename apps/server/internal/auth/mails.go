@@ -11,9 +11,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/locale"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mail"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/secret"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -42,7 +44,7 @@ const (
 	NoticeAlreadyRegistered = "already_registered"
 	// NoticePasswordChanged: the password of the account changed.
 	NoticePasswordChanged = "password_changed"
-	// NoticeSecondFactorChanged: one-time codes were set up, removed or got new recovery codes.
+	// NoticeSecondFactorChanged: one-time codes or a passkey were set up or removed, or there are new recovery codes.
 	NoticeSecondFactorChanged = "second_factor_changed"
 	// NoticeEmailChanged: the address of the account changed; it goes to the old one (email_notices.kind).
 	NoticeEmailChanged = "email_changed"
@@ -97,12 +99,15 @@ func (w *EmailNoticeWorker) Work(ctx context.Context, job *river.Job[EmailNotice
 	built.To = notice.Email
 	if err := deliverSignInMail(ctx, w.sender, built); err != nil {
 		var cancel *river.JobCancelError
-		if errors.As(err, &cancel) || job.Attempt >= job.MaxAttempts {
+		if errors.As(err, &cancel) || queue.LastAttempt(ctx, job.JobRow) {
 			return w.giveUp(ctx, job.Args.NoticeID, err)
 		}
 		return err
 	}
-	if err := w.queries.DeleteEmailNotice(ctx, job.Args.NoticeID); err != nil {
+	// Also while the pod stops: a notice that is still there goes out a second time.
+	noteCtx, cancel := queue.Lasting(ctx)
+	defer cancel()
+	if err := w.queries.DeleteEmailNotice(noteCtx, job.Args.NoticeID); err != nil {
 		return fmt.Errorf("remove notice: %w", err)
 	}
 	return nil
@@ -179,7 +184,8 @@ func NewSignInMailWorker(pool *pgxpool.Pool, public *urls.Public, sender mail.Se
 // delivery makes a new one, which replaces it.
 func (w *SignInMailWorker) Work(ctx context.Context, job *river.Job[SignInLinkArgs]) error {
 	var message *mail.Message
-	err := pgx.BeginFunc(ctx, w.pool, func(tx pgx.Tx) error {
+	err := db.InTx(ctx, w.pool, func(tx pgx.Tx) error {
+		message = nil
 		queries := w.queries.WithTx(tx)
 		link, err := queries.GetEmailLinkToSend(ctx, job.Args.LinkID)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -412,7 +418,7 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 		letter = mail.Letter{
 			Subject:    "Die Zwei-Faktor-Anmeldung deines Accounts hat sich geändert",
 			Greeting:   "Hallo,",
-			Paragraphs: []string{"bei deinem Account bei Nacho wurden gerade die Einmalcodes eingerichtet oder entfernt, oder es gibt neue Wiederherstellungscodes."},
+			Paragraphs: []string{"bei deinem Account bei Nacho wurden gerade die Einmalcodes oder ein Passkey eingerichtet oder entfernt, oder es gibt neue Wiederherstellungscodes."},
 			Action:     &mail.Action{Label: "Anmelden", URL: public.SignIn()},
 			Notes:      []string{"Wenn du das nicht warst, lege sofort ein neues Passwort fest: auf der Anmeldeseite unter „Passwort vergessen?“."},
 		}
@@ -420,7 +426,7 @@ func noticeMail(language, notice string, public *urls.Public) (mail.Message, boo
 		letter = mail.Letter{
 			Subject:    "The two-factor sign-in of your account changed",
 			Greeting:   "Hello,",
-			Paragraphs: []string{"one-time codes were just set up or removed for your account on Nacho, or it got new recovery codes."},
+			Paragraphs: []string{"one-time codes or a passkey were just set up or removed for your account on Nacho, or it got new recovery codes."},
 			Action:     &mail.Action{Label: "Sign in", URL: public.SignIn()},
 			Notes:      []string{"If that was not you, set a new password right away: on the sign-in page under “Forgot your password?”."},
 		}
@@ -464,8 +470,8 @@ func identityLinkMail(language, link string, existing bool, name string) mail.Me
 			Paragraphs: []string{fmt.Sprintf("jemand hat sich mit %s angemeldet und dabei diese E-Mail-Adresse genannt, zu der es schon einen Account bei Nacho gibt. Wenn du das warst, verbinde beide; danach meldest du dich auch mit %s an.", name, name)},
 			Action:     &mail.Action{Label: fmt.Sprintf("%s verbinden", name), URL: link},
 			Notes: []string{
-				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal.", minutes),
-				"Wenn du das nicht warst, kannst du diese E-Mail ignorieren: An deinem Account ändert sich nichts.",
+				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal. Öffne ihn in dem Browser, in dem du dich angemeldet hast; in jedem anderen meldest du dich erst bei deinem Account an.", minutes),
+				"Wenn du das nicht warst, bestätige nichts: An deinem Account ändert sich dann nichts. Auf der Seite des Links kannst du ihn ungültig machen.",
 			},
 		}
 	case existing:
@@ -475,8 +481,8 @@ func identityLinkMail(language, link string, existing bool, name string) mail.Me
 			Paragraphs: []string{fmt.Sprintf("somebody signed in with %s and gave this email address, which has an account on Nacho already. If that was you, link the two; then you sign in with %s as well.", name, name)},
 			Action:     &mail.Action{Label: fmt.Sprintf("Link %s", name), URL: link},
 			Notes: []string{
-				fmt.Sprintf("The link is valid for %d minutes and once.", minutes),
-				"If that was not you, you can ignore this email: nothing changes about your account.",
+				fmt.Sprintf("The link is valid for %d minutes and once. Open it in the browser you signed in with; in any other, you sign in to your account first.", minutes),
+				"If that was not you, confirm nothing: then nothing changes about your account. On the page of the link you can make it invalid.",
 			},
 		}
 	case german:
@@ -486,7 +492,7 @@ func identityLinkMail(language, link string, existing bool, name string) mail.Me
 			Paragraphs: []string{fmt.Sprintf("jemand möchte sich mit %s und dieser E-Mail-Adresse bei Nacho anmelden. Wenn du das warst, bestätige die Adresse; dann ist dein Account fertig.", name)},
 			Action:     &mail.Action{Label: "Adresse bestätigen", URL: link},
 			Notes: []string{
-				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal.", minutes),
+				fmt.Sprintf("Der Link gilt %d Minuten und nur einmal, und nur in dem Browser, in dem du dich angemeldet hast.", minutes),
 				"Wenn du keinen Account anlegen wolltest, kannst du diese E-Mail ignorieren.",
 			},
 		}
@@ -497,7 +503,7 @@ func identityLinkMail(language, link string, existing bool, name string) mail.Me
 			Paragraphs: []string{fmt.Sprintf("somebody wants to sign in to Nacho with %s and this email address. If that was you, confirm the address; then your account is ready.", name)},
 			Action:     &mail.Action{Label: "Confirm the address", URL: link},
 			Notes: []string{
-				fmt.Sprintf("The link is valid for %d minutes and once.", minutes),
+				fmt.Sprintf("The link is valid for %d minutes and once, and only in the browser you signed in with.", minutes),
 				"If you did not want to create an account, you can ignore this email.",
 			},
 		}

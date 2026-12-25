@@ -1,5 +1,6 @@
 import { type ComponentProps, memo, useMemo } from "react";
 import Markdown, { type Components } from "react-markdown";
+import { isFewEmoji } from "@/lib/large-emoji";
 import { breakLines, linkTarget, MARKDOWN_ELEMENTS, markMentions, matchMarker } from "@/lib/markdown";
 import { SYNTAX_PLUGINS } from "@/lib/markdown-syntax";
 import { mentionToken, referencedChannels, splitMentions } from "@/lib/mentions";
@@ -98,6 +99,8 @@ interface MessageBodyProps {
   customEmoji?: MentionScope["customEmoji"] | undefined;
   // Words that the rendering highlights: the matches of a search (SearchResult.matches).
   matches?: readonly string[];
+  // The text continues a line (`/me`): its emoji keep the size of the text, even if there is nothing else.
+  inSentence?: boolean;
   className?: string;
 }
 
@@ -111,6 +114,7 @@ export const MessageBody = memo(function MessageBody({
   groupMentions = NO_GROUPS,
   customEmoji = NO_EMOJI,
   matches = NO_MATCHES,
+  inSentence = false,
   className,
 }: MessageBodyProps) {
   const spaceId = space.id;
@@ -118,6 +122,7 @@ export const MessageBody = memo(function MessageBody({
   const ownMemberId = space.membership.memberId;
   const wholeSpace = seesWholeSpace(space.membership.role);
   const channels = useMemo(() => referencedChannels(body), [body]);
+  const largeEmoji = useMemo(() => !inSentence && isFewEmoji(body, customEmoji), [inSentence, body, customEmoji]);
   const scope = useMemo<MentionScope>(
     () => ({
       spaceId,
@@ -129,8 +134,9 @@ export const MessageBody = memo(function MessageBody({
       channels,
       groupMentions,
       customEmoji,
+      largeEmoji,
     }),
-    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji],
+    [spaceId, slug, ownMemberId, mentions, mentionsAll, wholeSpace, channels, groupMentions, customEmoji, largeEmoji],
   );
   const plugins = useMemo(
     () => (matches.length === 0 ? PLUGINS : [...SYNTAX_PLUGINS, markMentions, matchMarker(matches), breakLines]),
@@ -141,8 +147,9 @@ export const MessageBody = memo(function MessageBody({
   const markdown = useMarkdownReading(body);
   return (
     <div
-      className={cn("flex min-w-0 flex-col gap-2 text-body wrap-anywhere", className)}
+      className={cn("flex min-w-0 flex-col gap-2 wrap-anywhere", largeEmoji ? "text-emoji" : "text-body", className)}
       data-testid="message-body"
+      data-large-emoji={largeEmoji}
       data-markdown={markdown ?? "pending"}
     >
       <MentionScopeContext value={scope}>

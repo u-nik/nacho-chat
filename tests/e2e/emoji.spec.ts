@@ -102,6 +102,53 @@ test("one person adds an emoji to the space; another uses it in a message and as
   await expect(customEmoji(pin, parrot.id)).toBeVisible();
 });
 
+test("a message of up to three emoji shows them large, for both people; with text or a fourth one they stay small", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const parrot = await addEmoji(page, "Party Parrot.png");
+  await openConversation(page, main.name);
+  const body = (message: Locator) => message.getByTestId("message-body");
+  const newest = bensPage.locator('[data-testid="message"][data-own="false"]').last();
+
+  const text = await sendMessage(page, "Hallo 🫶");
+  await expect(body(text)).toHaveAttribute("data-large-emoji", "false");
+  const one = await sendMessage(page, "😀");
+  await expect(body(one)).toHaveAttribute("data-large-emoji", "true");
+  await expect(body(newest)).toHaveText("😀");
+  await expect(body(newest)).toHaveAttribute("data-large-emoji", "true");
+  const height = async (message: Locator) => (await body(message).boundingBox())?.height ?? 0;
+  expect(await height(one)).toBeGreaterThan(await height(text));
+
+  // An emoji of the Space counts like any other, and its picture grows along.
+  const mixed = await sendMessage(page, "😀 :party_parrot: ❤️");
+  await expect(body(mixed)).toHaveAttribute("data-large-emoji", "true");
+  await expect(customEmoji(newest, parrot.id)).toBeVisible();
+  await expect(body(newest)).toHaveAttribute("data-large-emoji", "true");
+  const small = await sendMessage(page, "Schaut :party_parrot:");
+  await expect(body(small)).toHaveAttribute("data-large-emoji", "false");
+  const width = async (message: Locator) => (await customEmoji(message, parrot.id).boundingBox())?.width ?? 0;
+  expect(await width(mixed)).toBeGreaterThan(await width(small));
+
+  const four = await sendMessage(page, "😀😀😀😀");
+  await expect(body(four)).toHaveAttribute("data-large-emoji", "false");
+  // After `/me` the emoji continues the sentence.
+  await sendMessage(page, "/me 🎉");
+  const action = page.locator('[data-testid="message"][data-kind="action"]');
+  await expect(body(action)).toHaveText("🎉");
+  await expect(body(action)).toHaveAttribute("data-large-emoji", "false");
+
+  // The search shows the messages as the history does.
+  await openView(page, "search");
+  await page.getByTestId("search-input").fill("-hallo");
+  await page.getByTestId("search-input").press("Enter");
+  const hits = page.getByTestId("search-hit");
+  await expect(body(hits.filter({ hasText: "🎉" }))).toHaveAttribute("data-large-emoji", "false");
+  await expect(body(hits.last())).toHaveText("😀");
+  await expect(body(hits.last())).toHaveAttribute("data-large-emoji", "true");
+});
+
 test("whoever added an emoji removes it: what used it keeps it, and only owners and admins add more once the switch is off", async ({
   page,
   newSession,

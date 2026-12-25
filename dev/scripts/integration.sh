@@ -3,15 +3,27 @@
 # chart) and clamd: starts all four as throwaway containers on free ports of the machine, runs the tests
 # and cleans up. Further arguments go to `go test`,
 # for example `-run TestName ./internal/auth/`.
+#
+# NACHO_TEST_PARALLEL is how many tests of one package run at once. They wait more than they compute, so it may be more
+# than there are processors; what bounds it is how many databases PostgreSQL works on at once: on a laptop with ten
+# processors, sixteen took longer than eight. CI sets it on its own.
 set -eu
+
+parallel=${NACHO_TEST_PARALLEL:-8}
 
 cd "$(git rev-parse --show-toplevel)"
 
 postgres_image=postgres:18.4-alpine
 nats_image=nats:2.15.3-alpine
-object_store_image=rustfs/rustfs:1.0.7
+# The chart's image of that name.
+chart_image() {
+  sed -n "/^$1:\$/,/^  image:/s/^  image: //p" .infra/files/image-values.yaml | grep . ||
+    { echo "integration.sh: .infra/files/image-values.yaml names no image under $1" >&2; exit 1; }
+}
+object_store_image=$(chart_image objectStore)
 # The same version as in the chart, without the ClamAV signatures: only the EICAR test signature applies.
-clamd_image=clamav/clamav-debian:1.5.5_base
+clamd_image=$(chart_image clamav)
+clamd_image=${clamd_image%@*}_base
 postgres=nacho-test-postgres-$$
 nats=nacho-test-nats-$$
 object_store=nacho-test-object-store-$$
@@ -27,8 +39,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
+# Nothing outlives the container, so PostgreSQL need not wait for the disk: with a database per test, those waits are
+# most of what creating and dropping them costs. Every test holds the connections of a whole server, hence so many.
 docker run --detach --name "$postgres" --publish 127.0.0.1::5432 \
-  --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" >/dev/null
+  --env POSTGRES_PASSWORD="$admin_password" "$postgres_image" \
+  -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=600 >/dev/null
 # With JetStream: it holds who is online (specification 5.8). Without a volume, as in the cluster.
 docker run --detach --name "$nats" --publish 127.0.0.1::4222 "$nats_image" --jetstream >/dev/null
 # Without a volume: the objects of a run disappear with the container.
@@ -86,9 +101,8 @@ done
 
 cd apps/server
 [ "$#" -gt 0 ] || set -- ./...
-# Each package gets 17 minutes instead of go test's default of 10: internal/api alone takes eight to ten with -race on
-# the CI runner, and longer on a slow one. That is about the most the 20 minutes of the CI job allow, with a minute for
-# the containers and the build. An argument -timeout given to this script comes later and wins.
+# internal/api takes about four minutes with -race on the CI runner; go test's own limit of ten per package leaves room for
+# a slow one. With few tests at once it needs more: `-timeout 20m ./...`. Arguments given to this script come later and win.
 NACHO_TEST_DB_HOST=127.0.0.1 \
 NACHO_TEST_DB_PORT="$postgres_port" \
 NACHO_TEST_DB_ADMIN_PASSWORD="$admin_password" \
@@ -97,4 +111,4 @@ NACHO_TEST_S3_ENDPOINT="http://127.0.0.1:$object_store_port" \
 NACHO_TEST_S3_ACCESS_KEY="$object_store_key" \
 NACHO_TEST_S3_SECRET_KEY="$object_store_secret" \
 NACHO_TEST_CLAMD_ADDRESS="127.0.0.1:$clamd_port" \
-  go test -tags integration -race -count=1 -timeout 17m "$@"
+  go test -tags integration -race -count=1 -parallel "$parallel" "$@"

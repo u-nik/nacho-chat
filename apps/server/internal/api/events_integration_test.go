@@ -20,16 +20,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
-	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
-	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
-	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/testenv"
 )
 
-// live is the role realtime next to the API, as cmd/nacho wires it: another process in production, with
-// a connection to NATS of its own.
+// live is the role realtime next to the API, as production runs it (realtime.New): another process there, with a
+// connection to NATS of its own.
 type live struct {
 	app     *app
 	url     string
@@ -38,30 +35,27 @@ type live struct {
 
 func (a *app) startRealtime(t *testing.T) *live {
 	t.Helper()
-	conn := testenv.NATS(t)
-	bus := events.NewListener(conn)
-	t.Cleanup(bus.Close)
-	tenants := tenant.New(a.database.Pool, nil)
-	audience := chat.NewAudience(tenants)
-	store := events.NewPresenceStore(conn, 1)
-	server := realtime.NewServer(auth.NewStore(a.database.Pool), auth.NewBotTokens(tenants), audience, bus, store, a.public, prometheus.NewRegistry())
-	bus.OnGap(server.Resync)
-	// The tests wait for single events.
-	server.SetSpread(0, 0)
-	server.SetPresenceTiming(50*time.Millisecond, 200*time.Millisecond, 20*time.Millisecond)
-	stop, err := server.Start()
+	role, err := realtime.New(realtime.Dependencies{
+		Pool: a.database.Pool, Bus: testenv.NATS(t), PresenceReplicas: 1, Public: a.public, Metrics: prometheus.NewRegistry(),
+	})
 	if err != nil {
+		t.Fatalf("put realtime together: %v", err)
+	}
+	t.Cleanup(role.Close)
+	// The tests wait for single events.
+	role.Connections.SetSpread(0, 0)
+	role.Connections.SetPresenceTiming(50*time.Millisecond, 200*time.Millisecond, 20*time.Millisecond)
+	if err := role.Start(); err != nil {
 		t.Fatalf("start realtime: %v", err)
 	}
-	t.Cleanup(stop)
-	listener := httptest.NewServer(server)
+	listener := httptest.NewServer(role.Handler)
 	t.Cleanup(listener.Close)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		server.Shutdown(ctx)
+		role.Shutdown(ctx)
 	})
-	return &live{app: a, url: "ws" + strings.TrimPrefix(listener.URL, "http")}
+	return &live{app: a, url: "ws" + strings.TrimPrefix(listener.URL, "http") + realtime.Path}
 }
 
 // event is what a browser reads from the connection: the fields of all event schemas at once.
@@ -110,7 +104,7 @@ func (l *live) open(t *testing.T, who *person) *tab {
 	for _, cookie := range who.client.Jar.Cookies(origin) {
 		cookies = append(cookies, cookie.Name+"="+cookie.Value)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	conn, _, err := websocket.Dial(ctx, l.url, &websocket.DialOptions{
 		HTTPHeader: http.Header{"Origin": {l.app.origin}, "Cookie": {strings.Join(cookies, "; ")}},
@@ -131,7 +125,7 @@ func (l *live) open(t *testing.T, who *person) *tab {
 
 func (b *tab) next(t *testing.T) event {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), receiveWait)
 	defer cancel()
 	_, payload, err := b.conn.Read(ctx)
 	if err != nil {
@@ -184,6 +178,7 @@ func (l *live) quiet(t *testing.T, tabs ...*tab) {
 }
 
 func TestWhatIsSaidReachesTheMembersOfTheConversationAndNobodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -267,6 +262,7 @@ func TestWhatIsSaidReachesTheMembersOfTheConversationAndNobodyElse(t *testing.T)
 }
 
 func TestTheReadStateFollowsThePersonToTheirOtherDevices(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -314,6 +310,7 @@ func TestTheReadStateFollowsThePersonToTheirOtherDevices(t *testing.T) {
 }
 
 func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -439,6 +436,7 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfChannels(t *testing.T) {
 }
 
 func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -524,6 +522,7 @@ func TestAConnectionFollowsItsAccountIntoAndOutOfSpaces(t *testing.T) {
 
 // The connection carries the longest message there can be, in characters that take the most room.
 func TestTheLongestMessageFitsThroughTheConnection(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

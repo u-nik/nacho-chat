@@ -59,6 +59,7 @@ func waiting(t *testing.T, backlog *worker.Backlog) map[string]float64 {
 // The backlog is what is ready and no worker has taken: not what runs, waits for its time or its next
 // attempt, or is done. Every queue of the role is named, also an empty one, and no other.
 func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", 3)
 	putJobs(t, database, "default", "running", 2)
@@ -69,8 +70,14 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 	putJobs(t, database, "digests", "scheduled", 2)
 	putJobs(t, database, "scans", "available", 2)
 	putJobs(t, database, "elsewhere", "available", 5)
+	// Put off for a few seconds, as a call of an event subscription that waits for its turn: River calls it available
+	// at once, but it is not due.
+	putJobs(t, database, "webhooks", "available", 3)
+	if _, err := database.Pool.Exec(context.Background(), "update river.river_job set scheduled_at = now() + interval '1 hour' where queue = 'webhooks'"); err != nil {
+		t.Fatal(err)
+	}
 
-	want := map[string]float64{"buttons": 0, "calls": 0, "default": 3, "digests": 0, "images": 1, "previews": 0, "push": 0, "scans": 2, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
+	want := map[string]float64{"buttons": 0, "calls": 0, "default": 3, "digests": 0, "images": 1, "maintenance": 0, "previews": 0, "push": 0, "scans": 2, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}
@@ -78,11 +85,12 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 
 // However far a queue has fallen behind, the count stops at the limit, and the other queues keep theirs.
 func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", worker.BacklogLimit+7)
 	putJobs(t, database, "push", "available", 2)
 
-	want := map[string]float64{"buttons": 0, "calls": 0, "default": worker.BacklogLimit, "digests": 0, "images": 0, "previews": 0, "push": 2, "scans": 0, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
+	want := map[string]float64{"buttons": 0, "calls": 0, "default": worker.BacklogLimit, "digests": 0, "images": 0, "maintenance": 0, "previews": 0, "push": 2, "scans": 0, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}
@@ -91,6 +99,7 @@ func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
 // A database that does not answer leaves the metric out: The scrape still succeeds and says nothing about
 // the queues instead of a number that is not true.
 func TestBacklogSaysNothingWithoutTheDatabase(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putJobs(t, database, "default", "available", 3)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
@@ -105,7 +114,7 @@ func TestBacklogSaysNothingWithoutTheDatabase(t *testing.T) {
 }
 
 // While the database is down, every scrape fails to count; the log says so once a minute, not every time.
-func TestBacklogWarnsSeldomWithoutTheDatabase(t *testing.T) {
+func TestBacklogWarnsSeldomWithoutTheDatabase(t *testing.T) { //nolint:paralleltest // replaces the log of the process
 	database := testenv.Database(t)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")
 	if err != nil {

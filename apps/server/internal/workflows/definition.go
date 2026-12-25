@@ -2,9 +2,9 @@ package workflows
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"net/url"
 	"regexp"
 	"slices"
@@ -130,10 +130,6 @@ const (
 type URLGuard interface {
 	Allowed(address *url.URL) error
 }
-
-// errUnknownDefinition means a stored trigger or step this version does not know: a later release wrote it. Whoever
-// meets it stops instead of skipping the step, and the job of a run tries again, until a pod of that release takes it.
-var errUnknownDefinition = errors.New("workflows: the workflow holds a trigger or a step this version does not know")
 
 // triggerVariables are the variables each kind of trigger provides, with their types as a text shows them. A step
 // that provides variables adds its own for the steps that certainly run after it (step.provides): a step with
@@ -413,42 +409,52 @@ func (s step) choosers() *openapi.WorkflowChoosers {
 	return nil
 }
 
-// provides returns the variables a step provides to the steps that certainly run after it, with their types.
-func (s step) provides() map[string]varType {
+// key is what names the variables of a step, steps.<key>.<name>; empty for a step that has none (yet).
+func (s step) key() string {
+	var given *string
 	switch s.kind {
 	case stepSendButtons:
-		if s.ask.Key == nil || !stepKey.MatchString(*s.ask.Key) {
-			return nil
-		}
-		prefix := "steps." + *s.ask.Key + "."
-		return map[string]varType{prefix + variableButton: typeText, prefix + variableChooser: typeMember}
+		given = s.ask.Key
 	case stepForm:
-		if s.form.Key == nil || !stepKey.MatchString(*s.form.Key) {
-			return nil
-		}
-		prefix := "steps." + *s.form.Key + "."
-		provided := map[string]varType{prefix + chat.FormFiller: typeMember}
+		given = s.form.Key
+	case stepWebRequest:
+		given = &s.request.key
+	}
+	if given == nil {
+		return ""
+	}
+	return *given
+}
+
+// provides returns the variables a step provides to the steps that certainly run after it, with their types. How a key
+// is spelled does not matter here: a stored one may break a rule of today, and one of a request is refused where it is
+// read.
+func (s step) provides() map[string]varType {
+	key := s.key()
+	if key == "" {
+		return nil
+	}
+	prefix, provided := "steps."+key+".", map[string]varType{}
+	switch s.kind {
+	case stepSendButtons:
+		provided[prefix+variableButton], provided[prefix+variableChooser] = typeText, typeMember
+	case stepForm:
 		if s.form.Fields != nil {
 			for _, field := range *s.form.Fields {
-				if stepKey.MatchString(field.Key) && field.Key != chat.FormFiller && field.Type.Valid() {
+				if field.Key != "" && field.Type.Valid() {
 					provided[prefix+field.Key] = answerType(field.Type)
 				}
 			}
 		}
-		return provided
+		provided[prefix+chat.FormFiller] = typeMember
 	case stepWebRequest:
-		if !stepKey.MatchString(s.request.key) {
-			return nil
-		}
-		provided := map[string]varType{}
 		for _, output := range s.request.outputs {
-			if stepKey.MatchString(output) {
+			if output != "" {
 				provided[s.request.variable(output)] = typeText
 			}
 		}
-		return provided
 	}
-	return nil
+	return provided
 }
 
 // answerType is the type of the variable the answer of a field gives: a member, a channel, or a text for every other
@@ -526,25 +532,6 @@ func (d definition) stored() (trigger, steps []byte, err error) {
 	return trigger, steps, err
 }
 
-// readStored reads what stored wrote. It was checked when it was saved; what does not pass now was written by a
-// later release (errUnknownDefinition).
-func readStored(trigger, steps []byte) (definition, error) {
-	var kind openapi.WorkflowTrigger
-	if err := json.Unmarshal(trigger, &kind); err != nil {
-		return definition{}, fmt.Errorf("read trigger of workflow: %w", err)
-	}
-	var list []openapi.WorkflowStep
-	if err := json.Unmarshal(steps, &list); err != nil {
-		return definition{}, fmt.Errorf("read steps of workflow: %w", err)
-	}
-	fields := &validate.Fields{}
-	made := readDefinition(fields, kind, list, false, nil)
-	if fields.Err() != nil {
-		return definition{}, errUnknownDefinition
-	}
-	return made, nil
-}
-
 // triggerOf reads only the kind of a stored trigger, also one this version does not know.
 func triggerOf(trigger []byte) (string, error) {
 	var kind openapi.WorkflowTrigger
@@ -569,8 +556,7 @@ func triggerOf(trigger []byte) (string, error) {
 // trigger webhook empty. A form as the first step of a workflow that starts by hand opens when a person starts it;
 // anywhere else, also as the first step of a branch, it sends its message. The number of steps in the whole tree, of
 // web request steps among them, and how deep steps branch nest are checked on every save. guard checks the addresses
-// of web request steps as the installation sees them now; nil leaves that to the call, for what was checked when it
-// was saved.
+// of web request steps as the installation sees them now.
 func readDefinition(fields *validate.Fields, given openapi.WorkflowTrigger, steps []openapi.WorkflowStep, complete bool, guard URLGuard) definition {
 	found := definition{}
 	kind, err := given.Discriminator()
@@ -880,14 +866,15 @@ var delayUnits = map[openapi.WorkflowStepDelayUnit]time.Duration{
 // maxDelay is the longest wait of a step delay.
 const maxDelay = MaxDelayDays * 24 * time.Hour
 
-// delayOf returns how long a step delay waits; ok is false for one that does not say or says too much.
+// delayOf returns how long a step delay waits; ok is false for one that does not say, or says more than a duration
+// holds. How long it may wait, readDelay checks: a stored one waits as long as it says.
 func delayOf(wait openapi.WorkflowStepDelay) (time.Duration, bool) {
 	if wait.Amount == nil || wait.Unit == nil {
 		return 0, false
 	}
 	unit, ok := delayUnits[*wait.Unit]
 	amount := *wait.Amount
-	if !ok || amount < 1 || int64(amount) > int64(maxDelay/unit) {
+	if !ok || amount < 1 || int64(amount) > int64(math.MaxInt64/unit) {
 		return 0, false
 	}
 	return time.Duration(amount) * unit, true
@@ -910,7 +897,7 @@ func readDelay(fields *validate.Fields, path string, wait openapi.WorkflowStepDe
 	case *wait.Amount < 1 || *wait.Amount > int(maxDelay/time.Minute):
 		fields.Add(path+".amount", apierror.FieldInvalid)
 	case wait.Unit != nil && wait.Unit.Valid():
-		if _, ok := delayOf(wait); !ok {
+		if waits, ok := delayOf(wait); !ok || waits > maxDelay {
 			fields.Add(path+".amount", apierror.FieldInvalid)
 		}
 	}
@@ -1489,14 +1476,7 @@ func requestsIn(list []openapi.WorkflowStep) []step {
 			if err != nil {
 				continue
 			}
-			read := webRequest{}
-			if given.Url != nil {
-				read.url = *given.Url
-			}
-			if given.Data != nil {
-				read.data = *given.Data
-			}
-			found = append(found, step{id: given.Id, kind: stepWebRequest, request: read})
+			found = append(found, step{id: given.Id, kind: stepWebRequest, request: storedRequest(given)})
 		}
 	}
 	return found

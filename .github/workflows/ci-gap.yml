@@ -1,0 +1,30 @@
+# Fails when main has gone without a passed CI run for more than three days although there were commits since
+# (docs/specification.md 7.5): the browser tests run only after the merge, where a failed or cancelled run holds nothing
+# up and is easy to miss. Of a scheduled run that fails, GitHub notifies whoever last changed the schedule below, unless
+# they have switched such notifications off. After 60 days without activity in the repository, GitHub disables the
+# schedule, and somebody has to enable it again (Actions → CI gap).
+name: CI gap
+
+on:
+  schedule:
+    # Early in the morning, when the CI runs of the day before have ended, and not on the hour, when GitHub delays
+    # schedules.
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  gap:
+    name: Last passed run on main
+    # A fork has no runs of its own to miss.
+    if: github.repository == 'u-nik/nacho-chat'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: node .github/scripts/ci-run.mjs gap

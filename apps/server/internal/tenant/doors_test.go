@@ -48,8 +48,10 @@ var doors = map[string][]string{
 		"internal/chat/file_jobs.go: FileScanWorker.block",
 		"internal/chat/file_jobs.go: FileScanWorker.release",
 		"internal/chat/file_jobs.go: FileThumbnailWorker.Work",
+		"internal/chat/file_jobs.go: closeUploads",
 		"internal/chat/file_jobs.go: fileChanged",
 		"internal/chat/file_jobs.go: removeDeletedFiles",
+		"internal/chat/files.go: reserveThumbnail",
 		"internal/chat/notification_jobs.go: DigestWorker.read",
 		"internal/chat/notification_jobs.go: DigestWorker.settle",
 		"internal/chat/notification_jobs.go: NotifyWorker.candidates",
@@ -59,7 +61,8 @@ var doors = map[string][]string{
 		"internal/chat/previews.go: LinkPreviewWorker.picture",
 		"internal/chat/previews.go: LinkPreviewWorker.resolve",
 		"internal/chat/previews.go: removeRemovedPreviewImages",
-		"internal/chat/purge.go: PurgeWorker.Work",
+		"internal/chat/purge.go: MessagePurge.step",
+		"internal/chat/purge.go: PurgeWorker.remove",
 		"internal/chat/reaction_keys.go: keyReactions",
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",
@@ -73,7 +76,8 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: SharedMembersWorker.Work",
 		"internal/chat/shared_sync.go: SharedMessageWorker.Work",
 		"internal/chat/shared_sync.go: SharedRelinkWorker.Work",
-		"internal/chat/shared_sync.go: SharedReturnWorker.Work",
+		"internal/chat/shared_sync.go: SharedReturnWorker.move",
+		"internal/chat/shared_sync.go: SharedReturnWorker.work",
 		"internal/chat/shared_sync.go: SharedStartWorker.Work",
 		"internal/chat/shared_sync.go: copyFiles",
 		"internal/chat/shared_sync.go: copyPictures",
@@ -88,7 +92,8 @@ var doors = map[string][]string{
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
-		"internal/spaces/purge.go: PurgeWorker.Work",
+		"internal/spaces/purge.go: RemovalWorker.begin",
+		"internal/spaces/purge.go: RemovalWorker.remove",
 		"internal/spaces/restore.go: RestoreNotifyWorker.Work",
 		"internal/workflows/engine.go: cancel",
 		"internal/workflows/engine.go: failWaiting",
@@ -127,6 +132,7 @@ var doors = map[string][]string{
 		"internal/auth/connections.go: Connections.presented",
 		"internal/auth/tokens.go: BotTokens.Lookup",
 		"internal/chat/file_jobs.go: FileCleanupWorker.Work",
+		"internal/chat/file_jobs.go: closeLapsedUploads",
 		"internal/chat/file_jobs.go: queueWaitingScans",
 		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
@@ -144,6 +150,11 @@ var doors = map[string][]string{
 		"internal/spaces/webhooks.go: VerifyHook",
 		"internal/workflows/engine.go: RunCleanupWorker.Work",
 		"internal/workflows/hooks.go: VerifyHook",
+	},
+	// Which running calls ended sessions had joined, in every space: a session belongs to none (nacho_end_call_joins).
+	// The caller queues with it that their people are taken out, and hands it to nobody.
+	"EndCallJoins": {
+		"internal/chat/calls.go: LeaveCallsOfSessions",
 	},
 }
 
@@ -182,6 +193,11 @@ var glimpses = map[string][]string{
 	// for whoever may remove that member.
 	"CountPrivateChannelsLeftBehind": {
 		"internal/chat/private_channels.go: PrivateChannelsLeftBehind",
+	},
+	// The messages of the space with the words of a search, from every conversation, as IDs (docs/specification.md
+	// 5.11). The caller asks under row-level security which of them the member finds and hands on only those.
+	"SearchCandidates": {
+		"internal/chat/search.go: searchPage",
 	},
 }
 

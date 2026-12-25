@@ -87,6 +87,76 @@ func (q *Queries) EndCall(ctx context.Context, arg EndCallParams) (Call, error) 
 	return i, err
 }
 
+const endCallJoins = `-- name: EndCallJoins :many
+select space_id::uuid as space_id, conversation_id::uuid as conversation_id, call_id::uuid as call_id,
+       member_id::uuid as member_id, join_id::uuid as join_id
+from nacho_end_call_joins($1::uuid[])
+`
+
+type EndCallJoinsRow struct {
+	SpaceID        uuid.UUID
+	ConversationID uuid.UUID
+	CallID         uuid.UUID
+	MemberID       uuid.UUID
+	JoinID         uuid.UUID
+}
+
+// After the deletion of sessions, in its transaction and in a statement of its own, so that it sees a join that the
+// deletion waited for: the running calls they had joined, in every Space (nacho_end_call_joins).
+func (q *Queries) EndCallJoins(ctx context.Context, ended []uuid.UUID) ([]EndCallJoinsRow, error) {
+	rows, err := q.db.Query(ctx, endCallJoins, ended)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []EndCallJoinsRow
+	for rows.Next() {
+		var i EndCallJoinsRow
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.ConversationID,
+			&i.CallID,
+			&i.MemberID,
+			&i.JoinID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forgetCallJoins = `-- name: ForgetCallJoins :exec
+with held as (
+    select c.space_id, c.call_id, c.session_id
+    from call_joins c
+    where c.space_id = $1
+      and c.call_id = $2
+    order by c.session_id
+    for update
+)
+delete from call_joins j
+using held h
+where j.space_id = h.space_id
+  and j.call_id = h.call_id
+  and j.session_id = h.session_id
+`
+
+type ForgetCallJoinsParams struct {
+	SpaceID uuid.UUID
+	CallID  uuid.UUID
+}
+
+// An ended call takes nobody in and nobody out any more: which sessions joined it is of no use. The rows are locked in
+// the order of their key, as nacho_end_call_joins does.
+func (q *Queries) ForgetCallJoins(ctx context.Context, arg ForgetCallJoinsParams) error {
+	_, err := q.db.Exec(ctx, forgetCallJoins, arg.SpaceID, arg.CallID)
+	return err
+}
+
 const getCall = `-- name: GetCall :one
 select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
 from calls
@@ -130,6 +200,35 @@ type GetRunningCallParams struct {
 // The call that runs in a conversation, if one does.
 func (q *Queries) GetRunningCall(ctx context.Context, arg GetRunningCallParams) (Call, error) {
 	row := q.db.QueryRow(ctx, getRunningCall, arg.SpaceID, arg.ConversationID)
+	var i Call
+	err := row.Scan(
+		&i.SpaceID,
+		&i.ID,
+		&i.ConversationID,
+		&i.MessageID,
+		&i.StartedBy,
+		&i.StartedAt,
+		&i.EndedAt,
+	)
+	return i, err
+}
+
+const holdCall = `-- name: HoldCall :one
+select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
+from calls
+where space_id = $1
+  and id = $2
+for share
+`
+
+type HoldCallParams struct {
+	SpaceID uuid.UUID
+	ID      uuid.UUID
+}
+
+// A call somebody is about to join: its end waits until the transaction ends.
+func (q *Queries) HoldCall(ctx context.Context, arg HoldCallParams) (Call, error) {
+	row := q.db.QueryRow(ctx, holdCall, arg.SpaceID, arg.ID)
 	var i Call
 	err := row.Scan(
 		&i.SpaceID,
@@ -362,6 +461,42 @@ func (q *Queries) ListCallsOfMessages(ctx context.Context, arg ListCallsOfMessag
 	return items, nil
 }
 
+const listLiveCallJoins = `-- name: ListLiveCallJoins :many
+select j.id
+from call_joins j
+join sessions s on s.id = j.session_id and s.expires_at > now()
+where j.space_id = $1
+  and j.call_id = $2
+  and j.id = any ($3::uuid[])
+`
+
+type ListLiveCallJoinsParams struct {
+	SpaceID uuid.UUID
+	CallID  uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// Which of @ids, as tokens name them, belong to a session that has not ended.
+func (q *Queries) ListLiveCallJoins(ctx context.Context, arg ListLiveCallJoinsParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLiveCallJoins, arg.SpaceID, arg.CallID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listRunningCalls = `-- name: ListRunningCalls :many
 select space_id, id, conversation_id, message_id, started_by, started_at, ended_at
 from calls
@@ -488,4 +623,89 @@ func (q *Queries) LockCall(ctx context.Context, arg LockCallParams) (Call, error
 		&i.EndedAt,
 	)
 	return i, err
+}
+
+const lockCallsOfChannels = `-- name: LockCallsOfChannels :exec
+select l.id
+from calls l
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where l.space_id = $1
+  and l.conversation_id = any ($2::uuid[])
+  and l.ended_at is null
+  and (not $3::boolean or c.kind = 'private')
+order by l.id
+for no key update of l
+`
+
+type LockCallsOfChannelsParams struct {
+	SpaceID     uuid.UUID
+	ChannelIds  []uuid.UUID
+	PrivateOnly bool
+}
+
+// The calls that run in channels which may be deleted, with private_only only those of private channels: they end with
+// the channel, and come before its members in the order of locks.
+func (q *Queries) LockCallsOfChannels(ctx context.Context, arg LockCallsOfChannelsParams) error {
+	_, err := q.db.Exec(ctx, lockCallsOfChannels, arg.SpaceID, arg.ChannelIds, arg.PrivateOnly)
+	return err
+}
+
+const lockJoinsOfChannels = `-- name: LockJoinsOfChannels :exec
+select j.call_id, j.session_id
+from call_joins j
+join calls l on l.space_id = j.space_id and l.id = j.call_id
+join conversations c on c.space_id = l.space_id and c.id = l.conversation_id
+where j.space_id = $1
+  and l.conversation_id = any ($2::uuid[])
+  and l.ended_at is null
+  and (not $3::boolean or c.kind = 'private')
+order by j.call_id, j.session_id
+for update of j
+`
+
+type LockJoinsOfChannelsParams struct {
+	SpaceID     uuid.UUID
+	ChannelIds  []uuid.UUID
+	PrivateOnly bool
+}
+
+// Which sessions joined these calls (LockCallsOfChannels), in the order in which nacho_end_call_joins locks them: they are
+// forgotten with the call, and whoever ends a session holds its joins before what else the person is signed in with.
+func (q *Queries) LockJoinsOfChannels(ctx context.Context, arg LockJoinsOfChannelsParams) error {
+	_, err := q.db.Exec(ctx, lockJoinsOfChannels, arg.SpaceID, arg.ChannelIds, arg.PrivateOnly)
+	return err
+}
+
+const noteCallJoin = `-- name: NoteCallJoin :one
+insert into call_joins (space_id, call_id, session_id, member_id)
+select $1, $2, s.id, $3
+from sessions s
+where s.id = $4
+  and s.expires_at > now()
+for key share of s
+on conflict (space_id, call_id, session_id) do update
+set member_id = excluded.member_id
+returning id
+`
+
+type NoteCallJoinParams struct {
+	SpaceID   uuid.UUID
+	CallID    uuid.UUID
+	MemberID  uuid.UUID
+	SessionID uuid.UUID
+}
+
+// With which session a member is about to join a call, before the token is handed out that names the row returned. One
+// row per session and call: whoever joins again with the same session keeps it. Nothing if the session has ended
+// meanwhile; one that ends later waits for this and finds the row (nacho_end_call_joins).
+func (q *Queries) NoteCallJoin(ctx context.Context, arg NoteCallJoinParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, noteCallJoin,
+		arg.SpaceID,
+		arg.CallID,
+		arg.MemberID,
+		arg.SessionID,
+	)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }

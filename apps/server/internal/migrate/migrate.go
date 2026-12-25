@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,6 +27,9 @@ import (
 // the grants tolerate a second run next to them.
 const migrationLock int64 = 0x6e6163686f
 
+// turnInterval is how often a pod asks whether the migration of another one has ended.
+const turnInterval = 250 * time.Millisecond
+
 func Run(ctx context.Context, cfg config.Database) error {
 	connCfg, err := pgx.ParseConfig(db.DSN(cfg, "nacho-migrate"))
 	if err != nil {
@@ -42,7 +46,7 @@ func Run(ctx context.Context, cfg config.Database) error {
 			slog.WarnContext(ctx, "close migration lock connection", "error", err)
 		}
 	}()
-	if _, err := conn.Exec(ctx, "select pg_advisory_lock($1)", migrationLock); err != nil {
+	if err := waitForTurn(ctx, conn); err != nil {
 		return fmt.Errorf("wait for migration lock: %w", err)
 	}
 
@@ -53,6 +57,26 @@ func Run(ctx context.Context, cfg config.Database) error {
 		return fmt.Errorf("job queue schema: %w", err)
 	}
 	return nil
+}
+
+// waitForTurn takes the migration lock once no other pod holds it, however long the migration of that one takes. It asks
+// again and again instead of waiting in pg_advisory_lock: a statement that waits holds a snapshot, an index built
+// concurrently waits for every snapshot older than itself, and the two pods would then wait for each other for good.
+// PostgreSQL does not see that, because one of the waits is between two connections of the same pod.
+func waitForTurn(ctx context.Context, conn *pgx.Conn) error {
+	ticker := time.NewTicker(turnInterval)
+	defer ticker.Stop()
+	for {
+		var taken bool
+		if err := conn.QueryRow(ctx, "select pg_try_advisory_lock($1)", migrationLock).Scan(&taken); err != nil || taken {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-ticker.C:
+		}
+	}
 }
 
 func application(ctx context.Context, cfg config.Database) error {

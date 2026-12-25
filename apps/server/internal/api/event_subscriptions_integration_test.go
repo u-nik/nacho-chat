@@ -72,6 +72,8 @@ type eventReceiver struct {
 	arrived  chan openapi.EventCall
 	hold     chan struct{}
 	released chan struct{}
+	// underWay is how many calls are held at the moment, most how many were at once.
+	underWay, most int
 }
 
 func (a *app) eventReceiver(t *testing.T) *eventReceiver {
@@ -88,6 +90,15 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 		r.mu.Lock()
 		r.calls = append(r.calls, eventReceived{header: req.Header.Clone(), body: body, call: call})
 		status, answer, challenge, heard, arrived, hold := r.status, r.body, r.challenge, r.heard, r.arrived, r.hold
+		if hold != nil && call.Type != openapi.CallChallenge {
+			r.underWay++
+			r.most = max(r.most, r.underWay)
+			defer func() {
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				r.underWay--
+			}()
+		}
 		r.mu.Unlock()
 		if call.Type == openapi.CallChallenge && call.Challenge != nil {
 			w.Header().Set("Content-Type", "application/json")
@@ -122,7 +133,7 @@ func (a *app) eventReceiver(t *testing.T) *eventReceiver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.commands.open(port)
+	a.commands.Open(port)
 	r.url = "http://localhost:" + port + "/events"
 	return r
 }
@@ -153,6 +164,28 @@ func (r *eventReceiver) count() int {
 	return len(r.calls)
 }
 
+// held returns how many calls it holds at the moment and how many it held at once at most.
+func (r *eventReceiver) held() (underWay, most int) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.underWay, r.most
+}
+
+// neverAnswers lets it hold every call other than a challenge from now on, until answerAll.
+func (r *eventReceiver) neverAnswers() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.hold = make(chan struct{})
+}
+
+// answerAll lets it answer the calls it holds and all that come.
+func (r *eventReceiver) answerAll() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	close(r.hold)
+	r.hold = nil
+}
+
 // awaitOne waits for the first call of a type and returns it.
 func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) eventReceived {
 	t.Helper()
@@ -160,7 +193,8 @@ func (r *eventReceiver) awaitOne(t *testing.T, kind openapi.EventCallType) event
 	return r.of(kind)[0]
 }
 
-// receiveWait is how long receive waits, as long as eventually waits at most; a request of tryRequest gives up then too.
+// receiveWait is how long receive waits, and a tab for an event: as long as eventually waits at most, because on a busy
+// machine making the preview of a picture alone takes seconds. A request of tryRequest gives up then too.
 const receiveWait = 20 * time.Second
 
 // receive waits for what a channel brings, up to receiveWait.
@@ -255,6 +289,7 @@ var allEventTypes = []string{
 // as it reads it, signed with the secret of its subscription, and of nothing that happens elsewhere, in another
 // space or by its own doing (docs/specification.md 3.26).
 func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -413,6 +448,7 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 // a run sends, from worker, reaches the other bots of the channel and not the workflow's own (docs/specification.md
 // 3.25, 3.26).
 func TestABotThatAWorkflowLetsInHearsItAndTheOtherBotsHearItsRuns(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -459,6 +495,7 @@ func TestABotThatAWorkflowLetsInHearsItAndTheOtherBotsHearItsRuns(t *testing.T) 
 // an invitation joins its channels, a member who becomes a guest leaves the main channel, and a guest who becomes a
 // member again joins it, as whoever joins the space does (docs/specification.md 3.26).
 func TestABotHearsOfGuestsComingAndGoing(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, mia := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -504,6 +541,7 @@ func TestABotHearsOfGuestsComingAndGoing(t *testing.T) {
 // A call that waits is made only if the bot may still read what it is about when it is made: a bot taken out of the
 // conversation in the meantime hears that it was removed, and not what was said there before.
 func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -665,6 +703,7 @@ func TestACallIsMadeOnlyIfTheBotStillBelongsToTheConversation(t *testing.T) {
 // created it are told in a direct message of the bot, and enabling it again asks the address the challenge and starts
 // with a resync that reaches back to the earliest gap the address was not told of.
 func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -855,7 +894,7 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 	a.say(t, ada, acme, general.Id, "fourth")
 	var fourth string
 	eventually(t, "the attempt", func() bool {
-		err := a.owner.QueryRow(context.Background(), `select id::text from event_deliveries
+		err := a.Owner(t).QueryRow(context.Background(), `select id::text from event_deliveries
 			where subscription_id = $1 and state = 'pending' and attempts = 1`, subscription.Id).Scan(&fourth)
 		return err == nil
 	})
@@ -883,6 +922,7 @@ func TestAFailingSubscriptionIsRetriedThenDisabledAndCanBeEnabledAgain(t *testin
 // A call queued before its subscription was disabled is not made once it is enabled again, also one that disabling
 // left waiting because the change that queued it committed only afterwards: only the resync comes.
 func TestACallFromBeforeDisablingIsNotMadeAfterEnablingAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -919,6 +959,7 @@ func TestACallFromBeforeDisablingIsNotMadeAfterEnablingAgain(t *testing.T) {
 // good, and without counting against the address. A failing address gives up by the time long before its last
 // attempt; the test lets it get there in one, as the database or a run cut short would after many.
 func TestACallIsGivenUpAtItsLastAttempt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -950,6 +991,7 @@ func TestACallIsGivenUpAtItsLastAttempt(t *testing.T) {
 // the first failure. A retry that comes after its day, after worker stood still, is given up without disabling the
 // subscription: nobody knows whether its address still fails.
 func TestTheResyncAfterEnablingReachesBackToTheOldestCallLeftOut(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -968,7 +1010,7 @@ func TestTheResyncAfterEnablingReachesBackToTheOldestCallLeftOut(t *testing.T) {
 			and args->>'subscriptionId' = $1`, subscription.Id.String()) == 2
 	})
 	var first, second string
-	err := a.owner.QueryRow(context.Background(), `select (array_agg(id::text order by created_at, id))[1], (array_agg(id::text order by created_at, id))[2]
+	err := a.Owner(t).QueryRow(context.Background(), `select (array_agg(id::text order by created_at, id))[1], (array_agg(id::text order by created_at, id))[2]
 		from event_deliveries where subscription_id = $1 and event_type = 'message.created'`, subscription.Id).Scan(&first, &second)
 	if err != nil {
 		t.Fatal(err)
@@ -1009,6 +1051,7 @@ func TestTheResyncAfterEnablingReachesBackToTheOldestCallLeftOut(t *testing.T) {
 // A new address starts without the failures of the old one. What an attempt came to at an address the subscription
 // no longer has counts toward neither, and the call's next attempt goes to the address it has now.
 func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1101,6 +1144,7 @@ func TestANewAddressStartsWithoutTheFailuresOfTheOldOne(t *testing.T) {
 // become a guest, nor once the Space has taken the right from members. The owners hear it all the same
 // (docs/specification.md 3.26).
 func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
 	acme := a.space(t, ada, "acme")
@@ -1157,6 +1201,7 @@ func TestTheNoticeGoesToTheCreatorOnlyWhileTheyMayManageBots(t *testing.T) {
 // only the old one. A retry signed with the old secret that comes after its day is then given up without disabling the
 // subscription, and what the address may have missed since the failures began stays a gap.
 func TestANewSecretStartsWithoutTheFailuresOfBefore(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1199,6 +1244,7 @@ func TestANewSecretStartsWithoutTheFailuresOfBefore(t *testing.T) {
 // the pause with the generation the subscription has now, so that the resync is made and not dropped as a call from
 // before the disabling.
 func TestThePauseOfASubscriptionEnabledAgainMeanwhileIsTold(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1228,6 +1274,7 @@ func TestThePauseOfASubscriptionEnabledAgainMeanwhileIsTold(t *testing.T) {
 // before the job finished the call. The next call of its subscription that finishes ends it as not made, so that it
 // neither waits for good nor counts toward the pause.
 func TestACallWhoseJobWasLostIsFinishedLater(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1260,6 +1307,7 @@ func TestACallWhoseJobWasLostIsFinishedLater(t *testing.T) {
 // otherwise nothing is stored. Neither an address the guard refuses nor an installation without outbound
 // integrations gets a subscription.
 func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1367,6 +1415,7 @@ func TestTheAddressMustAnswerTheChallenge(t *testing.T) {
 // More than 1000 calls waiting pause a subscription for a minute: nothing new is queued, and after the pause the
 // address first hears a resync.
 func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1460,6 +1509,7 @@ func TestASubscriptionWithTooManyWaitingCallsPauses(t *testing.T) {
 // Whoever may manage bots manages their subscriptions, at most five per bot, sends a test event and gives a
 // subscription a new secret; a member without the right gets forbidden.
 func TestSubscriptionsAreManagedByWhoeverManagesBots(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -1586,6 +1636,7 @@ func TestSubscriptionsAreManagedByWhoeverManagesBots(t *testing.T) {
 // What the issue asks for in the end: a bot that only runs an HTTP server answers a mention in a channel. It hears
 // the mention through its subscription and answers through the API with its token.
 func TestABotThatOnlyRunsAnHTTPServerAnswersAMention(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")

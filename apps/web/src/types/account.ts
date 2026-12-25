@@ -11,6 +11,15 @@ export type AccountDeletionCheck = Schema<"AccountDeletionCheck">;
 // The sign-in of the account where Nacho signs people in itself: password, one-time codes, linked providers.
 export type AccountSecurity = Schema<"AccountSecurity">;
 export type OneTimeCodeSetup = Schema<"OneTimeCodeSetup">;
+// A passkey as the settings show it.
+export type Passkey = Schema<"Passkey">;
+// What `navigator.credentials` takes and answers, as JSON (src/lib/passkeys.ts).
+export type PasskeyCreationOptions = Schema<"PasskeyCreationOptions">;
+export type PasskeyRequestOptions = Schema<"PasskeyRequestOptions">;
+export type PasskeyAttestation = Schema<"PasskeyAttestation">;
+export type PasskeyAssertion = Schema<"PasskeyAssertion">;
+// What a sign-in may ask for after the password.
+export type SecondFactor = Schema<"SecondFactor">;
 // A setting of the web client that the account keeps for all of its devices, such as the keyboard shortcuts.
 export type ClientSetting = Schema<"ClientSetting">;
 export type ClientSettingKey = Schema<"ClientSettingKey">;

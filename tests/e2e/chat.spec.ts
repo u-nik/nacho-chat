@@ -217,6 +217,31 @@ test("a message shows up in the history of the other person immediately, in the 
   await expect(page.getByTestId("message-announcer")).toHaveText(`${ben.name}: Hallo Anna`);
 });
 
+test("a history that follows new messages stays at its end without interruption", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await postMessages(page, main, numbered(20));
+  await expect(bodyAt(bensPage, 20)).toHaveText("Nachricht 20");
+  await expect(history(bensPage)).toHaveAttribute("data-at-bottom", "true");
+  await history(bensPage).evaluate((section) => {
+    const seen: (string | null)[] = [];
+    new MutationObserver((changes) => seen.push(...changes.map((change) => change.oldValue))).observe(section, {
+      attributeFilter: ["data-at-bottom"],
+      attributeOldValue: true,
+    });
+    Object.assign(window, { nachoLeftTheEnd: seen });
+  });
+
+  // Each is higher than what still counts as the end. If the history took itself for being elsewhere until the browser
+  // has scrolled, a quick run of messages on a slow device would exceed React's limit for nested updates, and the whole
+  // conversation would give way to an error.
+  for (let seq = 21; seq <= 25; seq += 1) {
+    await postMessages(page, main, [Array.from({ length: 6 }, () => `Zeile ${seq}`).join("\n")]);
+    await expect(messageAt(bensPage, seq)).toBeInViewport();
+    await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 100)));
+  }
+  expect(await bensPage.evaluate(() => Reflect.get(window, "nachoLeftTheEnd"))).toEqual([]);
+});
+
 test("unread messages count up live in the sidebar and the space rail and drop with reading", async ({
   page,
   newSession,
@@ -346,6 +371,7 @@ test("the counter of a space the page does not show drops with a reply sent from
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const rail = railItem(bensPage, space.slug);
   const first = await createChannel(page, space, `eins-${unique()}`);

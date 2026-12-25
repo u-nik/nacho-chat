@@ -58,6 +58,7 @@ func (a *app) submit(t *testing.T, who *person, space openapi.Space, message ope
 // start carries the answers, which the server checks, and every type of answer is a variable of the run from then on
 // (docs/specification.md 3.25).
 func TestAWorkflowStartsWithAForm(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben"), a.person(t, "eve")
@@ -176,6 +177,7 @@ func TestAWorkflowStartsWithAForm(t *testing.T) {
 // sends it; the first form sent decides and the run goes on with the answers. The routes are closed to tokens, to
 // whoever may not fill it in and to anybody outside the conversation (docs/specification.md 3.7, 3.25).
 func TestAFormInAMessageIsFilledInOnce(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben"), a.person(t, "eve")
@@ -302,6 +304,7 @@ func TestAFormInAMessageIsFilledInOnce(t *testing.T) {
 
 // A form expires, goes with its message and closes with its run as buttons do (docs/specification.md 3.7).
 func TestAFormExpiresAndGoesWithItsMessageOrItsRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -381,6 +384,7 @@ func TestAFormExpiresAndGoesWithItsMessageOrItsRun(t *testing.T) {
 // The access request carries the answers a person gave in runs that have not ended; the history of a run shows who
 // filled a form in, never what (docs/specification.md 3.1, 3.25).
 func TestTheAnswersAreInTheAccessRequestAndNotInTheHistory(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -391,13 +395,13 @@ func TestTheAnswersAreInTheAccessRequestAndNotInTheHistory(t *testing.T) {
 		formStep("leave", "Days off", []object{formField("reason", "text", object{"required": true}), formField("day", "date", nil)}, nil),
 		askStep("approval", "{{steps.leave.member}} asks for a day off", nil, []string{"Approve"}, nil),
 	}})
-	run := into[openapi.WorkflowRun](t, a.startWith(t, mia, acme, general.Id, leave.Id, object{"reason": "A wedding", "day": "2026-12-24"}), http.StatusCreated)
+	run := into[openapi.WorkflowRun](t, a.startWith(t, mia, acme, general.Id, leave.Id, object{"reason": "A wedding", "day": "2031-07-14"}), http.StatusCreated)
 	waiting := a.waiting(t, ada, acme, run)
 	if len(waiting.Steps) != 1 || waiting.Steps[0].Member == nil || waiting.Steps[0].Member.Id != starter.Id {
 		t.Errorf("history of the waiting run = %+v", waiting.Steps)
 	}
 	raw := a.call(t, ada, http.MethodGet, workflowPath(acme, leave.Id, "/runs/", run.Id.String()), nil)
-	if strings.Contains(string(raw.body), "A wedding") || strings.Contains(string(raw.body), "2026-12-24") {
+	if strings.Contains(string(raw.body), "A wedding") || strings.Contains(string(raw.body), "2031-07-14") {
 		t.Errorf("the history carries the answers: %s", raw.body)
 	}
 
@@ -407,7 +411,7 @@ func TestTheAnswersAreInTheAccessRequestAndNotInTheHistory(t *testing.T) {
 	}
 	got := (*own.Spaces[0].FormAnswers)[0]
 	if got.RunId != run.Id || got.WorkflowId != leave.Id || got.WorkflowName != "Leave" || got.Title != "Days off" || len(got.Answers) != 2 ||
-		got.Answers[0] != (openapi.ExportedFormAnswer{Key: "reason", Label: "Reason", Value: "A wedding"}) || got.Answers[1].Value != "2026-12-24" {
+		got.Answers[0] != (openapi.ExportedFormAnswer{Key: "reason", Label: "Reason", Value: "A wedding"}) || got.Answers[1].Value != "2031-07-14" {
 		t.Errorf("answers in the access request = %+v", got)
 	}
 	theirs := exported[openapi.AccountExport](t, a, ada, "/api/v1/account/export", "nacho-account")
@@ -430,6 +434,7 @@ func TestTheAnswersAreInTheAccessRequestAndNotInTheHistory(t *testing.T) {
 
 // A form sent whose answers no run has taken yet: the access request carries them with the choice.
 func TestAnswersWaitingForTheRunAreInTheAccessRequest(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -479,6 +484,7 @@ func TestAnswersWaitingForTheRunAreInTheAccessRequest(t *testing.T) {
 // What an answer names may be gone when a later step uses it: a member who left gets no direct message, and a
 // channel the bot of the workflow is not in takes none of its messages.
 func TestAnAnswerThatNamesWhatIsGoneFailsTheRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
@@ -536,6 +542,7 @@ func TestAnAnswerThatNamesWhatIsGoneFailsTheRun(t *testing.T) {
 // Reading and sending a form need what choosing a button needs: nobody outside the conversation, the private one
 // included, fills it in, and an archived channel takes no form (docs/specification.md 3.7).
 func TestWhoMayNotFillInAForm(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
@@ -591,6 +598,7 @@ func TestWhoMayNotFillInAForm(t *testing.T) {
 // The largest answers a form takes fit into the request, at the start and in a message: every field a long text of
 // the most characters, each four bytes in UTF-8.
 func TestTheLargestAnswersFit(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")

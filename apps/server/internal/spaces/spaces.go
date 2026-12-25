@@ -33,7 +33,7 @@ type spaceCursor struct {
 // List returns a page of the spaces the account is an active member of. Through an application, those its connection
 // reaches; a page can then hold fewer than asked for and still have a next one.
 func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *int) (openapi.SpaceList, error) {
-	list := openapi.SpaceList{Items: []openapi.Space{}}
+	var list openapi.SpaceList
 	size, err := page.Limit(limit)
 	if err != nil {
 		return list, err
@@ -47,6 +47,7 @@ func (s *Service) List(ctx context.Context, actor Actor, cursor *string, limit *
 		return list, page.InvalidCursor()
 	}
 	err = s.tenants.AsAccount(ctx, actor.AccountID, func(work *tenant.Account) error {
+		list = openapi.SpaceList{Items: []openapi.Space{}}
 		reaches, err := work.Reaches(ctx, actor.Principal())
 		if err != nil {
 			return err
@@ -184,7 +185,7 @@ func (s *Service) Create(ctx context.Context, actor Actor, body openapi.SpaceCre
 
 // Get returns a space as one of its members sees it. Owners also get a space that is deleted and can still
 // be restored; that is where they take the deletion back. Owners and admins also get its numbers, in which
-// guests count apart from members.
+// guests count apart from members, and what its files take up.
 func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (openapi.Space, error) {
 	var view openapi.Space
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
@@ -196,7 +197,11 @@ func (s *Service) Get(ctx context.Context, actor Actor, spaceID uuid.UUID) (open
 		if err != nil {
 			return fmt.Errorf("count members: %w", err)
 		}
-		view.Usage = &openapi.SpaceUsage{Members: int(counts.Members), Guests: int(counts.Guests)}
+		taken, err := chat.StorageOf(ctx, scope, s.now())
+		if err != nil {
+			return err
+		}
+		view.Usage = &openapi.SpaceUsage{Members: int(counts.Members), Guests: int(counts.Guests), Storage: &taken}
 		return nil
 	})
 	return view, err
@@ -337,7 +342,7 @@ func deletionView(space dbgen.Space) (openapi.SpaceDeletion, bool) {
 	if space.DeletedAt == nil || space.PurgeAt == nil {
 		return openapi.SpaceDeletion{}, false
 	}
-	return openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt}, true
+	return openapi.SpaceDeletion{DeletedAt: *space.DeletedAt, PurgeAt: *space.PurgeAt, PurgeStartedAt: space.PurgeStartedAt}, true
 }
 
 // Delete takes a space out of use. Its data stays for the grace period, during which any owner can take
@@ -347,6 +352,7 @@ func (s *Service) Delete(ctx context.Context, actor Actor, spaceID uuid.UUID, bo
 	var deletion openapi.SpaceDeletion
 	var created bool
 	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.IncludingDeleted, func(scope *tenant.Scope) error {
+		created = false
 		// Deleting waits its turn like every change to members and roles: who stopped being an owner a
 		// moment ago deletes nothing any more, and of two owners who delete at once the second finds the
 		// deletion of the first.
@@ -419,6 +425,14 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if _, err := lockAccount(ctx, scope.Queries, actor.AccountID); err != nil {
 			return err
 		}
+		begun := func() bool {
+			return scope.Space.PurgeStartedAt != nil && scope.Member.Can(authz.DeleteSpace, scope.Settings())
+		}
+		// Also before the lock: the last step of the removal holds the space for as long as it takes, and a removal that
+		// has begun is never taken back.
+		if begun() {
+			return apierror.SpacePurgeStarted()
+		}
 		if err := scope.Lock(ctx); err != nil {
 			return err
 		}
@@ -428,6 +442,9 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 		if scope.Space.DeletedAt == nil {
 			return apierror.NotFound()
 		}
+		if begun() {
+			return apierror.SpacePurgeStarted()
+		}
 		if err := checkMembershipLimit(ctx, scope.Queries); err != nil {
 			return err
 		}
@@ -436,7 +453,7 @@ func (s *Service) Restore(ctx context.Context, actor Actor, spaceID uuid.UUID) e
 			return fmt.Errorf("restore space: %w", err)
 		}
 		if restored == 0 {
-			// Past the grace period: the space belongs to the job that removes it.
+			// Past the grace period: the space belongs to the job that removes it, which has not begun yet.
 			return apierror.NotFound()
 		}
 		err = audit.Record(ctx, scope.Queries, spaceID, audit.Event{

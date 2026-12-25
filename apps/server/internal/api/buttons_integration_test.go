@@ -104,6 +104,7 @@ func (a *app) actionsIn(t *testing.T, who *person, space openapi.Space, message 
 // A workflow posts a request with two buttons, one of the named people chooses, everybody in the channel sees who
 // chose what, and the run goes on with that choice (docs/specification.md 3.7, 3.25).
 func TestAWorkflowAsksAndGoesOnWithTheChoice(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	l := a.startRealtime(t)
@@ -193,6 +194,7 @@ func TestAWorkflowAsksAndGoesOnWithTheChoice(t *testing.T) {
 
 // Two people choose at the same moment: one decides, the other gets action_closed, and the run goes on once.
 func TestTwoChooseAtOnceAndOneDecides(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
@@ -291,6 +293,7 @@ func (a *app) holdWorkflow(t *testing.T, workflow uuid.UUID) (release func(), bl
 // A choice recorded before the engine has noted that the run waits is found when it notes the step, and the run goes
 // on at once.
 func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -324,6 +327,7 @@ func TestAChoiceBeforeTheRunWaitsIsNotLost(t *testing.T) {
 // Buttons past their time when the engine notes that the run waits end it as expired, as they show and as a choice
 // finds them, also before the job that marks them has come.
 func TestButtonsPastTheirTimeBeforeTheRunWaitsEndIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -351,6 +355,7 @@ func TestButtonsPastTheirTimeBeforeTheRunWaitsEndIt(t *testing.T) {
 // A choice in the moment the engine notes that the run waits waits for it, and its job then finds the run waiting:
 // the message is held before the run.
 func TestAChoiceWhileTheRunBeginsToWaitIsNotLost(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -388,6 +393,7 @@ func TestAChoiceWhileTheRunBeginsToWaitIsNotLost(t *testing.T) {
 // Of the members a step names to choose, the message shows only those in its conversation: nobody else can choose,
 // and a guest there would read the name of somebody they do not see otherwise.
 func TestTheMessageNamesOnlyChoosersInTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben")
@@ -417,6 +423,7 @@ func TestTheMessageNamesOnlyChoosersInTheConversation(t *testing.T) {
 // Choosing needs what reacting needs, and to be one who may choose; nobody outside the conversation or the space
 // chooses, and an archived channel takes no choice.
 func TestWhoMayNotChoose(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, ben, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "ben"), a.person(t, "eve")
@@ -479,6 +486,7 @@ func TestWhoMayNotChoose(t *testing.T) {
 // Buttons expire at their time: the run ends as expired, which is no failure, the message shows them as expired,
 // and a choice a moment after is refused, also before the job has come.
 func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -535,6 +543,7 @@ func TestButtonsExpireAndTheRunEndsAsExpired(t *testing.T) {
 // Deleting the message cancels the run that waits for it; cancelling a waiting run, or removing its workflow, closes
 // its buttons.
 func TestDeletingTheMessageCancelsTheRunAndCancellingClosesTheButtons(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -596,6 +605,7 @@ func TestDeletingTheMessageCancelsTheRunAndCancellingClosesTheButtons(t *testing
 
 // Buttons in a direct message are for its person; a message with buttons takes replies in its thread like any other.
 func TestButtonsInADirectMessageAndInAThread(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -650,6 +660,7 @@ func TestButtonsInADirectMessageAndInAThread(t *testing.T) {
 // The export of a Space carries the buttons and their outcome, the access request the choices a person made, and a
 // token reads the buttons but cannot choose.
 func TestTheExportsAndATokenSeeTheButtons(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -698,6 +709,7 @@ func TestTheExportsAndATokenSeeTheButtons(t *testing.T) {
 
 // Publishing checks the members a step names as those who may choose, as it checks a recipient.
 func TestPublishingChecksWhoMayChoose(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -723,6 +735,7 @@ func TestPublishingChecksWhoMayChoose(t *testing.T) {
 // posts through the entry point of sending (a step's reply in a thread is in workflow_triggers_integration_test.go);
 // a person sends no buttons.
 func TestButtonsAsAReplyInAThread(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -761,7 +774,8 @@ func TestButtonsAsAReplyInAThread(t *testing.T) {
 		t.Errorf("%d jobs tell of the choice, want one with the first button", n)
 	}
 
-	// A person sends no buttons, nor does a message carry more than it may.
+	// A person sends no buttons, and nobody two that nothing tells apart. How many there are, a workflow checks when it
+	// is saved, not the message (docs/specification.md 3.25).
 	_, _, err = service.Send(t.Context(), tenant.Person(ada.id), acme.Id, ops.Id, chat.Post{
 		ClientID: uuid.New(), Body: "Mine", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes"}}, Hours: 1},
 	})
@@ -769,16 +783,17 @@ func TestButtonsAsAReplyInAThread(t *testing.T) {
 		t.Errorf("buttons of a person: %v", err)
 	}
 	_, _, err = service.Send(t.Context(), tenant.Bot(helper.Id), acme.Id, ops.Id, chat.Post{
-		ClientID: uuid.New(), Body: "Too many", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "1"}, {Label: "2"}, {Label: "3"}, {Label: "4"}, {Label: "5"}, {Label: "6"}}, Hours: 1},
+		ClientID: uuid.New(), Body: "The same twice", Actions: &chat.Actions{Buttons: []chat.Button{{Label: "Yes"}, {Label: "Yes "}}, Hours: 1},
 	})
 	if err == nil {
-		t.Error("six buttons were sent")
+		t.Error("two buttons with one label were sent")
 	}
 }
 
 // Deleting a message whose buttons were decided takes the choice with it, as it takes the reactions: the access
 // request names it no more.
 func TestDeletingADecidedMessageTakesTheChoiceWithIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -810,6 +825,7 @@ func TestDeletingADecidedMessageTakesTheChoiceWithIt(t *testing.T) {
 // A run that cannot go on with what became of its buttons, however often the job tries, fails with `error` at its
 // step after the last attempt instead of waiting for good.
 func TestARunThatCannotGoOnFailsInsteadOfWaiting(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -845,6 +861,7 @@ func TestARunThatCannotGoOnFailsInsteadOfWaiting(t *testing.T) {
 // the moment before the job that cancels the run has come, nor from a run a pod of the previous release ended without
 // clearing the message.
 func TestTheHistoryLeadsOnlyToAMessageARunWaitsFor(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -887,6 +904,7 @@ func TestTheHistoryLeadsOnlyToAMessageARunWaitsFor(t *testing.T) {
 // When the job that expires buttons fails every attempt, its last attempt still tells the run what became of them, and
 // the job ends as discarded, so that the alert on discarded jobs reports it.
 func TestTheLastAttemptOfAnExpiryStillEndsTheRun(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")

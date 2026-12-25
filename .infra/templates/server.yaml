@@ -29,7 +29,7 @@ spec:
   {{- if not $scale.enabled }}
   replicas: {{ $cfg.replicas }}
   {{- end }}
-  # The new pod is ready before an old one goes.
+  # The new pod is ready before an old one goes. The check of the database connections counts it (templates/checks.yaml).
   strategy:
     type: RollingUpdate
     rollingUpdate:
@@ -50,7 +50,8 @@ spec:
       {{- include "nacho.podSpec" (dict "root" $ "component" $role "values" $cfg "spread" true) | nindent 6 }}
       securityContext:
         {{- include "nacho.podSecurityContext" $ | nindent 8 }}
-      # preStop, then 20 s for running requests (shutdownGrace in the server), with headroom.
+      # preStop, then 20 s for running requests (shutdownGrace in the server) or 32 s for running jobs (StopTime in
+      # internal/worker, which a test compares with the time here), with headroom.
       terminationGracePeriodSeconds: 45
       initContainers:
         {{- /*
@@ -77,6 +78,8 @@ spec:
             - name: NACHO_MIGRATE_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "dbMigrate" | quote }}, key: password }
+            - name: NACHO_MIGRATE_DB_LOCK_TIMEOUT
+              value: {{ $.Values.postgres.migrationLockTimeoutSeconds | quote }}
           securityContext:
             {{- include "nacho.containerSecurityContext" $ | nindent 12 }}
           resources:
@@ -105,6 +108,17 @@ spec:
             - name: NACHO_DB_PASSWORD
               valueFrom:
                 secretKeyRef: { name: {{ index $secrets "dbApp" | quote }}, key: password }
+            # How many connections a pod opens at most, and how long each may take (docs/specification.md 5.5, 7.1).
+            - name: NACHO_DB_POOL_SIZE
+              value: {{ $cfg.database.poolSize | quote }}
+            - name: NACHO_DB_CONNECT_TIMEOUT
+              value: {{ $cfg.database.connectTimeoutSeconds | quote }}
+            - name: NACHO_DB_STATEMENT_TIMEOUT
+              value: {{ $cfg.database.statementTimeoutSeconds | quote }}
+            - name: NACHO_DB_LOCK_TIMEOUT
+              value: {{ $cfg.database.lockTimeoutSeconds | quote }}
+            - name: NACHO_DB_IDLE_IN_TRANSACTION_TIMEOUT
+              value: {{ $cfg.database.idleInTransactionTimeoutSeconds | quote }}
             # The application's address: api and realtime check the origin of requests against it, worker
             # builds the links in emails with it.
             - name: NACHO_PUBLIC_URL
@@ -113,6 +127,19 @@ spec:
             # listens there.
             - name: NACHO_NATS_URL
               value: {{ include "nacho.natsURL" $ | quote }}
+            {{- $natsAuth := include "nacho.natsAuth" $ }}
+            {{- if eq $natsAuth "password" }}
+            - name: NACHO_NATS_USER
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: username }
+            - name: NACHO_NATS_PASSWORD
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: password }
+            {{- else if eq $natsAuth "credentials" }}
+            - name: NACHO_NATS_CREDENTIALS
+              valueFrom:
+                secretKeyRef: { name: {{ index $secrets "nats" | quote }}, key: credentials }
+            {{- end }}
             {{- with $.Values.observability.traces }}
             {{- if .endpoint }}
             # Traces via OTLP to the observability stack (docs/specification.md 4.4); pod and namespace are on
@@ -246,6 +273,11 @@ spec:
             - name: NACHO_OUTBOUND_INTEGRATIONS
               value: "false"
             {{- end }}
+            {{- if and (eq $role "api") (not $.Values.clientErrorReports.enabled) }}
+            # Reports of errors in the web client are switched off for the installation (docs/specification.md 4.4).
+            - name: NACHO_CLIENT_ERROR_REPORTS
+              value: "false"
+            {{- end }}
             {{- if or (and (eq $role "worker") (or $.Values.linkPreviews.enabled $.Values.outboundIntegrations.enabled)) (eq $role "api") }}
             # How worker calls the pages of links and the addresses of event subscriptions, and api those of custom
             # slash commands, the challenge and the test event of a subscription (internal/outbound). api checks an
@@ -304,6 +336,18 @@ spec:
             - name: NACHO_RATE_LIMIT_FACTOR
               value: {{ $.Values.api.rateLimitFactor | quote }}
             {{- end }}
+            {{- /* Both count the proxies in front of Traefik; trustedProxies counts Traefik too. A smaller number takes a
+            proxy for the browser and could refuse everybody. */}}
+            {{- $depth := int $.Values.signInRateLimit.ipDepth }}
+            {{- if and $.Values.signInRateLimit.enabled (gt $depth 0) (gt (int $.Values.api.trustedProxies) 0) (ne (int $.Values.api.trustedProxies) (add1 $depth | int)) }}
+            {{- fail (printf "signInRateLimit.ipDepth names %d proxies in front of Traefik: with Traefik itself, api.trustedProxies is %d, or 0" $depth (add1 $depth)) }}
+            {{- end }}
+            {{- if and (eq $role "api") (gt (int $.Values.api.trustedProxies) 0) }}
+            # Which entry of X-Forwarded-For is the browser's address, for the brake before sign-in
+            # (docs/specification.md 5.3).
+            - name: NACHO_TRUSTED_PROXIES
+              value: {{ $.Values.api.trustedProxies | quote }}
+            {{- end }}
             {{- if eq $role "worker" }}
             {{- with include "nacho.clamdAddress" $ }}
             # The virus scan for uploaded files (templates/clamav.yaml).
@@ -356,6 +400,8 @@ spec:
           startupProbe:
             httpGet: { path: /readyz, port: internal }
             periodSeconds: 2
+            # As for the readiness probe: the check opens its connection to the database first.
+            timeoutSeconds: 3
             failureThreshold: 30
           readinessProbe:
             httpGet: { path: /readyz, port: internal }

@@ -23,6 +23,11 @@ import { newPerson, type Person, register } from "./support/sign-in.ts";
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
 // keyboard in place of a hardware one (docs/specification.md 3.16).
 
+// WebKit does not know this key of the page's viewport (apps/web/index.html) and, on Linux, reports that as an error.
+test.beforeEach(({ guard }) => {
+  guard.allowConsole(/^Viewport argument key "interactive-widget" not recognized and ignored\.$/);
+});
+
 /** The composer of the conversation, even when a thread lies over it. */
 function mainComposer(page: Page): Locator {
   return page.locator('[data-testid="composer"][data-thread="false"]');
@@ -678,6 +683,25 @@ test("on a phone, a step branch with another inside fits the window and opens by
   await expectTouchTargets(editor.getByTestId("workflow-steps"));
 });
 
+test("on a phone, a code block has its colors, also with an emoji before it or a dash in it", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  const { space } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  // Safari compiles the rules of a language once for narrow and once for wide text, which takes longer than a block may.
+  // Each block is the first in its language, and the second comes only once the first has its colors: what the worker
+  // prepares for one would otherwise help the other.
+  const blocks = [
+    { before: "Schaust du mal? \u{1f64f}\n", language: "ts", code: "const answer: number = 42;" },
+    { before: "", language: "js", code: "// eins \u2014 zwei\nif (a) {\n  b(1);\n}" },
+  ];
+  for (const [index, { before, language, code }] of blocks.entries()) {
+    await postMessages(page, main, [`${before}\`\`\`${language}\n${code}\n\`\`\``]);
+    const block = messageAt(page, index + 1).getByTestId("code-block");
+    await expect(block).toContainText(code);
+    await expect(block).toHaveAttribute("data-highlighted", "true");
+  }
+});
+
 test("on a phone, the buttons of a message take a finger and choose by touch", async ({ page }) => {
   const anna = newPerson();
   await signUpOnPhone(page, anna);
@@ -729,6 +753,30 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   const outcome = request.getByTestId("message-buttons-outcome");
   await expect(outcome).toHaveAttribute("data-state", "decided");
   await expect(outcome).toContainText("Release");
+});
+
+test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
+  guard.allowSignedOut();
+  for (const step of ["passkey", "code"]) {
+    await page.goto(`/sign-in/${step}?factors=both`);
+    const form = page.getByTestId(`sign-in-${step}-form`);
+    await expect(form).toBeVisible();
+    await expectTouchTargets(form);
+    await expectNoSidewaysScroll(page);
+    // The links lie close together: each takes a finger over the whole 44 px, not covered by the next one's area.
+    for (const link of await form.getByRole("link").all()) {
+      const reachable = await link.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        const x = box.left + box.width / 2;
+        let hits = 0;
+        for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
+          hits += document.elementFromPoint(x, y)?.closest("a") === element ? 0.5 : 0;
+        }
+        return hits;
+      });
+      expect(reachable).toBeGreaterThanOrEqual(43.5);
+    }
+  }
 });
 
 test("on a phone, the dialog of a form fits the window, takes a finger and sends by touch", async ({ page }) => {

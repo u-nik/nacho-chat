@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
 )
@@ -173,12 +174,40 @@ func readSchedule(fields *validate.Fields, given openapi.WorkflowTriggerSchedule
 	}
 	if takes("dayOfMonth", found.repeat == repeatMonthly, given.DayOfMonth != nil, given.DayOfMonth != nil) {
 		day := *given.DayOfMonth
-		if day != lastDayOfMonth && (day < 1 || day > 31) {
+		if !dayOfAMonth(day) {
 			fields.Add("trigger.dayOfMonth", apierror.FieldInvalid)
 		}
 		found.dayOfMonth = &day
 	}
 	return found
+}
+
+// dayOfAMonth reports whether a monthly schedule can name a day: 1 to 31, or lastDayOfMonth.
+func dayOfAMonth(day int) bool {
+	return day == lastDayOfMonth || (day >= 1 && day <= 31)
+}
+
+// storedSchedule reads the schedule of a stored workflow. ok is false for one next cannot plan by, a repetition, a time
+// or a day only a later release writes: taken for a schedule without a time to come, it would end. What a draft leaves
+// out stays out.
+func storedSchedule(given openapi.WorkflowTriggerSchedule) (found schedule, ok bool) {
+	found, ok = schedule{repeat: string(given.Repeat), clock: given.Time, dayOfMonth: given.DayOfMonth}, given.Repeat.Valid()
+	if found.clock != "" {
+		_, _, reads := clockOf(found.clock)
+		ok = ok && reads
+	}
+	if given.Date != nil && *given.Date != "" {
+		found.date = *given.Date
+		_, err := time.Parse(time.DateOnly, found.date)
+		ok = ok && err == nil
+	}
+	if given.Weekdays != nil {
+		found.days = *given.Weekdays
+		for _, day := range found.days {
+			ok = ok && day.Valid()
+		}
+	}
+	return found, ok && (found.dayOfMonth == nil || dayOfAMonth(*found.dayOfMonth))
 }
 
 // next returns the first time the schedule comes due after a moment, in the time zone of the workflow; ok is false
@@ -321,12 +350,11 @@ func (w *ScheduleWorker) Work(ctx context.Context, job *river.Job[ScheduleArgs])
 	if errors.Is(err, errUnknownDefinition) {
 		// A later release wrote the schedule during a rollout. A snooze counts no attempt: the job waits for a pod
 		// of that release.
-		slog.WarnContext(ctx, "schedule of workflow holds what this version does not know; waiting for a newer worker",
-			"spaceId", job.Args.SpaceID, "workflowId", job.Args.WorkflowID)
+		w.service.leave(ctx, metBySchedule, job.Args.SpaceID, unknownWorkflow{id: job.Args.WorkflowID, err: err})
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
 	if err != nil {
-		if job.Attempt >= job.MaxAttempts && w.service.giveUpSchedule(ctx, job.Args, job.ID, err) != nil {
+		if queue.LastAttempt(ctx, job.JobRow) && w.service.giveUpSchedule(ctx, job.Args, job.ID, err) != nil {
 			// Ending the schedule failed as well: the queue would discard the job while the workflow still shows its
 			// time. A snooze counts no attempt: the job comes again at its last attempt and tries both once more.
 			return river.JobSnooze(giveUpRetry)
@@ -423,13 +451,17 @@ func (s *Service) fireSchedule(ctx context.Context, args ScheduleArgs, jobID int
 		if err != nil && !gone {
 			return fmt.Errorf("load workflow of schedule: %w", err)
 		}
-		made, err := readStored(row.Trigger, row.Steps)
-		if err != nil {
-			return err
+		// A workflow that is not published is not read: a draft may name what is not there, and it starts nothing.
+		ended, made := gone || row.State != statePublished, definition{}
+		if !ended {
+			if made, err = readStored(row.Trigger, row.Steps); err != nil {
+				return err
+			}
+			ended = made.trigger.kind != triggerSchedule
 		}
 		// Whatever ended the schedule without taking its job back, as a pod of the previous release does, ends it
 		// here: the workflow names no job and shows no next time any more.
-		if gone || row.State != statePublished || made.trigger.kind != triggerSchedule {
+		if ended {
 			if err := scope.Queries.SetWorkflowSchedule(ctx, dbgen.SetWorkflowScheduleParams{SpaceID: spaceID, ID: row.ID}); err != nil {
 				return fmt.Errorf("end schedule of workflow: %w", err)
 			}

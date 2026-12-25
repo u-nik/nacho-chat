@@ -236,6 +236,7 @@ A text role sets size, line height, weight and letter spacing together. Only the
 | `text-caption` | 13 / 18 px                   | Secondary details, status, time       |
 | `text-code`    | 13 / 20 px, with `font-mono` | Code                                  |
 | `text-entry`   | 16 / 24 px                   | Text fields on a touch screen         |
+| `text-emoji`   | 32 / 40 px                   | A message of nothing but a few emoji  |
 
 The roles are defined in two places: as tokens in `src/globals.css` and as the list `TEXT_ROLES` in `src/lib/utils.ts`,
 so that `cn` does not mistake a role for a text color and drop it in favor of `text-muted`. A unit test keeps both in
@@ -283,7 +284,9 @@ Intermediate values (`p-5`, `gap-7`) and arbitrary values (`p-[18px]`) do not ex
 On a touch screen (`pointer-coarse:`), whatever can be tapped is at least 44 × 44 px (`--spacing-touch`, the classes
 `h-touch`, `min-h-touch`, `min-w-touch`, `size-touch`). Buttons, input fields, menu and list items, the links of the
 sidebar and the Space rail, reaction chips and a thread's summary grow to it; a control that stays drawn smaller (switch,
-checkbox) gets an invisible area of that size around it with `touch-target`. With a mouse, the sizes above apply
+checkbox, a link below the second step of the sign-in) gets an invisible area of that size around it with
+`touch-target`; where the areas of two would overlap, one grows only away from the other (`touch-target-up`,
+`touch-target-down`). With a mouse, the sizes above apply
 unchanged.
 The app shell has fixed dimensions: the Space rail is 64 px wide (`w-16`), the header of sidebar and content at least
 64 px tall (`min-h-16`). A Space's sidebar is 256 px wide and can be dragged between 208 and 416 px; the thread column
@@ -356,8 +359,9 @@ Below the `md` breakpoint (768 px), the layout is narrow:
   bottom (`bottom-viewport`, at most 85% of the height, `rounded-t-surface`).
 
 Below the `sm` breakpoint (640 px), a dialog fills the visible area (`fill-viewport`, without radius, border and shadow).
-A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons. Nothing scrolls
-sideways from 320 px on.
+A confirmation prompt (AlertDialog) stays a card in the middle: it asks one question and has two buttons, and between
+them at most one checkbox for what can happen along with it, which then has the focus first. Nothing scrolls sideways
+from 320 px on.
 
 In the history, a message is a row of the 40 px avatar, a 12 px gap and the text, at most `max-w-3xl` wide; the author
 is at 600, and the first row of a group has 12 px more above it. A row that continues its author's messages shows its
@@ -366,6 +370,10 @@ time in the avatar's place only while it is hovered, has focus or has its menu o
 accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
 created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
 `surface-raised` above its title and text.
+
+A message of one to three emoji and nothing else shows them in `text-emoji`, an emoji of the Space next to them as a
+picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the
+text, and a picture is 20 px.
 
 A thread's summary is a 32 px row: `MessageSquare`, the participants as 24 px avatars with one letter each, overlapping
 by 4 px with a 2 px ring in `surface`, the number of replies at 600, "n new" and the time of the last reply, which the

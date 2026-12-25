@@ -3,8 +3,9 @@
 Backup and rehearsed restore (docs/specification.md 7.4), each name after the prefix (nacho-… for the release nacho):
   backup-store    object storage of its own, not on the nodes of the database and of the single files pod
   backup          WAL continuously and a full backup of the database daily (Barman Cloud plugin)
-  backup-files    daily sync of the files; what disappears stays for retentionDays days
-  backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled)
+  backup-files    hourly sync of the files; what disappears stays for retentionDays days
+  backup-offsite  hourly, encrypted, to a target outside the cluster (only with backup.offsite.enabled); a guard keeps
+                  an emptied backup-store from emptying the target
   restore-check   weekly a throwaway copy of the database from the backup (restore-copy), checked and timed
 */}}
 {{- $fullname := include "nacho.fullname" . }}
@@ -78,7 +79,7 @@ spec:
         runAsGroup: 65534
       containers:
         - name: rclone
-          image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.rclone) | quote }}
+          image: {{ include "nacho.imageOf" (dict "root" . "name" "rclone") | quote }}
           command: [sh, -c, 'rclone mkdir "backup:$DATABASE_BUCKET" && rclone mkdir "backup:$FILES_BUCKET"']
           env:
             - { name: HOME, value: /tmp }
@@ -118,7 +119,10 @@ data:
     (dict "name" "RETENTION_DAYS" "value" (toString $b.retentionDays))) }}
 {{ include "nacho.backupCronJob" (dict "root" . "component" "backup-files" "schedule" $b.filesSchedule "script" "backup-files.sh" "env" $files) }}
 {{- if $b.offsite.enabled }}
-{{- /* The offsite copy: both backup buckets, encrypted. */}}
+{{- /*
+The offsite copy: both backup buckets, encrypted. The guard looks for a full backup only where the chart runs
+PostgreSQL: for an external one, the bucket of the database stays empty.
+*/}}
 {{- $offsite := concat
   (include "nacho.rcloneRemote" (dict "name" "BACKUP" "endpoint" $endpoint "region" $region "secret" $secrets.backupStore "pathStyle" true) | fromYamlArray)
   (include "nacho.rcloneRemote" (dict "name" "OFFSITES3" "endpoint" (required "backup.offsite.endpoint is missing" $b.offsite.endpoint) "region" $b.offsite.region "secret" $secrets.backupOffsite "pathStyle" $b.offsite.pathStyle) | fromYamlArray)
@@ -127,7 +131,10 @@ data:
     (dict "name" "RCLONE_CONFIG_OFFSITE_REMOTE" "value" (printf "offsites3:%s" (required "backup.offsite.bucket is missing" $b.offsite.bucket)))
     (dict "name" "CRYPT_PASSWORD" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptPassword")))
     (dict "name" "CRYPT_SALT" "valueFrom" (dict "secretKeyRef" (dict "name" $secrets.backupOffsite "key" "cryptSalt")))
-    (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))) }}
+    (dict "name" "BUCKETS" "value" (printf "%s %s" $b.store.databaseBucket $b.store.filesBucket))
+    (dict "name" "DATABASE_BUCKET" "value" (ternary $b.store.databaseBucket "" .Values.postgres.enabled))
+    (dict "name" "RETENTION_DAYS" "value" (toString $b.retentionDays))
+    (dict "name" "MAX_DELETE_PERCENT" "value" (toString $b.offsite.maxDeletePercent))) }}
 {{ include "nacho.backupCronJob" (dict "root" . "component" "backup-offsite" "schedule" $b.offsite.schedule "script" "backup-offsite.sh" "env" $offsite) }}
 {{- end }}
 {{- if .Values.postgres.enabled }}
@@ -142,6 +149,10 @@ metadata:
   name: {{ $fullname }}-backup-region
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 type: Opaque
 stringData:
   region: {{ $region | quote }}
@@ -152,6 +163,10 @@ metadata:
   name: {{ $fullname }}-backup
   labels:
     {{- include "nacho.labels" . | nindent 4 }}
+  {{- with include "nacho.keepAnnotations" . }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   # The plugin removes full backups and WAL that no point in time of the last days needs anymore.
   retentionPolicy: {{ printf "%dd" (int $b.retentionDays) | quote }}
@@ -247,8 +262,9 @@ data:
         {{- include "nacho.selectorLabels" (dict "root" . "component" "restore-copy") | nindent 8 }}
     spec:
       instances: 1
-      imageName: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+      imageName: {{ include "nacho.postgresImage" . | quote }}
       {{- include "nacho.postgresPodSettings" (dict "root" . "cluster" (printf "%s-restore-copy" $fullname)) | nindent 6 }}
+      {{- include "nacho.postgresParameters" . | nindent 6 }}
       storage:
         size: {{ .Values.postgres.storage.size }}
         {{- with .Values.postgres.storage.storageClass }}
@@ -301,7 +317,7 @@ spec:
           initContainers:
             # The PostgreSQL image includes psql, but not kubectl.
             - name: kubectl
-              image: {{ include "nacho.imageOf" (dict "root" . "image" .Values.image.kubectl) | quote }}
+              image: {{ include "nacho.imageOf" (dict "root" . "name" "kubectl") | quote }}
               command: [cp, /usr/local/bin/kubectl, /tools/kubectl]
               securityContext:
                 {{- include "nacho.containerSecurityContext" . | nindent 16 }}
@@ -311,7 +327,7 @@ spec:
                 - { name: tools, mountPath: /tools }
           containers:
             - name: restore-check
-              image: {{ include "nacho.image" (dict "root" . "ref" .Values.image.postgres) | quote }}
+              image: {{ include "nacho.postgresImage" . | quote }}
               command: [bash, /scripts/restore-check.sh]
               env:
                 - { name: HOME, value: /tmp }
@@ -377,7 +393,7 @@ spec:
             runAsGroup: 65534
           containers:
             - name: rclone
-              image: {{ include "nacho.imageOf" (dict "root" $root "image" $root.Values.image.rclone) | quote }}
+              image: {{ include "nacho.imageOf" (dict "root" $root "name" "rclone") | quote }}
               command: [sh, /scripts/{{ .script }}]
               env:
                 - { name: HOME, value: /tmp }

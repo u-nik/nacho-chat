@@ -898,6 +898,27 @@ func (e HelloEventType) Valid() bool {
 	}
 }
 
+// Defines values for IdentityLookupNext.
+const (
+	IdentityLookupConfirm      IdentityLookupNext = "confirm"
+	IdentityLookupOtherBrowser IdentityLookupNext = "other_browser"
+	IdentityLookupSignInFirst  IdentityLookupNext = "sign_in"
+)
+
+// Valid indicates whether the value is a known member of the IdentityLookupNext enum.
+func (e IdentityLookupNext) Valid() bool {
+	switch e {
+	case IdentityLookupConfirm:
+		return true
+	case IdentityLookupOtherBrowser:
+		return true
+	case IdentityLookupSignInFirst:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for InvitationKind.
 const (
 	Email InvitationKind = "email"
@@ -1201,6 +1222,36 @@ func (e NotificationLevel) Valid() bool {
 	}
 }
 
+// Defines values for PasskeyAlgorithmType.
+const (
+	PasskeyAlgorithmTypePublicKey PasskeyAlgorithmType = "public-key"
+)
+
+// Valid indicates whether the value is a known member of the PasskeyAlgorithmType enum.
+func (e PasskeyAlgorithmType) Valid() bool {
+	switch e {
+	case PasskeyAlgorithmTypePublicKey:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for PasskeyDescriptorType.
+const (
+	PasskeyDescriptorTypePublicKey PasskeyDescriptorType = "public-key"
+)
+
+// Valid indicates whether the value is a known member of the PasskeyDescriptorType enum.
+func (e PasskeyDescriptorType) Valid() bool {
+	switch e {
+	case PasskeyDescriptorTypePublicKey:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresenceEventType.
 const (
 	Presence PresenceEventType = "presence"
@@ -1426,6 +1477,24 @@ func (e SearchLanguage) Valid() bool {
 	case SearchLanguageDe:
 		return true
 	case SearchLanguageEn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SecondFactor.
+const (
+	SecondFactorOneTimeCode SecondFactor = "one_time_code"
+	SecondFactorPasskey     SecondFactor = "passkey"
+)
+
+// Valid indicates whether the value is a known member of the SecondFactor enum.
+func (e SecondFactor) Valid() bool {
+	switch e {
+	case SecondFactorOneTimeCode:
+		return true
+	case SecondFactorPasskey:
 		return true
 	default:
 		return false
@@ -1715,6 +1784,7 @@ const (
 	WorkflowInactiveReasonDraft           WorkflowInactiveReason = "draft"
 	WorkflowInactiveReasonFailing         WorkflowInactiveReason = "failing"
 	WorkflowInactiveReasonIntegrationsOff WorkflowInactiveReason = "integrations_off"
+	WorkflowInactiveReasonNewerVersion    WorkflowInactiveReason = "newer_version"
 	WorkflowInactiveReasonNoAccess        WorkflowInactiveReason = "no_access"
 )
 
@@ -1730,6 +1800,8 @@ func (e WorkflowInactiveReason) Valid() bool {
 	case WorkflowInactiveReasonFailing:
 		return true
 	case WorkflowInactiveReasonIntegrationsOff:
+		return true
+	case WorkflowInactiveReasonNewerVersion:
 		return true
 	case WorkflowInactiveReasonNoAccess:
 		return true
@@ -1763,6 +1835,7 @@ const (
 	WorkflowRunFailureError             WorkflowRunFailure = "error"
 	WorkflowRunFailureInvalid           WorkflowRunFailure = "invalid"
 	WorkflowRunFailureInvalidInput      WorkflowRunFailure = "invalid_input"
+	WorkflowRunFailureLimitExceeded     WorkflowRunFailure = "limit_exceeded"
 	WorkflowRunFailureMentionNotAllowed WorkflowRunFailure = "mention_not_allowed"
 	WorkflowRunFailureMessageGone       WorkflowRunFailure = "message_gone"
 	WorkflowRunFailureNoAccess          WorkflowRunFailure = "no_access"
@@ -1783,6 +1856,8 @@ func (e WorkflowRunFailure) Valid() bool {
 	case WorkflowRunFailureInvalid:
 		return true
 	case WorkflowRunFailureInvalidInput:
+		return true
+	case WorkflowRunFailureLimitExceeded:
 		return true
 	case WorkflowRunFailureMentionNotAllowed:
 		return true
@@ -2275,7 +2350,7 @@ type AccountExport struct {
 
 	// SignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 	// was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-	// are left, the linked identity providers.
+	// are left, the passkeys by name and date, the linked identity providers, the browsers the account is known in.
 	SignIn *ExportedSignIn `json:"signIn,omitempty"`
 
 	// Spaces The Spaces in which the account is an active member, by name; including deleted ones as long as
@@ -2357,11 +2432,18 @@ type AccountSecurity struct {
 	// OneTimeCodes Missing without one-time codes.
 	OneTimeCodes *OneTimeCodesState `json:"oneTimeCodes"`
 
+	// Passkeys The passkeys of the account, the oldest first.
+	Passkeys []Passkey `json:"passkeys"`
+
 	// Password Missing for an account without a password, one that only a provider signs in.
 	Password *PasswordState `json:"password"`
 
 	// Providers The identity providers linked to the account (phase 4 of the built-in sign-in).
 	Providers []LinkedProvider `json:"providers"`
+
+	// RecoveryCodesLeft How many recovery codes of the account's second factors are left, 0 without one-time codes and passkeys. The
+	// same number as in `oneTimeCodes`, which clients from before passkeys read.
+	RecoveryCodesLeft int `json:"recoveryCodesLeft"`
 }
 
 // AccountUpdate defines model for AccountUpdate.
@@ -2808,8 +2890,8 @@ type ChannelWorkflow struct {
 	SendsMessageText bool `json:"sendsMessageText"`
 
 	// Startable Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-	// its bot is in the channel, the channel is not archived, and it has no web request step where the
-	// installation switched outbound integrations off.
+	// its bot is in the channel, the channel is not archived, it has no web request step where the
+	// installation switched outbound integrations off, and this version of the server knows all of it.
 	Startable bool `json:"startable"`
 
 	// Trigger What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
@@ -2826,6 +2908,9 @@ type ChannelWorkflow struct {
 type ChannelWorkflowList struct {
 	Items []ChannelWorkflow `json:"items"`
 }
+
+// ClientErrorReport An error of the web client without its message (specification 4.4).
+type ClientErrorReport = json.RawMessage
 
 // ClientSetting A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
 // stores the value as it came, without spaces, and never reads it.
@@ -3199,6 +3284,14 @@ type CreatedIncomingWebhook struct {
 	Webhook IncomingWebhook `json:"webhook"`
 }
 
+// CreatedPasskey defines model for CreatedPasskey.
+type CreatedPasskey struct {
+	Passkey Passkey `json:"passkey"`
+
+	// RecoveryCodes The new recovery codes, if this is the account's first second factor.
+	RecoveryCodes *[]string `json:"recoveryCodes,omitempty"`
+}
+
 // CreatedWorkflow A workflow as its creation answers it.
 type CreatedWorkflow struct {
 	// Bot The bot the workflow acts as, fixed when it is created; `status` is `removed` once the bot is gone.
@@ -3232,8 +3325,9 @@ type CreatedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -3248,8 +3342,9 @@ type CreatedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -3860,6 +3955,13 @@ type ExportedFormAnswers struct {
 	WorkflowName string             `json:"workflowName"`
 }
 
+// ExportedKnownBrowser A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
+// passwords from elsewhere do not lock it out. Nacho holds nothing that says which browser it is.
+type ExportedKnownBrowser struct {
+	ExpiresAt time.Time `json:"expiresAt"`
+	Since     time.Time `json:"since"`
+}
+
 // ExportedMember defines model for ExportedMember.
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
@@ -3974,6 +4076,12 @@ type ExportedOwnReaction struct {
 	MessageId      openapi_types.UUID `json:"messageId"`
 }
 
+// ExportedPasskey A passkey of the account, by the name the person gave it, and when it was added.
+type ExportedPasskey struct {
+	AddedAt time.Time `json:"addedAt"`
+	Name    string    `json:"name"`
+}
+
 // ExportedPicture A picture as the server stored it.
 type ExportedPicture struct {
 	// Data The bytes of the picture, Base64-encoded.
@@ -4040,12 +4148,14 @@ type ExportedSession struct {
 
 // ExportedSignIn What Nacho holds of the sign-in of the account, without any secret (specification 3.1, 5.3): when the address
 // was confirmed and the password last changed, since when one-time codes are set up and how many recovery codes
-// are left, the linked identity providers.
+// are left, the passkeys by name and date, the linked identity providers, the browsers the account is known in.
 type ExportedSignIn struct {
-	EmailConfirmedAt time.Time `json:"emailConfirmedAt"`
+	EmailConfirmedAt time.Time              `json:"emailConfirmedAt"`
+	KnownBrowsers    []ExportedKnownBrowser `json:"knownBrowsers"`
 
 	// OneTimeCodesSince Missing without one-time codes.
-	OneTimeCodesSince *time.Time `json:"oneTimeCodesSince"`
+	OneTimeCodesSince *time.Time        `json:"oneTimeCodesSince"`
+	Passkeys          []ExportedPasskey `json:"passkeys"`
 
 	// PasswordChangedAt Missing without a password of Nacho's own.
 	PasswordChangedAt *time.Time               `json:"passwordChangedAt"`
@@ -4134,7 +4244,8 @@ type ExportedWorkflowRun struct {
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Code What is wrong with the field: `required`, `too_short`, `too_long`, `invalid` (format or range of
-	// values), `reserved` (reserved name) or `not_allowed` (not allowed in this combination). Clients
+	// values), `reserved` (reserved name), `not_allowed` (not allowed in this combination), and for a new password
+	// `too_common` (on the list of common passwords) or `too_simple` (follows a simple pattern). Clients
 	// treat an unknown value like `invalid`.
 	Code string `json:"code"`
 
@@ -4381,6 +4492,53 @@ type IdentityConfirmed struct {
 type IdentityLinkRequest struct {
 	Password *string `json:"password,omitempty"`
 	Provider string  `json:"provider"`
+}
+
+// IdentityLookup defines model for IdentityLookup.
+type IdentityLookup struct {
+	// BeganHere Whether the sign-in through the provider began in this browser. Where it did not, somebody else may have
+	// begun it, also where this browser may confirm the link.
+	BeganHere bool `json:"beganHere"`
+
+	// Email The address of the account that the link is about.
+	Email string `json:"email"`
+
+	// Existing Whether the account exists; otherwise confirming creates it.
+	Existing bool `json:"existing"`
+
+	// Identity What the provider calls the identity: its user name there, otherwise the address it reported or its
+	// subject. Whoever has the identity may have chosen it.
+	Identity string `json:"identity"`
+
+	// Next What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+	// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+	// link works only in the browser in which the sign-in began.
+	Next IdentityLookupNext `json:"next"`
+
+	// Provider The ID of the provider.
+	Provider string `json:"provider"`
+
+	// SignIn With `sign_in`, how the account signs in; otherwise no way at all.
+	SignIn IdentityLookupSignIn `json:"signIn"`
+
+	// SignedIn Whether this browser is signed in to the account of the link.
+	SignedIn bool `json:"signedIn"`
+
+	// SignedInAs With `sign_in`, the address of another account that this browser is signed in to.
+	SignedInAs *string `json:"signedInAs,omitempty"`
+}
+
+// IdentityLookupNext What this browser can do: confirm the link; sign in to the account first (`signIn`), since the sign-in
+// through the provider began in another browser; or nothing, for an account that does not exist yet, whose
+// link works only in the browser in which the sign-in began.
+type IdentityLookupNext string
+
+// IdentityLookupSignIn With `sign_in`, how the account signs in; otherwise no way at all.
+type IdentityLookupSignIn struct {
+	Password bool `json:"password"`
+
+	// Providers The IDs of the providers linked to the account.
+	Providers []string `json:"providers"`
 }
 
 // ImageSize defines model for ImageSize.
@@ -4646,6 +4804,11 @@ type Member struct {
 	// Empty for a deleted account.
 	Name string `json:"name"`
 
+	// OpenInvitations How many open invitations, by email and as links, the member created or renewed last:
+	// `revokeInvitations` of `deleteMember` revokes them along with the removal. Only where
+	// `privateChannelsAsOnlyMember` is, and only for whoever may revoke invitations.
+	OpenInvitations *int `json:"openInvitations,omitempty"`
+
 	// PrivateChannelsAsOnlyActiveMember How many private channels have no member but this one who is active in the Space, bots not counted:
 	// deactivating the member leaves them without an active member, and owners can then delete them
 	// (`deletePrivateChannel`). Includes those of `privateChannelsAsOnlyMember`. Only where that is.
@@ -4871,7 +5034,9 @@ type Message struct {
 
 // MessageActions Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
 // (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
-// Choosing, expiring and closing count as a change of the message (`revision`).
+// Choosing, expiring and closing count as a change of the message (`revision`). How many there are of something
+// and how long it is was checked when the workflow was saved: a message of a workflow from before a release
+// that lowered a limit can be above it.
 type MessageActions struct {
 	Buttons []MessageButton `json:"buttons"`
 
@@ -5165,6 +5330,128 @@ type OwnedSpace struct {
 	Slug string             `json:"slug"`
 }
 
+// Passkey defines model for Passkey.
+type Passkey struct {
+	AddedAt time.Time          `json:"addedAt"`
+	Id      openapi_types.UUID `json:"id"`
+
+	// Name What the person called it.
+	Name string `json:"name"`
+}
+
+// PasskeyAlgorithm A kind of key a passkey may have, as in `PublicKeyCredentialParameters` of WebAuthn.
+type PasskeyAlgorithm struct {
+	// Alg The number of the algorithm in the COSE registry.
+	Alg  int                  `json:"alg"`
+	Type PasskeyAlgorithmType `json:"type"`
+}
+
+// PasskeyAlgorithmType defines model for PasskeyAlgorithm.Type.
+type PasskeyAlgorithmType string
+
+// PasskeyAssertion What `navigator.credentials.get` answered, binary values in base64url.
+type PasskeyAssertion struct {
+	AuthenticatorData string  `json:"authenticatorData"`
+	ClientDataJSON    string  `json:"clientDataJSON"`
+	Id                string  `json:"id"`
+	Signature         string  `json:"signature"`
+	UserHandle        *string `json:"userHandle,omitempty"`
+}
+
+// PasskeyAttestation What `navigator.credentials.create` answered, binary values in base64url.
+type PasskeyAttestation struct {
+	AttestationObject string `json:"attestationObject"`
+	ClientDataJSON    string `json:"clientDataJSON"`
+	Id                string `json:"id"`
+
+	// Transports What `getTransports()` of the answer says.
+	Transports *[]string `json:"transports,omitempty"`
+}
+
+// PasskeyChallenge defines model for PasskeyChallenge.
+type PasskeyChallenge struct {
+	// ChallengeToken The sealed challenge, for `createSignInPasskey`.
+	ChallengeToken string `json:"challengeToken"`
+
+	// Options The options of `navigator.credentials.get`, as in `PublicKeyCredentialRequestOptionsJSON` of WebAuthn: binary
+	// values in base64url.
+	Options PasskeyRequestOptions `json:"options"`
+}
+
+// PasskeyCreate defines model for PasskeyCreate.
+type PasskeyCreate struct {
+	// Credential What `navigator.credentials.create` answered, binary values in base64url.
+	Credential PasskeyAttestation `json:"credential"`
+	Name       string             `json:"name"`
+	SetupToken string             `json:"setupToken"`
+}
+
+// PasskeyCreationOptions The options of `navigator.credentials.create`, as in `PublicKeyCredentialCreationOptionsJSON` of WebAuthn: binary
+// values in base64url. `excludeCredentials` are the passkeys the account has already.
+type PasskeyCreationOptions struct {
+	// Attestation `none`: the installation does not ask which make an authenticator is.
+	Attestation            string `json:"attestation"`
+	AuthenticatorSelection struct {
+		ResidentKey      string `json:"residentKey"`
+		UserVerification string `json:"userVerification"`
+	} `json:"authenticatorSelection"`
+	Challenge          string              `json:"challenge"`
+	ExcludeCredentials []PasskeyDescriptor `json:"excludeCredentials"`
+	PubKeyCredParams   []PasskeyAlgorithm  `json:"pubKeyCredParams"`
+	Rp                 struct {
+		// Id The host name of the installation, which the passkey belongs to.
+		Id   string `json:"id"`
+		Name string `json:"name"`
+	} `json:"rp"`
+
+	// Timeout How long the browser waits for the person, in milliseconds.
+	Timeout int `json:"timeout"`
+	User    struct {
+		DisplayName string `json:"displayName"`
+		Id          string `json:"id"`
+		Name        string `json:"name"`
+	} `json:"user"`
+}
+
+// PasskeyDescriptor A passkey the browser may look for, as in `PublicKeyCredentialDescriptorJSON` of WebAuthn.
+type PasskeyDescriptor struct {
+	// Id The ID of the credential in base64url.
+	Id string `json:"id"`
+
+	// Transports How the authenticator said it can be reached, such as `internal` or `usb`.
+	Transports []string              `json:"transports"`
+	Type       PasskeyDescriptorType `json:"type"`
+}
+
+// PasskeyDescriptorType defines model for PasskeyDescriptor.Type.
+type PasskeyDescriptorType string
+
+// PasskeyRequestOptions The options of `navigator.credentials.get`, as in `PublicKeyCredentialRequestOptionsJSON` of WebAuthn: binary
+// values in base64url.
+type PasskeyRequestOptions struct {
+	AllowCredentials []PasskeyDescriptor `json:"allowCredentials"`
+	Challenge        string              `json:"challenge"`
+
+	// RpId The host name of the installation, which its passkeys belong to.
+	RpId string `json:"rpId"`
+
+	// Timeout How long the browser waits for the person, in milliseconds.
+	Timeout int `json:"timeout"`
+
+	// UserVerification `preferred`: the authenticator asks for a fingerprint, a face or a PIN where it can.
+	UserVerification string `json:"userVerification"`
+}
+
+// PasskeySetup defines model for PasskeySetup.
+type PasskeySetup struct {
+	// Options The options of `navigator.credentials.create`, as in `PublicKeyCredentialCreationOptionsJSON` of WebAuthn: binary
+	// values in base64url. `excludeCredentials` are the passkeys the account has already.
+	Options PasskeyCreationOptions `json:"options"`
+
+	// SetupToken The sealed challenge, for `createPasskey`.
+	SetupToken string `json:"setupToken"`
+}
+
 // PasswordChange defines model for PasswordChange.
 type PasswordChange struct {
 	CurrentPassword *string `json:"currentPassword,omitempty"`
@@ -5429,8 +5716,9 @@ type SavedWorkflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -5445,8 +5733,9 @@ type SavedWorkflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// Secret The secret the calls of the web request steps are signed with, 32 random bytes in URL-safe Base64,
@@ -5595,6 +5884,9 @@ type SearchResultList struct {
 	NextCursor *string        `json:"nextCursor"`
 }
 
+// SecondFactor defines model for SecondFactor.
+type SecondFactor string
+
 // SharedChannel defines model for SharedChannel.
 type SharedChannel struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
@@ -5671,12 +5963,24 @@ type SignInCodeRequest struct {
 
 // SignInOutcome defines model for SignInOutcome.
 type SignInOutcome struct {
-	// Next `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+	// Next `done`: signed in, the session cookie is set. `code`: a second factor is asked next.
 	Next SignInOutcomeNext `json:"next"`
+
+	// SecondFactors With `next: code`, the second factors of the account, one of which completes the sign-in. A recovery code
+	// takes the place of any of them.
+	SecondFactors *[]SecondFactor `json:"secondFactors,omitempty"`
 }
 
-// SignInOutcomeNext `done`: signed in, the session cookie is set. `code`: the one-time code is asked next.
+// SignInOutcomeNext `done`: signed in, the session cookie is set. `code`: a second factor is asked next.
 type SignInOutcomeNext string
+
+// SignInPasskeyRequest defines model for SignInPasskeyRequest.
+type SignInPasskeyRequest struct {
+	ChallengeToken string `json:"challengeToken"`
+
+	// Credential What `navigator.credentials.get` answered, binary values in base64url.
+	Credential PasskeyAssertion `json:"credential"`
+}
 
 // SignInRequest defines model for SignInRequest.
 type SignInRequest struct {
@@ -5757,6 +6061,11 @@ type SpaceDeletion struct {
 
 	// PurgeAt From then on the Space is finally removed.
 	PurgeAt time.Time `json:"purgeAt"`
+
+	// PurgeStartedAt When the final removal began; `null` before. From then on the Space can neither be restored nor
+	// exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+	// earlier release; a client then takes it as `null`.
+	PurgeStartedAt *time.Time `json:"purgeStartedAt"`
 }
 
 // SpaceDeletionRequest defines model for SpaceDeletionRequest.
@@ -5888,6 +6197,40 @@ type SpaceSettingsUpdate struct {
 	SearchLanguage *SearchLanguage `json:"searchLanguage,omitempty"`
 }
 
+// SpaceStorage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+// database do not count.
+type SpaceStorage struct {
+	// FirstRemovalAt From when the first of the files in `kept` is removed, usually within an hour. Missing if there are none.
+	FirstRemovalAt *time.Time `json:"firstRemovalAt,omitempty"`
+
+	// Kept Deleted files whose content is not removed yet, with their thumbnails, and files that were uploaded but never
+	// confirmed. A file that was registered and never uploaded counts for up to two hours.
+	Kept int64 `json:"kept"`
+
+	// LastRemovalAt From when the last of the files in `kept` as they are now is removed. Very many at once take several hours.
+	// Missing if there are none.
+	LastRemovalAt *time.Time `json:"lastRemovalAt,omitempty"`
+
+	// Limit Up to where `occupied` may grow: twice the quota. Copies in shared channels take it further, and so does
+	// lowering the quota. A Space that deleted a lot before the server had this bound can be beyond it at first.
+	Limit int64 `json:"limit"`
+
+	// Occupied Everything together, with the thumbnails of the files in use. Thumbnails made before the server counted them
+	// are missing.
+	Occupied int64 `json:"occupied"`
+
+	// Quota Up to where `used` may grow. Copies in shared channels take it further, and so does lowering the quota.
+	Quota int64 `json:"quota"`
+
+	// Used Files that are not deleted, blocked ones included. One that is registered but not uploaded counts for one
+	// hour.
+	Used int64 `json:"used"`
+}
+
 // SpaceUpdate defines model for SpaceUpdate.
 type SpaceUpdate struct {
 	Icon     *string              `json:"icon,omitempty"`
@@ -5903,6 +6246,14 @@ type SpaceUsage struct {
 
 	// Members Active members of every role except guest; a bot counts as neither.
 	Members int `json:"members"`
+
+	// Storage What the files of the Space take up in the object storage, in bytes. Files in use count toward the quota; beyond
+	// it, `createFile` answers `limit_reached`. A deleted file leaves the quota at once, but its content stays for
+	// `deletedFileDays` days. All of them together may take up `limit`; beyond that, `createFile` answers
+	// `storage_occupied`, and only waiting helps, until the first deleted files are removed for good. The copies of
+	// files in shared channels count as well, without being refused. The pictures of link previews and pictures in the
+	// database do not count.
+	Storage *SpaceStorage `json:"storage,omitempty"`
 }
 
 // ThemeColors Colors of one's own in a Space. The client derives every color of the interface from these four, so
@@ -6088,8 +6439,9 @@ type Workflow struct {
 	HasSecret bool               `json:"hasSecret"`
 	Id        openapi_types.UUID `json:"id"`
 
-	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-	// channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+	// InactiveReason Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+	// `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+	// (`WorkflowChannel.inactiveReason`).
 	InactiveReason *WorkflowInactiveReason `json:"inactiveReason"`
 
 	// LastScheduledAt The time its schedule last came due, the time it was planned for, whether or not a run started then;
@@ -6104,8 +6456,9 @@ type Workflow struct {
 	Name string `json:"name"`
 
 	// NextRunAt When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-	// the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+	// draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+	// `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+	// it anew).
 	NextRunAt *time.Time `json:"nextRunAt"`
 
 	// State `draft`: being set up; it may be incomplete and never runs. `published`: it runs in the channels it is
@@ -6353,8 +6706,11 @@ type WorkflowHookStarted struct {
 }
 
 // WorkflowInactiveReason Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
-// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+// (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space),
+// `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off)
+// and `newer_version` (a later release of the server saved it with a trigger or a step this one does not know,
+// as during an update or after going back to an older release; also for a draft and one that was switched
+// off, in the place of that reason). It stays as it is until the server is updated.
 // In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
 // archived). A client that does not know a value shows the workflow as inactive.
 type WorkflowInactiveReason string
@@ -6511,8 +6867,10 @@ type WorkflowRunDetail struct {
 // leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
 // and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
 // it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
-// be executed as it stands, for example a text that is empty or longer than `messageLength` once its
-// placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+// be executed as it stands, for example a text that is empty once its placeholders are filled.
+// `limit_exceeded`: a limit of the server stopped it: a text longer than `messageLength` once its placeholders
+// are filled, or a workflow with more steps, more web requests or deeper branches than one run may have, which
+// fails before its step acts. `request_failed`: the call of a step `web_request` got no usable answer: a status
 // other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
 // after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
 // server could not execute the step for another reason, after several attempts. A client that does not know a
@@ -7160,6 +7518,9 @@ type InvitationToken = string
 // Limit defines model for Limit.
 type Limit = int
 
+// LinkBrowser defines model for LinkBrowser.
+type LinkBrowser = string
+
 // MemberId defines model for MemberId.
 type MemberId = openapi_types.UUID
 
@@ -7249,6 +7610,12 @@ type GetAccountInvitationIconParams struct {
 type GetBootstrapParams struct {
 	// SpaceId The Space the client is currently showing.
 	SpaceId *openapi_types.UUID `form:"spaceId,omitempty" json:"spaceId,omitempty"`
+}
+
+// CreateClientErrorParams defines parameters for CreateClientError.
+type CreateClientErrorParams struct {
+	// UserAgent Set by the browser.
+	UserAgent *string `json:"User-Agent,omitempty"`
 }
 
 // GetInvitationIconParams defines parameters for GetInvitationIcon.
@@ -7521,6 +7888,14 @@ type ListMembersParams struct {
 // ListMembersParamsStatus defines parameters for ListMembers.
 type ListMembersParamsStatus string
 
+// DeleteMemberParams defines parameters for DeleteMember.
+type DeleteMemberParams struct {
+	// RevokeInvitations `true`: also revokes the open invitations the member created (`openInvitations` of the member), as
+	// `deleteInvitation` does with each. Only for whoever may revoke invitations (`forbidden`). A pod of an
+	// earlier release ignores it: the member goes, the invitations stay.
+	RevokeInvitations *bool `form:"revokeInvitations,omitempty" json:"revokeInvitations,omitempty"`
+}
+
 // GetMemberAvatarParams defines parameters for GetMemberAvatar.
 type GetMemberAvatarParams struct {
 	// V The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
@@ -7622,8 +7997,28 @@ type ListWorkflowRunsParams struct {
 
 // CreateIdentityConfirmationParams defines parameters for CreateIdentityConfirmation.
 type CreateIdentityConfirmationParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+
 	// UnderscoreUnderscoreHostNachoReturn The page that wanted the sign-in through the provider, sealed; the answer names it as returnTo.
 	UnderscoreUnderscoreHostNachoReturn *string `form:"__Host-nacho-return,omitempty" json:"__Host-nacho-return,omitempty"`
+}
+
+// CreateIdentityLookupParams defines parameters for CreateIdentityLookup.
+type CreateIdentityLookupParams struct {
+	// UnderscoreUnderscoreHostNachoIdentity Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3).
+	UnderscoreUnderscoreHostNachoIdentity *LinkBrowser `form:"__Host-nacho-identity,omitempty" json:"__Host-nacho-identity,omitempty"`
+}
+
+// CreateIdentityRejectionParams defines parameters for CreateIdentityRejection.
+type CreateIdentityRejectionParams struct {
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for a sign-in with the password (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
+}
+
+// CreatePasskeyChallengeParams defines parameters for CreatePasskeyChallenge.
+type CreatePasskeyChallengeParams struct {
+	UnderscoreUnderscoreHostNachoSignIn *string `form:"__Host-nacho-sign-in,omitempty" json:"__Host-nacho-sign-in,omitempty"`
 }
 
 // CreatePasswordParams defines parameters for CreatePassword.
@@ -7633,6 +8028,14 @@ type CreatePasswordParams struct {
 
 // CreateSignInCodeParams defines parameters for CreateSignInCode.
 type CreateSignInCodeParams struct {
+	UnderscoreUnderscoreHostNachoSignIn *string `form:"__Host-nacho-sign-in,omitempty" json:"__Host-nacho-sign-in,omitempty"`
+
+	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for this sign-in to link it (specification 5.3).
+	UnderscoreUnderscoreHostNachoPending *string `form:"__Host-nacho-pending,omitempty" json:"__Host-nacho-pending,omitempty"`
+}
+
+// CreateSignInPasskeyParams defines parameters for CreateSignInPasskey.
+type CreateSignInPasskeyParams struct {
 	UnderscoreUnderscoreHostNachoSignIn *string `form:"__Host-nacho-sign-in,omitempty" json:"__Host-nacho-sign-in,omitempty"`
 
 	// UnderscoreUnderscoreHostNachoPending An identity of a provider that waits for this sign-in to link it (specification 5.3).
@@ -7669,11 +8072,23 @@ type DeleteOneTimeCodesJSONRequestBody = PasswordConfirmation
 // PutOneTimeCodesJSONRequestBody defines body for PutOneTimeCodes for application/json ContentType.
 type PutOneTimeCodesJSONRequestBody = OneTimeCodesEnable
 
+// CreatePasskeySetupJSONRequestBody defines body for CreatePasskeySetup for application/json ContentType.
+type CreatePasskeySetupJSONRequestBody = PasswordConfirmation
+
+// CreatePasskeyJSONRequestBody defines body for CreatePasskey for application/json ContentType.
+type CreatePasskeyJSONRequestBody = PasskeyCreate
+
+// DeletePasskeyJSONRequestBody defines body for DeletePasskey for application/json ContentType.
+type DeletePasskeyJSONRequestBody = PasswordConfirmation
+
 // PutAccountPasswordJSONRequestBody defines body for PutAccountPassword for application/json ContentType.
 type PutAccountPasswordJSONRequestBody = PasswordChange
 
 // CreateRecoveryCodesJSONRequestBody defines body for CreateRecoveryCodes for application/json ContentType.
 type CreateRecoveryCodesJSONRequestBody = PasswordConfirmation
+
+// CreateClientErrorJSONRequestBody defines body for CreateClientError for application/json ContentType.
+type CreateClientErrorJSONRequestBody = ClientErrorReport
 
 // PutPushSubscriptionJSONRequestBody defines body for PutPushSubscription for application/json ContentType.
 type PutPushSubscriptionJSONRequestBody = PushSubscriptionUpdate
@@ -7801,6 +8216,12 @@ type CreateEmailConfirmationJSONRequestBody = EmailConfirmation
 // CreateIdentityConfirmationJSONRequestBody defines body for CreateIdentityConfirmation for application/json ContentType.
 type CreateIdentityConfirmationJSONRequestBody = EmailConfirmation
 
+// CreateIdentityLookupJSONRequestBody defines body for CreateIdentityLookup for application/json ContentType.
+type CreateIdentityLookupJSONRequestBody = EmailConfirmation
+
+// CreateIdentityRejectionJSONRequestBody defines body for CreateIdentityRejection for application/json ContentType.
+type CreateIdentityRejectionJSONRequestBody = EmailConfirmation
+
 // CreatePasswordResetJSONRequestBody defines body for CreatePasswordReset for application/json ContentType.
 type CreatePasswordResetJSONRequestBody = PasswordResetRequest
 
@@ -7812,6 +8233,9 @@ type CreateRegistrationJSONRequestBody = RegistrationRequest
 
 // CreateSignInCodeJSONRequestBody defines body for CreateSignInCode for application/json ContentType.
 type CreateSignInCodeJSONRequestBody = SignInCodeRequest
+
+// CreateSignInPasskeyJSONRequestBody defines body for CreateSignInPasskey for application/json ContentType.
+type CreateSignInPasskeyJSONRequestBody = SignInPasskeyRequest
 
 // CreateSignInJSONRequestBody defines body for CreateSignIn for application/json ContentType.
 type CreateSignInJSONRequestBody = SignInRequest
@@ -8482,6 +8906,15 @@ type ServerInterface interface {
 	// PutOneTimeCodes Set up one-time codes
 	// (PUT /api/v1/account/one-time-codes)
 	PutOneTimeCodes(w http.ResponseWriter, r *http.Request)
+	// CreatePasskeySetup Prepare adding a passkey
+	// (POST /api/v1/account/passkey-setups)
+	CreatePasskeySetup(w http.ResponseWriter, r *http.Request)
+	// CreatePasskey Add a passkey
+	// (POST /api/v1/account/passkeys)
+	CreatePasskey(w http.ResponseWriter, r *http.Request)
+	// DeletePasskey Remove a passkey
+	// (DELETE /api/v1/account/passkeys/{passkeyId})
+	DeletePasskey(w http.ResponseWriter, r *http.Request, passkeyId openapi_types.UUID)
 	// PutAccountPassword Change the password
 	// (PUT /api/v1/account/password)
 	PutAccountPassword(w http.ResponseWriter, r *http.Request)
@@ -8500,6 +8933,9 @@ type ServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(w http.ResponseWriter, r *http.Request, token InvitationToken)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(w http.ResponseWriter, r *http.Request, token InvitationToken)
@@ -8868,7 +9304,7 @@ type ServerInterface interface {
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
-	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
+	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams)
 	// GetMember A member
 	// (GET /api/v1/spaces/{spaceId}/members/{memberId})
 	GetMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId)
@@ -9010,6 +9446,15 @@ type ServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(w http.ResponseWriter, r *http.Request, params CreateIdentityConfirmationParams)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams)
+	// CreatePasskeyChallenge A challenge for the passkeys of a sign-in
+	// (POST /auth/passkey-challenges)
+	CreatePasskeyChallenge(w http.ResponseWriter, r *http.Request, params CreatePasskeyChallengeParams)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(w http.ResponseWriter, r *http.Request)
@@ -9022,6 +9467,9 @@ type ServerInterface interface {
 	// CreateSignInCode The second step of a sign-in
 	// (POST /auth/sign-in-codes)
 	CreateSignInCode(w http.ResponseWriter, r *http.Request, params CreateSignInCodeParams)
+	// CreateSignInPasskey The second step of a sign-in with a passkey
+	// (POST /auth/sign-in-passkeys)
+	CreateSignInPasskey(w http.ResponseWriter, r *http.Request, params CreateSignInPasskeyParams)
 	// CreateSignIn Sign in with address and password
 	// (POST /auth/sign-ins)
 	CreateSignIn(w http.ResponseWriter, r *http.Request, params CreateSignInParams)
@@ -9553,6 +10001,60 @@ func (siw *ServerInterfaceWrapper) PutOneTimeCodes(w http.ResponseWriter, r *htt
 	handler.ServeHTTP(w, r)
 }
 
+// CreatePasskeySetup operation middleware
+func (siw *ServerInterfaceWrapper) CreatePasskeySetup(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePasskeySetup(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePasskey operation middleware
+func (siw *ServerInterfaceWrapper) CreatePasskey(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePasskey(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeletePasskey operation middleware
+func (siw *ServerInterfaceWrapper) DeletePasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "passkeyId" -------------
+	var passkeyId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "passkeyId", r.PathValue("passkeyId"), &passkeyId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "passkeyId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeletePasskey(w, r, passkeyId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // PutAccountPassword operation middleware
 func (siw *ServerInterfaceWrapper) PutAccountPassword(w http.ResponseWriter, r *http.Request) {
 
@@ -9659,6 +10161,47 @@ func (siw *ServerInterfaceWrapper) GetChannelInvitationPreview(w http.ResponseWr
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetChannelInvitationPreview(w, r, token)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateClientError operation middleware
+func (siw *ServerInterfaceWrapper) CreateClientError(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateClientErrorParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "User-Agent" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("User-Agent")]; found {
+		var UserAgent string
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "User-Agent", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "User-Agent", valueList[0], &UserAgent, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "User-Agent", Err: err})
+			return
+		}
+
+		params.UserAgent = &UserAgent
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateClientError(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -14802,8 +15345,24 @@ func (siw *ServerInterfaceWrapper) DeleteMember(w http.ResponseWriter, r *http.R
 		return
 	}
 
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteMemberParams
+
+	// ------------- Optional query parameter "revokeInvitations" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "revokeInvitations", r.URL.Query(), &params.RevokeInvitations, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "revokeInvitations"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "revokeInvitations", Err: err})
+		}
+		return
+	}
+
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.DeleteMember(w, r, spaceId, memberId)
+		siw.Handler.DeleteMember(w, r, spaceId, memberId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16750,6 +17309,21 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 	{
 		var cookie *http.Cookie
 
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	{
+		var cookie *http.Cookie
+
 		if cookie, err = r.Cookie("__Host-nacho-return"); err == nil {
 			var value string
 			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-return", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
@@ -16764,6 +17338,111 @@ func (siw *ServerInterfaceWrapper) CreateIdentityConfirmation(w http.ResponseWri
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateIdentityConfirmation(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityLookup operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityLookup(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityLookupParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-identity"); err == nil {
+			var value LinkBrowser
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-identity", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-identity", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoIdentity = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityLookup(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateIdentityRejection operation middleware
+func (siw *ServerInterfaceWrapper) CreateIdentityRejection(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateIdentityRejectionParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateIdentityRejection(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreatePasskeyChallenge operation middleware
+func (siw *ServerInterfaceWrapper) CreatePasskeyChallenge(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreatePasskeyChallengeParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-sign-in"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-sign-in", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-sign-in", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoSignIn = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreatePasskeyChallenge(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -16877,6 +17556,56 @@ func (siw *ServerInterfaceWrapper) CreateSignInCode(w http.ResponseWriter, r *ht
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateSignInCode(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateSignInPasskey operation middleware
+func (siw *ServerInterfaceWrapper) CreateSignInPasskey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CreateSignInPasskeyParams
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-sign-in"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-sign-in", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-sign-in", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoSignIn = &value
+
+		}
+	}
+
+	{
+		var cookie *http.Cookie
+
+		if cookie, err = r.Cookie("__Host-nacho-pending"); err == nil {
+			var value string
+			err = runtime.BindStyledParameterWithOptions("simple", "__Host-nacho-pending", cookie.Value, &value, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationCookie, Explode: true, Required: false, Type: "string", Format: ""})
+			if err != nil {
+				siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "__Host-nacho-pending", Err: err})
+				return
+			}
+			params.UnderscoreUnderscoreHostNachoPending = &value
+
+		}
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateSignInPasskey(w, r, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -17046,11 +17775,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/registrations", wrapper.CreateRegistration)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-ins", wrapper.CreateSignIn)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-in-codes", wrapper.CreateSignInCode)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/passkey-challenges", wrapper.CreatePasskeyChallenge)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/sign-in-passkeys", wrapper.CreateSignInPasskey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/password-resets", wrapper.CreatePasswordReset)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/passwords", wrapper.CreatePassword)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/email-confirmations", wrapper.CreateEmailConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account", wrapper.GetAccount)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/account", wrapper.UpdateAccount)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-lookups", wrapper.CreateIdentityLookup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-rejections", wrapper.CreateIdentityRejection)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/auth/identity-confirmations", wrapper.CreateIdentityConfirmation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/security", wrapper.GetAccountSecurity)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/password", wrapper.PutAccountPassword)
@@ -17058,6 +17791,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/one-time-code-setups", wrapper.CreateOneTimeCodeSetup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.DeleteOneTimeCodes)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/account/one-time-codes", wrapper.PutOneTimeCodes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/passkey-setups", wrapper.CreatePasskeySetup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/passkeys", wrapper.CreatePasskey)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/passkeys/{passkeyId}", wrapper.DeletePasskey)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/account/identity-links", wrapper.CreateIdentityLink)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/account/identities/{provider}", wrapper.DeleteAccountIdentity)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/account/application-request", wrapper.GetApplicationRequest)
@@ -17154,6 +17890,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/invitations/{token}/icon", wrapper.GetInvitationIcon)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/invitations/{token}/acceptance", wrapper.AcceptInvitation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/bootstrap", wrapper.GetBootstrap)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/client-errors", wrapper.CreateClientError)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations", wrapper.ListConversations)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.ListChannels)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/channels", wrapper.CreateChannel)
@@ -18209,6 +18946,118 @@ func (response PutOneTimeCodesdefaultJSONResponse) VisitPutOneTimeCodesResponse(
 	return err
 }
 
+type CreatePasskeySetupRequestObject struct {
+	Body *CreatePasskeySetupJSONRequestBody
+}
+
+type CreatePasskeySetupResponseObject interface {
+	VisitCreatePasskeySetupResponse(w http.ResponseWriter) error
+}
+
+type CreatePasskeySetup200JSONResponse PasskeySetup
+
+func (response CreatePasskeySetup200JSONResponse) VisitCreatePasskeySetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasskeySetupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePasskeySetupdefaultJSONResponse) VisitCreatePasskeySetupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasskeyRequestObject struct {
+	Body *CreatePasskeyJSONRequestBody
+}
+
+type CreatePasskeyResponseObject interface {
+	VisitCreatePasskeyResponse(w http.ResponseWriter) error
+}
+
+type CreatePasskey200JSONResponse CreatedPasskey
+
+func (response CreatePasskey200JSONResponse) VisitCreatePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasskeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePasskeydefaultJSONResponse) VisitCreatePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeletePasskeyRequestObject struct {
+	PasskeyId openapi_types.UUID `json:"passkeyId"`
+	Body      *DeletePasskeyJSONRequestBody
+}
+
+type DeletePasskeyResponseObject interface {
+	VisitDeletePasskeyResponse(w http.ResponseWriter) error
+}
+
+type DeletePasskey204Response struct {
+}
+
+func (response DeletePasskey204Response) VisitDeletePasskeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeletePasskeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeletePasskeydefaultJSONResponse) VisitDeletePasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type PutAccountPasswordRequestObject struct {
 	Body *PutAccountPasswordJSONRequestBody
 }
@@ -18424,6 +19273,40 @@ type GetChannelInvitationPreviewdefaultJSONResponse struct {
 }
 
 func (response GetChannelInvitationPreviewdefaultJSONResponse) VisitGetChannelInvitationPreviewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateClientErrorRequestObject struct {
+	Params CreateClientErrorParams
+	Body   *CreateClientErrorJSONRequestBody
+}
+
+type CreateClientErrorResponseObject interface {
+	VisitCreateClientErrorResponse(w http.ResponseWriter) error
+}
+
+type CreateClientError204Response struct {
+}
+
+func (response CreateClientError204Response) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateClientErrordefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateClientErrordefaultJSONResponse) VisitCreateClientErrorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -24052,6 +24935,7 @@ func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.R
 type DeleteMemberRequestObject struct {
 	SpaceId  SpaceId  `json:"spaceId"`
 	MemberId MemberId `json:"memberId"`
+	Params   DeleteMemberParams
 }
 
 type DeleteMemberResponseObject interface {
@@ -26080,6 +26964,119 @@ func (response CreateIdentityConfirmationdefaultJSONResponse) VisitCreateIdentit
 	return err
 }
 
+type CreateIdentityLookupRequestObject struct {
+	Params CreateIdentityLookupParams
+	Body   *CreateIdentityLookupJSONRequestBody
+}
+
+type CreateIdentityLookupResponseObject interface {
+	VisitCreateIdentityLookupResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityLookup200JSONResponse IdentityLookup
+
+func (response CreateIdentityLookup200JSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityLookupdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityLookupdefaultJSONResponse) VisitCreateIdentityLookupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateIdentityRejectionRequestObject struct {
+	Params CreateIdentityRejectionParams
+	Body   *CreateIdentityRejectionJSONRequestBody
+}
+
+type CreateIdentityRejectionResponseObject interface {
+	VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error
+}
+
+type CreateIdentityRejection204Response struct {
+}
+
+func (response CreateIdentityRejection204Response) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CreateIdentityRejectiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateIdentityRejectiondefaultJSONResponse) VisitCreateIdentityRejectionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasskeyChallengeRequestObject struct {
+	Params CreatePasskeyChallengeParams
+}
+
+type CreatePasskeyChallengeResponseObject interface {
+	VisitCreatePasskeyChallengeResponse(w http.ResponseWriter) error
+}
+
+type CreatePasskeyChallenge200JSONResponse PasskeyChallenge
+
+func (response CreatePasskeyChallenge200JSONResponse) VisitCreatePasskeyChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreatePasskeyChallengedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreatePasskeyChallengedefaultJSONResponse) VisitCreatePasskeyChallengeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreatePasswordResetRequestObject struct {
 	Body *CreatePasswordResetJSONRequestBody
 }
@@ -26226,6 +27223,46 @@ func (response CreateSignInCodedefaultJSONResponse) VisitCreateSignInCodeRespons
 	return err
 }
 
+type CreateSignInPasskeyRequestObject struct {
+	Params CreateSignInPasskeyParams
+	Body   *CreateSignInPasskeyJSONRequestBody
+}
+
+type CreateSignInPasskeyResponseObject interface {
+	VisitCreateSignInPasskeyResponse(w http.ResponseWriter) error
+}
+
+type CreateSignInPasskey200JSONResponse SignInOutcome
+
+func (response CreateSignInPasskey200JSONResponse) VisitCreateSignInPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateSignInPasskeydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateSignInPasskeydefaultJSONResponse) VisitCreateSignInPasskeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateSignInRequestObject struct {
 	Params CreateSignInParams
 	Body   *CreateSignInJSONRequestBody
@@ -26334,6 +27371,15 @@ type StrictServerInterface interface {
 	// PutOneTimeCodes Set up one-time codes
 	// (PUT /api/v1/account/one-time-codes)
 	PutOneTimeCodes(ctx context.Context, request PutOneTimeCodesRequestObject) (PutOneTimeCodesResponseObject, error)
+	// CreatePasskeySetup Prepare adding a passkey
+	// (POST /api/v1/account/passkey-setups)
+	CreatePasskeySetup(ctx context.Context, request CreatePasskeySetupRequestObject) (CreatePasskeySetupResponseObject, error)
+	// CreatePasskey Add a passkey
+	// (POST /api/v1/account/passkeys)
+	CreatePasskey(ctx context.Context, request CreatePasskeyRequestObject) (CreatePasskeyResponseObject, error)
+	// DeletePasskey Remove a passkey
+	// (DELETE /api/v1/account/passkeys/{passkeyId})
+	DeletePasskey(ctx context.Context, request DeletePasskeyRequestObject) (DeletePasskeyResponseObject, error)
 	// PutAccountPassword Change the password
 	// (PUT /api/v1/account/password)
 	PutAccountPassword(ctx context.Context, request PutAccountPasswordRequestObject) (PutAccountPasswordResponseObject, error)
@@ -26352,6 +27398,9 @@ type StrictServerInterface interface {
 	// GetChannelInvitationPreview The channel behind an invitation link
 	// (GET /api/v1/channel-invitations/{token})
 	GetChannelInvitationPreview(ctx context.Context, request GetChannelInvitationPreviewRequestObject) (GetChannelInvitationPreviewResponseObject, error)
+	// CreateClientError Report an error of the web client
+	// (POST /api/v1/client-errors)
+	CreateClientError(ctx context.Context, request CreateClientErrorRequestObject) (CreateClientErrorResponseObject, error)
 	// GetInvitation The invitation behind a link
 	// (GET /api/v1/invitations/{token})
 	GetInvitation(ctx context.Context, request GetInvitationRequestObject) (GetInvitationResponseObject, error)
@@ -26862,6 +27911,15 @@ type StrictServerInterface interface {
 	// CreateIdentityConfirmation Link an identity of a provider through a link
 	// (POST /auth/identity-confirmations)
 	CreateIdentityConfirmation(ctx context.Context, request CreateIdentityConfirmationRequestObject) (CreateIdentityConfirmationResponseObject, error)
+	// CreateIdentityLookup What a link of a sign-in through a provider stands for
+	// (POST /auth/identity-lookups)
+	CreateIdentityLookup(ctx context.Context, request CreateIdentityLookupRequestObject) (CreateIdentityLookupResponseObject, error)
+	// CreateIdentityRejection Turn down a link of a sign-in through a provider
+	// (POST /auth/identity-rejections)
+	CreateIdentityRejection(ctx context.Context, request CreateIdentityRejectionRequestObject) (CreateIdentityRejectionResponseObject, error)
+	// CreatePasskeyChallenge A challenge for the passkeys of a sign-in
+	// (POST /auth/passkey-challenges)
+	CreatePasskeyChallenge(ctx context.Context, request CreatePasskeyChallengeRequestObject) (CreatePasskeyChallengeResponseObject, error)
 	// CreatePasswordReset Ask for a link to a new password
 	// (POST /auth/password-resets)
 	CreatePasswordReset(ctx context.Context, request CreatePasswordResetRequestObject) (CreatePasswordResetResponseObject, error)
@@ -26874,6 +27932,9 @@ type StrictServerInterface interface {
 	// CreateSignInCode The second step of a sign-in
 	// (POST /auth/sign-in-codes)
 	CreateSignInCode(ctx context.Context, request CreateSignInCodeRequestObject) (CreateSignInCodeResponseObject, error)
+	// CreateSignInPasskey The second step of a sign-in with a passkey
+	// (POST /auth/sign-in-passkeys)
+	CreateSignInPasskey(ctx context.Context, request CreateSignInPasskeyRequestObject) (CreateSignInPasskeyResponseObject, error)
 	// CreateSignIn Sign in with address and password
 	// (POST /auth/sign-ins)
 	CreateSignIn(ctx context.Context, request CreateSignInRequestObject) (CreateSignInResponseObject, error)
@@ -27529,6 +28590,101 @@ func (sh *strictHandler) PutOneTimeCodes(w http.ResponseWriter, r *http.Request)
 	}
 }
 
+// CreatePasskeySetup operation middleware
+func (sh *strictHandler) CreatePasskeySetup(w http.ResponseWriter, r *http.Request) {
+	var request CreatePasskeySetupRequestObject
+
+	var body CreatePasskeySetupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePasskeySetup(ctx, request.(CreatePasskeySetupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePasskeySetup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePasskeySetupResponseObject); ok {
+		if err := validResponse.VisitCreatePasskeySetupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePasskey operation middleware
+func (sh *strictHandler) CreatePasskey(w http.ResponseWriter, r *http.Request) {
+	var request CreatePasskeyRequestObject
+
+	var body CreatePasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePasskey(ctx, request.(CreatePasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePasskeyResponseObject); ok {
+		if err := validResponse.VisitCreatePasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeletePasskey operation middleware
+func (sh *strictHandler) DeletePasskey(w http.ResponseWriter, r *http.Request, passkeyId openapi_types.UUID) {
+	var request DeletePasskeyRequestObject
+
+	request.PasskeyId = passkeyId
+
+	var body DeletePasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeletePasskey(ctx, request.(DeletePasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeletePasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeletePasskeyResponseObject); ok {
+		if err := validResponse.VisitDeletePasskeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // PutAccountPassword operation middleware
 func (sh *strictHandler) PutAccountPassword(w http.ResponseWriter, r *http.Request) {
 	var request PutAccountPasswordRequestObject
@@ -27684,6 +28840,39 @@ func (sh *strictHandler) GetChannelInvitationPreview(w http.ResponseWriter, r *h
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetChannelInvitationPreviewResponseObject); ok {
 		if err := validResponse.VisitGetChannelInvitationPreviewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateClientError operation middleware
+func (sh *strictHandler) CreateClientError(w http.ResponseWriter, r *http.Request, params CreateClientErrorParams) {
+	var request CreateClientErrorRequestObject
+
+	request.Params = params
+
+	var body CreateClientErrorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateClientError(ctx, request.(CreateClientErrorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateClientError")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateClientErrorResponseObject); ok {
+		if err := validResponse.VisitCreateClientErrorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -31230,11 +32419,12 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 }
 
 // DeleteMember operation middleware
-func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId) {
+func (sh *strictHandler) DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams) {
 	var request DeleteMemberRequestObject
 
 	request.SpaceId = spaceId
 	request.MemberId = memberId
+	request.Params = params
 
 	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
 		return sh.ssi.DeleteMember(ctx, request.(DeleteMemberRequestObject))
@@ -32607,6 +33797,98 @@ func (sh *strictHandler) CreateIdentityConfirmation(w http.ResponseWriter, r *ht
 	}
 }
 
+// CreateIdentityLookup operation middleware
+func (sh *strictHandler) CreateIdentityLookup(w http.ResponseWriter, r *http.Request, params CreateIdentityLookupParams) {
+	var request CreateIdentityLookupRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityLookupJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityLookup(ctx, request.(CreateIdentityLookupRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityLookup")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityLookupResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityLookupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateIdentityRejection operation middleware
+func (sh *strictHandler) CreateIdentityRejection(w http.ResponseWriter, r *http.Request, params CreateIdentityRejectionParams) {
+	var request CreateIdentityRejectionRequestObject
+
+	request.Params = params
+
+	var body CreateIdentityRejectionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateIdentityRejection(ctx, request.(CreateIdentityRejectionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateIdentityRejection")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateIdentityRejectionResponseObject); ok {
+		if err := validResponse.VisitCreateIdentityRejectionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreatePasskeyChallenge operation middleware
+func (sh *strictHandler) CreatePasskeyChallenge(w http.ResponseWriter, r *http.Request, params CreatePasskeyChallengeParams) {
+	var request CreatePasskeyChallengeRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreatePasskeyChallenge(ctx, request.(CreatePasskeyChallengeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreatePasskeyChallenge")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreatePasskeyChallengeResponseObject); ok {
+		if err := validResponse.VisitCreatePasskeyChallengeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreatePasswordReset operation middleware
 func (sh *strictHandler) CreatePasswordReset(w http.ResponseWriter, r *http.Request) {
 	var request CreatePasswordResetRequestObject
@@ -32728,6 +34010,39 @@ func (sh *strictHandler) CreateSignInCode(w http.ResponseWriter, r *http.Request
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateSignInCodeResponseObject); ok {
 		if err := validResponse.VisitCreateSignInCodeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateSignInPasskey operation middleware
+func (sh *strictHandler) CreateSignInPasskey(w http.ResponseWriter, r *http.Request, params CreateSignInPasskeyParams) {
+	var request CreateSignInPasskeyRequestObject
+
+	request.Params = params
+
+	var body CreateSignInPasskeyJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateSignInPasskey(ctx, request.(CreateSignInPasskeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateSignInPasskey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateSignInPasskeyResponseObject); ok {
+		if err := validResponse.VisitCreateSignInPasskeyResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

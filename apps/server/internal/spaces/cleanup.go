@@ -9,7 +9,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -33,6 +35,10 @@ type InvitationCleanupArgs struct{}
 
 func (InvitationCleanupArgs) Kind() string { return "invitation_cleanup" }
 
+func (InvitationCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type InvitationCleanupWorker struct {
 	river.WorkerDefaults[InvitationCleanupArgs]
 	tenants *tenant.Tenants
@@ -53,7 +59,10 @@ func (w *InvitationCleanupWorker) Work(ctx context.Context, _ *river.Job[Invitat
 	for range maxInvitationCleanupBatches {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, invitationCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveClosedInvitations(ctx, dbgen.RemoveClosedInvitationsParams{
 				ClosedBefore: closedBefore,
@@ -72,7 +81,10 @@ func (w *InvitationCleanupWorker) Work(ctx context.Context, _ *river.Job[Invitat
 	// The invitations of other spaces into channels go the same way (docs/specification.md 3.27).
 	for range maxInvitationCleanupBatches {
 		var removed int32
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, invitationCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveClosedChannelInvitations(ctx, dbgen.RemoveClosedChannelInvitationsParams{
 				ClosedBefore: closedBefore,
@@ -109,6 +121,10 @@ type CommandResponseCleanupArgs struct{}
 
 func (CommandResponseCleanupArgs) Kind() string { return "command_response_cleanup" }
 
+func (CommandResponseCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type CommandResponseCleanupWorker struct {
 	river.WorkerDefaults[CommandResponseCleanupArgs]
 	tenants *tenant.Tenants
@@ -129,7 +145,10 @@ func (w *CommandResponseCleanupWorker) Work(ctx context.Context, _ *river.Job[Co
 	for range maxCommandResponseBatches {
 		var removed int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, commandResponseCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			removed, err = queries.RemoveExpiredCommandResponses(ctx, dbgen.RemoveExpiredCommandResponsesParams{
 				ExpiredBefore: expiredBefore,
@@ -168,6 +187,10 @@ type EmojiCleanupArgs struct{}
 
 func (EmojiCleanupArgs) Kind() string { return "emoji_cleanup" }
 
+func (EmojiCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
+
 type EmojiCleanupWorker struct {
 	river.WorkerDefaults[EmojiCleanupArgs]
 	tenants *tenant.Tenants
@@ -188,7 +211,10 @@ func (w *EmojiCleanupWorker) Work(ctx context.Context, _ *river.Job[EmojiCleanup
 	for range maxEmojiCleanupBatches {
 		var deleted int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := w.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := w.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, emojiCleanupTimeout); err != nil {
+				return err
+			}
 			var err error
 			deleted, err = queries.RemoveUnusedCustomEmoji(ctx, dbgen.RemoveUnusedCustomEmojiParams{
 				RemovedBefore: removedBefore,

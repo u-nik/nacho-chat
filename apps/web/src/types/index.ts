@@ -9,7 +9,13 @@ export type {
   EmojiSkinTone,
   LocaleSetting,
   OneTimeCodeSetup,
+  Passkey,
+  PasskeyAssertion,
+  PasskeyAttestation,
+  PasskeyCreationOptions,
+  PasskeyRequestOptions,
   ProfileDraft,
+  SecondFactor,
 } from "./account";
 export type { AuditAction, AuditEvent, AuditEventList, AuditObject } from "./audit";
 export type {

@@ -6,12 +6,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"log/slog"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/pressly/goose/v3"
 
@@ -25,6 +28,7 @@ const insufficientPrivilege = "42501"
 
 // Every pod migrates before it starts; on all but the first run there is nothing to do.
 func TestRunIsRepeatable(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	for range 2 {
 		if err := migrate.Run(context.Background(), database.Migrate); err != nil {
@@ -34,6 +38,7 @@ func TestRunIsRepeatable(t *testing.T) {
 }
 
 func TestPodsThatStartTogetherMigrateOneAfterTheOther(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	failures := make(chan error, 4)
 	for range cap(failures) {
@@ -46,10 +51,49 @@ func TestPodsThatStartTogetherMigrateOneAfterTheOther(t *testing.T) {
 	}
 }
 
+// A migration does not wait long for a table the application uses, since whoever wants the table next waits behind it;
+// the pod starts over and tries again. Waiting for the migration of another pod holds up nobody and has no limit.
+func TestAMigrationWaitsForAnotherPodButNotForATable(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	database := testenv.Database(t)
+	cfg := database.Migrate
+	cfg.Timeouts.Lock = 300 * time.Millisecond
+	owner := database.Owner(t)
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+
+	exec("begin")
+	exec("lock table goose_db_version in access exclusive mode")
+	var refused *pgconn.PgError
+	if err := migrate.Run(ctx, cfg); !errors.As(err, &refused) || refused.Code != "55P03" {
+		t.Errorf("behind a locked table: %v, want the end of the wait for the lock", err)
+	}
+	exec("rollback")
+
+	exec(fmt.Sprintf("select pg_advisory_lock(%d)", migrate.Lock))
+	done := make(chan error, 1)
+	go func() { done <- migrate.Run(ctx, cfg) }()
+	select {
+	case err := <-done:
+		t.Fatalf("the migration did not wait for that of another pod: %v", err)
+	case <-time.After(3 * cfg.Timeouts.Lock):
+	}
+	exec(fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
+	if err := <-done; err != nil {
+		t.Errorf("after the migration of the other pod: %v", err)
+	}
+}
+
 // Open invitations to addresses that differ only in the case of letters beyond ASCII were two until 00013 compared
 // addresses under pg_c_utf8; then they fall together. The migration keeps the newest instead of stopping at the
 // unique index on open invitations.
 func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -108,6 +152,7 @@ func TestTheCollationOfAddressesKeepsTheNewestOfInvitationsThatFallTogether(t *t
 // Migration 00018 commits statement by statement, so that it never holds both of its tables at once. A pod that
 // dies halfway leaves no version behind; the next one runs every statement again, and each must take that.
 func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -171,9 +216,237 @@ func TestTheMigrationOfReactionKeysRunsAgainAfterAnInterruption(t *testing.T) {
 	}
 }
 
+// 00065 commits statement by statement, and the indexes of 00066 are built concurrently: a pod that dies halfway leaves
+// a part of the schema or an invalid index behind, and the next one goes on from there. Pods that start together do so
+// one after the other, although the build waits for every transaction older than itself.
+func TestTheMigrationOfTheSpaceRemovalRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
+	}
+	const indexes = `from pg_index where indexrelid::regclass::text in ('files_message_reference_idx',
+		'files_conversation_reference_idx', 'scheduled_messages_thread_root_idx', 'reactions_member_idx')`
+	valid := func() (n int) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, "select count(*) "+indexes+" and indisvalid").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := valid(); n != 0 {
+		t.Fatalf("%d of the four indexes are left after the way down", n)
+	}
+
+	// As far as a pod got that died while it built one of them: a build gives up on a lock it does not get in time
+	// and leaves the index behind, as a connection that ends does.
+	owner := database.Owner(t)
+	for _, statement := range []string{
+		"alter table spaces add column purge_started_at timestamptz",
+		"create index files_message_reference_idx on files (space_id, message_id) where message_id is not null",
+		"set lock_timeout = '200ms'",
+	} {
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table scheduled_messages in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, "create index concurrently scheduled_messages_thread_root_idx on scheduled_messages (space_id, thread_root_id) where thread_root_id is not null"); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if n := valid(); n != 1 {
+		t.Fatalf("%d valid indexes after the interruption, want the first alone", n)
+	}
+
+	failures := make(chan error, 3)
+	for range cap(failures) {
+		go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+	}
+	for range cap(failures) {
+		if err := <-failures; err != nil {
+			t.Errorf("migration of several pods after an interruption: %v", err)
+		}
+	}
+	if n := valid(); n != 4 {
+		t.Errorf("%d of the four indexes are valid", n)
+	}
+	// Later migrations do not run twice, and take no part in what follows.
+	if _, err := provider.DownTo(ctx, 66); err != nil {
+		t.Fatalf("down to 66: %v", err)
+	}
+	// Once more from the top, as if the versions had not been written, and down and up again.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id >= 65"); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up after the versions went missing: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 66); err != nil {
+		t.Fatalf("down to 66 again: %v", err)
+	}
+	// Down as well: one that breaks off after its last statement starts over.
+	for _, version := range []int64{66, 65} {
+		if _, err := provider.ApplyVersion(ctx, version, false); err != nil {
+			t.Fatalf("down from %d: %v", version, err)
+		}
+		if _, err := conn.ExecContext(ctx, "insert into goose_db_version (version_id, is_applied) values ($1, true)", version); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := provider.ApplyVersion(ctx, version, false); err != nil {
+			t.Fatalf("down from %d a second time: %v", version, err)
+		}
+	}
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up after the way down: %v", err)
+	}
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down again: %v", err)
+	}
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	for _, function := range []string{"nacho_spaces_due_for_purge(uuid, integer)", "nacho_space_purge_delay()"} {
+		var public bool
+		if err := conn.QueryRowContext(ctx, "select has_function_privilege('public', $1, 'execute')", function).Scan(&public); err != nil {
+			t.Fatal(err)
+		}
+		if public {
+			t.Errorf("everyone may call %s", function)
+		}
+	}
+}
+
+// A pod of the release before 00066 waits for the migration lock in the database. The build of an index waits for it in
+// turn, while the pod that builds holds the lock: that one gives up after a while, the other gets on, and the next
+// attempt goes through. That one goes on with the indexes alone, also while something reads the other tables for long.
+func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 64); err != nil {
+		t.Fatalf("down to 64: %v", err)
+	}
+	// The migration gets as far as the builds and stays there, behind a transaction that has written to the table.
+	owner := database.Owner(t)
+	exec := func(conn *pgx.Conn, statement string) {
+		t.Helper()
+		if _, err := conn.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	exec(owner, "begin")
+	exec(owner, "lock table files in row exclusive mode")
+	cfg := database.Migrate
+	cfg.Timeouts.Lock = 200 * time.Millisecond
+	first := make(chan error, 1)
+	go func() { first <- migrate.Run(ctx, cfg) }()
+	watcher := database.Owner(t)
+	waitFor := func(what, lock string) {
+		t.Helper()
+		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+			var there bool
+			// Of this database alone: tests of other packages wait for locks on the same server.
+			if err := watcher.QueryRow(ctx, `select count(*) > 0 from pg_locks where not granted and locktype = $1
+				and pid in (select pid from pg_stat_activity where datname = current_database())`, lock).Scan(&there); err != nil {
+				t.Fatal(err)
+			}
+			if there {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("timed out waiting for %s", what)
+			}
+		}
+	}
+	waitFor("the build", "virtualxid")
+	old := make(chan error, 1)
+	previous := database.Owner(t)
+	go func() {
+		_, err := previous.Exec(ctx, fmt.Sprintf("select pg_advisory_lock(%d)", migrate.Lock))
+		old <- err
+	}()
+	waitFor("the pod of the previous release", "advisory")
+	exec(owner, "rollback")
+
+	var gaveUp *pgconn.PgError
+	if err := <-first; !errors.As(err, &gaveUp) || gaveUp.Code != "55P03" {
+		t.Errorf("the pod that builds: %v, want the end of its wait", err)
+	}
+	if err := <-old; err != nil {
+		t.Fatalf("the pod of the previous release: %v", err)
+	}
+	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
+	exec(owner, "begin")
+	exec(owner, "lock table spaces, messages in access share mode")
+	if err := migrate.Run(ctx, cfg); err != nil {
+		t.Errorf("the next attempt: %v", err)
+	}
+	exec(owner, "rollback")
+}
+
+// The builds of 00066 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
+func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
+	t.Parallel()
+	file, err := migrations.Files.ReadFile("00066_space_purge_indexes.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := regexp.MustCompile(`(?m)^select set_config\('lock_timeout'.*;$`).FindString(string(file))
+	if limit == "" {
+		t.Fatal("the migration sets no limit")
+	}
+	ctx := context.Background()
+	conn := testenv.Database(t).Owner(t)
+	for before, want := range map[string]string{"0": "1min", "3s": "1min", "200ms": "4s", "1min": "20min"} {
+		if _, err := conn.Exec(ctx, "select set_config('lock_timeout', $1, false)", before); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := conn.Exec(ctx, limit); err != nil {
+			t.Fatalf("limit after %s: %v", before, err)
+		}
+		var got string
+		if err := conn.QueryRow(ctx, "show lock_timeout").Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("a build waits %s where the connection waits %s, want %s", got, before, want)
+		}
+	}
+}
+
 // What must not be seen half done goes to PostgreSQL as one statement, which it runs as one implicit transaction:
 // the function that reads across all Spaces with the revoke that closes it, and the update policy with its grant.
 func TestTheMigrationOfReactionKeysSendsWhatBelongsTogetherAtOnce(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -236,9 +509,81 @@ func (r statementRecorder) WithAttrs([]slog.Attr) slog.Handler { return r }
 
 func (r statementRecorder) WithGroup(string) slog.Handler { return r }
 
-// A request of the previous release that reads accounts and then reactions (a page of the history) does not deadlock
-// with migration 00018, which changes both tables: the migration holds neither while it waits for the other.
-func TestTheMigrationOfReactionKeysWaitsForARequestWithoutADeadlock(t *testing.T) {
+// A request of the previous release that reads the tables a migration changes in the other order does not deadlock with
+// it: the migration holds neither while it waits for the other.
+func TestAMigrationOfTwoTablesWaitsForARequestWithoutADeadlock(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		version        int64
+		held, awaiting string
+	}{
+		// A page of the history.
+		{18, "accounts", "reactions"},
+		// The invitations offered to an account.
+		{58, "invitations", "memberships"},
+	} {
+		t.Run(fmt.Sprintf("%05d", test.version), func(t *testing.T) {
+			database := testenv.Database(t)
+			ctx := context.Background()
+			conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = conn.Close() })
+			provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := provider.DownTo(ctx, test.version-1); err != nil {
+				t.Fatalf("down to %d: %v", test.version-1, err)
+			}
+			request, err := conn.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = request.Rollback() })
+			if _, err := request.ExecContext(ctx, "select count(*) from "+test.held); err != nil {
+				t.Fatal(err)
+			}
+			migrated := make(chan error, 1)
+			go func() {
+				_, err := provider.UpTo(ctx, test.version)
+				migrated <- err
+			}()
+			// The migration has come as far as the table the request holds, and waits for it.
+			deadline := time.Now().Add(20 * time.Second)
+			for {
+				var waiting int
+				if err := conn.QueryRowContext(ctx, `select count(*) from pg_locks where relation = $1::text::regclass and not granted
+					and database = (select oid from pg_database where datname = current_database())`, test.held).Scan(&waiting); err != nil {
+					t.Fatal(err)
+				}
+				if waiting > 0 {
+					break
+				}
+				if time.Now().After(deadline) {
+					t.Fatalf("the migration never waited for %s", test.held)
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			// The request goes on to the other table, which the migration has already let go of.
+			if _, err := request.ExecContext(ctx, "select count(*) from "+test.awaiting); err != nil {
+				t.Fatalf("the request after the migration took %s: %v", test.awaiting, err)
+			}
+			if err := request.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-migrated; err != nil {
+				t.Fatalf("migration: %v", err)
+			}
+		})
+	}
+}
+
+// Migration 00058 commits statement by statement as well: a pod that dies halfway leaves no version behind, and the next
+// one runs every statement again. What the first one noted stays, what a pod of the previous release did since is added.
+func TestTheMigrationOfEndsRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -250,51 +595,57 @@ func TestTheMigrationOfReactionKeysWaitsForARequestWithoutADeadlock(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := provider.DownTo(ctx, 17); err != nil {
-		t.Fatalf("down to 17: %v", err)
+	if _, err := provider.DownTo(ctx, 57); err != nil {
+		t.Fatalf("down to 57: %v", err)
 	}
-	request, err := conn.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
 	}
-	t.Cleanup(func() { _ = request.Rollback() })
-	if _, err := request.ExecContext(ctx, "select count(*) from accounts"); err != nil {
-		t.Fatal(err)
+	space, noted, later := uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec("insert into memberships (space_id, id, role, status, kind, updated_at) values ($1, $2, 'member', 'removed', 'person', now() - interval '3 days')", space, noted)
+	// As far as the pod got before it died, and what a pod of the previous release ended after that.
+	exec("alter table memberships add column ended_at timestamptz")
+	exec("update memberships set ended_at = updated_at - interval '1 day'")
+	exec("insert into memberships (space_id, id, role, status, kind, updated_at) values ($1, $2, 'member', 'removed', 'person', now() - interval '1 hour')", space, later)
+	if _, err := provider.UpTo(ctx, 58); err != nil {
+		t.Fatalf("up after an interruption: %v", err)
 	}
-	migrated := make(chan error, 1)
-	go func() {
-		_, err := provider.UpTo(ctx, 18)
-		migrated <- err
-	}()
-	// The migration has come as far as accounts and waits for the request.
-	deadline := time.Now().Add(20 * time.Second)
-	for {
-		var waiting int
-		if err := conn.QueryRowContext(ctx, "select count(*) from pg_locks where relation = 'accounts'::regclass and not granted").Scan(&waiting); err != nil {
+	// Once more from the top, as if only the version were missing.
+	exec("delete from goose_db_version where version_id = 58")
+	if _, err := provider.UpTo(ctx, 58); err != nil {
+		t.Fatalf("up after the version went missing: %v", err)
+	}
+	for what, check := range map[string]struct {
+		query string
+		id    uuid.UUID
+	}{
+		"the end noted before the interruption is lost": {"select ended_at = updated_at - interval '1 day' from memberships where id = $1", noted},
+		"the end after the interruption is not noted":   {"select ended_at = updated_at from memberships where id = $1", later},
+	} {
+		var right bool
+		if err := conn.QueryRowContext(ctx, "select coalesce(("+check.query+"), false)", check.id).Scan(&right); err != nil {
 			t.Fatal(err)
 		}
-		if waiting > 0 {
-			break
+		if !right {
+			t.Error(what)
 		}
-		if time.Now().After(deadline) {
-			t.Fatal("the migration never waited for accounts")
-		}
-		time.Sleep(20 * time.Millisecond)
 	}
-	// The request goes on to reactions, which the migration has already let go of.
-	if _, err := request.ExecContext(ctx, "select count(*) from reactions"); err != nil {
-		t.Fatalf("the request after the migration took reactions: %v", err)
+	// Down and up again work as well.
+	if _, err := provider.DownTo(ctx, 57); err != nil {
+		t.Fatalf("down to 57 again: %v", err)
 	}
-	if err := request.Commit(); err != nil {
-		t.Fatal(err)
-	}
-	if err := <-migrated; err != nil {
-		t.Fatalf("migration: %v", err)
+	if _, err := provider.UpTo(ctx, 58); err != nil {
+		t.Fatalf("up again: %v", err)
 	}
 }
 
 // The application role gets what the migrations grant it and nothing else.
 func TestApplicationRoleRights(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 
@@ -330,6 +681,7 @@ func TestApplicationRoleRights(t *testing.T) {
 // one address. The migration that makes addresses unique stops with a message naming both accounts by their ID, not
 // the address; once whoever runs the installation has settled the pair, it runs. A deleted account does not count.
 func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -380,6 +732,7 @@ func TestTheUniqueAddressStopsAtTwoAccountsWithOneAddress(t *testing.T) {
 // Keycloak is gone (docs/specification.md 5.3, phase 5): its sessions end with the migration, the desktop app's copies
 // of them too, and the sessions of Nacho's own and those a provider follows stay.
 func TestKeycloaksSessionsEndWithTheMigration(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	ctx := context.Background()
 	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
@@ -426,6 +779,67 @@ func TestKeycloaksSessionsEndWithTheMigration(t *testing.T) {
 		}
 		if want := map[bool]int{true: 2, false: 0}[stays]; n != want {
 			t.Errorf("sign-in %q: %d sessions left, want %d", name, n, want)
+		}
+	}
+}
+
+// Memberships that ended before the migration have the time of their last change as their end, and an invitation that
+// had been renewed counts from its renewal (docs/specification.md 3.4). Nothing else gets either.
+func TestTheMigrationNotesEndsAndRenewals(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 57); err != nil {
+		t.Fatalf("down to 57: %v", err)
+	}
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	space, active, removed, standIn := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	exec(`insert into memberships (space_id, id, role, status, kind, updated_at)
+		values ($1, $2, 'owner', 'active', 'person', now() - interval '3 days'),
+		       ($1, $3, 'member', 'removed', 'person', now() - interval '3 days'),
+		       ($1, $4, 'member', 'removed', 'external', now() - interval '3 days')`, space, active, removed, standIn)
+	fresh, renewed, link := uuid.New(), uuid.New(), uuid.New()
+	exec(`insert into invitations (space_id, id, kind, email, token_hash, created_by, created_at, expires_at)
+		values ($1, $3, 'email', 'a@example.org', '\x01', $2, now() - interval '2 days', now() + interval '5 days 3 seconds'),
+		       ($1, $4, 'email', 'b@example.org', '\x02', $2, now() - interval '5 days', now() + interval '6 days'),
+		       ($1, $5, 'link', null, '\x03', $2, now() - interval '5 days', now() + interval '25 days')`,
+		space, active, fresh, renewed, link)
+
+	if _, err := provider.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	for what, check := range map[string]struct {
+		query string
+		id    uuid.UUID
+	}{
+		"an active membership has an end":                {"select ended_at is null from memberships where id = $1", active},
+		"the end of a membership is not noted":           {"select ended_at = updated_at from memberships where id = $1", removed},
+		"a stand-in has an end":                          {"select ended_at is null from memberships where id = $1", standIn},
+		"an invitation sent once counts as renewed":      {"select renewed_at is null from invitations where id = $1", fresh},
+		"the renewal of an invitation is not noted":      {"select renewed_at = expires_at - interval '7 days' from invitations where id = $1", renewed},
+		"a link that runs for a month counts as renewed": {"select renewed_at is null from invitations where id = $1", link},
+	} {
+		var right bool
+		if err := conn.QueryRowContext(ctx, "select coalesce(("+check.query+"), false)", check.id).Scan(&right); err != nil {
+			t.Fatal(err)
+		}
+		if !right {
+			t.Error(what)
 		}
 	}
 }

@@ -39,6 +39,166 @@ tests:
               description: >-
                 For ten minutes nacho-worker-1 has delivered no metrics. Alerts based on them stay silent for that long.
 
+  - name: Rollout
+    interval: 1m
+    input_series:
+      # worker makes no progress from the third minute on, until the rollback at the twelfth.
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="ReplicaSetUpdated", condition="Progressing", status="false"}
+        values: 0 0 0 stale
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: _ _ _ 1x8 stale
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-worker", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
+        values: _x11 0x10
+      # A finished rollout, a pod that is missing for another reason, the media server, which is not rolled, and
+      # somebody else's deployment.
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="false"}
+        values: 0x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="NewReplicaSetAvailable", condition="Progressing", status="true"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-api", reason="MinimumReplicasUnavailable", condition="Available", status="false"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="nacho-livekit", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: 1x22
+      - series: kube_deployment_status_condition{namespace="nacho", deployment="other", reason="ProgressDeadlineExceeded", condition="Progressing", status="false"}
+        values: 1x22
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: NachoRolloutStuck
+      - eval_time: 5m
+        alertname: NachoRolloutStuck
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, deployment: nacho-worker }
+            exp_annotations:
+              summary: The rollout of nacho-worker does not finish
+              description: >-
+                For ten minutes no new pod of nacho-worker has become ready. Often its init container migrate fails or
+                hangs. The pods of the release before keep running, but nothing newer reaches anybody (4.4).
+      - eval_time: 14m
+        alertname: NachoRolloutStuck
+
+  - name: Volumes
+    interval: 1m
+    input_series:
+      # The database's volume: 70 % in use, then 85, then 95.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 300x9 150x29 50x29
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 1000x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="nacho-postgres-1"}
+        values: 900x70
+      # The backup storage has space, but its inodes run out.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 500x70
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="data-nacho-backup-store-0"}
+        values: 180x70
+      # A file system without a fixed number of inodes, a volume of somebody else, and a peak of three minutes.
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 500x20 50x2 500x45
+      - series: kubelet_volume_stats_inodes{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 0x70
+      - series: kubelet_volume_stats_inodes_free{namespace="nacho", persistentvolumeclaim="data-nacho-object-store-0"}
+        values: 0x70
+      - series: kubelet_volume_stats_capacity_bytes{namespace="nacho", persistentvolumeclaim="other"}
+        values: 1000x70
+      - series: kubelet_volume_stats_available_bytes{namespace="nacho", persistentvolumeclaim="other"}
+        values: 0x70
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: NachoVolumeFilling
+      - eval_time: 23m
+        alertname: NachoVolumeAlmostFull
+      - eval_time: 30m
+        alertname: NachoVolumeFilling
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, persistentvolumeclaim: nacho-postgres-1, resource: space }
+            exp_annotations:
+              summary: nacho-postgres-1 is filling up
+              description: >-
+                For a quarter of an hour more than 80% of nacho-postgres-1 has been in use (space), now 85%. Expand it
+                before it is full (4.4).
+          - exp_labels: { severity: warning, namespace: nacho, persistentvolumeclaim: data-nacho-backup-store-0, resource: inodes }
+            exp_annotations:
+              summary: data-nacho-backup-store-0 is filling up
+              description: >-
+                For a quarter of an hour more than 80% of data-nacho-backup-store-0 has been in use (inodes), now 82%.
+                Expand it before it is full (4.4).
+      - eval_time: 38m
+        alertname: NachoVolumeAlmostFull
+      - eval_time: 50m
+        alertname: NachoVolumeAlmostFull
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: nacho, persistentvolumeclaim: nacho-postgres-1, resource: space }
+            exp_annotations:
+              summary: nacho-postgres-1 is almost full
+              description: >-
+                For five minutes more than 90% of nacho-postgres-1 has been in use (space), now 95%. A full volume of
+                the database stops everything, one of the files refuses uploads, and one of the backups stops the
+                backup, after which the WAL fills the volume of the database (4.4).
+
+  - name: Connections to the database
+    interval: 1m
+    input_series:
+      # Two requests wait all the time from the third minute on.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="api", pod="nacho-api-1"}
+        values: 0 0 0+120x20
+      # One pod is not the sum of all: here half a request waits in each of three.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-1"}
+        values: 0+30x22
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-2"}
+        values: 0+30x22
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="realtime", pod="nacho-realtime-3"}
+        values: 0+30x22
+      # A minute of standing in line, then nothing: a peak.
+      - series: nacho_db_connection_wait_seconds_total{namespace="nacho", role="worker", pod="nacho-worker-1"}
+        values: 0 0 600x20
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: NachoDatabasePoolBusy
+      - eval_time: 16m
+        alertname: NachoDatabasePoolBusy
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, role: api, pod: nacho-api-1 }
+            exp_annotations:
+              summary: api waits for connections to the database
+              description: >-
+                For five minutes more than one request or job at a time has waited in nacho-api-1 for a connection to
+                PostgreSQL: slow statements hold them all, or the pool is too small (7.1).
+
+  - name: Deadlocks in the database
+    interval: 1m
+    input_series:
+      # One in the fifth minute, in one of two pods.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-1"}
+        values: 0x4 1x120
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="api", pod="nacho-api-2"}
+        values: 0x124
+      # One from before the hour that counts.
+      - series: nacho_db_deadlocks_total{namespace="nacho", role="worker", pod="nacho-worker-1"}
+        values: 1x124
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: NachoDatabaseDeadlocks
+      - eval_time: 30m
+        alertname: NachoDatabaseDeadlocks
+        exp_alerts:
+          - exp_labels: { severity: info, namespace: nacho, role: api }
+            exp_annotations:
+              summary: Transactions of api waited for each other
+              description: >-
+                In the past hour PostgreSQL has ended a transaction of api because it and another one waited for each
+                other. Nacho runs such a transaction once more, so most likely nobody noticed; the two lock their rows
+                in different orders (5.5).
+      - eval_time: 90m
+        alertname: NachoDatabaseDeadlocks
+
   - name: Object storage
     interval: 1m
     input_series:
@@ -174,7 +334,8 @@ tests:
               summary: Many actions of class messages are being rate limited
               description: >-
                 For a quarter of an hour api has rejected more than one action of class messages per second: a script, a
-                bug in the client or limits that are too tight (5.7).
+                bug in the client or limits that are too tight (5.7). Of class sign_in_failures, somebody is guessing
+                passwords; without api.trustedProxies these attempts are held up instead of rejected (5.3).
 
   - name: Realtime
     interval: 1m
@@ -326,6 +487,34 @@ tests:
                 For a quarter of an hour every scan has ended without a result. New files stay blocked until clamd
                 responds again (5.10).
 
+  - name: Removal of deleted Spaces
+    interval: 1h
+    input_series:
+      # Two pods report the same Space, which becomes due after two hours and is never removed.
+      - series: nacho_space_purge_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
+        values: 0 0 0+3600x40
+      - series: nacho_space_purge_delay_seconds{namespace="nacho", pod="nacho-worker-2"}
+        values: 0 0 0+3600x40
+      # Removed within a day, and nothing is due again until much later.
+      - series: nacho_space_purge_delay_seconds{namespace="removed", pod="nacho-worker-1"}
+        values: 0+3600x23 0x20
+      # Nothing is due.
+      - series: nacho_space_purge_delay_seconds{namespace="idle", pod="nacho-worker-1"}
+        values: 0x45
+    alert_rule_test:
+      # Due for exactly a day.
+      - eval_time: 26h
+        alertname: NachoSpaceRemovalOverdue
+      - eval_time: 27h
+        alertname: NachoSpaceRemovalOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho }
+            exp_annotations:
+              summary: A deleted Space is still there although its time is over
+              description: >-
+                A deleted Space should have been removed for good 1d 1h 0m 0s ago and still exists with its messages
+                (3.2). Its removal fails, does not run or is still under way (5.9).
+
   - name: Queue without a count
     interval: 1m
     input_series:
@@ -430,13 +619,13 @@ tests:
   - name: Overdue backup
     interval: 1m
     input_series:
-      # Files daily, last backed up at 01:00; offsite hourly, and a copy succeeds every minute.
+      # Both hourly: the files last backed up at 01:00, while a copy offsite succeeds every minute.
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
       - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
         values: 3600x1700
       - series: kube_cronjob_next_schedule_time{namespace="nacho", cronjob="nacho-backup-files"}
-        values: 90000x1700
+        values: 7200x1700
       - series: kube_cronjob_status_last_successful_time{namespace="nacho", cronjob="nacho-backup-offsite"}
         values: 0+60x1700
       - series: kube_cronjob_status_last_schedule_time{namespace="nacho", cronjob="nacho-backup-offsite"}
@@ -449,17 +638,18 @@ tests:
       - series: barman_cloud_cloudnative_pg_io_last_available_backup_timestamp{namespace="nacho", pod="nacho-restore-copy-1"}
         values: 0+60x1700
     alert_rule_test:
-      - eval_time: 27h
+      # Three hours after the last success: the interval plus two hours.
+      - eval_time: 3h50m
         alertname: NachoBackupOverdue
-      - eval_time: 28h
+      - eval_time: 4h10m
         alertname: NachoBackupOverdue
         exp_alerts:
           - exp_labels: { severity: critical, namespace: nacho, cronjob: nacho-backup-files }
             exp_annotations:
               summary: nacho-backup-files is overdue
               description: >-
-                nacho-backup-files has not succeeded for longer than its schedule allows. Files added since then are not
-                backed up (7.4).
+                nacho-backup-files has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 27h
         alertname: NachoDatabaseBackupOverdue
       - eval_time: 28h
@@ -492,8 +682,31 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
+
+  # An environment keeps the files daily, as the default was until v0.98: 26 hours.
+  - name: Daily schedule
+    interval: 10m
+    input_series:
+      - series: kube_cronjob_status_last_successful_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 0x180
+      - series: kube_cronjob_status_last_schedule_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 0x180
+      - series: kube_cronjob_next_schedule_time{namespace="daily", cronjob="nacho-backup-files"}
+        values: 86400x180
+    alert_rule_test:
+      - eval_time: 25h
+        alertname: NachoBackupOverdue
+      - eval_time: 27h
+        alertname: NachoBackupOverdue
+        exp_alerts:
+          - exp_labels: { severity: critical, namespace: daily, cronjob: nacho-backup-files }
+            exp_annotations:
+              summary: nacho-backup-files is overdue
+              description: >-
+                nacho-backup-files has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
 
   # The offsite copy is suspended and forgotten: kube-state-metrics no longer reports a next run.
   # The alert still does not stay silent but fires after 26 hours. So does the restore check, after eight days.
@@ -518,8 +731,8 @@ tests:
             exp_annotations:
               summary: nacho-backup-offsite is overdue
               description: >-
-                nacho-backup-offsite has not succeeded for longer than its schedule allows. Files added since then are
-                not backed up (7.4).
+                nacho-backup-offsite has not succeeded for longer than its schedule allows. What was added since then may
+                not be backed up (7.4).
       - eval_time: 7d
         alertname: NachoRestoreCheckOverdue
       - eval_time: 8d2h
@@ -611,6 +824,174 @@ tests:
             exp_annotations:
               summary: Unusually many sign-ins fail
               description: >-
-                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password or
-                one-time code, or on a locked account: someone is guessing passwords, or sign-in is disrupted. The count
-                names no person, and Nacho keeps no history of sign-ins (5.3).
+                For a quarter of an hour more than 30 sign-ins per minute have failed for a wrong address, password,
+                one-time code or passkey, on a locked account, or after too many failures from one IP address: someone is
+                guessing passwords, or sign-in is disrupted. The count names no person, and Nacho keeps no history of
+                sign-ins (5.3).
+
+  # The build 1 fails at a low rate for two hours, then 2 replaces it: 100 people have the application open all the time.
+  - name: Errors of the web client that rise with a build
+    interval: 5m
+    input_series:
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 100x60
+      # 2 an hour, 0.02 per connection.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0 0 0 0 0 0 1 1 1 1 1 1 2 2 2 2 2 2 3 3 3 3 3 3 4 stale
+      # 12 an hour at each of two pods, together 0.24 with those of the policy and 0.12 without.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="2", kind="render"}
+        values: _x24 0+1x35
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-3", build="2", kind="csp"}
+        values: _x24 0+1x35
+      # Tabs that still run the old build, or anything made up.
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="other", kind="uncaught"}
+        values: _x24 0+50x35
+      # A steeper rise, but too few to say anything: 12 an hour among 10 people.
+      - series: nacho_realtime_connections{namespace="few", pod="nacho-realtime-1"}
+        values: 10x60
+      - series: nacho_client_errors_total{namespace="few", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0x23 stale
+      - series: nacho_client_errors_total{namespace="few", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0+1x35
+      # The new build is the better one: the old one fails as before until its pods are gone, and is not reported for it.
+      - series: nacho_realtime_connections{namespace="better", pod="nacho-realtime-1"}
+        values: 1000x60
+      - series: nacho_client_errors_total{namespace="better", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+10x24 stale
+      - series: nacho_client_errors_total{namespace="better", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0x35
+    alert_rule_test:
+      - eval_time: 115m
+        alertname: NachoClientErrors
+      - eval_time: 150m
+        alertname: NachoClientErrors
+      - eval_time: 270m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, build: "2" }
+            exp_annotations:
+              summary: The web client 2 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.24 errors of the web client 2 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+
+  # What looks like a rise at a new build and is none, and a rollout of both roles.
+  - name: Errors of the web client around a rollout
+    interval: 5m
+    input_series:
+      # Every build fails 60 times an hour among 500 people. The build 1 runs for a quarter of an hour only.
+      - series: nacho_realtime_connections{namespace="short", pod="nacho-realtime-1"}
+        values: 500x60
+      - series: nacho_client_errors_total{namespace="short", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x3 stale
+      - series: nacho_client_errors_total{namespace="short", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x4 0+5x55
+      # The pod of 2 never gets ready, and the build 1 goes on.
+      - series: nacho_realtime_connections{namespace="hanging", pod="nacho-realtime-1"}
+        values: 500x60
+      - series: nacho_client_errors_total{namespace="hanging", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x60
+      - series: nacho_client_errors_total{namespace="hanging", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0x35
+      # 12 errors an hour among 100 people become 48 with the build 2, and the people move to a new pod of realtime at
+      # the same time.
+      - series: nacho_realtime_connections{namespace="both", pod="nacho-realtime-1"}
+        values: 100x24 stale
+      - series: nacho_realtime_connections{namespace="both", pod="nacho-realtime-2"}
+        values: _x24 100x35
+      - series: nacho_client_errors_total{namespace="both", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+1x24 stale
+      - series: nacho_client_errors_total{namespace="both", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x24 0+4x35
+    alert_rule_test:
+      - eval_time: 120m
+        alertname: NachoClientErrors
+      - eval_time: 165m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: both, build: "2" }
+            exp_annotations:
+              summary: The web client 2 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.33 errors of the web client 2 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+    promql_expr_test:
+      # What a build is compared with holds whole hours only: neither the last one of the build 1 nor the first of 2.
+      - expr: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both"}
+        eval_time: 115m
+        exp_samples:
+          - labels: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both", build="1"}
+            value: 0.12
+      - expr: namespace_build:nacho_client_errors_per_connection:settled1h{namespace="both"}
+        eval_time: 130m
+        exp_samples: []
+
+  # 500 people have the application open. The build 1 runs for a day off, on which nobody meets an error, and for two
+  # hours of work with 60 each. The build 2 is as good as it at work.
+  - name: Errors of the web client after a day off
+    interval: 5m
+    input_series:
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 500x360
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0x288 5+5x23 stale
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-2", build="2", kind="uncaught"}
+        values: _x313 0+5x47
+    alert_rule_test:
+      - eval_time: 28h
+        alertname: NachoClientErrors
+      - eval_time: 30h
+        alertname: NachoClientErrors
+
+  - name: Errors of the web client at one build
+    interval: 5m
+    input_series:
+      # Nothing to compare with: 60 an hour among 200 people.
+      - series: nacho_realtime_connections{namespace="nacho", pod="nacho-realtime-1"}
+        values: 200x36
+      - series: nacho_client_errors_total{namespace="nacho", pod="nacho-api-1", build="1", kind="rejection"}
+        values: 0+5x36
+      # As many, but only what the policy blocked.
+      - series: nacho_realtime_connections{namespace="extensions", pod="nacho-realtime-1"}
+        values: 200x36
+      - series: nacho_client_errors_total{namespace="extensions", pod="nacho-api-1", build="1", kind="csp"}
+        values: 0+5x36
+      # 3 errors an hour among 10 people, and what the policy blocked on top.
+      - series: nacho_realtime_connections{namespace="mixed", pod="nacho-realtime-1"}
+        values: 10x36
+      - series: nacho_client_errors_total{namespace="mixed", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0 0 0 0 1 1 1 1 2 2 2 2 3 3 3 3 4 4 4 4 5 5 5 5 6 6 6 6 7 7 7 7 8 8 8 8 9
+      - series: nacho_client_errors_total{namespace="mixed", pod="nacho-api-1", build="1", kind="csp"}
+        values: 0+2x36
+      # As many among ten times the people.
+      - series: nacho_realtime_connections{namespace="large", pod="nacho-realtime-1"}
+        values: 2000x36
+      - series: nacho_client_errors_total{namespace="large", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+5x36
+      # Nobody gets past the sign-in: no connection is open at all.
+      - series: nacho_realtime_connections{namespace="closed", pod="nacho-realtime-1"}
+        values: 0x36
+      - series: nacho_client_errors_total{namespace="closed", pod="nacho-api-1", build="1", kind="uncaught"}
+        values: 0+2x36
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NachoClientErrors
+      - eval_time: 150m
+        alertname: NachoClientErrors
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho, build: "1" }
+            exp_annotations:
+              summary: The web client 1 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 0.30 errors of the web client 1 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).
+          - exp_labels: { severity: warning, namespace: closed, build: "1" }
+            exp_annotations:
+              summary: The web client 1 fails in people's browsers
+              description: >-
+                For a quarter of an hour browsers have reported 24.00 errors of the web client 1 per open connection and
+                hour: more than 0.2, or more than three times what the builds before it had in their worst hour of seven
+                days. The log of api names each error with its place in the code (4.4).

@@ -74,7 +74,7 @@ func TestWithoutAMediaServerThereAreNoCalls(t *testing.T) {
 	if !errors.As(err, &refused) || refused.Code != apierror.CodeCallsOff {
 		t.Errorf("start: %v", err)
 	}
-	_, err = s.JoinCall(context.Background(), who, uuid.New(), uuid.New(), uuid.New())
+	_, err = s.JoinCall(context.Background(), who, uuid.New(), uuid.New(), uuid.New(), uuid.New())
 	if !errors.As(err, &refused) || refused.Code != apierror.CodeCallsOff {
 		t.Errorf("join: %v", err)
 	}

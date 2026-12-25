@@ -45,8 +45,19 @@ func (a *app) lastOwnerOf(t *testing.T, who *person) []string {
 	return slugs
 }
 
+// holdDeletions keeps worker from the jobs that finish the deletion of an account from now on, for a test that starts
+// worker for other jobs and calls finishDeletion itself.
+func (a *app) holdDeletions(t *testing.T) {
+	t.Helper()
+	a.sql(t, `create function hold_deletions() returns trigger language plpgsql as $$
+		begin new.state := 'scheduled'; new.scheduled_at := now() + interval '1 day'; return new; end $$`)
+	a.sql(t, `create trigger hold_deletions before insert on river.river_job for each row
+		when (new.kind = 'account_delete') execute function hold_deletions()`)
+}
+
 // finishDeletion runs the job that finishes the deletion of the account of who, the way worker does. A test
-// that calls it does not start worker: so it decides when the job runs.
+// that calls it does not start worker, or calls holdDeletions before the deletion: so it decides when the job runs, and
+// no second run takes the account away under it.
 func (a *app) finishDeletion(t *testing.T, who *person) error {
 	t.Helper()
 	jobs, err := worker.NewInserter(a.database.Pool)
@@ -91,6 +102,7 @@ func (a *app) marked(t *testing.T, key string) bool {
 // job that reads the marks begins the deletion again, even where the account is the last owner of a space.
 // A mark goes once no restore reaches back to its day (docs/specification.md 7.4).
 func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ctx := t.Context()
 	ada, mia, kim := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "kim")
@@ -152,6 +164,7 @@ func TestADeletionTheDatabaseForgotIsDoneAgain(t *testing.T) {
 // address of the account confirms which one is meant, and from then on it is signed out everywhere and
 // counts as owner nowhere (docs/specification.md 3.1).
 func TestTheLastOwnerOfASpaceCannotDeleteTheAccount(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -200,6 +213,7 @@ func TestTheLastOwnerOfASpaceCannotDeleteTheAccount(t *testing.T) {
 // Two owners of one space who delete their accounts at the same moment do not both leave it: the space is
 // locked, and whoever comes second is the last owner.
 func TestTwoOwnersWhoDeleteTheirAccountsAtOnceDoNotBothLeave(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -231,6 +245,7 @@ func TestTwoOwnersWhoDeleteTheirAccountsAtOnceDoNotBothLeave(t *testing.T) {
 // the account, makes it an owner or member nowhere: a space it created or restored then would have no active
 // owner (docs/specification.md 3.1). A second deletion that waited the same way finds the account signed out.
 func TestAnAccountWhoseDeletionHasBegunGetsNoSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -268,6 +283,7 @@ func jsonHeader(header map[string]string) map[string]string {
 // nameless author, what only they saw goes, a private channel of theirs alone is deleted, and an invitation
 // they sent no longer names them. Last goes the account. A second run finds nothing to do.
 func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -329,6 +345,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 
 // The owners who stay hear that an owner whose account was deleted is no longer one.
 func TestTheOwnersWhoStayHearOfADeletedOwner(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")

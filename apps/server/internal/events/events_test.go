@@ -1,20 +1,29 @@
 package events
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"io"
+	"log/slog"
+	"net"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 )
 
 // During a break the events of the first moments wait for NATS to be back; an outage must not end with
 // everything that was said in it.
 func TestWhatIsPublishedDuringABreakIsKeptUpToALimitAndCountedBeyondIt(t *testing.T) {
 	// Nobody listens on port 1: the connection keeps trying, as it does during an outage.
-	conn, err := Connect("nats://127.0.0.1:1", "nacho-test-down", prometheus.NewRegistry())
+	conn, err := Connect(config.NATS{URL: "nats://127.0.0.1:1"}, "nacho-test-down", prometheus.NewRegistry())
 	if err != nil {
 		t.Fatalf("Connect without NATS: %v", err)
 	}
@@ -35,6 +44,92 @@ func TestWhatIsPublishedDuringABreakIsKeptUpToALimitAndCountedBeyondIt(t *testin
 	if failed < float64(len(batch))/4 || failed >= float64(len(batch)) {
 		t.Errorf("%v of %d events failed, want what does not fit into %d bytes", failed, len(batch), reconnectBuffer)
 	}
+}
+
+// refusingServer speaks just enough of the protocol of NATS to refuse everybody. It hands out the CONNECT line of every
+// attempt.
+func refusingServer(t *testing.T) (address string, attempts <-chan string) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	seen := make(chan string, 16)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			_, _ = io.WriteString(conn, `INFO {"server_id":"test","version":"2.15.3","auth_required":true,"max_payload":1048576}`+"\r\n")
+			if line, err := bufio.NewReader(conn).ReadString('\n'); err == nil {
+				seen <- line
+			}
+			_, _ = io.WriteString(conn, "-ERR 'Authorization Violation'\r\n")
+			_ = conn.Close()
+		}
+	}()
+	return listener.Addr().String(), seen
+}
+
+// While the credentials change, a pod may know them before NATS does or the other way round. It keeps trying: nats.go
+// on its own gives up after the second refusal, and the pod would never hear of an event again. The log says what is
+// wrong, once and without the credentials.
+func TestARefusedConnectionKeepsTryingAndDoesNotLogTheCredentials(t *testing.T) {
+	var log lockedBuffer
+	former := slog.Default()
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&log, nil)))
+	t.Cleanup(func() { slog.SetDefault(former) })
+	address, attempts := refusingServer(t)
+
+	conn, err := Connect(config.NATS{URL: "nats://" + address, User: "nats-user", Password: "nats-password"},
+		"nacho-test-refused", prometheus.NewRegistry())
+	if err != nil {
+		t.Fatalf("Connect to a NATS that refuses the credentials: %v", err)
+	}
+	t.Cleanup(conn.Close)
+	for attempt := 1; attempt <= 4; attempt++ {
+		select {
+		case line := <-attempts:
+			if !strings.Contains(line, `"user":"nats-user"`) || !strings.Contains(line, `"pass":"nats-password"`) {
+				t.Fatalf("attempt %d does not carry the credentials", attempt)
+			}
+		case <-time.After(20 * time.Second):
+			t.Fatalf("no attempt %d, the connection is %v", attempt, conn.Status())
+		}
+	}
+
+	logged := log.String()
+	if !strings.Contains(logged, "nats not connected") || !strings.Contains(logged, "Authorization Violation") {
+		t.Errorf("the log does not say that NATS refuses the credentials:\n%s", logged)
+	}
+	if lines := strings.Count(logged, "nats not connected"); lines > 2 {
+		t.Errorf("%d lines for one outage of a few seconds:\n%s", lines, logged)
+	}
+	for _, value := range []string{"nats-user", "nats-password"} {
+		if strings.Contains(logged, value) {
+			t.Errorf("the log contains the credentials:\n%s", logged)
+		}
+	}
+}
+
+// lockedBuffer takes the log of a connection, which writes from goroutines of its own.
+type lockedBuffer struct {
+	mu     sync.Mutex
+	buffer bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buffer.String()
 }
 
 func TestSessionEndedSubject(t *testing.T) {

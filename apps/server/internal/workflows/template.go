@@ -6,6 +6,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 )
 
@@ -97,17 +98,18 @@ func placeholders(text string) []string {
 // count only where the step itself wrote them and where a member or a channel is inserted: every token that lies in
 // a text value, or reaches into one, gets a backslash behind its first character. The server then reads no mention
 // in it, for notifications, counters and an edit alike. The web client unescapes it with the rest of the Markdown
-// and may still show it as a mention or a reference, which notifies nobody (docs/specification.md 9). It reports
-// false for a text that asks for a variable the run does not have, or has in a form nobody reads, the message of a
-// trigger that was not resolved among them, and for one that grows longer than a message may be.
-func render(text string, values map[string]value, zone *time.Location) (string, bool) {
+// and may still show it as a mention or a reference, which notifies nobody (docs/specification.md 9). Where there
+// is no text to send it says why: invalid for one that asks for a variable the run does not have, or has in a form
+// nobody reads, the message of a trigger that was not resolved among them, and limit_exceeded for one that is longer
+// than a message may be.
+func render(text string, values map[string]value, zone *time.Location) (string, openapi.WorkflowRunFailure) {
 	var out strings.Builder
 	// foreign are the ranges of the result that came from text values.
 	var foreign [][2]int
 	for _, piece := range parts(text) {
 		// More bytes than four per character a message may hold: too long however it goes on.
 		if out.Len() > utf8.UTFMax*chat.MaxMessageLength {
-			return "", false
+			return "", openapi.WorkflowRunFailureLimitExceeded
 		}
 		if !piece.placeholder {
 			out.WriteString(piece.text)
@@ -115,7 +117,7 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		}
 		held, ok := values[piece.text]
 		if !ok {
-			return "", false
+			return "", openapi.WorkflowRunFailureInvalid
 		}
 		switch {
 		case (held.Type == typeMember || held.Type == typeChannel) && held.Value == "":
@@ -126,7 +128,7 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		case held.Type == typeTime:
 			at, err := time.Parse(time.RFC3339Nano, held.Value)
 			if err != nil {
-				return "", false
+				return "", openapi.WorkflowRunFailureInvalid
 			}
 			out.WriteString(at.In(zone).Format(timeLayout))
 		case held.Type == typeText:
@@ -134,16 +136,16 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 			out.WriteString(held.Value)
 			foreign = append(foreign, [2]int{start, out.Len()})
 		default:
-			return "", false
+			return "", openapi.WorkflowRunFailureInvalid
 		}
 	}
 	filled := out.String()
 	// Escaping only lengthens it.
 	if utf8.RuneCountInString(filled) > chat.MaxMessageLength {
-		return "", false
+		return "", openapi.WorkflowRunFailureLimitExceeded
 	}
 	if len(foreign) == 0 {
-		return filled, true
+		return filled, ""
 	}
 	var escaped strings.Builder
 	copied := 0
@@ -156,13 +158,13 @@ func render(text string, values map[string]value, zone *time.Location) (string, 
 		}
 	}
 	escaped.WriteString(filled[copied:])
-	return escaped.String(), true
+	return escaped.String(), ""
 }
 
 // renderData fills the placeholders of a field of the call of a web request step: a member and a channel as their
 // ID, a time in RFC 3339 and a text as it is. Nobody reads mentions in what goes out, so nothing is escaped. What goes
 // beyond MaxWebRequestTextLength characters is cut while it is written, so that a field that repeats a long text builds
-// no more than it keeps; the placeholders after the cut are still checked. It reports false like render.
+// no more than it keeps; the placeholders after the cut are still checked. It reports false where render says invalid.
 func renderData(text string, values map[string]value) (string, bool) {
 	var out strings.Builder
 	room := MaxWebRequestTextLength

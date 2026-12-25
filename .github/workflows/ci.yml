@@ -1,9 +1,11 @@
 # The same tasks as locally (README, "Verify"). The versions of the tools are here, those of the libraries
 # in go.mod and the package-lock.json files.
 #
-# The browser tests run on the self-hosted runner (macOS on Apple Silicon, Docker Desktop): the hosted runners
-# lacked CPU for their cluster. The runner persists between runs; that is why a run cleans up what it creates
-# itself. The jobs without a cluster run on hosted runners, in parallel and without occupying the runner.
+# Every job runs on a hosted runner. One of them lacks the CPU for all browser tests in a reasonable time, which is why
+# they are split over several, each with a cluster of its own. The machine goes with the job, and the cluster with it.
+#
+# The actions are pinned to commits, with their version as a comment: a tag of an action could point elsewhere by now.
+# `task workflows:check` refuses any other.
 name: CI
 
 on:
@@ -13,8 +15,10 @@ on:
   # Manually for any branch, for example for the browser tests before the merge: Actions → CI → Run workflow.
   workflow_dispatch:
 
+# A newer push to a pull request cancels the run before it. Every other run is a group of its own, which nothing cancels
+# and which waits for no other: a release needs the run of its own commit (release.yml).
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:
@@ -27,17 +31,19 @@ env:
   MKCERT_VERSION: v1.4.4
 
 jobs:
+  # The ruleset of main requires this check and the next one by their names (docs/repository.md): under a new name,
+  # every pull request would wait for the old one.
   check:
     name: Checks without a cluster
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
@@ -45,10 +51,10 @@ jobs:
             apps/docs/package-lock.json
             apps/web/package-lock.json
             tests/e2e/package-lock.json
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: ${{ env.HELM_VERSION }}
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
@@ -59,73 +65,89 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: apps/server/go.mod
           cache-dependency-path: apps/server/go.sum
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - run: task test:integration
+        env:
+          # Tests of one package at once (dev/scripts/integration.sh), for the four processors of this runner.
+          NACHO_TEST_PARALLEL: 8
+
+  # The base image and what is compiled into the program (docs/specification.md 7.5); `task check` above looks at the
+  # libraries by their lock files.
+  image:
+    name: Known vulnerabilities in the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
+        with:
+          version: ${{ env.TASK_VERSION }}
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+      - run: task vulnerabilities:image
 
   e2e:
     name: Browser tests in the cluster
-    # A run occupies the runner for about 40 minutes: only for the state of main and manually, not for every PR.
+    # Several runners for a good while: only for the state of main and manually, not for every PR.
+    # .github/scripts/ci-run.mjs takes the runs of these two events for complete.
     if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: [self-hosted, macOS, ARM64]
-    # About 8 minutes for the minimal installation, 20 until the end of the browser tests, at most 15 for the restore
-    # check, plus diagnostics and cleanup: this way the job's time limit only takes effect after that of the restore
-    # check.
+    strategy:
+      # The other parts still say what else is broken.
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             apps/web/package-lock.json
             tests/e2e/package-lock.json
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4.3.1
         with:
           version: ${{ env.HELM_VERSION }}
-      - uses: arduino/setup-task@v2
+      - uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
         with:
           version: ${{ env.TASK_VERSION }}
           repo-token: ${{ secrets.GITHUB_TOKEN }}
       - name: Install kind and mkcert
         run: |
-          bin="$RUNNER_TEMP/bin"
-          mkdir -p "$bin"
-          curl -fsSLo "$bin/kind" "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-darwin-arm64"
-          curl -fsSLo "$bin/mkcert" "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-darwin-arm64"
-          chmod 0755 "$bin/kind" "$bin/mkcert"
-          echo "$bin" >> "$GITHUB_PATH"
-          # The tests' browser trusts the local certificate authority only if it is in the system keychain. On
-          # macOS, only an admin password in a dialog adds it there, so it is done once by hand on the runner with
-          # `mkcert -install`, never in the run. If it is missing, the run fails here instead of only in the
-          # tests.
-          if ! security verify-cert -c "$("$bin/mkcert" -CAROOT)/rootCA.pem" >/dev/null 2>&1; then
-            echo "::error::The mkcert certificate authority is missing from the runner's keychain. Run this there once: mkcert -install"
-            exit 1
-          fi
-      # A cancelled run may have left its cluster behind; `task up` would otherwise take it over with its data, and it
-      # would hold the port the minimal installation needs.
-      - run: task down
+          curl -fsSLo kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
+          curl -fsSLo mkcert "https://github.com/FiloSottile/mkcert/releases/download/${MKCERT_VERSION}/mkcert-${MKCERT_VERSION}-linux-amd64"
+          sudo install -m 0755 kind mkcert /usr/local/bin/
+          rm kind mkcert
+          # Chromium reads the local certificate authority from the user's NSS database, and mkcert adds it there only if
+          # the database exists already.
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends libnss3-tools
+          mkdir -p "$HOME/.pki/nssdb"
+          [ -e "$HOME/.pki/nssdb/cert9.db" ] || certutil -d "sql:$HOME/.pki/nssdb" -N --empty-password
+          mkcert -install
       # The chart's minimal defaults in a cluster of their own (docs/specification.md 7.6): every pod ready and helm
-      # test. Before the full installation, so that the two never occupy the runner at the same time; the task
-      # deletes a cluster of its own left behind by a cancelled run first.
-      - run: task test:install:minimal
+      # test. Before the full installation, which takes the same port; the task deletes its cluster at the end. Once is
+      # enough, in another part than the checks below.
+      - if: matrix.part == 2
+        run: task test:install:minimal
       - run: task up
-      - run: task test:network
-      - run: task test:chart
+      # What does not depend on the browser tests of a part runs once.
+      - if: matrix.part == 1
+        run: task test:network && task test:nats && task test:chart
       - name: Install browser dependencies
         working-directory: tests/e2e
-        run: npm ci && npx playwright install chromium
+        run: npm ci && npx playwright install --with-deps chromium webkit
       - id: e2e
-        run: task test:e2e
+        run: task test:e2e -- --shard=${{ matrix.part }}/${{ strategy.job-total }}
       # Before the restore check: its jobs would otherwise push out events and logs from the time of the tests.
       - name: Cluster state on failure
         if: failure()
@@ -140,10 +162,10 @@ jobs:
             kubectl --namespace nacho logs --selector "app.kubernetes.io/component=$component" --all-containers --tail 200 || true
             echo "::endgroup::"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: failure()
         with:
-          name: playwright
+          name: playwright-${{ matrix.part }}
           path: |
             tests/e2e/test-results/
             tests/e2e/playwright-report/
@@ -152,7 +174,7 @@ jobs:
       # check also runs if one of the tests failed; otherwise it would remain unchecked. Its own time limit makes a
       # hang end as a failure instead of as a cancellation of the job, after which no diagnostics would run.
       - id: restore
-        if: ${{ !cancelled() && steps.e2e.outcome != 'skipped' }}
+        if: ${{ !cancelled() && matrix.part == 1 && steps.e2e.outcome != 'skipped' }}
         timeout-minutes: 15
         run: task test:restore
       - name: Backup state on failure
@@ -164,10 +186,3 @@ jobs:
           # If the restore check ends at its time limit, the script did not get to show the logs of the hanging job.
           kubectl --namespace nacho logs --selector batch.kubernetes.io/job-name --all-containers --prefix --tail 50 \
             --ignore-errors || true
-      # Also after failure and cancellation: otherwise the cluster would occupy the runner's CPU and memory until
-      # the next run.
-      - name: Delete cluster
-        if: always()
-        run: |
-          task down
-          task CLUSTER=nacho-minimal down

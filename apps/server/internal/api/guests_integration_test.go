@@ -20,9 +20,12 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
+	"github.com/u-nik/nacho-chat/apps/server/internal/worker"
 )
 
 // inviteGuest invites an address as a guest into the channels; more adds to or replaces what is sent.
@@ -189,6 +192,7 @@ func (g guestWorld) leaks(body []byte) []string {
 // Nothing a guest reads carries the name of a channel or member outside their conversations, and nothing
 // a guest is refused changes anything. A new operation is covered the moment it enters the description.
 func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	gil, kim := g.gil, g.kim
@@ -310,6 +314,7 @@ func TestAGuestSeesOnlyWhatTheyBelongTo(t *testing.T) {
 // What the filtered operations leave out, one by one: the guest finds only who and what they share a
 // conversation with, by list, search, suggestion, mention and notification.
 func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	gil := g.gil
@@ -338,7 +343,7 @@ func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
 		t.Errorf("the shared channel shows %d guests, want 1", got)
 	}
 	space := into[openapi.Space](t, a.call(t, g.ada, http.MethodGet, spacePath(g.space), nil), http.StatusOK)
-	if space.Usage == nil || *space.Usage != (openapi.SpaceUsage{Members: 3, Guests: 1}) {
+	if space.Usage == nil || space.Usage.Members != 3 || space.Usage.Guests != 1 {
 		t.Errorf("the numbers of the space are %+v, want 3 members and 1 guest", space.Usage)
 	}
 	if own := into[openapi.Space](t, a.call(t, gil, http.MethodGet, spacePath(g.space), nil), http.StatusOK); own.Usage != nil || own.Membership.Role != openapi.RoleGuest {
@@ -388,6 +393,11 @@ func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
 	if got := a.call(t, gil, http.MethodPatch, messagePath(g.space, g.shared.Id, written.Id), object{"body": "is anybody here?"}); got.status != http.StatusOK {
 		t.Errorf("the guest edits their own message: status %d, body %q", got.status, got.body)
 	}
+	// An edit names only whom they see as well: nobody is even looked for because of anybody else's token.
+	a.edit(t, gil, g.space, g.shared.Id, written.Id, "is <@"+g.member.String()+"> here?")
+	if n := a.count(t, "select count(*) from river.river_job where kind = $1", chat.NotifyNamedArgs{}.Kind()); n != 0 {
+		t.Errorf("the edit queued %d jobs for a mention of somebody the guest does not see", n)
+	}
 	if got := a.call(t, gil, http.MethodPatch, messagePath(g.space, g.shared.Id, g.said.Id), object{"body": "mine now"}); !got.failed(t, http.StatusForbidden, "forbidden") {
 		t.Errorf("the guest edits a message of ada: status %d, body %q", got.status, got.body)
 	}
@@ -422,6 +432,7 @@ func TestAGuestFindsNobodyAndNothingOutsideTheirConversations(t *testing.T) {
 // exist for them, in their own channel either. What a member reads of them there stays text for the guest, and
 // a list of channels is no directory: it holds the channels the guest belongs to.
 func TestAGuestUsesNothingTheSpaceBuiltForItself(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	gil, ada, kim := g.gil, g.ada, g.kim
@@ -531,6 +542,7 @@ func TestAGuestUsesNothingTheSpaceBuiltForItself(t *testing.T) {
 // An invitation shows the channels it puts its guest into only to who sees them: of a private channel of
 // others, whoever manages invitations learns that there is one more, and nothing else.
 func TestAnInvitationShowsItsChannelsOnlyToWhoSeesThem(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	if got := a.call(t, g.ada, http.MethodPatch, memberPath(g.space, g.kimMember), object{"role": "admin"}); got.status != http.StatusOK {
@@ -572,6 +584,7 @@ func TestAnInvitationShowsItsChannelsOnlyToWhoSeesThem(t *testing.T) {
 // Whoever goes takes their picture in the space along. The guests who shared a conversation with them hear it,
 // although a list read after the removal no longer finds them.
 func TestAGuestHearsThatAMemberWhoWentTookTheirPicture(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	into[openapi.Member](t, a.setPicture(t, g.kim, memberPath(g.space, g.kimMember)+"/avatar", asPNG(t, plain(32, 32, color.NRGBA{G: 200, A: 255}))), http.StatusOK)
@@ -588,6 +601,7 @@ func TestAGuestHearsThatAMemberWhoWentTookTheirPicture(t *testing.T) {
 // A command of the space answers through its address as the person who ran it. Whoever has become a guest since
 // can no longer run it, nor post through the address it gave.
 func TestACommandOfTheSpaceIsGoneForWhoBecameAGuest(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -634,6 +648,7 @@ func TestACommandOfTheSpaceIsGoneForWhoBecameAGuest(t *testing.T) {
 // The mark of a guest: nobody addresses a whole channel as a guest unless the space allows it to members
 // and, on top, to guests.
 func TestAGuestAddressesAWholeChannelOnlyWhenBothSwitchesAllowIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	everybody := func() answer {
@@ -662,6 +677,7 @@ func TestAGuestAddressesAWholeChannelOnlyWhenBothSwitchesAllowIt(t *testing.T) {
 // Invitations of guests: by e-mail only, from owners and admins, into channels the inviting person sees
 // and never into the main channel.
 func TestAGuestIsInvitedIntoChannelsAndNothingElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, max, gil := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "max"), a.person(t, "gil")
 	acme := a.space(t, ada, "acme")
@@ -767,6 +783,7 @@ func TestAGuestIsInvitedIntoChannelsAndNothingElse(t *testing.T) {
 // member joins the main and default channels. Nobody is owner or admin while a guest, and the main channel
 // has no guests.
 func TestAGuestBecomesAMemberAndBack(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, sam, max := a.person(t, "ada"), a.person(t, "sam"), a.person(t, "max")
 	acme := a.space(t, ada, "acme")
@@ -861,6 +878,7 @@ func TestAGuestBecomesAMemberAndBack(t *testing.T) {
 // A guest reads who wrote in their conversation, also somebody who has left it since, but gets no picture of
 // a member they no longer see: its route would answer them 404.
 func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	author := func(who *person) openapi.MemberRef {
@@ -928,8 +946,14 @@ func TestAGuestGetsNoPictureOfSomebodyTheyDoNotSee(t *testing.T) {
 // expireGuests runs the job that deactivates guests at their end date, the way worker does.
 func (a *app) expireGuests(t *testing.T) {
 	t.Helper()
+	jobs, err := worker.NewInserter(a.database.Pool)
+	if err != nil {
+		t.Fatal(err)
+	}
 	tenants := tenant.New(a.database.Pool, events.NewPublisher(a.bus, prometheus.NewRegistry()))
-	err := spaces.NewGuestExpiryWorker(tenants, a.chats).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
+	channels := chat.NewService(tenants, jobs, a.public, a.store)
+	channels.UseMedia(a.media, apptest.CallPeople)
+	err = spaces.NewGuestExpiryWorker(tenants, channels).Work(context.Background(), &river.Job[spaces.GuestExpiryArgs]{JobRow: &rivertype.JobRow{ID: 1}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -938,6 +962,7 @@ func (a *app) expireGuests(t *testing.T) {
 // A guest with an end date is deactivated once it has come; whoever lets them back in or makes them a
 // member takes it away.
 func TestAGuestIsDeactivatedAtTheirEndDate(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, gil, val := a.person(t, "ada"), a.person(t, "gil"), a.person(t, "val")
 	acme := a.space(t, ada, "acme")
@@ -986,6 +1011,7 @@ func TestAGuestIsDeactivatedAtTheirEndDate(t *testing.T) {
 // An invitation as a guest whose end date comes before anybody accepts it has run out: nobody would join
 // past their end, and it is in no list and is not sent, not even by the e-mail still waiting.
 func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, lia := a.person(t, "ada"), a.person(t, "lia")
 	acme := a.space(t, ada, "acme")
@@ -1032,6 +1058,7 @@ func TestAGuestInvitationRunsOutAtTheEndDate(t *testing.T) {
 // The connection of a guest listens to their own conversations and to what concerns them; the events of
 // the space as a whole do not reach it.
 func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	l := a.startRealtime(t)
@@ -1102,6 +1129,7 @@ func TestAGuestHearsOnlyOfWhatTheyBelongTo(t *testing.T) {
 // Whom a guest sees changes with the conversations they share: they hear members.changed on their own devices,
 // next to the change of their conversations, and nobody hears of it who did not hear of the change before.
 func TestAGuestHearsWhenWhomTheySeeChanges(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	g := a.guestWorld(t)
 	l := a.startRealtime(t)

@@ -26,8 +26,9 @@ on:
   # Manually for any branch: Actions → Desktop client → Run workflow.
   workflow_dispatch:
 
+# As in ci.yml: only the runs of a pull request cancel each other.
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 permissions:

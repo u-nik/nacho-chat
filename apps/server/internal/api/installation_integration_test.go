@@ -52,6 +52,7 @@ func (a *app) mayCreateSpaces(t *testing.T, who *person) bool {
 
 // By default every account creates spaces, a platform admin as well.
 func TestEveryAccountCreatesSpacesByDefault(t *testing.T) {
+	t.Parallel()
 	a := newAppWith(t, rootIsPlatformAdmin(installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,
@@ -71,6 +72,7 @@ func TestEveryAccountCreatesSpacesByDefault(t *testing.T) {
 // hears so from the profile beforehand and gets forbidden if they try anyway; who they are in other spaces does
 // not matter.
 func TestOnlyPlatformAdminsCreateSpacesWhereTheInstallationSaysSo(t *testing.T) {
+	t.Parallel()
 	a := newAppWith(t, rootIsPlatformAdmin(installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationPlatformAdmins,
@@ -107,6 +109,7 @@ func TestOnlyPlatformAdminsCreateSpacesWhereTheInstallationSaysSo(t *testing.T) 
 // Where only some addresses or nobody may register, the sign-in does not lead to a registration that would refuse,
 // and the e-mail of an invitation does not promise one.
 func TestInvitationsFollowWhoMayRegister(t *testing.T) {
+	t.Parallel()
 	accountSentences := []string{
 		"If you do not have an account yet, you create one in the same step.",
 		"Hast du noch keinen Account, legst du ihn im selben Schritt an.",
@@ -131,7 +134,7 @@ func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 		{"off", installation.Registration{Mode: installation.RegistrationOff}, false, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			a := newAppWith(t, installation.Settings{Registration: tc.registration})
+			a := newAppWith(t, installation.Settings{Registration: tc.registration, SpaceCreation: installation.SpaceCreationEveryone})
 			a.startWorker(t)
 			ada := a.person(t, "ada")
 			acme := a.space(t, ada, "acme")
@@ -147,6 +150,9 @@ func TestInvitationsFollowWhoMayRegister(t *testing.T) {
 
 			if _, register := begin("/auth/register"); register != tc.registerPage {
 				t.Errorf("/auth/register opens the registration: %t, want %t", register, tc.registerPage)
+			}
+			if offered := a.publicConfig(t).Registration; offered != tc.registerPage {
+				t.Errorf("the page tells the web client that anybody may register: %t, want %t", offered, tc.registerPage)
 			}
 			for address, mayRegister := range map[string]bool{"New@Listed.example": tc.listed, "new@other.example": tc.other} {
 				a.invite(t, ada, acme, address)

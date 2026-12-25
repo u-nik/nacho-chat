@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"slices"
 	"time"
 
@@ -19,9 +20,11 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
+	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
@@ -62,6 +65,9 @@ const (
 	fileCleanupBatch     = 500
 	fileCleanupSpaces    = 100
 	maxFileCleanupRounds = 20
+	// closeUploadTimeout bounds what the cleanup asks the object store about one announcement: a few keys the store
+	// does not answer for take none of the time of the others.
+	closeUploadTimeout = 5 * time.Second
 )
 
 // fileChanged tells the conversation that something about a file of one of its messages has changed: the
@@ -364,6 +370,13 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	if err != nil {
 		return fmt.Errorf("make preview: %w", err)
 	}
+	size := int64(len(preview.Data))
+	if fits, err := w.service.reserveThumbnail(ctx, file, size); err != nil {
+		return err
+	} else if !fits {
+		slog.InfoContext(ctx, "no preview for image", "spaceId", args.SpaceID, "fileId", args.FileID, "reason", "the space occupies all it may")
+		return nil
+	}
 	// An object is never overwritten: a run that got this far before finds its preview and keeps it.
 	key := previewKey(file, preview.ContentType)
 	if _, err := w.service.store.Size(ctx, key); errors.Is(err, storage.ErrNotFound) {
@@ -379,11 +392,12 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 	// anyway (previewsOf).
 	shown := false
 	err = w.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		shown = false
 		width, height := int32(preview.Width), int32(preview.Height)
 		previewWidth, previewHeight := int32(preview.PreviewWidth), int32(preview.PreviewHeight)
 		noted, err := scope.Queries.SetFileImage(ctx, dbgen.SetFileImageParams{
 			SpaceID: args.SpaceID, ID: args.FileID, Width: &width, Height: &height,
-			ThumbnailKey: &key, ThumbnailWidth: &previewWidth, ThumbnailHeight: &previewHeight,
+			ThumbnailKey: &key, ThumbnailWidth: &previewWidth, ThumbnailHeight: &previewHeight, ThumbnailSize: &size,
 		})
 		if isNoRows(err) {
 			return nil
@@ -405,11 +419,16 @@ func (w *FileThumbnailWorker) Work(ctx context.Context, job *river.Job[FileThumb
 }
 
 // FileCleanupArgs takes back files nobody sent, queues again the scans the queue gave up, and removes for
-// good what was deleted long enough ago: first the objects, then the rows that point to them. The job is
-// periodic and carries nothing.
+// good what was deleted long enough ago: first the objects, then the rows that point to them. It also finds
+// out which announcements nobody can confirm any more left an object behind. The job is periodic and carries
+// nothing.
 type FileCleanupArgs struct{}
 
 func (FileCleanupArgs) Kind() string { return "file_cleanup" }
+
+func (FileCleanupArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type FileCleanupWorker struct {
 	river.WorkerDefaults[FileCleanupArgs]
@@ -426,12 +445,16 @@ func (w *FileCleanupWorker) Timeout(*river.Job[FileCleanupArgs]) time.Duration {
 
 func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupArgs]) error {
 	s := w.service
+	started := time.Now()
 	unsentBefore := s.now().Add(-unsentFileRetention)
 	abandoned := 0
 	for range maxFileCleanupRounds {
 		var marked int32
 		// The question runs across spaces, so the schema answers it through a function of its own.
-		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+				return err
+			}
 			var err error
 			marked, err = queries.AbandonFiles(ctx, dbgen.AbandonFilesParams{CreatedBefore: unsentBefore, MaxRows: fileCleanupBatch})
 			return err
@@ -450,29 +473,48 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 	if err := s.queueWaitingScans(ctx); err != nil {
 		return err
 	}
+	var failed []error
+	if err := s.closeLapsedUploads(ctx); err != nil {
+		failed = append(failed, err)
+	}
 
 	deletedBefore := s.now().Add(-DeletedFileRetention)
 	var due []uuid.UUID
-	err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		var err error
 		due, err = queries.SpacesWithFilesToRemove(ctx, dbgen.SpacesWithFilesToRemoveParams{DeletedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("list spaces with files to remove: %w", err)
+		return errors.Join(append(failed, fmt.Errorf("list spaces with files to remove: %w", err))...)
 	}
-	var failed []error
-	for _, spaceID := range due {
-		if err := s.removeDeletedFiles(ctx, spaceID, deletedBefore); err != nil {
-			failed = append(failed, fmt.Errorf("remove files of space %s: %w", spaceID, err))
+	// A batch of each space, and later more of those that have more: nobody uploads into a space that is full until
+	// they are gone (StorageOf).
+	removeBatches := func() {
+		var more []uuid.UUID
+		for _, spaceID := range due {
+			if ctx.Err() != nil {
+				break
+			}
+			full, err := s.removeDeletedFiles(ctx, spaceID, deletedBefore)
+			if err != nil {
+				failed = append(failed, fmt.Errorf("remove files of space %s: %w", spaceID, err))
+			} else if full {
+				more = append(more, spaceID)
+			}
 		}
-		if ctx.Err() != nil {
-			break
-		}
+		due = more
 	}
+	removeBatches()
 	// The pictures of link previews that went with their message or link stay as long as deleted files.
 	var withPictures []uuid.UUID
-	err = s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+	err = s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+		if err := db.AllowLonger(ctx, tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		var err error
 		withPictures, err = queries.SpacesWithPreviewImagesToRemove(ctx, dbgen.SpacesWithPreviewImagesToRemoveParams{RemovedBefore: deletedBefore, MaxRows: fileCleanupSpaces})
 		return err
@@ -487,6 +529,10 @@ func (w *FileCleanupWorker) Work(ctx context.Context, _ *river.Job[FileCleanupAr
 		if err := s.removeRemovedPreviewImages(ctx, spaceID, deletedBefore); err != nil {
 			failed = append(failed, fmt.Errorf("remove pictures of previews of space %s: %w", spaceID, err))
 		}
+	}
+	// Half the time of the job is enough for tens of thousands; the next run takes the rest.
+	for round := 1; round < maxFileCleanupRounds && len(due) > 0 && time.Since(started) < fileCleanupLimit/2; round++ {
+		removeBatches()
 	}
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)
@@ -503,7 +549,9 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 	queued := 0
 	for range maxFileCleanupRounds {
 		var page []dbgen.FilesWaitingForScanRow
+		added := 0
 		err := s.tenants.Unbound(ctx, func(tx pgx.Tx, queries *dbgen.Queries) error {
+			added = 0
 			var err error
 			page, err = queries.FilesWaitingForScan(ctx, dbgen.FilesWaitingForScanParams{
 				CreatedBefore: before, AfterCreated: afterCreated, AfterID: afterID, MaxRows: fileCleanupBatch,
@@ -524,7 +572,7 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 			results, err := s.jobs.InsertManyTx(ctx, tx, params)
 			for _, result := range results {
 				if !result.UniqueSkippedAsDuplicate {
-					queued++
+					added++
 				}
 			}
 			return err
@@ -532,6 +580,7 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("queue waiting scans: %w", err)
 		}
+		queued += added
 		if len(page) < fileCleanupBatch {
 			break
 		}
@@ -544,45 +593,158 @@ func (s *Service) queueWaitingScans(ctx context.Context) error {
 	return nil
 }
 
-// removeDeletedFiles removes the objects of the files of a space that were deleted before the given
-// moment, and then their rows. A run that stops in between leaves rows whose objects are gone; the next
-// run removes those objects again, which is no error, and then the rows.
-func (s *Service) removeDeletedFiles(ctx context.Context, spaceID uuid.UUID, deletedBefore time.Time) error {
+// closeLapsedUploads looks once at every announcement that nobody can confirm any more, taken back or not, and
+// notes whether its content lies in the object store: a space occupies it as long as it may (StorageOf). What
+// nothing has arrived for stops counting. An object that is there goes like that of every other file, 30 days
+// after the file was taken back.
+func (s *Service) closeLapsedUploads(ctx context.Context) error {
+	before := s.now().Add(-uploadGrace)
+	// A request per file, some of which may hang: the removal of deleted files, which comes next, needs time as well.
+	until := time.Now().Add(fileCleanupLimit / 4)
+	var afterCreated time.Time
+	var afterID uuid.UUID
+	var failed []error
+	for range maxFileCleanupRounds {
+		var page []dbgen.LapsedUploadsRow
+		err := s.tenants.Unbound(ctx, func(_ pgx.Tx, queries *dbgen.Queries) error {
+			var err error
+			page, err = queries.LapsedUploads(ctx, dbgen.LapsedUploadsParams{
+				CreatedBefore: before, AfterCreated: afterCreated, AfterID: afterID, MaxRows: fileCleanupBatch,
+			})
+			return err
+		})
+		if err != nil {
+			return errors.Join(append(failed, fmt.Errorf("list lapsed uploads: %w", err))...)
+		}
+		stop, err := s.closeUploads(ctx, page, until)
+		if err != nil {
+			failed = append(failed, err)
+		}
+		if stop || len(page) < fileCleanupBatch {
+			break
+		}
+		last := page[len(page)-1]
+		afterCreated, afterID = last.CreatedAt, last.ID
+	}
+	return errors.Join(failed...)
+}
+
+// closeUploads does it for a page of them. A file whose request fails counts until the next run, and the others do
+// not wait for it: the store may refuse or hold up a key while an upload to it is under way. stop says that the time is
+// up. The order is random, so that a run whose time does not reach all of them does not end at the same ones as the last.
+func (s *Service) closeUploads(ctx context.Context, page []dbgen.LapsedUploadsRow, until time.Time) (stop bool, err error) {
+	type findings struct{ arrived, missing []uuid.UUID }
+	found := map[uuid.UUID]*findings{}
+	var failed []error
+	left, closed := 0, 0
+	var last error
+	for _, at := range rand.Perm(len(page)) {
+		file := page[at]
+		if ctx.Err() != nil || time.Now().After(until) {
+			stop = true
+			break
+		}
+		arrived, err := s.closeUpload(ctx, file.ObjectKey)
+		if err != nil {
+			left, last = left+1, err
+			continue
+		}
+		if found[file.SpaceID] == nil {
+			found[file.SpaceID] = &findings{}
+		}
+		if of := found[file.SpaceID]; arrived {
+			of.arrived = append(of.arrived, file.ID)
+		} else {
+			of.missing = append(of.missing, file.ID)
+			closed++
+		}
+	}
+	if left > 0 {
+		failed = append(failed, fmt.Errorf("%d lapsed uploads not closed, the last: %w", left, last))
+	}
+	// What was found counts even if the store has gone since.
+	for spaceID, of := range found {
+		err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+			if err := scope.Queries.NoteArrival(ctx, dbgen.NoteArrivalParams{SpaceID: spaceID, Ids: of.arrived, Arrived: true}); err != nil {
+				return err
+			}
+			return scope.Queries.NoteArrival(ctx, dbgen.NoteArrivalParams{SpaceID: spaceID, Ids: of.missing, Arrived: false})
+		})
+		if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
+			failed = append(failed, fmt.Errorf("note lapsed uploads of space %s: %w", spaceID, err))
+		}
+	}
+	if closed > 0 {
+		slog.InfoContext(ctx, "uploads that never arrived closed", "count", closed)
+	}
+	return stop, errors.Join(failed...)
+}
+
+// closeUpload reports whether the content of an announcement lies under the key. Where nothing does, it puts an
+// empty object there, and nothing arrives any more: the signed address takes an upload only as long as the key is
+// free (storage.UploadURL), and the store decides that once all of it is there, so one that is still under way is
+// refused as well. Otherwise the object of a slow upload would lie there uncounted.
+func (s *Service) closeUpload(ctx context.Context, key string) (arrived bool, err error) {
+	ctx, cancel := context.WithTimeout(ctx, closeUploadTimeout)
+	defer cancel()
+	err = s.store.Create(ctx, key, storage.UploadContentType, nil)
+	if err == nil {
+		return false, nil
+	}
+	if !errors.Is(err, storage.ErrExists) {
+		return false, err
+	}
+	size, err := s.store.Size(ctx, key)
+	if err != nil {
+		return false, err
+	}
+	// No file is empty: an empty object is the one of an earlier run that ended before it noted it.
+	return size > 0, nil
+}
+
+// removeDeletedFiles removes the objects of a batch of files of a space that were deleted before the given
+// moment, and then their rows; more says that there may be another batch. A run that stops in between leaves rows
+// whose objects are gone; the next run removes those objects again, which is no error, and then the rows.
+func (s *Service) removeDeletedFiles(ctx context.Context, spaceID uuid.UUID, deletedBefore time.Time) (more bool, err error) {
 	var files []dbgen.ListFilesToRemoveRow
-	err := s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
 		var err error
 		files, err = scope.Queries.ListFilesToRemove(ctx, dbgen.ListFilesToRemoveParams{SpaceID: spaceID, DeletedBefore: &deletedBefore, MaxRows: fileCleanupBatch})
 		return err
 	})
-	if errors.Is(err, tenant.ErrSpaceGone) || len(files) == 0 {
-		return nil
+	if errors.Is(err, tenant.ErrSpaceGone) {
+		return false, nil
 	}
-	if err != nil {
-		return err
+	if err != nil || len(files) == 0 {
+		return false, err
 	}
 	ids := make([]uuid.UUID, 0, len(files))
 	for _, file := range files {
 		if err := s.store.Delete(ctx, file.ObjectKey); err != nil {
-			return err
+			return false, err
 		}
 		for _, key := range previewsOf(file) {
 			if err := s.store.Delete(ctx, key); err != nil {
-				return err
+				return false, err
 			}
 		}
 		ids = append(ids, file.ID)
 	}
 	err = s.tenants.InSpaceAsSystem(ctx, spaceID, func(scope *tenant.Scope) error {
+		if err := db.AllowLonger(ctx, scope.Tx, fileCleanupLimit); err != nil {
+			return err
+		}
 		_, err := scope.Queries.RemoveFiles(ctx, dbgen.RemoveFilesParams{SpaceID: spaceID, Ids: ids})
 		return err
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
-		return nil
+		return false, nil
 	}
-	if err == nil {
-		slog.InfoContext(ctx, "deleted files removed for good", "spaceId", spaceID, "count", len(ids))
+	if err != nil {
+		return false, err
 	}
-	return err
+	slog.InfoContext(ctx, "deleted files removed for good", "spaceId", spaceID, "count", len(ids))
+	return len(files) == fileCleanupBatch, nil
 }
 
 // previewsOf names the previews a file to remove may have. The one in its row, or, of an image without
@@ -605,6 +767,10 @@ type SpaceFilesPurgeArgs struct {
 }
 
 func (SpaceFilesPurgeArgs) Kind() string { return "space_files_purge" }
+
+func (SpaceFilesPurgeArgs) InsertOpts() river.InsertOpts {
+	return river.InsertOpts{Queue: queue.Maintenance}
+}
 
 type SpaceFilesPurgeWorker struct {
 	river.WorkerDefaults[SpaceFilesPurgeArgs]

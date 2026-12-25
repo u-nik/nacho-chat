@@ -19,6 +19,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/imagingtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -81,6 +82,7 @@ func (a *app) cleanUpEmoji(t *testing.T) {
 // member lists it; a name is taken once among the emoji that are not removed, and removing one frees it
 // (docs/specification.md 3.28).
 func TestAnEmojiIsAddedListedAndRemovedAndItsNameIsFreedAgain(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -168,6 +170,7 @@ func TestAnEmojiIsAddedListedAndRemovedAndItsNameIsFreedAgain(t *testing.T) {
 // emoji removes it whatever the setting says, and owners and admins remove every emoji; a guest uses the emoji of the
 // space but adds and removes none.
 func TestWhoMayAddEmojiIsASettingAndWhoAddedOneMayRemoveIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, gil := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "gil")
 	acme := a.space(t, ada, "acme")
@@ -224,6 +227,7 @@ func TestWhoMayAddEmojiIsASettingAndWhoAddedOneMayRemoveIt(t *testing.T) {
 
 // A space has at most 500 emoji that are not removed.
 func TestASpaceHasAtMost500Emoji(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -247,6 +251,7 @@ func TestASpaceHasAtMost500Emoji(t *testing.T) {
 // The picture is a still image of at most 256 KiB and 1024 pixels a side, in a format a browser shows; anything else
 // is refused at the field image, and nothing is stored.
 func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -258,6 +263,7 @@ func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
 		{"more than 256 KiB", asPNG(t, noise(300, 300)), "image: too_long"},
 		{"no image", []byte("just some text"), "image: invalid"},
 		{"more than 1024 pixels a side", asPNG(t, plain(1025, 10, color.NRGBA{A: 255})), "image: invalid"},
+		{"a JPEG with too many scans", imagingtest.Progressive(256, 256, 101), "image: invalid"},
 		{"nothing", []byte{}, "image: required"},
 	}
 	for _, c := range cases {
@@ -278,6 +284,7 @@ func TestAPictureThatIsTooLargeOrNoImageIsRefused(t *testing.T) {
 // text and is refused as a reaction. After the emoji is removed, what used it keeps showing it; a message written or a
 // reaction given afterwards does not take it up (docs/specification.md 3.28).
 func TestAnEmojiIsUsedInTextAndReactionsAndOutlivesItsRemovalWhereItWasUsed(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -376,6 +383,7 @@ func TestAnEmojiIsUsedInTextAndReactionsAndOutlivesItsRemovalWhereItWasUsed(t *t
 
 // The text of a notification shows an emoji of the space by its name, as the e-mail would.
 func TestANotificationShowsTheNameOfAnEmoji(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -393,6 +401,7 @@ func TestANotificationShowsTheNameOfAnEmoji(t *testing.T) {
 // An emoji of one space means nothing in the other space of a shared channel: the copy shows its name, and a reaction
 // with it stays in its own space, while a Unicode reaction next to it is copied (docs/specification.md 3.27, 3.28).
 func TestASharedChannelShowsAnEmojiOfTheOtherSpaceByItsName(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	s := a.sharing(t)
 	parrot := a.customEmoji(t, s.ada, s.acme, "parrot", asPNG(t, plain(8, 8, color.NRGBA{B: 200, A: 255})))
@@ -415,6 +424,7 @@ func TestASharedChannelShowsAnEmojiOfTheOtherSpaceByItsName(t *testing.T) {
 // Adding and removing an emoji tells everybody in the space, guests included: their pickers read the emoji. Nobody
 // outside the space hears of it.
 func TestEverybodyInTheSpaceHearsThatTheEmojiChanged(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	l := a.startRealtime(t)
 	ada, bob, gil, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "gil"), a.person(t, "eve")
@@ -444,6 +454,7 @@ func TestEverybodyInTheSpaceHearsThatTheEmojiChanged(t *testing.T) {
 // The export of a space carries its emoji with their pictures, also a removed one that is still kept, which the messages
 // of the file may show (docs/specification.md 3.15, 3.28).
 func TestTheExportOfASpaceCarriesItsEmoji(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -492,6 +503,7 @@ func (a *app) removeEmoji(t *testing.T, who *person, space openapi.Space, emoji 
 // emoji was there: its use is noted with the edit. An edit that took the token out of the text lets the emoji go,
 // although the note of its use is still there (docs/specification.md 3.28).
 func TestTheTextOfAMessageAloneKeepsARemovedEmojiAsAnEditNotesIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

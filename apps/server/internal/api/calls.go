@@ -9,6 +9,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
+	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
@@ -38,16 +39,21 @@ func (s *Server) CreateCallToken(ctx context.Context, request openapi.CreateCall
 	if err != nil {
 		return nil, err
 	}
-	token, err := s.chat.JoinCall(ctx, who.Principal(), request.SpaceId, request.ConversationId, request.CallId)
+	// Only a signed-in person gets here (x-token: forbidden): the call is theirs until this session ends.
+	identity, ok := auth.IdentityFrom(ctx)
+	if !ok {
+		return nil, apierror.Unauthenticated()
+	}
+	token, err := s.chat.JoinCall(ctx, who.Principal(), identity.SessionID, request.SpaceId, request.ConversationId, request.CallId)
 	if err != nil {
 		return nil, err
 	}
 	return openapi.CreateCallToken200JSONResponse(token), nil
 }
 
-// CallEvents returns the handler for CallEventsPath. The media server calls it from inside the cluster without a
+// callEvents returns the handler for CallEventsPath. The media server calls it from inside the cluster without a
 // cookie or an origin: the signature over the report is what counts, made with the secret api shares with it.
-func CallEvents(server *media.Server, calls *chat.Service) http.Handler {
+func callEvents(server *media.Server, calls *chat.Service) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, media.MaxEventSize))

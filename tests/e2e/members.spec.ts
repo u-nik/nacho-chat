@@ -4,10 +4,14 @@ import {
   apiError,
   cancelAlert,
   confirmAlert,
+  createInvitationLink,
   createSpace,
   errorToast,
   expectInSpace,
   holdReads,
+  invitationRow,
+  inviteByEmail,
+  linkRow,
   memberRow,
   muteEvents,
   openSpaceMenu,
@@ -18,15 +22,15 @@ import {
   signUp,
   type SpaceSeed,
 } from "./support/app.ts";
-import { addToChannel, createChannel, ownMemberId } from "./support/chat.ts";
+import { addToChannel, call, createChannel, mainChannel, openConversation, ownMemberId } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { newPerson, type Person } from "./support/sign-in.ts";
 import { linkIn, mailWithLinkTo } from "./support/mailbox.ts";
 
-// The calls on a single member, the member list of a Space, and the list of its conversations.
+// The calls on a single member, the member list of a Space, and the list of the Spaces.
 const MEMBER_PATH = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
 const MEMBER_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
-const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
+const SPACE_LIST_PATH = /^\/api\/v1\/spaces$/;
 
 interface Pair {
   anna: Person;
@@ -110,11 +114,9 @@ test("the response to an action shows in the list immediately, even if the reloa
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben } = await spaceWithMember(page, newSession);
   const release = await holdReads(page, MEMBER_LIST_PATH);
-  // After every change to the members, Ben's tab reloads its conversations, spread out over time. If that falls into
-  // the moment in which he is deactivated but does not yet have his new list of Spaces, the server answers with 404.
-  guard.allowStatus(404, CONVERSATION_LIST_PATH);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
   await roleOption(page, "admin").click();
@@ -219,7 +221,8 @@ test("whoever demotes their own role is asked first", async ({ page, newSession 
   await expect(page.getByTestId("space-sidebar")).toHaveAttribute("data-role", "admin");
 });
 
-test("a member leaves the Space", async ({ page, newSession }) => {
+test("a member leaves the Space", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
   const own = ownMemberRow(bensPage);
   // Anna was at Ben's menu and then gave up focus, as with a click into empty space.
@@ -369,7 +372,8 @@ test('if the "Display name" dialog cannot be rendered, the page stays usable', a
   await expect(page.getByTestId("member-leave")).toBeVisible();
 });
 
-test("a removed member no longer sees the Space after reloading", async ({ page, newSession }) => {
+test("a removed member no longer sees the Space after reloading", async ({ page, newSession, guard }) => {
+  guard.allowLosingAccess();
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
 
   await memberRow(page, ben).getByTestId("member-menu").click();
@@ -388,11 +392,41 @@ test("a removed member no longer sees the Space after reloading", async ({ page,
   await expect(bensPage.getByTestId("start")).toBeVisible();
 });
 
+test("a tab asks for nothing more in a Space its person is removed from, even for a reload that was still to come", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithMember(page, newSession);
+  const { spaceId, name } = await mainChannel(page, space);
+  // Next to the list of groups, a channel shows its workflows, which reload the same way.
+  await openConversation(bensPage, name);
+  await expect(bensPage.getByTestId("composer")).toHaveAttribute("data-workflows", "settled");
+  const member = `/api/v1/spaces/${spaceId}/members/${await ownMemberId(bensPage, space)}`;
+  // What Ben's tab reloads spread out waits the whole second, and his new list of Spaces takes longer than that.
+  await bensPage.evaluate(() => {
+    Math.random = () => 0.999;
+  });
+  const asked = bensPage.waitForRequest((request) => SPACE_LIST_PATH.test(new URL(request.url()).pathname));
+  const release = await holdReads(bensPage, SPACE_LIST_PATH);
+  await call(page, "PATCH", member, { role: "admin" });
+  await asked;
+  // What reloads without a delay is through.
+  await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+  await call(page, "DELETE", member);
+
+  // The reloads are due while the tab still shows the Space. The answer to one would be a 404, which fails the test.
+  await bensPage.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1500)));
+  await expect(bensPage.getByTestId("composer")).toBeVisible();
+  await release();
+  await expect(railItem(bensPage, space.slug)).toHaveCount(0);
+});
+
 test("if an action fails on an outdated version, the list then shows the server's version", async ({
   page,
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, bensPage } = await spaceWithMember(page, newSession);
   // Anna's page hears no events: she learns what Ben is about to do only when she reloads herself.
   await muteEvents(page);
@@ -421,10 +455,8 @@ test("removing, leaving and deactivating name the private channels that go along
   newSession,
   guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
-  // Ben's tab reloads its conversations after every change to the members; while he is deactivated, the server answers
-  // with 404 until his tab has the new list of Spaces.
-  guard.allowStatus(404, CONVERSATION_LIST_PATH);
   // Ben alone in two private channels, and in a third together with Anna: only the first two depend on him.
   await createChannel(bensPage, space, "versteck", { private: true });
   await createChannel(bensPage, space, "keller", { private: true });
@@ -473,6 +505,81 @@ test("a dialog without private channels to name says nothing about them", async 
   await cancelAlert(page);
 });
 
+/** Ben, made an Admin by Anna, creates an invitation link and invites somebody by email, whose address comes back. */
+async function inviteAsAdmin(page: Page, { ben, bensPage }: Pair): Promise<string> {
+  await memberRow(page, ben).getByTestId("member-menu").click();
+  await roleOption(page, "admin").click();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "admin");
+  await bensPage.reload();
+  await openView(bensPage, "invitations");
+  await createInvitationLink(bensPage);
+  const { email } = newPerson();
+  await inviteByEmail(bensPage, email);
+  return email;
+}
+
+test("whoever removes an Admin is offered to revoke their open invitations, checked beforehand", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
+  const pair = await spaceWithMember(page, newSession);
+  const { ben } = pair;
+  const menu = memberRow(page, ben).getByTestId("member-menu");
+  const dialog = page.getByTestId("alert-dialog");
+  const choice = dialog.getByTestId("alert-choice");
+
+  // Without an open invitation of Ben's there is nothing to offer; the link he joined through is Anna's.
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await expect(dialog).toContainText(ben.name);
+  await expect(choice).toHaveCount(0);
+  await cancelAlert(page);
+
+  const invited = await inviteAsAdmin(page, pair);
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  // Focus starts on the choice, so that a screen reader says what it is about and that it is checked.
+  await expect(choice).toHaveAccessibleName("Auch 2 offene Einladungen und Links dieser Person zurückziehen");
+  await expect(choice).toBeFocused();
+  await expect(choice).toBeChecked();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+  await expect(memberRow(page, ben)).toHaveCount(0);
+
+  // Only Anna's own link is left.
+  await openView(page, "invitations");
+  await expect(linkRow(page)).toHaveCount(1);
+  await expect(invitationRow(page, invited)).toHaveCount(0);
+  await expect(page.getByTestId("invitation-row")).toHaveCount(1);
+});
+
+test("the invitations of a plain member who is removed stay unless the box is checked", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowLosingAccess();
+  const pair = await spaceWithMember(page, newSession);
+  const { ben } = pair;
+  const invited = await inviteAsAdmin(page, pair);
+  const menu = memberRow(page, ben).getByTestId("member-menu");
+  await menu.click();
+  await roleOption(page, "member").click();
+  await expect(memberRow(page, ben).getByTestId("member-role")).toHaveAttribute("data-role", "member");
+
+  await menu.click();
+  await page.getByTestId("member-remove").click();
+  await expect(page.getByTestId("alert-choice")).not.toBeChecked();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-member-removed")).toBeVisible();
+
+  await openView(page, "invitations");
+  await expect(invitationRow(page, invited)).toBeVisible();
+  await expect(linkRow(page)).toHaveCount(2);
+});
+
 test("another click while the member is still being looked up asks only once, and focus returns to the menu", async ({
   page,
   newSession,
@@ -503,7 +610,9 @@ test("another click while the member is still being looked up asks only once, an
 test("a deactivated member loses access and gets it back on activation", async ({
   page,
   newSession,
+  guard,
 }) => {
+  guard.allowLosingAccess();
   const { ben, space, bensPage } = await spaceWithMember(page, newSession);
 
   await memberRow(page, ben).getByTestId("member-menu").click();

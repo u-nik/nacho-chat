@@ -10,7 +10,11 @@ import (
 // What a token says about a person comes from an identity provider, such as Google or Microsoft. It is
 // taken over only in a form the application would also accept from a form of its own.
 
-const maxIdentifierLength = 128
+const (
+	maxIdentifierLength = 128
+	// maxIdentityLength is the longest name of an identity a page shows, in characters.
+	maxIdentityLength = 255
+)
 
 // claimedName returns the name of a token as the profile takes it: at most as long as a name typed in may
 // be, and made of what such a name may contain (validate.Displayable). Anything else is dropped, and the
@@ -22,6 +26,20 @@ func claimedName(name string) string {
 		return ""
 	}
 	return name
+}
+
+// claimedIdentity returns what the page of a link calls the identity the link stands for (docs/specification.md 5.3):
+// the provider's name for it, else the address it reported, else its subject. Whoever has the identity may have chosen
+// the name, so what could rearrange the page or cannot be seen is left out, and a long one is cut.
+func claimedIdentity(tokens Tokens) string {
+	for _, value := range []string{tokens.Username, tokens.Email, tokens.Subject} {
+		if runes := []rune(validate.Shown(value)); len(runes) > maxIdentityLength {
+			return string(runes[:maxIdentityLength-1]) + "…"
+		} else if len(runes) > 0 {
+			return string(runes)
+		}
+	}
+	return tokens.Subject
 }
 
 // claimedIdentifier returns a technical name from a token, such as the alias of an identity provider or

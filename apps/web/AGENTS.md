@@ -151,8 +151,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   arrived after `REQUEST_TIMEOUT_MS`, the error is `timeout`; if it breaks off, `network`, before as well as after the
   headers (only the exports pass `streamedRequest`: their body arrives bit by bit, and the deadline applies up to the
   headers). It turns every error response into an `ApiError` (`code`, `error`, `requestId`, `fields`, `status`). No
-  custom `fetch` calls, no handwritten paths, parameter or response types. The exception is the upload to the object
-  store's signed URL in `src/lib/files.ts`.
+  custom `fetch` calls, no handwritten paths, parameter or response types. The exceptions are the upload to the object
+  store's signed URL in `src/lib/files.ts` and the report of the script in `index.html`, which runs where this client
+  could not start.
 - Messages are rendered by `react-markdown` with `remark-gfm`, without HTML and only with the elements of the allowed
   subset. Which syntax the parser reads is defined in `src/lib/markdown-syntax.ts`. Whoever needs to know where code is
   in a text asks `codeRanges` there (same parser, same syntax) and never interprets fences and backticks on their own.
@@ -165,8 +166,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `knownCodeRanges` instead of `codeRanges`: whatever nobody has read there yet counts as having no code. `codeRanges`
   is reserved for whatever sends a text back to the server (editing, sending). Mentions and channel references are IDs
   in the text and are resolved at render time. Links open in a new tab with `rel="noopener noreferrer"`. `shiki` is
-  loaded only once a code block is visible (`import()` in `src/lib/highlight.ts`, one file per language); its colors are
-  the `--code-*` tokens and arrive as a style on the element, never as `<style>` or HTML.
+  loaded only once a code block is visible, and runs only in a worker with a time limit, because a rule can get stuck
+  on someone else's code: the page asks `highlight` in `src/lib/highlight-runner.ts` and never imports
+  `src/lib/highlight.ts` except as a type. The page loads the rules of a language (`import()` in
+  `src/lib/highlight-languages.ts`, one file per language) and hands them to the worker, which may load nothing. A
+  block that takes too long stays plain. The colors are the `--code-*` tokens and arrive as a style on the element,
+  never as `<style>` or HTML.
 - The composer is a rich-text field, or a text field with Markdown where the account chose it (client setting
   `composer`, `useComposerMode`, anything but `"markdown"` is rich text; `docs/specification.md` 3.7). `@`, `#`, `/`
   and `:` open suggestion lists (`cmdk`) in both. Slash commands come from the server and are executed through the
@@ -237,8 +242,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   and the object store; a new destination is allowed in the server, not by loosening the policy. eval is forbidden.
   Large libraries that only one view needs are loaded on demand with `import()`.
 - `api` renders public runtime values as JSON into `<script id="public-config" type="application/json">`.
-  `src/lib/public-config.ts` is the only place that reads them. No `VITE_*` variables for values that differ per
-  environment: one image serves every instance. Never put secrets there.
+  `src/lib/public-config.ts` is the only place that reads them, besides the script in `index.html` that reports an error
+  when the bundle cannot start. No `VITE_*` variables for values that differ per environment: one image serves every
+  instance. Never put secrets there.
 - The browser picks up new versions on its own: if the WebSocket connection or `GET /api/version` reports a different
   build, the page reloads, but never while the composer is not empty, mutations or uploads are running, dialogs are open
   or the composer has focus. At most one automatic reload per 30 minutes, so that mixed pods during a rollout do not
@@ -278,6 +284,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
   `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
   the page checks for before it uses it.
+- Only `src/lib/passkeys.ts` talks to `navigator.credentials` (`docs/specification.md` 5.3): it turns the server's options
+  into the browser's and the answer into JSON, and says why there is no passkey (`PasskeyProblem`). The browser asks for
+  one only on a click by the person, and whoever leaves the page or the dialog calls it off (`AbortSignal`).
 - The client is installable (`docs/specification.md` 3.16, 5.12). `public/manifest.webmanifest`, the icons in `public/`
   and the `theme-color` values in `index.html` are written by `scripts/app-manifest.mjs` (`npm run app:generate`) from
   the logo and the tokens, never by hand; `npm run lint` fails if they no longer match. `api` puts the installation's
@@ -311,7 +320,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   bundler: whatever a unit test loads lives in `src/lib/` or `src/constants/`, works without React, without the `@/`
   alias and without browser globals at load time, and imports its neighbors relatively with the `.ts` extension. If a
   test needs the cache itself, it creates a `QueryClient` from `@tanstack/react-query` (`tests/unit/changes.test.mjs`);
-  the module under test imports only types from there. The only exception to the location is `tests/unit/sw.test.mjs`:
+  the module under test imports only types from there. If it needs a web worker, it takes the stand-in from
+  `tests/unit/support/web-worker.mjs`. The only exception to the location is `tests/unit/sw.test.mjs`:
   the service worker is not a module and runs there in its own context (`node:vm`) with stand-ins for everything the
   browser gives it.
 - Browser tests with Playwright live in `../../tests/e2e/` and run against the local cluster (`task test:e2e` in the
@@ -344,13 +354,18 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   changed the state in the meantime.
 - A render error takes down only its own area: sidebar, history, composer, thread and every floating layer each have
   their own `ErrorBoundary` (`Area`); `FormDialog` and `AlertDialogHost` bring their own.
+- The installation learns of errors through `src/lib/error-reporting.ts` alone (`docs/specification.md` 4.4): uncaught
+  errors and rejections get there by themselves, an error boundary passes on what it caught with `reportClientError`.
+  `src/lib/error-reports.ts` decides what leaves the page: name, places in the build and the route's pattern, never a
+  message, an address, an ID or a value. A new field needs its form in the API description and in
+  `apps/server/internal/clienterrors`, and a unit test with errors that carry content.
 - Every view sets the window title: `ContentPage` and `CenteredPage` do this through `usePageTitle`; it is built only in
   `src/lib/title.ts` (view, Space, app).
 - The connection status is visible: without a connection, the UI shows a notice, the composer stays usable, and sending
   is completed after reconnecting or marked as failed.
 - Menus and selection panels use the popover components; modal layers use Dialog, AlertDialog or Sheet. No native
   `window.alert`, `window.confirm`, `window.prompt`; confirmation prompts go through `alert(...)` from
-  `src/lib/alertdialog.ts`.
+  `src/lib/alertdialog.ts`, or `alertWithChoice(...)` where a checkbox decides on something that goes along.
 - Every modal layer is on the layer stack in `src/lib/layers.ts`: Dialog, AlertDialog and Sheet register themselves
   through `useLayer`; a layer built differently does so too. While one is open, `useLayerHistory` keeps an entry of its
   own in the browser's history (same address, `layer` in the state), so that the back button and the back gesture close
@@ -385,8 +400,9 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
   `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
-  connects an application, for when `api` leads back to it (`connect-choice`); it goes with the tab, or when the person
-  signs out there. Outside of this, only the service worker
+  connects an application, for when `api` leads back to it (`connect-choice`), and the secret of the link of a sign-in
+  through a provider, while the person signs in at another provider to confirm it (`identity-link`); both go with the
+  tab, or when the person signs out there. Outside of this, only the service worker
   remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.

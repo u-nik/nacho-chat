@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 )
 
@@ -47,9 +49,11 @@ const (
 	CodeLastWayIn                Code = "last_way_in"
 	CodeLimitReached             Code = "limit_reached"
 	CodeLinkInvalid              Code = "link_invalid"
+	CodeLinkOtherBrowser         Code = "link_other_browser"
 	CodeMainChannel              Code = "main_channel"
 	CodeMemberDeactivated        Code = "member_deactivated"
 	CodeMemberOfOtherSpace       Code = "member_of_other_space"
+	CodeMembershipEnded          Code = "membership_ended"
 	CodeMessageWouldBeEmpty      Code = "message_would_be_empty"
 	CodeNameRequired             Code = "name_required"
 	CodeNotFound                 Code = "not_found"
@@ -60,6 +64,9 @@ const (
 	CodeReauthenticationRequired Code = "reauthentication_required"
 	CodeSignInExpired            Code = "sign_in_expired"
 	CodeSlugTaken                Code = "slug_taken"
+	CodeSpacePurgeStarted        Code = "space_purge_started"
+	CodeStorageOccupied          Code = "storage_occupied"
+	CodeTemporarilyUnavailable   Code = "temporarily_unavailable"
 	CodeUnauthenticated          Code = "unauthenticated"
 	CodeUnknownCommand           Code = "unknown_command"
 	CodeUploadIncomplete         Code = "upload_incomplete"
@@ -67,6 +74,7 @@ const (
 	CodeWorkflowBotGone          Code = "workflow_bot_gone"
 	CodeWorkflowDraft            Code = "workflow_draft"
 	CodeWorkflowFailing          Code = "workflow_failing"
+	CodeWorkflowNewerVersion     Code = "workflow_newer_version"
 	CodeWorkflowNoAccess         Code = "workflow_no_access"
 )
 
@@ -74,11 +82,11 @@ const (
 var Codes = []Code{
 	CodeActionClosed, CodeCallEnded, CodeCallFull, CodeCallsOff, CodeCaptchaFailed, CodeChallengeFailed, CodeChannelHasGuests, CodeChannelHasMembers, CodeChannelNameTaken, CodeChannelShared, CodeCommandFailed, CodeCommandNameTaken, CodeConversationArchived, CodeDefaultChannel, CodeEmojiNameTaken, CodeFileNotReleased, CodeForbidden,
 	CodeGroupHandleTaken, CodeInsufficientScope, CodeIntegrationsOff, CodeInternal, CodeInvalidCredentials,
-	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid,
-	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
-	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeUnauthenticated, CodeUnknownCommand,
+	CodeInvalidRequest, CodeInvitationGone, CodeInvitationNotForYou, CodeLastOwner, CodeLastWayIn, CodeLimitReached, CodeLinkInvalid, CodeLinkOtherBrowser,
+	CodeMainChannel, CodeMemberDeactivated, CodeMemberOfOtherSpace, CodeMembershipEnded, CodeMessageWouldBeEmpty, CodeNameRequired, CodeNotFound, CodeOriginRejected,
+	CodePreconditionFailed, CodePreconditionRequired, CodeRateLimited, CodeReauthenticationRequired, CodeSignInExpired, CodeSlugTaken, CodeSpacePurgeStarted, CodeStorageOccupied, CodeTemporarilyUnavailable, CodeUnauthenticated, CodeUnknownCommand,
 	CodeUploadIncomplete, CodeWebhookRevoked,
-	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNoAccess,
+	CodeWorkflowBotGone, CodeWorkflowDraft, CodeWorkflowFailing, CodeWorkflowNewerVersion, CodeWorkflowNoAccess,
 }
 
 // Codes of a single field in Fields. They are part of the contract (FieldError in openapi/openapi.yaml).
@@ -89,6 +97,9 @@ const (
 	FieldInvalid    = "invalid"
 	FieldReserved   = "reserved"
 	FieldNotAllowed = "not_allowed"
+	// A new password that is on a list of common ones, and one that follows a simple pattern (auth.CheckPassword).
+	FieldTooCommon = "too_common"
+	FieldTooSimple = "too_simple"
 )
 
 type FieldError struct {
@@ -127,6 +138,12 @@ func SignInExpired() *Error {
 // LinkInvalid answers a link from an email that is unknown, used, expired or meant for something else.
 func LinkInvalid() *Error {
 	return &Error{Status: http.StatusGone, Code: CodeLinkInvalid, Message: "the link is no longer valid"}
+}
+
+// LinkOtherBrowser answers a link of a sign-in through a provider that this browser may not confirm: another one began
+// the sign-in, and nobody is signed in here to the account of the link. The link still holds.
+func LinkOtherBrowser() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeLinkOtherBrowser, Message: "the sign-in began in another browser"}
 }
 
 // CaptchaFailed answers a registration whose captcha is missing, wrong, expired or used.
@@ -178,6 +195,12 @@ func PreconditionFailed() *Error {
 
 func SlugTaken() *Error {
 	return &Error{Status: http.StatusConflict, Code: CodeSlugTaken, Message: "slug is taken"}
+}
+
+// SpacePurgeStarted answers what a deleted space no longer allows once worker has begun to remove it for good: bringing
+// it back, and an export, which would be missing parts.
+func SpacePurgeStarted() *Error {
+	return &Error{Status: http.StatusConflict, Code: CodeSpacePurgeStarted, Message: "the space is being removed for good"}
 }
 
 func ChannelNameTaken() *Error {
@@ -257,10 +280,16 @@ func WebhookRevoked() *Error {
 }
 
 // WorkflowInactive answers a workflow that does not run, with the reason as its code (docs/specification.md 3.25):
-// a draft, switched off after failing, its bot removed from the space or no longer in the channel. The start of a
-// run answers with each; publishing, saving a published workflow and switching one on answer a removed bot.
+// a draft, switched off after failing, written by a later release, its bot removed from the space or no longer in the
+// channel. The start of a run answers with each; publishing, saving a published workflow and switching one on answer a
+// removed bot.
 func WorkflowInactive(code Code) *Error {
 	return &Error{Status: http.StatusConflict, Code: code, Message: "the workflow does not run"}
+}
+
+// TemporarilyUnavailable answers what this pod cannot do and another one may, after a while: the caller tries again.
+func TemporarilyUnavailable(message string, after time.Duration) *Error {
+	return &Error{Status: http.StatusServiceUnavailable, Code: CodeTemporarilyUnavailable, Message: message, RetryAfter: after}
 }
 
 // LastWayIn: unlinking the provider would leave the account no way to sign in (docs/specification.md 5.3).
@@ -326,6 +355,13 @@ func LimitReached(message string) *Error {
 	return &Error{Status: http.StatusTooManyRequests, Code: CodeLimitReached, Message: message}
 }
 
+// StorageOccupied answers a file for which the space has room in its quota but not in the object store: files deleted
+// within the retention still lie there. Unlike with LimitReached, deleting more does not help, only waiting until the
+// first of them are removed for good (docs/specification.md 3.11).
+func StorageOccupied() *Error {
+	return &Error{Status: http.StatusTooManyRequests, Code: CodeStorageOccupied, Message: "deleted files still occupy the storage of the space"}
+}
+
 // RateLimited answers an action that came too often in a short time; wait is how long until the next one
 // would be allowed. Unlike limit_reached, waiting helps.
 func RateLimited(wait time.Duration) *Error {
@@ -350,6 +386,28 @@ func MemberDeactivated() *Error {
 	return &Error{Status: http.StatusForbidden, Code: CodeMemberDeactivated, Message: "membership in this space is deactivated"}
 }
 
+// MembershipEnded answers a former member who comes back with an invitation from before they were removed or
+// left: only one made after that brings them back.
+func MembershipEnded() *Error {
+	return &Error{Status: http.StatusForbidden, Code: CodeMembershipEnded, Message: "membership in this space ended after the invitation was made"}
+}
+
+const (
+	// statementCanceled is the SQLSTATE of a statement that PostgreSQL broke off, as it does at the statement timeout.
+	statementCanceled = "57014"
+	// lockNotAvailable is that of a statement that did not get a lock in time.
+	lockNotAvailable = "55P03"
+	// databaseRetryAfter is when the client may ask again: what held the lock, or the load, has passed by then or lasts.
+	databaseRetryAfter = 2 * time.Second
+)
+
+// ranIntoLimit says whether err is a statement that took longer, or waited longer for a lock, than its role allows
+// (docs/specification.md 5.5). Its transaction is rolled back, so the same call can succeed a moment later.
+func ranIntoLimit(err error) bool {
+	var refused *pgconn.PgError
+	return errors.As(err, &refused) && (refused.Code == statementCanceled || refused.Code == lockNotAvailable)
+}
+
 type body struct {
 	Code      Code         `json:"code"`
 	Error     string       `json:"error"`
@@ -357,12 +415,18 @@ type body struct {
 	Fields    []FieldError `json:"fields,omitempty"`
 }
 
-// Write answers with err in the uniform format. Anything that is not an *Error is internal: its message
-// goes to the log under the request id, never into the response.
+// Write answers with err in the uniform format. Anything that is not an *Error is internal, or, where the database
+// broke off a statement at its limit, temporarily unavailable: its message goes to the log under the request id, never
+// into the response.
 func Write(w http.ResponseWriter, r *http.Request, err error) {
 	requestID := httpx.RequestID(r.Context())
 	var apiErr *Error
-	if !errors.As(err, &apiErr) {
+	switch {
+	case errors.As(err, &apiErr):
+	case ranIntoLimit(err):
+		slog.WarnContext(r.Context(), "request ran into a limit of the database", "requestId", requestID, "error", err)
+		apiErr = TemporarilyUnavailable("this takes too long at the moment, try again shortly", databaseRetryAfter)
+	default:
 		slog.ErrorContext(r.Context(), "request failed", "requestId", requestID, "error", err)
 		apiErr = &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"}
 	}
@@ -386,4 +450,9 @@ func Write(w http.ResponseWriter, r *http.Request, err error) {
 	if _, writeErr := w.Write(payload); writeErr != nil {
 		slog.DebugContext(r.Context(), "write error response", "requestId", requestID, "error", writeErr)
 	}
+}
+
+// WriteInternal answers a request whose handler panicked (httpx.Wrap). The panic is in the log already.
+func WriteInternal(w http.ResponseWriter, r *http.Request) {
+	Write(w, r, &Error{Status: http.StatusInternalServerError, Code: CodeInternal, Message: "internal error"})
 }
