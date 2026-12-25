@@ -126,6 +126,7 @@ var Order = Rules{
 		{Table: "files"},
 		{Table: "thread_subscriptions"},
 		{Table: "notifications"},
+		{Table: "drafts"},
 		{Table: "conversation_members"},
 		{Table: "channel_invitations"},
 
@@ -282,7 +283,7 @@ var ofOurs = []Exception{
 	{
 		Query: "RemoveUnsharedExternalMembers", Table: "memberships",
 		After: []string{
-			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "notifications", "conversation_members",
+			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "notifications", "drafts", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
 			"SetMemberColors", "UpdateMembership",
 		},
@@ -328,11 +329,22 @@ var ofOurs = []Exception{
 	{
 		Query: "DeleteScheduledMessagesOfConversation", Table: "scheduled_messages",
 		After: []string{
-			"files", "thread_subscriptions", "notifications", "conversation_members", "channel_invitations",
+			"files", "thread_subscriptions", "notifications", "drafts", "conversation_members", "channel_invitations",
 			"LockScheduledMessagesOfMember", "DeleteScheduledMessagesOfMember", "DeleteScheduledMessagesOfConversation",
 		},
 		Behind: space,
 		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does; sending one holds the conversation first, and its author changes one and then waits only for its own files and its job",
+	},
+
+	{
+		Query: "LockDraft", Table: "drafts",
+		Reason: "one row: a member has one draft of a conversation or a thread at the most",
+	},
+	{
+		Query: "DeleteDraftsOfConversation", Table: "drafts",
+		After:  []string{"conversation_members", "channel_invitations", "DeleteDraftsOfMember", "DeleteDraftsOfConversation"},
+		Behind: space,
+		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does; sending one holds the conversation first, and saving or deleting one waits for nothing after it",
 	},
 
 	// Bots.

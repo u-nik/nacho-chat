@@ -20,6 +20,7 @@ export type RealtimeEvent =
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
+  | Schemas["DraftsChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
   | Schemas["CallChangedEvent"];
@@ -479,6 +480,16 @@ function parseFields(record: Fields): RealtimeEvent | null {
       const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
       return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
     }
+    case "drafts.changed":
+      return isId(spaceId) && isId(conversationId)
+        ? {
+            type,
+            spaceId,
+            conversationId,
+            threadRootId: isId(record.threadRootId) ? record.threadRootId : null,
+            version: isId(record.version) ? record.version : null,
+          }
+        : null;
     case "conversations.changed":
     case "space.changed":
     case "members.changed":

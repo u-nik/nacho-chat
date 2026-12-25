@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { NameGate } from "@/components/account/name-gate";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { CallHost } from "@/components/call/call-host";
+import { useWatchDrafts } from "@/components/drafts/use-draft-sync";
 import { useFileDropGuard } from "@/components/files/use-file-drop-guard";
 import { AccountHotkeys } from "@/components/hotkeys/account-hotkeys";
 import { AppOverlays } from "@/components/hotkeys/app-overlays";
@@ -28,6 +29,7 @@ import { closeOverlay } from "@/lib/overlays";
 import { accountQueries } from "@/lib/queries/account";
 import { loadStart } from "@/lib/queries/bootstrap";
 import { clientSettingQueries } from "@/lib/queries/client-settings";
+import { useSessionEnd } from "@/lib/queries/session";
 import { spaceQueries } from "@/lib/queries/spaces";
 import { useActivitySignal } from "@/lib/realtime/use-activity";
 import { useRealtime } from "@/lib/realtime/use-realtime";
@@ -80,13 +82,21 @@ export const Route = createFileRoute("/_app")({
     void context.queryClient.prefetchQuery(clientSettingQueries.one(COMPOSER_SETTING));
     await context.queryClient.prefetchQuery(spaceQueries.list());
   },
-  component: AppLayout,
+  component: App,
 });
+
+function App() {
+  const ended = useSessionEnd((state) => state.ended);
+  // Whoever comes here has signed in: what ended was the session before, perhaps only after its page was gone.
+  useEffect(() => useSessionEnd.setState({ ended: false }), []);
+  return ended ? null : <AppLayout />;
+}
 
 function AppLayout() {
   useRealtime();
   useActivitySignal();
   useVersionReload();
+  useWatchDrafts();
   useFileDropGuard();
   useNotificationSetup();
   useAppBadge();

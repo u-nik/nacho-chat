@@ -317,9 +317,17 @@ func oneNamed(args string) (uuid.UUID, error) {
 	return members[0], nil
 }
 
+// ranAt reports whether the command was run in this conversation, and in this thread or outside of any.
+func (c call) ranAt(conversationID uuid.UUID, root *uuid.UUID) bool {
+	inThread := root != nil && c.threadRootID != nil && *root == *c.threadRootID
+	return conversationID == c.conversation.Id && (inThread || root == nil && c.threadRootID == nil)
+}
+
 func (c call) send(ctx context.Context, s *Service, conversationID uuid.UUID, kind openapi.MessageKind, body string, root *uuid.UUID) (openapi.CommandResult, error) {
 	message, _, err := s.chat.Send(ctx, c.actor.Principal(), c.spaceID, conversationID, chat.Post{
 		ClientID: c.clientID, Body: body, Kind: kind, ThreadRootID: root,
+		// What is said elsewhere (/dm) leaves alone what the person had begun to write there.
+		FromComposer: c.ranAt(conversationID, root),
 	})
 	if err != nil {
 		return openapi.CommandResult{}, asText(err)

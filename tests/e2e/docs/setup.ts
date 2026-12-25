@@ -316,6 +316,20 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await openDirect(anna, space, [members.ben, members.deniz]);
   await archiveChannel(anna, archived);
 
+  // In places no picture opens: their composers would show them.
+  const begun = [
+    { place: `${benDirect.id}/draft`, text: content.drafts.direct, ageMs: 0.7 * HOURS },
+    { place: `${design.id}/messages/${(colors as Message).id}/draft`, text: content.drafts.thread, ageMs: 3 * HOURS },
+  ];
+  for (const { place, text, ageMs } of begun) {
+    await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${place}`, {
+      text,
+      mentions: [],
+      fileCount: 0,
+      ageMs,
+    });
+  }
+
   for (const [index, body] of content.scheduled.entries()) {
     // The browser lives where it is ten o'clock (time.ts): nine o'clock tomorrow, and again some days later.
     const sendAt = new Date(Math.ceil(Date.now() / HOURS) * HOURS + (22 + index * 72) * HOURS);

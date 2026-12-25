@@ -438,6 +438,9 @@ type Post struct {
 	// Actions are the buttons the message carries, nil for none. Only a bot sends them; in this release only the bot
 	// of a workflow (docs/specification.md 3.7, 3.25).
 	Actions *Actions
+	// FromComposer says that the message is what the author had begun to write where it goes: their draft there goes
+	// with it (docs/specification.md 3.7).
+	FromComposer bool
 	// scheduled is the scheduled message whose files go out with it; a message sent now takes none of those.
 	scheduled *uuid.UUID
 	// via is the application a scheduled message was written through; what is sent now has it from who sends it
@@ -467,6 +470,11 @@ func attachmentsIn(named *[]uuid.UUID) []uuid.UUID {
 	return *named
 }
 
+// fromComposer reads what a request says about the draft of its place.
+func fromComposer(keepDraft *bool) bool {
+	return keepDraft == nil || !*keepDraft
+}
+
 // minBodyLength is how much text a message needs: none if it carries files.
 func minBodyLength(attachments int) int {
 	if attachments > 0 {
@@ -478,7 +486,9 @@ func minBodyLength(attachments int) int {
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
 func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
-	return s.Send(ctx, who, spaceID, conversationID, Post{ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments)})
+	return s.Send(ctx, who, spaceID, conversationID, Post{
+		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), FromComposer: fromComposer(body.KeepDraft),
+	})
 }
 
 // mayMention checks what a text asks of others: at most MaxMentionsPerMessage members by name and
@@ -841,6 +851,11 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	}
 	if root != nil {
 		if err := s.followReply(ctx, scope, *root, message, post.named, post.unread); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
+	if post.FromComposer {
+		if err := draftSent(ctx, scope, draftPlace{conversationID: conversationID, threadRootID: post.ThreadRootID}); err != nil {
 			return openapi.Message{}, false, err
 		}
 	}

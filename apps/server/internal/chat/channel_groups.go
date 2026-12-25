@@ -46,12 +46,13 @@ func ownGroups(scope *tenant.Scope, memberID uuid.UUID) error {
 	return nil
 }
 
-// lockOwnGroups puts every change to the member's groups behind the lock of their membership, so that two tabs take
-// turns: a change reads the order of the groups and their channels and writes it back whole. The member comes after
-// the channel that a change puts into a group (AGENTS.md), and with for no key update, which holds up nobody who
-// only refers to the member. Whoever left the space or was deactivated while waiting changes nothing, as with the
-// lock of the space (tenant.Scope.Lock).
-func lockOwnGroups(ctx context.Context, scope *tenant.Scope) error {
+// lockOwnMember puts every change to the member's groups behind the lock of their membership, so that two tabs take
+// turns: a change reads the order of the groups and their channels and writes it back whole. Saving a draft holds it as
+// well, so that nobody who is being removed leaves one behind. The member comes after the channel that a change puts
+// into a group or a draft is in (AGENTS.md), and with for no key update, which holds up nobody who only refers to the
+// member. Whoever left the space or was deactivated while waiting changes nothing, as with the lock of the space
+// (tenant.Scope.Lock).
+func lockOwnMember(ctx context.Context, scope *tenant.Scope) error {
 	member, err := scope.Queries.LockMember(ctx, dbgen.LockMemberParams{SpaceID: scope.Space.ID, ID: scope.Member.ID})
 	if isNoRows(err) || (err == nil && member.Status != statusActive) {
 		return apierror.NotFound()
@@ -192,7 +193,7 @@ func orderChannels(ctx context.Context, scope *tenant.Scope, groupID uuid.UUID, 
 
 // putChannel puts a channel into one of the member's groups at the place at, out of any other group of theirs, and
 // reports whether that changed anything. The caller has checked and holds the channel (heldChannel, groupable), and
-// holds the member (lockOwnGroups).
+// holds the member (lockOwnMember).
 func putChannel(ctx context.Context, scope *tenant.Scope, groupID, conversationID uuid.UUID, at *int) (bool, error) {
 	spaceID, memberID := scope.Space.ID, scope.Member.ID
 	from, err := scope.Queries.GetChannelGroupEntry(ctx, dbgen.GetChannelGroupEntryParams{SpaceID: spaceID, MemberID: memberID, ConversationID: conversationID})
@@ -295,7 +296,7 @@ func (s *Service) PutSidebarSection(ctx context.Context, accountID, spaceID, mem
 		if err := ownGroups(scope, memberID); err != nil {
 			return err
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		sections, err := OwnSidebarSections(ctx, scope)
@@ -356,7 +357,7 @@ func (s *Service) CreateChannelGroup(ctx context.Context, accountID, spaceID, me
 				return err
 			}
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		// Behind the lock the count cannot change underneath.
@@ -408,7 +409,7 @@ func (s *Service) UpdateChannelGroup(ctx context.Context, accountID, spaceID, me
 		if err := ownGroups(scope, memberID); err != nil {
 			return err
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		group, err := ownGroup(ctx, scope, groupID)
@@ -462,7 +463,7 @@ func (s *Service) DeleteChannelGroup(ctx context.Context, accountID, spaceID, me
 		if err := ownGroups(scope, memberID); err != nil {
 			return err
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		deleted, err := scope.Queries.DeleteChannelGroup(ctx, dbgen.DeleteChannelGroupParams{SpaceID: spaceID, ID: groupID, MemberID: scope.Member.ID})
@@ -507,7 +508,7 @@ func (s *Service) PutChannelGroupChannel(ctx context.Context, accountID, spaceID
 		if err := groupable(conversation, own); err != nil {
 			return err
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		if _, err := ownGroup(ctx, scope, groupID); err != nil {
@@ -537,7 +538,7 @@ func (s *Service) DeleteChannelGroupChannel(ctx context.Context, accountID, spac
 		if err := ownGroups(scope, memberID); err != nil {
 			return err
 		}
-		if err := lockOwnGroups(ctx, scope); err != nil {
+		if err := lockOwnMember(ctx, scope); err != nil {
 			return err
 		}
 		if _, err := ownGroup(ctx, scope, groupID); err != nil {

@@ -417,6 +417,38 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterAt, afterID = page[len(page)-1].SendAt, page[len(page)-1].Id
 	}
 	w.End()
+	w.Array("drafts")
+	afterDraft := uuid.Nil
+	for {
+		var page []dbgen.Draft
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListDraftsOfMember(ctx, dbgen.ListDraftsOfMemberParams{
+				SpaceID: space.ID, MemberID: author, After: afterDraft, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own drafts: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, draft := range page {
+			w.Value("", openapi.ExportedDraft{
+				ConversationId: draft.ConversationID, ThreadRootId: draft.ThreadRootID, Text: draft.Text,
+				FilesOnDevice: int(draft.FileCount), ChangedAt: draft.ChangedAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterDraft = page[len(page)-1].ID
+	}
+	w.End()
 	w.Array("workflowRuns")
 	afterRun := uuid.Nil
 	for {

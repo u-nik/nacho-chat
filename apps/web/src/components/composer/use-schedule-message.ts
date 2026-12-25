@@ -6,6 +6,7 @@ import { $api } from "@/lib/api/client";
 import type { OutgoingAttachment } from "@/lib/attachments";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
 import { formatDue } from "@/lib/format";
+import { sendScope } from "@/lib/queries/draft-store";
 import { scheduledQueries } from "@/lib/queries/scheduled";
 import { withScheduled } from "@/lib/scheduling";
 import { useLocale, useMessages } from "@/messages";
@@ -46,6 +47,8 @@ export function useScheduleMessage(
   const locale = useLocale();
   const attempt = useRef<CommandAttempt | null>(null);
   const { mutate, isPending, error, reset } = $api.useMutation("post", SCHEDULED_PATH, {
+    // Behind the saving of the draft (draft-store.ts): the server deletes it with this call.
+    scope: sendScope(conversationId),
     onSuccess: (scheduled, variables) => {
       const { spaceId } = variables.params.path;
       if (attempt.current?.clientId === variables.body.clientId) {
@@ -60,7 +63,8 @@ export function useScheduleMessage(
         testId: "toast-scheduled",
         action: {
           label: texts.show,
-          onClick: () => void navigate({ to: "/s/$slug/scheduled", params: { slug: space.slug } }),
+          onClick: () =>
+            void navigate({ to: "/s/$slug/drafts", params: { slug: space.slug }, search: { tab: "scheduled" } }),
         },
       });
     },

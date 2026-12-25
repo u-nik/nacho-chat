@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
 import { $api } from "@/lib/api/client";
 import { type CommandAttempt, nextAttempt } from "@/lib/command-attempt";
+import { takesDraft } from "@/lib/command-draft";
+import { sendScope } from "@/lib/queries/draft-store";
 import { searchQueries } from "@/lib/queries/search";
 import { applyMessage, dropConversation } from "@/lib/queries/sync";
 import { searchAddress, searchRequest } from "@/lib/search";
@@ -24,12 +26,13 @@ interface RunCommand {
 }
 
 // Runs a slash command. Only the server knows what it means; the client passes the text on and shows what comes back: a
-// message, a reply only for the person, the way into another conversation or into the search.
+// message, a reply only for the person, the way into another conversation or into the search. `onDone`: the text has done
+// its work; `draftGone` says that the server has deleted the draft with it.
 export function useRunCommand(
   space: Space,
   conversationId: string,
   threadRootId: string | null,
-  onDone: () => void,
+  onDone: (draftGone: boolean) => void,
 ): RunCommand {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -38,7 +41,7 @@ export function useRunCommand(
   const attempt = useRef<CommandAttempt | null>(null);
   const { mutate, isPending, error, reset } = $api.useMutation("post", COMMANDS_PATH, {
     // In the queue of this conversation's messages (use-send-message): `/me` appears in the history where it was typed.
-    scope: { id: `send:${conversationId}` },
+    scope: sendScope(conversationId),
     onSuccess: async (result, variables) => {
       const { path } = variables.params;
       if (attempt.current?.clientId === variables.body.clientId) {
@@ -48,7 +51,7 @@ export function useRunCommand(
         applyMessage(queryClient, path.spaceId, result.message, true);
       }
       setReply(result.reply ?? null);
-      onDone();
+      onDone(takesDraft(result, { conversationId: path.conversationId, threadRootId }, space.membership.memberId));
       if (result.search !== undefined) {
         const address = searchAddress({ q: result.search });
         await navigate({ to: "/s/$slug/search", params: { slug: space.slug }, search: address });

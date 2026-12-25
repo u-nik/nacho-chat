@@ -10,7 +10,7 @@ description: Was die Bereiche des Fensters tun, wie der Schnellwechsler funktion
 | Nr. | Bereich | Was du dort tust |
 | --- | --- | --- |
 | 1 | Space-Leiste | Zwischen Spaces wechseln, einen Space anlegen, deine Einladungen öffnen. |
-| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine Threads und geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
+| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine Threads, Entwürfe und geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
 | 3 | Kopfzeile der Unterhaltung | Mitglieder und Thema sehen, einen Anruf starten, angeheftete Nachrichten öffnen, Benachrichtigungen wählen (Glocke) und das Menü des Channels öffnen. |
 | 4 | Verlauf | Lesen, reagieren, antworten. Ein Thread öffnet sich rechts daneben. |
 | 5 | Eingabefeld | Schreiben, formatieren und senden, Dateien anhängen, Emoji einfügen. |

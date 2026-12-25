@@ -14,6 +14,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Groups mentioned per message | 5 |
 | Different emoji per message | 20 |
 | Pinned messages per conversation | 100 |
+| Drafts per person and space | 200 |
 | Scheduled messages per person and space | 100 |
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | Length of a search term | 200 characters |

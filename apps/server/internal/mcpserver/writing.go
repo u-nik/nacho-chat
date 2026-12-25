@@ -145,7 +145,7 @@ func (c *caller) messageAt(ctx context.Context, space, conversation, message str
 
 var scheduleMessageTool = tool{
 	name: "schedule_message", title: "Schedule a message",
-	description: "Has a message sent later, or a reply with replyTo. Until then the person alone sees it, under \"Scheduled\" in Nacho, where they can change or delete it; you cannot. It is sent as the person's message and marked as written through you.",
+	description: "Has a message sent later, or a reply with replyTo. Until then the person alone sees it, under \"Drafts and scheduled\" in Nacho, where they can change or delete it; you cannot. It is sent as the person's message and marked as written through you.",
 	operations:  []string{"ListSpaces", "GetThread", "GetMessage", "CreateScheduledMessage"},
 	scopes:      []openapi.Scope{readsSpaces, readsMessages, writesMessages},
 	writes:      true,
@@ -174,7 +174,7 @@ type scheduledMessage struct {
 	ReplyTo      string    `json:"replyTo,omitempty" jsonschema:"for a reply, the ID of the message it replies to"`
 	Text         string    `json:"text"`
 	SendAt       time.Time `json:"sendAt"`
-	Failure      string    `json:"failure,omitempty" jsonschema:"why it was not sent at its time; it is not tried again, and the person sees it under \"Scheduled\" in Nacho"`
+	Failure      string    `json:"failure,omitempty" jsonschema:"why it was not sent at its time; it is not tried again, and the person sees it under \"Drafts and scheduled\" in Nacho"`
 }
 
 func scheduleMessage(ctx context.Context, who *caller, in scheduleIn) (scheduledOut, error) {

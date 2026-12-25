@@ -66,6 +66,8 @@ export type {
   Reaction,
   ReactionChange,
   RepliedMessage,
+  SavedDraft,
+  SavedDraftList,
   ScheduledFailure,
   ScheduledMessage,
   ScheduledMessageList,

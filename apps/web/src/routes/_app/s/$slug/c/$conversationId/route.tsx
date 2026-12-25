@@ -39,6 +39,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { HOTKEYS } from "@/constants/hotkeys";
 import { useCallStore } from "@/lib/call-session";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
+import { loadDrafts } from "@/lib/queries/drafts";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
 import { useMessages } from "@/messages";
@@ -58,7 +59,13 @@ const searchSchema = z.object({
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
-    if ((await loadConversation(context.queryClient, params.slug, params.conversationId)) === "missing") {
+    // The composer opens with what was begun on another device: whoever starts to write before it is there would write
+    // over it.
+    const [loaded] = await Promise.all([
+      loadConversation(context.queryClient, params.slug, params.conversationId),
+      loadDrafts(context.queryClient, params.slug),
+    ]);
+    if (loaded === "missing") {
       throw notFound();
     }
   },

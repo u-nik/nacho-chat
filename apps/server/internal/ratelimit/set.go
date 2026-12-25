@@ -30,6 +30,9 @@ const (
 	Pictures Class = "pictures"
 	// Notifications: level, push subscription and the text of a notification.
 	Notifications Class = "notifications"
+	// Drafts: saving and deleting what is being written. A device saves two seconds after the last key, and when the
+	// composer loses the focus.
+	Drafts Class = "drafts"
 	// Exports: the information about an account and the export of a space. Each reads everything there is.
 	Exports Class = "exports"
 	// Webhooks: the calls of one incoming webhook, counted per webhook instead of per account.
@@ -65,6 +68,7 @@ func Defaults() Rules {
 		MemberPages:   {Burst: 300, Every: 100 * time.Millisecond},
 		Pictures:      {Burst: 10, Every: 30 * time.Second},
 		Notifications: {Burst: 60, Every: 500 * time.Millisecond},
+		Drafts:        {Burst: 60, Every: 500 * time.Millisecond},
 		Exports:       {Burst: 5, Every: 5 * time.Minute},
 		Webhooks:      {Burst: 10, Every: time.Second},
 		Workflows:     {Burst: 5, Every: 2 * time.Second},

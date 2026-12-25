@@ -329,6 +329,9 @@ func (s *Service) CreateScheduledMessage(ctx context.Context, who tenant.Princip
 				return invalidField("attachments", apierror.FieldInvalid)
 			}
 		}
+		if err := draftSent(ctx, scope, draftPlace{conversationID: conversationID, threadRootID: ready.ThreadRootID}); err != nil {
+			return err
+		}
 		if result, err = s.showScheduled(ctx, scope, row); err != nil {
 			return err
 		}

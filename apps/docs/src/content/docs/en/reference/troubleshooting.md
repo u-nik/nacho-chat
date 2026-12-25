@@ -82,7 +82,7 @@ The search knows whole words, not parts of words, and only conversations you bel
 
 ### A scheduled message was not sent
 
-It is under **Scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
+It is under **Drafts and scheduled** with the reason: [If a message is not sent](../messages/schedule.md#if-a-message-is-not-sent).
 
 ## Calls
 

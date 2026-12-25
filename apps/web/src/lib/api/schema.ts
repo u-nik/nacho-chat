@@ -723,7 +723,7 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
+         *     their own reactions and pins, their scheduled messages that have not been sent yet, and their drafts. Deleted messages and
          *     conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`). What Nacho holds of the sign-in is in it without any secret
          *     (`ExportedSignIn`).
@@ -3014,7 +3014,8 @@ export interface paths {
          *     second one. Whoever sends has read the conversation up to this message; there is no separate
          *     `read.updated` for this, the other devices read it from `message.created`. A message with `via` says so
          *     only where nothing before it was unread. An archived channel accepts no messages
-         *     (`conversation_archived`).
+         *     (`conversation_archived`). What the person had begun to write in the conversation is deleted with it, unless
+         *     the request says `keepDraft`.
          *
          *     A text names at most `mentionsPerMessage` members and `groupMentionsPerMessage` groups (`invalid_request`
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
@@ -3094,7 +3095,8 @@ export interface paths {
          *     the thread and has read it up to that point, unless the reply has `via` and something before it was
          *     unread; whoever is mentioned in it and belongs to the
          *     conversation follows it as well, and with the first reply so does whoever wrote the root message. The
-         *     read state of the conversation stays as it is.
+         *     read state of the conversation stays as it is. What the person had begun to write in the thread is deleted
+         *     with it, unless the request says `keepDraft`.
          *
          *     With `alsoInConversation`, the reply also takes a place in the history of the conversation
          *     (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
@@ -3960,7 +3962,9 @@ export interface paths {
          *     The result is an effect without output, a message (`message`) or a reply that only the person running
          *     the command sees and that nobody stores (`reply`). `/search` does nothing on the server: it names what
          *     the client opens the search for (`search`). If the command sends a message, `clientId` applies as when
-         *     sending: the same call a second time does not create a second one.
+         *     sending: the same call a second time does not create a second one. If it says something where it was run (`/me`,
+         *     `/shrug`), what the person had begun to write there is deleted with it, as when sending; the client deletes
+         *     its draft after every other command.
          *
          *     A custom command of the Space (`source: custom` in the list) needs the right to write in the
          *     conversation: `forbidden` without it, `conversation_archived` in an archived channel, `not_found` for a
@@ -4038,7 +4042,8 @@ export interface paths {
          *     one is `limit_reached`. As with sending, `clientId` identifies the message: if the same one arrives a
          *     second time, the server answers with the stored one (200), and the message it sends later carries it as
          *     well. The server does not interpret the text: a slash command cannot be scheduled, the client does not
-         *     offer it. The member hears `scheduled.changed`.
+         *     offer it. What the member had begun to write there is deleted with it, as when sending. The member hears
+         *     `scheduled.changed`.
          */
         post: operations["createScheduledMessage"];
         delete?: never;
@@ -4104,6 +4109,108 @@ export interface paths {
          *     either field is `invalid_request`. The member hears `scheduled.changed`.
          */
         patch: operations["updateScheduledMessage"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One's own drafts
+         * @description What the member has begun to write in the Space and not sent, one draft per conversation and per thread, in the
+         *     order they were begun. Those of archived channels are among them. Nobody sees those of others, whatever role
+         *     they hold.
+         *
+         *     A draft goes when its message is sent or scheduled (`createMessage`, `createReply`,
+         *     `createScheduledMessage`), with the member's place in the conversation, and with the channel.
+         */
+        get: operations["listDrafts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the draft of a conversation
+         * @description What the member has begun to write in the composer of the conversation and not sent; nobody else learns of it.
+         *     The text is stored as the composer has it, with the names in it as `mentions`; a text of nothing but white
+         *     space is `invalid_request`, an emptied composer deletes its draft. The member hears `drafts.changed` on every
+         *     device; the same content again changes nothing and tells nobody.
+         *
+         *     The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
+         *     than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
+         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
+         *     most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+         */
+        put: operations["putDraft"];
+        post?: never;
+        /**
+         * Delete the draft of a conversation
+         * @description One's own, also in an archived channel; without one it is `not_found`. As when saving, a draft that was changed
+         *     later than the composer was emptied (`ageMs`) and that is not the one it held (`replaces`) stays, and the
+         *     answer holds it. The member hears `drafts.changed`.
+         */
+        delete: operations["deleteDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Save the draft of a thread
+         * @description As `putDraft`, for the composer of the thread of `messageId`. A message that takes no replies is `not_found`.
+         *     The text is stored as the composer has it, with the names in it as `mentions`; a text of nothing but white
+         *     space is `invalid_request`, an emptied composer deletes its draft. The member hears `drafts.changed` on every
+         *     device; the same content again changes nothing and tells nobody.
+         *
+         *     The later change wins, by when it was made on its device (`ageMs`): where the stored draft was changed later
+         *     than that, it stays, and the answer holds it instead. A change that goes on from the stored draft (`replaces`)
+         *     always counts as the later one. An archived channel takes no draft (`conversation_archived`). A member has at
+         *     most `draftsPerMember` drafts per Space; the next one is `limit_reached`.
+         */
+        put: operations["putThreadDraft"];
+        post?: never;
+        /**
+         * Delete the draft of a thread
+         * @description One's own, also in an archived channel; without one it is `not_found`. As when saving, a draft that was changed
+         *     later than the composer was emptied (`ageMs`) and that is not the one it held (`replaces`) stays, and the
+         *     answer holds it. The member hears `drafts.changed`.
+         */
+        delete: operations["deleteThreadDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/threads": {
@@ -5032,6 +5139,11 @@ export interface components {
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
             scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
             /**
+             * @description What the account has begun to write and not sent, in the order it was begun. Missing in a file of a server
+             *     that did not know drafts yet.
+             */
+            drafts?: components["schemas"]["ExportedDraft"][];
+            /**
              * @description The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
              *     Missing in a file of a server that did not know workflows yet.
              */
@@ -5087,6 +5199,17 @@ export interface components {
             conversationId: string;
             /** Format: date-time */
             pinnedAt: string;
+        };
+        ExportedDraft: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            threadRootId: string | null;
+            text: string;
+            /** @description How many files wait on the device the draft was last saved from; the server never had them. */
+            filesOnDevice: number;
+            /** Format: date-time */
+            changedAt: string;
         };
         ExportedScheduledMessage: {
             /** Format: uuid */
@@ -7928,6 +8051,12 @@ export interface components {
              *     `attachments`.
              */
             attachments?: string[];
+            /**
+             * @description Leaves the member's draft in the conversation, or in the thread for a reply, as it is: for a message that is
+             *     not what the composer holds, such as one that failed and is sent again. Without it the draft goes with the
+             *     message. A message with `via` and one of a bot never touch a draft.
+             */
+            keepDraft?: boolean;
         };
         ReplyCreate: components["schemas"]["MessageCreate"] & {
             /** @description Sends the reply to the conversation as well; `false` without it. */
@@ -7936,6 +8065,64 @@ export interface components {
         MessageUpdate: {
             /** @description May be empty if the message carries files. */
             body: string;
+        };
+        /**
+         * @description A name in the text of a draft that stands for a member, a channel or a group. The composer sends it as the
+         *     identifier (`Message.body`); until then the text holds the name, with `@` or `#` in front.
+         */
+        DraftMention: {
+            /** @enum {string} */
+            kind: "member" | "channel" | "group";
+            /** Format: uuid */
+            id: string;
+            /** @description The name as it stands in the text, without the sign. */
+            name: string;
+            /** @description Where the sign stands in the text, in UTF-16 units, as JavaScript counts. */
+            at: number;
+        };
+        /** @description What the member has begun to write in a conversation or in a thread and not sent. Only they see it. */
+        Draft: {
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: uuid
+             * @description For the draft of a thread, the message it replies to.
+             */
+            threadRootId: string | null;
+            /** @description As it stands in the composer, with names instead of identifiers. */
+            text: string;
+            mentions: components["schemas"]["DraftMention"][];
+            /** @description How many files wait on the device the draft was last saved from. They never leave it. */
+            fileCount: number;
+            /**
+             * Format: uuid
+             * @description Names this state of the draft; every change gives it a new one.
+             */
+            version: string;
+            /**
+             * Format: date-time
+             * @description When the text was changed on its device.
+             */
+            changedAt: string;
+        };
+        DraftList: {
+            items: components["schemas"]["Draft"][];
+            nextCursor: string | null;
+        };
+        DraftUpdate: {
+            text: string;
+            mentions: components["schemas"]["DraftMention"][];
+            fileCount: number;
+            /**
+             * Format: int64
+             * @description How many milliseconds ago the text was changed, by the clock of its device; without it, just now.
+             */
+            ageMs?: number;
+            /**
+             * Format: uuid
+             * @description The `version` of the draft that the text goes on from.
+             */
+            replaces?: string;
         };
         /**
          * @description `pending`: waits for its time. `failed`: sending did not go through at the time; `failure` says why.
@@ -8806,6 +8993,27 @@ export interface components {
             spaceId: string;
         };
         /**
+         * @description One of the member's drafts in the Space is new, has changed or is gone: sent, deleted, or deleted with its
+         *     channel. The client reloads the list (`listDrafts`) unless it has this `version` already. Never carries the
+         *     text. Goes only to this member, on all devices. Leaving a conversation takes its drafts along without this
+         *     event: the client reloads the list with `conversations.changed` as well.
+         */
+        DraftsChangedEvent: {
+            /** @enum {string} */
+            type: "drafts.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            threadRootId: string | null;
+            /**
+             * Format: uuid
+             * @description As in `Draft`; `null` for a draft that is gone.
+             */
+            version: string | null;
+        };
+        /**
          * @description The virus scan found malware in a file that the member uploaded. Goes only to this member, on all
          *     devices. The file is not available to anyone; if it is attached to a message, that message comes with
          *     the new state of the file as `message.updated`. `getFile` returns the name of the file.
@@ -9083,6 +9291,10 @@ export interface components {
         /** @description Place of the link among the first three links of the text, from 0 (`LinkPreview.position`). */
         PreviewPosition: number;
         FileId: string;
+        /** @description How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now. */
+        DraftAge: number;
+        /** @description The `version` of the draft the composer held. */
+        DraftReplaces: string;
         ScheduledMessageId: string;
         /**
          * @description An emoji, built like the icon of a Space, or the token of an emoji of the Space, `<:emoji-ID>`
@@ -14710,6 +14922,164 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["ScheduledMessage"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listDrafts: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the drafts */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DraftList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description The draft as it is stored now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteDraft: {
+        parameters: {
+            query?: {
+                /** @description How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now. */
+                ageMs?: components["parameters"]["DraftAge"];
+                /** @description The `version` of the draft the composer held. */
+                replaces?: components["parameters"]["DraftReplaces"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft that was changed later and stays */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
+                };
+            };
+            /** @description The draft is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putThreadDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DraftUpdate"];
+            };
+        };
+        responses: {
+            /** @description The draft as it is stored now */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteThreadDraft: {
+        parameters: {
+            query?: {
+                /** @description How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now. */
+                ageMs?: components["parameters"]["DraftAge"];
+                /** @description The `version` of the draft the composer held. */
+                replaces?: components["parameters"]["DraftReplaces"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The draft that was changed later and stays */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Draft"];
+                };
+            };
+            /** @description The draft is deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

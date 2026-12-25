@@ -14,6 +14,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Erwähnte Gruppen je Nachricht | 5 |
 | Verschiedene Emoji je Nachricht | 20 |
 | Angeheftete Nachrichten je Unterhaltung | 100 |
+| Entwürfe je Person und Space | 200 |
 | Geplante Nachrichten je Person und Space | 100 |
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | Länge eines Suchbegriffs | 200 Zeichen |

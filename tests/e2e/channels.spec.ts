@@ -1575,7 +1575,7 @@ test("a channel and a direct message are semibold exactly while they report some
   await openView(bensPage, "members");
   await expect(channel).toHaveAttribute("data-unread", "0");
   await expect(conversationName(bensPage, main.name)).toHaveCSS("font-weight", "400");
-  for (const entry of ["nav-channels", "nav-threads", "nav-scheduled", "nav-search", "switcher-open"]) {
+  for (const entry of ["nav-channels", "nav-threads", "nav-drafts", "nav-search", "switcher-open"]) {
     await expect(bensPage.getByTestId(entry)).toHaveCSS("font-weight", "400");
   }
 

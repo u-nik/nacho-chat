@@ -36,7 +36,7 @@ function messageOf(page: Page, text: string): Locator {
   return history(page).locator('[data-testid="message"]', { hasText: text });
 }
 
-/** Types into the composer and leaves the text there; a new page starts without a draft. */
+/** Types into the composer and leaves the text there; no other picture finds it as a draft (shot.ts). */
 async function type(page: Page, text: string): Promise<Locator> {
   const input = page.getByTestId("composer-input");
   await input.click();
@@ -232,9 +232,16 @@ picture("messages/schedule", async (stage) => {
   return { parts: [page.getByTestId("composer-box"), menu] };
 });
 
+picture("messages/drafts", async (stage) => {
+  const { page } = stage;
+  await openView(page, stage, "drafts", "drafts");
+  await expect(page.getByTestId("drafts-list")).toHaveAttribute("data-count", "2");
+  return undefined;
+});
+
 picture("messages/scheduled", async (stage) => {
   const { page } = stage;
-  await openView(page, stage, "scheduled", "scheduled");
+  await openView(page, stage, "drafts?tab=scheduled", "scheduled");
   await expect(page.getByTestId("scheduled-list")).toBeVisible();
   return undefined;
 });

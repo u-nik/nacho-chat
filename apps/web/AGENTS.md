@@ -8,8 +8,8 @@ The reasoning behind this stack is in `../../docs/specification.md`, section 5.1
 
 Status: milestones M0 to M4 are done: sign-in, API client, realtime connection and design system, the app shell with
 Space rail and sidebar, Spaces, members, invitations, settings and profile, plus the chat: the single call on startup,
-channels (create, browse, manage, leave, delete), direct messages, the virtualized history, the composer with draft,
-sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
+channels (create, browse, manage, leave, delete), direct messages, the virtualized history, the composer with drafts
+that follow the person to every device (since v0.116), sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
@@ -401,13 +401,14 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   The layout fills the visual viewport (`useVisualViewport` sets `--app-top` and `--app-height` on `<html>`), so that the
   composer stays above the on-screen keyboard; the history and the thread keep their end when it opens.
 - User settings live in PostgreSQL and go through the API. `localStorage` (`nacho-*`, only through `src/lib/storage.ts`)
-  holds only what is tied to the device: drafts (`draft:<conversationId>`), the last opened Space (`last-space`) and the
-  last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
+  holds only what is tied to the device: what it knows of the drafts, which the server has as well
+  (`draft:<conversationId>`, in a thread `draft:<conversationId>:<threadRootId>`), the last opened Space (`last-space`)
+  and the last opened conversation (`last-conversation:<spaceId>`), the ID for a Space's slug (`space-id:<slug>`: with it,
   startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
   sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
   and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
-  colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
-  account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
+  colors applied last (`theme`), which the script in `index.html` applies before the first paint. These keys are separated
+  per account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through
   `storage.ts` only, holds what belongs to one tab: two brakes against loops, and what was chosen on the page that
@@ -417,6 +418,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   remembers anything: which notifications the device knows and which account they belong to (IndexedDB
   `nacho-notifications`). Signing out deletes that too, closes open notifications and unsubscribes the browser from its
   push service (`forgetSession`); if the page tells the worker a different account, the worker deletes it itself.
+- A draft belongs to the server and to the device: `src/lib/draft-sync.ts` holds the rules (when it is saved, which
+  change wins, when a composer is not overwritten) as pure logic, `src/lib/queries/draft-store.ts` connects it to the
+  cache, the storage and the API. Components reach it through `useDraft` (composer) and
+  `src/components/drafts/use-draft-sync.ts`; nobody else reads or writes `draft:` keys or the draft routes. What is sent
+  from a composer goes through the conversation's send queue (`sendScope`), because the server deletes the draft with the
+  message: a save after it would bring the text back.
 - Forms validate input before submitting and show field errors from `ApiError.fields` at the affected field. In all
   forms, field errors appear only after the first submit; after that they follow the input. While saving, repeated
   submits and competing actions are blocked.

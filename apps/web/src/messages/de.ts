@@ -68,6 +68,7 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} Entwurf` : `${count} Entwürfe`);
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
@@ -1257,9 +1258,48 @@ export const de = {
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
   },
+  drafts: {
+    title: "Entwürfe und Geplantes",
+    description: "Was du in diesem Space angefangen hast, und deine Nachrichten, die später rausgehen.",
+    tabs: "Was noch nicht gesendet ist",
+    tab: "Entwürfe",
+    count: (draftCount: number, scheduled: string | null) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "Keine Entwürfe",
+      text: "Was du anfängst und nicht sendest, wartet hier, auf allen deinen Geräten.",
+    },
+    waiting: "Entwurf",
+    reply: "In einem Thread",
+    unknownConversation: "Eine Konversation, die du nicht mehr siehst",
+    archived: "Der Channel ist archiviert. Du kannst den Text kopieren oder den Entwurf löschen.",
+    onlyHere: "Nur auf diesem Gerät",
+    full: (max: number) =>
+      `Du hast ${max} Entwürfe in diesem Space, mehr werden nicht gespeichert. Weitere bleiben auf diesem Gerät, bis du welche sendest oder löschst.`,
+    filesElsewhere: (count: number) => `${files(count)} auf einem anderen Gerät`,
+    open: "Weiterschreiben",
+    copy: "Text kopieren",
+    delete: "Löschen",
+    confirmDelete: {
+      title: "Entwurf löschen?",
+      text: "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
+      textWithFiles: (count: number) =>
+        plural.select(count) === "one"
+          ? "Der Text ist dann auf allen deinen Geräten weg, und die Datei, die hier angehängt ist, auch. Das lässt sich nicht rückgängig machen."
+          : `Der Text ist dann auf allen deinen Geräten weg, und die ${count} Dateien, die hier angehängt sind, auch. Das lässt sich nicht rückgängig machen.`,
+      confirm: "Löschen",
+    },
+    signOut: {
+      title: "Ohne deine Entwürfe abmelden?",
+      text: (count: number) =>
+        plural.select(count) === "one"
+          ? `${count} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
+          : `${count} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
+      confirm: "Abmelden",
+    },
+  },
   scheduled: {
     title: "Geplant",
-    description: "Deine Nachrichten in diesem Space, die später rausgehen; die nächste steht oben.",
     count: (total: number, failed: number) =>
       failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
     empty: {

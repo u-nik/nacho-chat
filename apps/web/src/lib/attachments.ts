@@ -1,5 +1,6 @@
 import { LIMITS } from "../constants/limits.ts";
 import { type FileProblem, fileProblem } from "./files.ts";
+import { placeKey } from "./message-drafts.ts";
 
 // A file attached to the composer that does not belong to a message yet.
 export interface PendingAttachment {
@@ -43,7 +44,7 @@ export interface AttachmentPlace {
 }
 
 export function attachmentPlace(spaceId: string, conversationId: string, threadRootId: string | null): AttachmentPlace {
-  return { key: threadRootId === null ? conversationId : `${conversationId}:${threadRootId}`, spaceId, conversationId };
+  return { key: placeKey({ conversationId, threadRootId }), spaceId, conversationId };
 }
 
 // The files on a composer.

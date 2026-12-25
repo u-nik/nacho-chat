@@ -81,7 +81,7 @@ Your profile lists under **Connected applications** what each one may do, which 
 
 ![The connected applications in the profile, with the address to copy and one application that may read and write](../../../../assets/screenshots/en/integrations/assistant-connected.webp)
 
-Choose **Disconnect** to end one. It gets nothing from Nacho any more from then on. What it has read stays with whoever provides it. What it has scheduled for you still goes out: look under **Scheduled** in the sidebar of each space it reached and delete what you do not want.
+Choose **Disconnect** to end one. It gets nothing from Nacho any more from then on. What it has read stays with whoever provides it. What it has scheduled for you still goes out: look under **Drafts and scheduled** in the sidebar of each space it reached and delete what you do not want.
 
 A connection also ends
 

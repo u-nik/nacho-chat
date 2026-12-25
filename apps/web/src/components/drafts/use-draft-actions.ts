@@ -1,0 +1,42 @@
+import { toast } from "sonner";
+import { alert } from "@/lib/alertdialog";
+import { discardAttachmentsAt, useAttachmentStore } from "@/lib/attachment-store";
+import type { ShownDraft } from "@/lib/draft-sync";
+import { useMessages } from "@/messages";
+import { useDraftSync } from "./use-draft-sync";
+
+interface DraftActions {
+  copy: (entry: ShownDraft) => void;
+  remove: (entry: ShownDraft) => Promise<void>;
+}
+
+// Copying and deleting, on the rows of the drafts. A deleted one is gone at once, with the files attached to it here;
+// the server follows, also after an interruption.
+export function useDraftActions(): DraftActions {
+  const messages = useMessages();
+  const sync = useDraftSync();
+  return {
+    copy: ({ draft }) => {
+      const texts = messages.message;
+      const clipboard: Clipboard | undefined = navigator.clipboard;
+      const refused = () =>
+        toast.error(texts.copyTextFailed, { description: texts.copyRefused, testId: "toast-copy-failed" });
+      if (clipboard === undefined) {
+        refused();
+        return;
+      }
+      clipboard
+        .writeText(draft.text)
+        .then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
+    },
+    remove: async (entry) => {
+      const { title, text, textWithFiles, confirm } = messages.drafts.confirmDelete;
+      const files = useAttachmentStore.getState().places[entry.key]?.items.length ?? 0;
+      const description = files > 0 ? textWithFiles(files) : text;
+      if (await alert({ title, description, confirm, tone: "danger" })) {
+        discardAttachmentsAt(entry.key);
+        sync.erase(entry);
+      }
+    },
+  };
+}

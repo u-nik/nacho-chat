@@ -84,13 +84,13 @@ export function fieldText(field: Locator): Promise<string> {
  * typed, the rich-text field the same in its paragraphs (`fieldText`).
  */
 export function expectField(field: Locator) {
-  const check = async (text: string | RegExp, negated: boolean) => {
+  const check = async (text: string | RegExp, negated: boolean, options: { timeout?: number } = {}) => {
     if (modeOf(field) === "markdown") {
-      await (negated ? expect(field).not.toHaveValue(text) : expect(field).toHaveValue(text));
+      await (negated ? expect(field).not.toHaveValue(text, options) : expect(field).toHaveValue(text, options));
       return;
     }
     await expectFieldMode(field);
-    const shown = expect.poll(() => fieldText(field));
+    const shown = expect.poll(() => fieldText(field), options);
     if (typeof text === "string") {
       await (negated ? shown.not.toBe(text) : shown.toBe(text));
       return;
@@ -98,7 +98,7 @@ export function expectField(field: Locator) {
     await (negated ? shown.not.toMatch(text) : shown.toMatch(text));
   };
   return {
-    toHaveValue: (text: string | RegExp) => check(text, false),
+    toHaveValue: (text: string | RegExp, options?: { timeout?: number }) => check(text, false, options),
     not: { toHaveValue: (text: string | RegExp) => check(text, true) },
     // The rich-text field is no text area: it names its placeholder for assistive technology.
     toHavePlaceholder: async (text: string) => {

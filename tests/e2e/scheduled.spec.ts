@@ -54,7 +54,7 @@ async function pickTime(page: Page, form: Locator, fields: Fields): Promise<void
   await form.getByTestId("schedule-submit").click();
 }
 
-/** The row of a scheduled message in the "Scheduled" view, found by its text. */
+/** The row of a scheduled message in the tab "Scheduled", found by its text. */
 function scheduledRow(page: Page, text: string): Locator {
   return page.getByTestId("scheduled-row").filter({ hasText: text });
 }
@@ -113,16 +113,16 @@ test("a message scheduled for a picked time reaches the others at that time", as
   await expectField(mainInput(page)).toHaveValue("");
   await expect(mainInput(page)).toBeFocused();
   await expect(page.getByTestId("composer-scheduled")).toHaveAttribute("data-count", "1");
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "1");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "1");
   // Only the person who scheduled it sees it.
-  await expect(bensPage.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "0");
+  await expect(bensPage.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "0");
   await expect(received(bensPage, text)).toHaveCount(0);
 
   await expect(received(bensPage, text)).toBeVisible({ timeout: ARRIVAL_TIMEOUT_MS });
   // Not before its time; a second of tolerance for the clocks of test and server.
   expect(Date.now()).toBeGreaterThanOrEqual(Date.parse(due.iso) - 1_000);
   await expect(received(page, text)).toBeVisible();
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "0");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "0");
   await expect(page.getByTestId("composer-scheduled")).toBeHidden();
 });
 
@@ -171,7 +171,7 @@ test("holding Send, a right click and the shortcut offer to send later, and only
   await expect(menu).toHaveCount(0);
   await expect(input).toBeFocused();
   await expectField(input).toHaveValue("Bleibt stehen");
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "0");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "0");
   await expect(history(page).getByTestId("message")).toHaveCount(0);
 
   // A command goes out now or not at all: the shortcut does nothing, and holding is an ordinary, long click.
@@ -236,7 +236,7 @@ test("holding Send, a right click and the shortcut offer to send later, and only
   await expect(composer).toHaveAttribute("data-active", "false");
   await holdSend(page, composer);
   await page.getByTestId("send-later-option").first().click();
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "1");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "1");
   await expectField(input).toHaveValue("");
   await expect(input).not.toBeFocused();
   await expect(composer).toHaveAttribute("data-active", "false");
@@ -250,7 +250,7 @@ test("holding Send, a right click and the shortcut offer to send later, and only
   await expect(menu).toHaveCount(0);
   await holdSend(page, composer);
   await page.getByTestId("send-later-option").first().click();
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "2");
   await expect(composer).toHaveAttribute("data-active", "false");
 
   // With the shortcut from another button of the composer, focus goes on in the field instead of getting lost.
@@ -260,7 +260,7 @@ test("holding Send, a right click and the shortcut offer to send later, and only
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await expect(custom).toBeVisible();
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "3");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "3");
   await expect(input).toBeFocused();
 });
 
@@ -295,7 +295,7 @@ test("scheduling again after the answer got lost stores the message once", async
   await scheduleInOneHour();
   await expect(page.getByTestId("toast-scheduled").last()).toBeVisible();
   await expectField(input).toHaveValue("");
-  await page.getByTestId("nav-scheduled").click();
+  await page.getByTestId("nav-drafts").click();
   await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "1");
   await expect(scheduledRow(page, text)).toHaveCount(1);
 });
@@ -313,12 +313,12 @@ test("the scheduled view edits the text, changes the time, sends now and deletes
   await openThread(page, root);
   await scheduleSuggested(page, thread(page).getByTestId("composer"), reply, "tomorrow");
   await expectField(threadInput(page)).toHaveValue("");
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "2");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "2");
   // The conversation's notice counts the replies in its threads too.
   await expect(conversationComposer.getByTestId("composer-scheduled")).toHaveAttribute("data-count", "2");
   await expect(thread(page).getByTestId("composer-scheduled")).toHaveCount(0);
 
-  await page.getByTestId("nav-scheduled").click();
+  await page.getByTestId("nav-drafts").click();
   await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "2");
   await expect(scheduledRow(page, reply).getByTestId("scheduled-reply")).toBeVisible();
   await expect(scheduledRow(page, first).getByTestId("scheduled-reply")).toHaveCount(0);
@@ -368,14 +368,14 @@ test("the scheduled view edits the text, changes the time, sends now and deletes
   await expect(page.getByTestId("toast-scheduled-sending")).toBeVisible();
   await expect(received(bensPage, edited)).toBeVisible({ timeout: SENT_NOW_TIMEOUT_MS });
   await expect(editedRow).toHaveCount(0, { timeout: SENT_NOW_TIMEOUT_MS });
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "1");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "1");
 
   // Delete after confirming.
   await scheduledRow(page, reply).getByTestId("scheduled-delete").click();
   await confirmAlert(page);
   await expect(page.getByTestId("toast-scheduled-deleted")).toBeVisible();
   await expect(page.getByTestId("scheduled-empty")).toBeVisible();
-  await expect(page.getByTestId("nav-scheduled")).toHaveAttribute("data-count", "0");
+  await expect(page.getByTestId("nav-drafts")).toHaveAttribute("data-scheduled", "0");
 });
 
 test("a reply scheduled in a thread goes to the channel as well if chosen", async ({ page, newSession }) => {
@@ -391,7 +391,7 @@ test("a reply scheduled in a thread goes to the channel as well if chosen", asyn
   await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
   await scheduleSuggested(page, composer, plain, "tomorrow");
 
-  await page.getByTestId("nav-scheduled").click();
+  await page.getByTestId("nav-drafts").click();
   await expect(page.getByTestId("scheduled-list")).toHaveAttribute("data-count", "2");
   await expect(scheduledRow(page, both).getByTestId("scheduled-reply")).toHaveAttribute("data-also", "true");
   await expect(scheduledRow(page, plain).getByTestId("scheduled-reply")).toHaveAttribute("data-also", "false");
