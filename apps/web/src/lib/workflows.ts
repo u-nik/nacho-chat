@@ -11,6 +11,8 @@ import {
   SCHEDULE_LATE_REFRESH_MS,
   SCHEDULE_REFRESH_AFTER_MS,
   SCHEDULE_REFRESH_MAX_MS,
+  STEP_TYPES,
+  TRIGGER_KINDS,
   WEEKDAYS,
 } from "../constants/workflows.ts";
 import type { Schema } from "../types/schema.ts";
@@ -240,7 +242,20 @@ export function innerLists(step: WorkflowStep): readonly (readonly WorkflowStep[
     case "add_to_channel":
     case "web_request":
       return [];
+    default:
+      // A type this client does not know: what it holds stays unread (`knowsWorkflow`).
+      return [];
   }
+}
+
+// Whether this client knows the trigger and every step of a workflow by its kind. One it does not know, a newer version
+// saved: the editor could only lose it, so it does not open the workflow. A value it does not know within a kind, it
+// keeps and sends back as it came; what the server does not know either, the server says (`newer_version`).
+export function knowsWorkflow(workflow: Pick<Workflow, "trigger" | "steps">): boolean {
+  return (
+    TRIGGER_KINDS.includes(workflow.trigger.kind) &&
+    allSteps(workflow.steps).every((step) => STEP_TYPES.includes(step.type))
+  );
 }
 
 // A step with its lists replaced, in the order of `innerLists`; a step without lists stays as it is.
@@ -310,6 +325,9 @@ function keyOf(step: WorkflowStep): string | null {
     case "add_to_channel":
     case "branch":
       return null;
+    default:
+      // A type this client does not know names nothing it could use.
+      return null;
   }
 }
 
@@ -328,6 +346,8 @@ function writtenKey(step: WorkflowStep): string {
       return step.key ?? "";
     case "web_request":
       return trimSpace(step.key ?? "");
+    default:
+      return "";
   }
 }
 
@@ -399,6 +419,8 @@ function providedBy(step: WorkflowStep): readonly Variable[] {
     case "add_reaction":
     case "add_to_channel":
     case "branch":
+      return [];
+    default:
       return [];
   }
 }
@@ -1939,6 +1961,8 @@ export interface SummaryTexts {
   formStart: (title: string) => string;
   formStartUntitled: string;
   other: OtherStepWords;
+  // A step of a type this client does not know, by that type.
+  unknownStep: (type: string) => string;
   variables: Readonly<Record<string, string>>;
   stepVariables: StepVariableLabels;
 }
@@ -2033,6 +2057,9 @@ export function stepSummary(
     }
     case "add_to_channel":
       return other.add(memberSummary(step.member, texts, names, root), channelSummary(step.channel, other, names));
+    default:
+      // The history of a workflow a newer version saved.
+      return texts.unknownStep((step as { type: string }).type);
   }
 }
 
@@ -2227,6 +2254,9 @@ function sendSummary(
           : variablesAt(trigger, root, step.id).find((known) => known.name === to.variable)?.type;
       return held === "channel" ? words.channelVariable(label) : words.variable(label);
     }
+    default:
+      // A destination a newer version knows.
+      return words.nowhere;
   }
 }
 
@@ -2243,15 +2273,15 @@ export function reasonOf(value: string | null): WorkflowReason | null {
 export type WorkflowBadge = "draft" | "published" | "inactive";
 
 // The state of a workflow as its badge shows it, and why it does not run: a draft is a draft, and says so only where it
-// could not run even published (its bot was removed); a published one that cannot run anywhere and one the system
-// switched off do not run, with the reason.
+// could not run even published (its bot was removed, or it needs a newer version); a published one that cannot run
+// anywhere and one the system switched off do not run, with the reason.
 export function workflowStatus(workflow: Pick<Workflow, "state" | "inactiveReason">): {
   badge: WorkflowBadge;
   reason: WorkflowReason | null;
 } {
   const reason = reasonOf(workflow.inactiveReason);
   if (workflow.state === "draft") {
-    return { badge: "draft", reason: reason === "bot_gone" ? reason : null };
+    return { badge: "draft", reason: reason === "bot_gone" || reason === "newer_version" ? reason : null };
   }
   if (workflow.state === "published" && reason === null) {
     return { badge: "published", reason: null };

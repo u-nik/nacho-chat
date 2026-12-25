@@ -54,6 +54,7 @@ export const ERROR_CODES = [
   "workflow_bot_gone",
   "workflow_draft",
   "workflow_failing",
+  "workflow_newer_version",
   "workflow_no_access",
 ] as const;
 

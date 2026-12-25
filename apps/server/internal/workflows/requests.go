@@ -137,13 +137,13 @@ func (w *RequestWorker) NextRetry(job *river.Job[RequestArgs]) time.Time {
 func (w *RequestWorker) Work(ctx context.Context, job *river.Job[RequestArgs]) error {
 	err := w.service.request(ctx, job.Args, job.ID, job.Attempt >= job.MaxAttempts)
 	var spent *errBudgetSpent
+	var newer unknownWorkflow
 	switch {
 	case errors.As(err, &spent):
 		// A snooze counts no attempt: the call waits for the next minute of the space.
 		return river.JobSnooze(spent.wait)
-	case errors.Is(err, errUnknownDefinition):
-		slog.WarnContext(ctx, "call of a workflow holds what this version does not know; waiting for a newer worker",
-			"spaceId", job.Args.SpaceID, "runId", job.Args.RunID)
+	case errors.As(err, &newer):
+		w.service.leave(ctx, metByRun, job.Args.SpaceID, newer)
 		return river.JobSnooze(unknownDefinitionRetry)
 	}
 	if err == nil || !queue.LastAttempt(ctx, job.JobRow) {
@@ -269,7 +269,7 @@ func (s *Service) prepareRequest(ctx context.Context, args RequestArgs, jobID in
 			gone = true
 			return nil
 		}
-		made, err := readStored(run.Trigger, run.Steps)
+		made, err := readRun(run)
 		if err != nil {
 			return err
 		}

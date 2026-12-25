@@ -280,7 +280,11 @@ export function WorkflowForm({ space, workflow, editor }: WorkflowFormProps) {
                 data-testid="workflow-steps-error"
                 data-code={stepsError}
               >
-                {stepsError === "too_long" ? texts.steps.limitReached(LIMITS.stepsPerWorkflow) : texts.steps.empty}
+                {stepsError !== "too_long"
+                  ? texts.steps.empty
+                  : allSteps(draft.steps).length > LIMITS.stepsPerWorkflow
+                    ? texts.steps.limitReached(LIMITS.stepsPerWorkflow)
+                    : texts.steps.requestsFull(LIMITS.webRequestStepsPerWorkflow)}
               </p>
             )}
             <StepList

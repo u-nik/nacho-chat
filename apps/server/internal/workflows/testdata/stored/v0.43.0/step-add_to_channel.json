@@ -1,0 +1,30 @@
+{
+  "steps": [
+    {
+      "channel": {
+        "conversationId": "01900000-0000-7000-8000-0000000000c1",
+        "kind": "channel"
+      },
+      "id": "01900000-0000-7000-8000-000000000001",
+      "member": {
+        "kind": "variable",
+        "variable": "trigger.member"
+      },
+      "type": "add_to_channel"
+    },
+    {
+      "channel": {
+        "kind": "run_channel"
+      },
+      "id": "01900000-0000-7000-8000-000000000002",
+      "member": {
+        "kind": "member",
+        "memberId": "01900000-0000-7000-8000-0000000000a1"
+      },
+      "type": "add_to_channel"
+    }
+  ],
+  "trigger": {
+    "kind": "member_joined"
+  }
+}

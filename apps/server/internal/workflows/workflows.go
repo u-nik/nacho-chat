@@ -102,6 +102,9 @@ type Service struct {
 	public *urls.Public
 	now    func() time.Time
 	ended  *prometheus.CounterVec
+	// unknown counts what this version met and could not run, and left logs which workflow it was (stored.go).
+	unknown *prometheus.CounterVec
+	left    seldom
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, public *urls.Public) *Service {
@@ -115,12 +118,20 @@ func NewService(tenants *tenant.Tenants, jobs Jobs, channels *chat.Service, publ
 			ended.WithLabelValues(trigger, result)
 		}
 	}
-	return &Service{tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended}
+	return &Service{
+		tenants: tenants, jobs: jobs, channels: channels, public: public, now: time.Now, ended: ended, unknown: newUnknownCounter(),
+	}
 }
 
-func (s *Service) Describe(ch chan<- *prometheus.Desc) { s.ended.Describe(ch) }
+func (s *Service) Describe(ch chan<- *prometheus.Desc) {
+	s.ended.Describe(ch)
+	s.unknown.Describe(ch)
+}
 
-func (s *Service) Collect(ch chan<- prometheus.Metric) { s.ended.Collect(ch) }
+func (s *Service) Collect(ch chan<- prometheus.Metric) {
+	s.ended.Collect(ch)
+	s.unknown.Collect(ch)
+}
 
 func isNoRows(err error) bool {
 	return errors.Is(err, pgx.ErrNoRows)
@@ -160,13 +171,16 @@ func record(ctx context.Context, scope *tenant.Scope, action string, workflowID 
 }
 
 // inactiveReason says why a workflow starts no run anywhere, nil if it does where it is switched on. A bot that is
-// gone comes first: it is the one reason nothing about the workflow itself mends. off says that it calls out where
-// the installation switched outbound integrations off.
-func inactiveReason(state string, botActive, off bool) *openapi.WorkflowInactiveReason {
+// gone comes first: it is the one reason nothing about the workflow itself mends. newer says that only a later release
+// knows all of it (needsNewer), which also keeps a draft from being edited here; off that it calls out where the
+// installation switched outbound integrations off.
+func inactiveReason(state string, botActive, newer, off bool) *openapi.WorkflowInactiveReason {
 	reason := openapi.WorkflowInactiveReason("")
 	switch {
 	case !botActive:
 		reason = openapi.WorkflowInactiveReasonBotGone
+	case newer:
+		reason = openapi.WorkflowInactiveReasonNewerVersion
 	case state == stateDraft:
 		reason = openapi.WorkflowInactiveReasonDraft
 	case off:
@@ -187,8 +201,8 @@ func (s *Service) switchedOff(steps []byte) bool {
 
 // inactiveInChannel says why a workflow starts no run in one channel: for its own reason, because the channel is
 // archived, or because its bot is no longer in the channel.
-func inactiveInChannel(state string, botActive, off, channelOpen, botInChannel bool) *openapi.WorkflowInactiveReason {
-	reason := inactiveReason(state, botActive, off)
+func inactiveInChannel(state string, botActive, newer, off, channelOpen, botInChannel bool) *openapi.WorkflowInactiveReason {
+	reason := inactiveReason(state, botActive, newer, off)
 	switch {
 	case reason != nil:
 	case !channelOpen:
@@ -221,7 +235,7 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 	}
 	for _, one := range rows {
 		row := one.row
-		off := s.switchedOff(row.Steps)
+		off, newer := s.switchedOff(row.Steps), needsNewer(row) != nil
 		view := openapi.Workflow{
 			Id:              row.ID,
 			Etag:            etag.Of(row.Version),
@@ -231,7 +245,7 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 			TimeZone:        row.TimeZone,
 			Bot:             refs[row.MemberID],
 			State:           openapi.WorkflowState(row.State),
-			InactiveReason:  inactiveReason(row.State, one.botActive, off),
+			InactiveReason:  inactiveReason(row.State, one.botActive, newer, off),
 			MentionChannel:  row.MentionChannel,
 			ChannelCount:    int(one.channelCount),
 			HasSecret:       row.Secret != nil,
@@ -240,9 +254,9 @@ func (s *Service) views(ctx context.Context, scope *tenant.Scope, rows []stored)
 			CreatedAt:       row.CreatedAt,
 			UpdatedAt:       row.UpdatedAt,
 		}
-		// A workflow that runs nowhere has no next time, even while its job waits: its bot is gone, or it calls a
-		// system outside while outbound integrations are off.
-		if row.State == statePublished && one.botActive && !off {
+		// A workflow that runs nowhere has no next time, even while its job waits: its bot is gone, only a later
+		// release knows all of it, or it calls a system outside while outbound integrations are off.
+		if row.State == statePublished && one.botActive && !newer && !off {
 			view.NextRunAt = row.NextRunAt
 		}
 		if err := view.Trigger.UnmarshalJSON(row.Trigger); err != nil {

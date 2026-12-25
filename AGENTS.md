@@ -295,6 +295,13 @@ findings:
   release that first uses a new shape must not break the old one (no DROP, no NOT NULL without a default, no rename);
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
+- A stored workflow stays readable for good, not only one version back (specification 3.25): `readStored` in
+  `internal/workflows` asks only for what running needs and never for a limit; a new limit goes into `readDefinition`.
+  Whoever changes the stored format, by a kind of trigger or step or within one, adds an example of it as this release
+  stores it to `apps/server/internal/workflows/testdata/stored/<version>/`, where the version is that of the next
+  release (after `.github/release-please-manifest.json`), and changes none that is there: a test reads all of them.
+  Whatever changes what a trigger or a step does gets a kind or a value of its own, never only a new field in a kind
+  there is: the release before does not notice that field, runs the workflow without it and drops it when it saves.
 - Installations may skip releases (specification 7.6); seamless and lossless is only the step to the next release.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 
