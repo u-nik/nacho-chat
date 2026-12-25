@@ -120,9 +120,8 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 		"/dm":           "text: required",
 		"/dm Bob hello": "text: invalid",
 		// What the action behind a command refuses about its members is wrong with the text as well.
-		"/dm " + mention(acme.Membership.MemberId):                   "text: invalid",
-		"/dm " + mention(uuid.New()):                                 "text: invalid",
-		"/dm " + tooMany:                                             "text: too_long",
+		"/dm " + mention(uuid.New()): "text: invalid",
+		"/dm " + tooMany:             "text: too_long",
 		"/invite " + mention(uuid.New()) + " " + mention(uuid.New()): "text: invalid",
 		// A command that takes nothing does not pass over what follows it.
 		"/leave later":                       "text: invalid",
@@ -239,6 +238,14 @@ func TestCommandsThatSendAMessage(t *testing.T) {
 	}
 	if got := bodies(a.history(t, bob, acme, direct.Id, "")); !slices.Equal(got, []string{"got a minute?"}) {
 		t.Errorf("the direct conversation reads %v", got)
+	}
+	// With oneself it is the chat every person has from the start.
+	own := a.ran(t, ada, acme, general.Id, "/dm "+mention(acme.Membership.MemberId)+" buy cheese")
+	if own.ConversationId == nil || own.Message == nil || own.Message.Body != "buy cheese" {
+		t.Fatalf("/dm with oneself = %+v", own)
+	}
+	if got := a.conversation(t, ada, acme, *own.ConversationId); !isOwnChat(got) {
+		t.Errorf("/dm with oneself opened %+v", got)
 	}
 	// Nothing of this is said in an archived channel.
 	a.ran(t, ada, acme, a.channel(t, ada, acme, "old", nil).Id, "/archive")

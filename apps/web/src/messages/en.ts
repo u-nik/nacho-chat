@@ -190,7 +190,7 @@ export const en: Messages = {
   },
   accountDeleted: {
     title: "Your account is being deleted",
-    text: "You are signed out on all devices. In a few minutes your sign-in, your profile and your memberships are gone. What you wrote stays in the spaces, as “Deleted user”.",
+    text: "You are signed out on all devices. In a few minutes your sign-in, your profile and your memberships are gone. What you wrote stays in the spaces, as “Deleted user”; only the chats with yourself are deleted.",
   },
   loginFailed: {
     title: "Sign-in not completed",
@@ -646,6 +646,12 @@ export const en: Messages = {
       failed: "Joining did not work",
     },
     gone: "This conversation no longer exists for you.",
+    own: {
+      name: (name) => `${name} (you)`,
+      title: "This chat is yours alone",
+      text: "Keep notes and to-dos here, or links and files you want close at hand. Nobody but you reads along.",
+      composer: "Write a note",
+    },
     sharedWith: (space) => `Shared with ${space}`,
   },
   channel: {
@@ -4021,7 +4027,7 @@ export const en: Messages = {
       button: "Delete account …",
       dialog: {
         title: "Delete account?",
-        text: "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”.",
+        text: "You are signed out on all devices at once. Your messages and files stay in the spaces; instead of your name they show “Deleted user”. The chats with yourself are deleted, with everything in them.",
         lastOwner:
           "You are the only owner of these spaces. Make someone else an owner there or delete the space first, then you can delete your account.",
         confirmLabel: (email: string) => `To confirm, enter your email address: ${email}`,
