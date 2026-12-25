@@ -697,7 +697,8 @@ export interface paths {
          * Delete the account
          * @description The email address in the body confirms that this account is meant. Afterwards all sessions end, and
          *     the account can no longer sign in. Shortly after, `worker` takes the person out of every Space and removes
-         *     the account with its password and its links to identity providers: what they wrote remains, with "Deleted user" as the author. This cannot be
+         *     the account with its password and its links to identity providers: what they wrote remains, with "Deleted user" as the author,
+         *     except in the chats with nobody but themselves, which are deleted with everything in them. This cannot be
          *     undone. `last_owner` as long as a Space would be left without an active owner (`getAccountDeletion`).
          */
         put: operations["putAccountDeletion"];
@@ -2622,9 +2623,11 @@ export interface paths {
          * Open a direct message
          * @description Returns the conversation with exactly these members and creates it if it does not exist yet: between
          *     the same participants there is exactly one per Space. `memberIds` names the others, at most seven, all
-         *     active members of the Space; an ID named twice counts once. The caller's own ID, or one that does not
-         *     refer to an active member of the Space, is `invalid_request` on the field `memberIds`. An existing
-         *     conversation is returned even if someone in it is no longer active by now.
+         *     active members of the Space; an ID named twice counts once. The caller's own ID alone returns the
+         *     conversation with only themselves in it, which every person has from the moment they enter the Space; a bot
+         *     has none. The caller's own ID among others, or for a bot, and one that does not refer to an active member of
+         *     the Space are `invalid_request` on the field `memberIds`. An existing conversation is returned even if
+         *     someone in it is no longer active by now.
          */
         post: operations["openDirectConversation"];
         delete?: never;
@@ -7372,7 +7375,8 @@ export interface components {
             position?: number;
         };
         /**
-         * @description Public or private channel, direct message between two or as a group.
+         * @description Public or private channel, direct message between two or as a group. A person's conversation with only
+         *     themselves in it is a `dm` with one participant.
          * @enum {string}
          */
         ConversationKind: "public" | "private" | "dm" | "group_dm";

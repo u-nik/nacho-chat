@@ -17,6 +17,15 @@ Faster ways: press <kbd>Mod</kbd>+<kbd>K</kbd> and type the name, or `/dm @membe
 
 If the conversation exists already, it opens again: the same people always have the same direct message.
 
+## Your chat with yourself
+
+In every space there is a direct message that only you are in. It stands under **Direct messages** with your name and "(you)". Use it for notes, to-dos, links and files.
+
+- It is there from the start, for guests too. Nobody has to open it.
+- You cannot leave, archive or delete it, and nobody can be added. Single messages in it can be deleted as everywhere.
+- It has no button for a call.
+- If you [delete your account](../account/data.md#delete-your-account), it is deleted with everything in it.
+
 ## Good to know
 
 - The participants never change. With one person more or less, a new conversation begins. If more people are likely to join, a private channel is the better place.

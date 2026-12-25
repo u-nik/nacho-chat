@@ -5,7 +5,14 @@ import type { Conversation, Space } from "@/types";
 // Returns the function that names a conversation of the Space for the signed-in person.
 export function useConversationName(space: Space): (conversation: Conversation) => string {
   const locale = useLocale();
-  const deletedAccount = useMessages().members.deletedAccount;
+  const messages = useMessages();
   const ownMemberId = space.membership.memberId;
-  return (conversation) => conversationName(conversation, ownMemberId, locale, deletedAccount);
+  return (conversation) =>
+    conversationName(
+      conversation,
+      ownMemberId,
+      locale,
+      messages.members.deletedAccount,
+      messages.conversation.own.name,
+    );
 }

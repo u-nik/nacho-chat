@@ -17,6 +17,15 @@ Schneller geht es mit <kbd>Mod</kbd>+<kbd>K</kbd> und dem Namen oder mit `/dm @m
 
 Gibt es die Unterhaltung schon, öffnet sie sich wieder: Dieselben Personen haben immer dieselbe Direktnachricht.
 
+## Dein Chat mit dir selbst
+
+In jedem Space gibt es eine Direktnachricht, in der nur du bist. Sie steht unter **Direktnachrichten** mit deinem Namen und „(du)“. Nutze sie für Notizen, Aufgaben, Links und Dateien.
+
+- Sie ist von Anfang an da, auch für Gäste. Niemand muss sie erst öffnen.
+- Du kannst sie weder verlassen noch archivieren oder löschen, und niemand kann dazukommen. Einzelne Nachrichten darin löschst du wie überall.
+- Sie hat keinen Knopf für einen Anruf.
+- [Löschst du deinen Account](../account/data.md#deinen-account-löschen), wird sie mit allem darin gelöscht.
+
 ## Gut zu wissen
 
 - Die Teilnehmenden ändern sich nie. Mit einer Person mehr oder weniger beginnt eine neue Unterhaltung. Wenn wahrscheinlich noch jemand dazukommt, ist ein privater Channel der bessere Ort.

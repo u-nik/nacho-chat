@@ -14,7 +14,13 @@ export function isChannel(conversation: Pick<Conversation, "kind">): boolean {
   return conversation.kind === "public" || conversation.kind === "private";
 }
 
-// A direct message is named after the others; whoever is left alone in it sees the whole group.
+// A person's conversation with nobody but themselves in it: everybody has one in every Space, and it stays
+// (docs/specification.md 3.6).
+export function isOwnChat(conversation: Pick<Conversation, "kind" | "participants">): boolean {
+  return conversation.kind === "dm" && conversation.participants.length === 1;
+}
+
+// A direct message is named after the others; whoever is alone in it sees themselves.
 export function otherParticipants(
   conversation: Pick<Conversation, "participants">,
   ownMemberId: string,
@@ -28,12 +34,13 @@ export function listNames(names: readonly string[], locale: string): string {
 }
 
 // The name under which a conversation appears: the channel's, for direct messages the other participants.
-// `deletedAccount` stands for someone whose account is deleted.
+// `deletedAccount` stands for someone whose account is deleted, `own` marks the person's name on their own chat.
 export function conversationName(
   conversation: Pick<Conversation, "kind" | "name" | "participants">,
   ownMemberId: string,
   locale: string,
   deletedAccount: string,
+  own: (name: string) => string,
 ): string {
   if (isChannel(conversation)) {
     return conversation.name;
@@ -41,7 +48,8 @@ export function conversationName(
   const names = otherParticipants(conversation, ownMemberId).map((participant) =>
     participant.name === "" ? deletedAccount : participant.name,
   );
-  return listNames(names, locale);
+  const name = listNames(names, locale);
+  return isOwnChat(conversation) ? own(name) : name;
 }
 
 interface CreationTexts {

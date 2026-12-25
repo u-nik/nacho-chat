@@ -1620,8 +1620,8 @@ new ones wait until it is done. A pod of the release before that starts at the s
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
-The release that lets people save messages with a reminder (specification v0.111) needs no change of the values. Its
-migration `00071` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
+The release that lets people save messages with a reminder (specification v0.112) needs no change of the values. Its
+migration `00072` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
 that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
 minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not
 signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
@@ -1903,7 +1903,7 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00071`) are written so that every statement can run
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00072`) are written so that every statement can run
 again: what went through before the failure stays. If a release has several migrations, those before the failed one
 stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.

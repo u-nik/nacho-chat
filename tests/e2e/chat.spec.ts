@@ -1804,9 +1804,9 @@ test("whoever opens the URL of a public channel joins it; a private one stays hi
   const openPath = new URL(page.url()).pathname;
   await sendMessage(page, "Schon vor dem Beitritt da");
 
-  // Ben belongs to neither: his sidebar only shows the main channel.
+  // Ben belongs to neither: his sidebar only shows the main channel and the chat with himself.
   await expect(conversationLink(bensPage, main.name)).toBeVisible();
-  await expect(bensPage.getByTestId("conversation-link")).toHaveCount(1);
+  await expect(bensPage.getByTestId("conversation-link")).toHaveCount(2);
 
   // The public one shows what it is about, but neither history nor composer.
   await bensPage.goto(openPath);
@@ -1815,7 +1815,7 @@ test("whoever opens the URL of a public channel joins it; a private one stays hi
   await expect(bensPage.getByTestId("join-channel-description")).toHaveText("Worum es hier geht");
   await expect(bensPage.getByTestId("message-history")).toHaveCount(0);
   await expect(bensPage.getByTestId("composer")).toHaveCount(0);
-  await expect(bensPage.getByTestId("conversation-link")).toHaveCount(1);
+  await expect(bensPage.getByTestId("conversation-link")).toHaveCount(2);
 
   await bensPage.getByTestId("join-channel-submit").click();
   await expectConversation(bensPage, open.name);
@@ -1899,7 +1899,8 @@ test("a direct message is named after the other person and counts unread message
   // For Anna it appears under Ben's name without a reload.
   const annasLink = conversationLink(page, ben.name);
   await expect(annasLink).toHaveAttribute("data-kind", "dm");
-  await expect(page.getByTestId("direct-list").getByTestId("conversation-link")).toHaveCount(1);
+  // Next to it stands only the chat with herself.
+  await expect(page.getByTestId("direct-list").getByTestId("conversation-link")).toHaveCount(2);
   await openConversation(page, ben.name);
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "dm");
   await expect(page).toHaveTitle(`${ben.name} · ${space.name} · Nacho`);

@@ -12,7 +12,7 @@ import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
-import { isChannel, unreadBadge } from "@/lib/conversations";
+import { isChannel, isOwnChat, unreadBadge } from "@/lib/conversations";
 import { lastAuthor } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
@@ -123,6 +123,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     conversation.participants.find((participant) => participant.id === ownMemberId) ??
     account;
   const archived = conversation.archivedAt !== null;
+  const own = isOwnChat(conversation) ? messages.conversation.own : null;
 
   return (
     <section
@@ -148,9 +149,9 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
             <span className="flex size-12 items-center justify-center rounded-full border border-border bg-surface-raised">
               <ConversationIcon kind={conversation.kind} className="size-4" />
             </span>
-            <p className="text-heading">{texts.empty.title}</p>
-            <p className="text-muted">
-              {isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name)}
+            <p className="text-heading">{own?.title ?? texts.empty.title}</p>
+            <p className="max-w-prose text-muted">
+              {own?.text ?? (isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name))}
             </p>
           </div>
         ) : (
