@@ -533,7 +533,7 @@ func TestBootstrapIsTheFirstPageOfEverythingTheClientStartsWith(t *testing.T) {
 	if inSpace.Conversations == nil {
 		t.Fatal("bootstrap for a space lacks its conversations")
 	}
-	if got := channelNames(inSpace.Conversations.Items); !slices.Equal(got, []string{"general"}) {
+	if got := channelNames(slices.DeleteFunc(slices.Clone(inSpace.Conversations.Items), isOwnChat)); !slices.Equal(got, []string{"general"}) {
 		t.Errorf("conversations at the start = %v, want what bob belongs to", got)
 	}
 	if got := inSpace.Conversations.Items[0].Membership; got == nil || got.UnreadCount != 1 {

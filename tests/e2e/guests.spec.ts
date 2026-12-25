@@ -87,9 +87,9 @@ test("a guest sees only the channel they are invited into, and the others see th
   await expect(gilsPage.getByTestId("space-sidebar")).toHaveAttribute("data-role", "guest");
   await expectConversation(gilsPage, shared.name);
 
-  // His sidebar holds "shared" and nothing else: neither the main channel nor the other one, no directory, no new
-  // channel, no invitations.
-  await expect(gilsPage.getByTestId("conversation-link")).toHaveCount(1);
+  // His sidebar holds "shared", the chat with himself and nothing else: neither the main channel nor the other one, no
+  // directory, no new channel, no invitations.
+  await expect(gilsPage.getByTestId("conversation-link")).toHaveCount(2);
   await expect(conversationLink(gilsPage, shared.name)).toBeVisible();
   await expect(conversationLink(gilsPage, main.name)).toHaveCount(0);
   await expect(conversationLink(gilsPage, elsewhere.name)).toHaveCount(0);

@@ -251,7 +251,7 @@ func TestAnApplicationReadsWhatThePersonReads(t *testing.T) {
 			for _, conversation := range own.Conversations {
 				found[conversation.Name] = conversation
 			}
-			if !slices.Equal(slices.Sorted(maps.Keys(found)), []string{"Ada", "general", "old", "plans", "quiet"}) {
+			if !slices.Equal(slices.Sorted(maps.Keys(found)), []string{"Ada", "general", "old", "plans", "quiet", "you"}) {
 				t.Errorf("own conversations %v", found)
 			}
 			if at := found["general"]; !at.Joined || at.Kind != "public" || at.Mentions != 1 || at.URL != a.origin+"/s/acme/c/"+general.Id.String() {
