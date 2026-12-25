@@ -7,6 +7,8 @@ import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
+import { ReminderDialog } from "@/components/saved/reminder-dialog";
+import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
@@ -88,6 +90,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
+  const savedMarks = useSavedMarks(space.id);
   const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
@@ -182,6 +185,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
+                        saved={savedMarks.get(row.message.id) ?? null}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
@@ -299,6 +303,15 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           open={actions.form.open}
           onClose={actions.closeForm}
           list={() => scrollerRef.current}
+        />
+      )}
+      {actions.reminder !== null && (
+        <ReminderDialog
+          spaceId={space.id}
+          messageId={actions.reminder.messageId}
+          open={actions.reminder.open}
+          onOpenChange={actions.setReminderOpen}
+          fallbackFocus={() => scrollerRef.current}
         />
       )}
     </section>

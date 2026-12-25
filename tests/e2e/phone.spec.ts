@@ -755,6 +755,46 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   await expect(outcome).toContainText("Release");
 });
 
+test("on a phone, a message is saved with a reminder and done by touch", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  await createSpaceOnPhone(page);
+  const message = await sendByButton(page, "Später ansehen");
+
+  // "Remind me" has its times in place of the menu's list, with a way back to it.
+  await message.getByTestId("message-menu").tap();
+  const sheet = page.getByTestId("message-menu-content");
+  await expect(sheet.getByTestId("message-save")).toBeVisible();
+  await expectTouchTargets(sheet);
+  await sheet.getByTestId("message-remind").tap();
+  await expect(sheet.getByTestId("reminder-option").first()).toBeVisible();
+  await expect(sheet.getByTestId("message-save")).toHaveCount(0);
+  await expect(sheet.getByTestId("reminder-back")).toBeFocused();
+  await expectTouchTargets(sheet);
+  await expectNoSidewaysScroll(page);
+  await sheet.getByTestId("reminder-back").tap();
+  await expect(sheet.getByTestId("message-remind")).toBeFocused();
+  await sheet.getByTestId("message-remind").tap();
+  await sheet.locator('[data-testid="reminder-option"][data-kind="tomorrow"]').tap();
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("toast-reminder-set")).toBeVisible();
+  const mark = message.getByTestId("message-saved");
+  await expect(mark).toHaveAttribute("data-due", "false");
+  await expect(mark).toHaveAttribute("data-remind-at", /./);
+
+  // The drawer leads to the view; its rows take a finger.
+  const drawer = await openDrawer(page);
+  await expect(drawer.getByTestId("nav-saved")).toHaveAttribute("data-count", "1");
+  await drawer.getByTestId("nav-saved").tap();
+  await expect(drawer).toBeHidden();
+  const row = page.getByTestId("saved-row");
+  await expect(row).toContainText("Später ansehen");
+  await expect(row.getByTestId("saved-reminder")).toBeVisible();
+  await expectTouchTargets(row);
+  await expectNoSidewaysScroll(page);
+  await row.getByTestId("saved-done").tap();
+  await expect(page.getByTestId("saved-empty")).toBeVisible();
+});
+
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
   guard.allowSignedOut();
   for (const step of ["passkey", "code"]) {

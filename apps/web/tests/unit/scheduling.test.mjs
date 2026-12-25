@@ -10,6 +10,7 @@ import {
   latestSchedule,
   localInstant,
   newlyFailed,
+  reminderTimes,
   SCHEDULE_MAX_MS,
   SCHEDULE_MIN_MS,
   schedulableInstant,
@@ -63,6 +64,32 @@ test("on a Monday the suggestion is the Monday after, on a Sunday there is none 
   const sunday = suggestedTimes(new Date(2030, 2, 10, 20, 0));
   assert.deepEqual(kinds(sunday), ["inOneHour", "tomorrow"]);
   assert.equal(sunday[1].at.getDay(), 1);
+});
+
+test("a reminder is offered in 30 minutes, one and three hours, tomorrow at nine and on Monday at nine", () => {
+  // Tuesday, 5 March 2030.
+  const times = reminderTimes(new Date(2030, 2, 5, 22, 20, 35));
+  assert.deepEqual(kinds(times), ["inHalfAnHour", "inOneHour", "inThreeHours", "tomorrow", "monday"]);
+  assert.deepEqual(
+    times.map((time) => time.at.getTime()),
+    [
+      new Date(2030, 2, 5, 22, 50),
+      new Date(2030, 2, 5, 23, 20),
+      new Date(2030, 2, 6, 1, 20),
+      new Date(2030, 2, 6, 9, 0),
+      new Date(2030, 2, 11, 9, 0),
+    ].map((at) => at.getTime()),
+  );
+  // On a Sunday, tomorrow is that Monday.
+  assert.deepEqual(kinds(reminderTimes(new Date(2030, 2, 10, 20, 0))), [
+    "inHalfAnHour",
+    "inOneHour",
+    "inThreeHours",
+    "tomorrow",
+  ]);
+  // Every one of them may be set: the server takes what is at least a minute away.
+  const now = new Date(2030, 2, 5, 14, 20, 59, 999);
+  assert.ok(reminderTimes(now).every((time) => scheduleProblem(time.at, now) === null));
 });
 
 test("late in the evening, one hour later is the next day; tomorrow stays the next calendar day", () => {

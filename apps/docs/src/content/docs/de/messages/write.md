@@ -61,7 +61,8 @@ Bearbeiten kannst du nur deine eigenen Nachrichten. In einem archivierten Channe
 ## Auf eine Nachricht verweisen
 
 - **Link kopieren** gibt dir eine Adresse, die genau zu dieser Nachricht führt. Sie funktioniert nur für alle, die zur Unterhaltung gehören.
-- **Als ungelesen markieren** setzt die Nachricht und alles danach auf ungelesen, als Erinnerung für später.
+- **Als ungelesen markieren** setzt die Nachricht und alles danach auf ungelesen.
+- **Für später speichern** hebt die Nachricht nur für dich auf und erinnert dich daran, wenn du willst: [Nachrichten für später speichern](./saved.md).
 - Soll eine Nachricht für alle griffbereit bleiben, [hefte sie an](./pins.md).
 
 ## Vorschauen für Links

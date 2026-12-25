@@ -844,7 +844,7 @@ func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbg
 		return fmt.Errorf("lock shared channel: %w", err)
 	}
 	if standIn != uuid.Nil {
-		if err := forgetChannel(ctx, queries, spaceID, conversation.ID, standIn); err != nil {
+		if err := s.forgetChannel(ctx, tx, queries, outbox, spaceID, conversation.ID, standIn); err != nil {
 			return err
 		}
 		removed, err := queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{SpaceID: spaceID, ConversationID: conversation.ID, MemberID: standIn})

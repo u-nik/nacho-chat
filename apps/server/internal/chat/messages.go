@@ -1054,6 +1054,14 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 	if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("delete files of message: %w", err)
 	}
+	// Whoever saved it has nothing left to come back to.
+	saved, err := scope.Queries.DeleteSavedMessagesOfMessage(ctx, dbgen.DeleteSavedMessagesOfMessageParams{SpaceID: spaceID, MessageID: messageID})
+	if err != nil {
+		return deleted, nil, fmt.Errorf("remove saved entries: %w", err)
+	}
+	if err := s.savedGone(ctx, scope.Tx, scope.Outbox, spaceID, saved); err != nil {
+		return deleted, nil, err
+	}
 	if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("remove notifications: %w", err)
 	}

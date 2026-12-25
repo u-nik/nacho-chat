@@ -25,30 +25,55 @@ export interface SuggestedTime {
   at: Date;
 }
 
-// One hour from now, to the minute: the time a field offers first.
-export function inOneHour(now: Date): Date {
-  const at = new Date(now.getTime() + HOUR_MS);
+// What the person can be reminded at without picking a time of their own (specification 3.31).
+export type ReminderKind = "inHalfAnHour" | "inOneHour" | "inThreeHours" | "tomorrow" | "monday";
+
+export interface ReminderTime {
+  kind: ReminderKind;
+  at: Date;
+}
+
+// From now on, to the minute.
+function after(now: Date, ms: number): Date {
+  const at = new Date(now.getTime() + ms);
   at.setSeconds(0, 0);
   return at;
 }
 
-// What "Send later" offers, in the time zone of the browser: in one hour (to the minute), tomorrow morning and next
-// Monday morning. Monday is left out when it is tomorrow anyway.
-export function suggestedTimes(now: Date): SuggestedTime[] {
+// One hour from now, to the minute: the time a field offers first.
+export function inOneHour(now: Date): Date {
+  return after(now, HOUR_MS);
+}
+
+// Tomorrow morning and next Monday morning, in the time zone of the browser. Monday is left out when it is tomorrow
+// anyway.
+function mornings(now: Date): { kind: "tomorrow" | "monday"; at: Date }[] {
   const year = now.getFullYear();
   const month = now.getMonth();
   const day = now.getDate();
   // The date counts in days, not in 24 hours: across a change to daylight saving time, 9:00 stays 9:00.
   const tomorrow = new Date(year, month, day + 1, MORNING);
   const untilMonday = (MONDAY - now.getDay() + 7) % 7 || 7;
-  const times: SuggestedTime[] = [
-    { kind: "inOneHour", at: inOneHour(now) },
-    { kind: "tomorrow", at: tomorrow },
-  ];
+  const times: { kind: "tomorrow" | "monday"; at: Date }[] = [{ kind: "tomorrow", at: tomorrow }];
   if (untilMonday !== 1) {
     times.push({ kind: "monday", at: new Date(year, month, day + untilMonday, MORNING) });
   }
   return times;
+}
+
+// What "Send later" offers: in one hour (to the minute), tomorrow morning and next Monday morning.
+export function suggestedTimes(now: Date): SuggestedTime[] {
+  return [{ kind: "inOneHour", at: inOneHour(now) }, ...mornings(now)];
+}
+
+// What "Remind me" offers: in 30 minutes, one and three hours (to the minute), tomorrow morning and next Monday morning.
+export function reminderTimes(now: Date): ReminderTime[] {
+  return [
+    { kind: "inHalfAnHour", at: after(now, 30 * MINUTE_MS) },
+    { kind: "inOneHour", at: inOneHour(now) },
+    { kind: "inThreeHours", at: after(now, 3 * HOUR_MS) },
+    ...mornings(now),
+  ];
 }
 
 export type ScheduleProblem = "invalid" | "too_soon" | "too_late";

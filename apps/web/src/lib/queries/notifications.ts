@@ -2,6 +2,7 @@ import { type QueryClient, queryOptions } from "@tanstack/react-query";
 import { APP_BADGE_PACE_MS, APP_BADGE_PAGE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { BADGE_KINDS } from "@/lib/notifications";
+import type { NotificationKind } from "@/types";
 
 export const notificationQueries = {
   // The server's public key for Web Push; it changes only with the environment.
@@ -36,10 +37,20 @@ export function reloadBadgeSoon(queryClient: QueryClient): void {
 }
 
 // What a notification shows, as the server writes it for this person (title and text), asked at the moment it is shown
-// (src/lib/desktop-notifier.ts; the service worker asks the same itself).
-export async function readNotificationText(spaceId: string, messageId: string) {
-  const { data } = await api.GET("/api/v1/spaces/{spaceId}/notifications/{messageId}", {
-    params: { path: { spaceId, messageId } },
-  });
+// (src/lib/desktop-notifier.ts; the service worker asks the same itself). A reminder of a saved message has its own.
+export async function readNotificationText({
+  spaceId,
+  messageId,
+  kind,
+}: {
+  spaceId: string;
+  messageId: string;
+  kind: NotificationKind;
+}) {
+  const init = { params: { path: { spaceId, messageId } } };
+  const { data } =
+    kind === "reminder"
+      ? await api.GET("/api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification", init)
+      : await api.GET("/api/v1/spaces/{spaceId}/notifications/{messageId}", init);
   return data;
 }

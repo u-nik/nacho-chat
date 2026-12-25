@@ -42,6 +42,14 @@ func notificationTitle(language string, reply bool, author, place, space string)
 	return fmt.Sprintf("%s (%s)", author, space)
 }
 
+// reminderTitle marks the title of a notification as a reminder of a message the reader saved.
+func reminderTitle(language, title string) string {
+	if language == locale.German {
+		return "Erinnerung: " + title
+	}
+	return "Reminder: " + title
+}
+
 // notificationBody turns a message into the text of its notification: names in place of the ids of
 // mentions, :name: in place of an emoji of the space, on one line, cut to a length. Markup stays as it was typed. channels are the names of the
 // channels the reader may know. A message without text shows the names of its files.
@@ -152,6 +160,10 @@ func (l digestLine) text(language string) string {
 		what = counted(l.count, "1 Antwort in einem Thread", "Antworten in Threads")
 	case l.kind == noteThread:
 		what = counted(l.count, "1 reply in a thread", "replies in threads")
+	case l.kind == noteReminder && german:
+		what = counted(l.count, "1 Erinnerung", "Erinnerungen")
+	case l.kind == noteReminder:
+		what = counted(l.count, "1 reminder", "reminders")
 	case german:
 		what = counted(l.count, "1 Nachricht", "Nachrichten")
 	default:

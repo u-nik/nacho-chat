@@ -69,6 +69,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const dueReminders = (count: number) =>
+  plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
@@ -1238,6 +1240,55 @@ export const de = {
     pinFailed: "Die Nachricht wurde nicht angeheftet",
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
+  },
+  saved: {
+    title: "Gespeichert",
+    description: "Nachrichten in diesem Space, die du für dich gespeichert hast. Niemand sonst sieht das.",
+    due: dueReminders,
+    filter: "Gespeicherte Nachrichten filtern",
+    all: "Alle",
+    onlyDue: "Fällig",
+    empty: {
+      title: "Nichts gespeichert",
+      text: "Mit „Für später speichern“ im Menü einer Nachricht legst du sie hier ab, nur für dich.",
+    },
+    nothingDue: {
+      title: "Nichts fällig",
+      text: "Hier stehen Nachrichten, an die du erinnert wurdest, bis du sie erledigst oder eine neue Zeit setzt.",
+    },
+    save: "Für später speichern",
+    remove: "Aus Gespeichert entfernen",
+    remind: "Erinnern",
+    changeReminder: "Erinnerung ändern",
+    removeReminder: "Erinnerung entfernen",
+    done: "Erledigt",
+    // Die Markierung an einer gespeicherten Nachricht im Verlauf, nur für das Mitglied selbst.
+    mark: {
+      saved: "Für später gespeichert",
+      reminder: (when: string) => `Für später gespeichert, Erinnerung ${when}`,
+      due: (when: string) => `Für später gespeichert, fällig seit ${when}`,
+    },
+    reminder: (when: string) => `Erinnerung ${when}`,
+    dueSince: (when: string) => `Fällig seit ${when}`,
+    times: {
+      inHalfAnHour: "In 30 Minuten",
+      inOneHour: "In einer Stunde",
+      inThreeHours: "In 3 Stunden",
+    },
+    reminderSet: (when: string) => `Du wirst erinnert: ${when}`,
+    reminderRemoved: "Erinnerung entfernt",
+    removed: "Aus Gespeichert entfernt",
+    saveFailed: "Die Nachricht wurde nicht gespeichert",
+    reminderFailed: "Die Erinnerung wurde nicht geändert",
+    removeFailed: "Die Nachricht ist weiter gespeichert",
+    changed: "Du hast das inzwischen auf einem anderen Gerät geändert. Sieh nach und versuche es noch einmal.",
+    limit: (max: number) =>
+      `Du hast in diesem Space schon ${max} gespeicherte Nachrichten. Erledige oder entferne zuerst welche.`,
+    dialog: {
+      title: "Erinnern",
+      description: "Wähle, wann du an diese Nachricht erinnert wirst.",
+      submit: "Erinnerung setzen",
+    },
   },
   scheduled: {
     title: "Geplant",

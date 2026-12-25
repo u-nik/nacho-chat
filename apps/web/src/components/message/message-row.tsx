@@ -20,7 +20,7 @@ import { pinOf } from "@/lib/pins";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
-import type { Conversation, FileAttachment, Space } from "@/types";
+import type { Conversation, FileAttachment, SavedMessageMark, Space } from "@/types";
 import { MessageBody } from "./message-body";
 import { MessageButtons } from "./message-buttons";
 import { MessageEditor } from "./message-editor";
@@ -30,6 +30,7 @@ import { MessageMenu } from "./message-menu";
 import { MessageReactions } from "./message-reactions";
 import { MessageTime } from "./message-time";
 import { PinnedMark } from "./pinned-mark";
+import { SavedMark } from "./saved-mark";
 import { ThreadSummary } from "./thread-summary";
 import { useLongPress } from "./use-long-press";
 import type { MessageActionHandlers } from "./use-message-actions";
@@ -47,6 +48,8 @@ interface MessageRowProps {
   highlighted: boolean;
   // How many replies in this message's thread the person has not read; 0 if they do not follow it.
   unreadReplies: number;
+  // The person's entry for the message among what they saved for later; null if they have not saved it.
+  saved: SavedMessageMark | null;
   // What is in this message's editing field; null while it is not being edited.
   editText: string | null;
   // The names in it that stand for someone, and whom it has named so far.
@@ -98,6 +101,7 @@ export const MessageRow = memo(function MessageRow({
   anchor,
   highlighted,
   unreadReplies,
+  saved,
   editText,
   editMentions,
   editBody,
@@ -220,6 +224,7 @@ export const MessageRow = memo(function MessageRow({
       )}
       <div className="flex min-w-0 max-w-3xl flex-1 flex-col">
         {pin !== null && <PinnedMark pin={pin} />}
+        {saved !== null && <SavedMark mark={saved} />}
         {!grouped && (
           <p className="flex items-baseline gap-2">
             <span className="truncate text-label font-semibold" data-testid="message-author">
@@ -333,6 +338,7 @@ export const MessageRow = memo(function MessageRow({
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
             canPin={!archived}
+            mark={saved}
             handlers={handlers}
             triggerRef={menuRef}
             open={menuOpen}

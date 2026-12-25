@@ -2021,7 +2021,7 @@ func (w *SharedLeaveWorker) Work(ctx context.Context, job *river.Job[SharedLeave
 		if err != nil {
 			return fmt.Errorf("lock shared conversation: %w", err)
 		}
-		if err := forgetChannel(ctx, scope.Queries, args.SpaceID, args.ConversationID, args.MemberID); err != nil {
+		if err := s.forgetChannel(ctx, scope.Tx, scope.Queries, scope.Outbox, args.SpaceID, args.ConversationID, args.MemberID); err != nil {
 			return err
 		}
 		removed, err := scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{

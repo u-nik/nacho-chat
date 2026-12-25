@@ -66,7 +66,7 @@ func jobsOfTheRole(t *testing.T) *jobSet {
 func TestEveryJobIsTakenUpAgainInTime(t *testing.T) {
 	set := jobsOfTheRole(t)
 	urgentQueues := []string{auth.QueueSignIn, chat.QueueCalls, chat.QueueDigests, push.Queue}
-	urgentKinds := []string{"message_notify", "message_notify_named", "invitation_email"}
+	urgentKinds := []string{"message_notify", "message_notify_named", "saved_message_reminder", "invitation_email"}
 	for name, kind := range set.kinds {
 		if _, ok := queues()[kind.queue]; !ok {
 			t.Errorf("%s goes into the queue %q, which no pod works", name, kind.queue)

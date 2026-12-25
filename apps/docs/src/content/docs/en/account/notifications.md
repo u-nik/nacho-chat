@@ -11,8 +11,9 @@ Without any change, Nacho notifies you about
 
 - every message in a direct message,
 - mentions of you, of one of your groups, `@channel` and `@here` in channels,
-- replies in [threads](../messages/threads.md) you follow, and
-- calls in direct messages.
+- replies in [threads](../messages/threads.md) you follow,
+- calls in direct messages, and
+- [saved messages](../messages/saved.md) whose reminder is due.
 
 Other messages in channels only make the channel bold in the sidebar.
 
@@ -26,7 +27,7 @@ Click the bell in the header of the conversation.
 | --- | --- |
 | **All messages** | Every new message notifies you, except replies in threads you do not follow. |
 | **Mentions only** | Only mentions, and replies in threads you follow. |
-| **Nothing (muted)** | No notifications at all, not even for mentions. The conversation does not count as unread; mentions still show a number with an @. |
+| **Nothing (muted)** | No notifications at all, not even for mentions. Only a reminder you have set yourself still comes. The conversation does not count as unread; mentions still show a number with an @. |
 
 `/mute` and `/unmute` do the same from the composer. The choice applies on all your devices.
 

@@ -152,7 +152,7 @@ func (s *Service) BecameGuest(ctx context.Context, change Change, memberID uuid.
 	}
 	// As for whoever leaves a channel: the threads they followed there and their notifications from it go, so
 	// that a guest who becomes a member again starts afresh in it (forgetChannel).
-	if err := forgetChannel(ctx, change.Queries, change.SpaceID, main.ID, memberID); err != nil {
+	if err := s.forgetChannel(ctx, change.Tx, change.Queries, change.Outbox, change.SpaceID, main.ID, memberID); err != nil {
 		return err
 	}
 	removed, err := change.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
@@ -253,10 +253,11 @@ func (s *Service) MemberLeft(ctx context.Context, change Change, memberID uuid.U
 	return nil
 }
 
-// ForgetMember removes what only the member saw of the space: the threads they followed, their
-// notifications, their scheduled messages with the files of those, their channel groups and their collapsed
-// sections of the sidebar; and it takes them out of its calls. Whoever leaves a single channel loses the threads and notifications there
-// (forgetChannel) and the channel's place in a group, and keeps the scheduled messages; whoever leaves the space
+// ForgetMember removes what only the member saw of the space: the threads they followed, the messages they
+// saved with their reminders, their notifications, their scheduled messages with the files of those, their
+// channel groups and their collapsed sections of the sidebar; and it takes them out of its calls. Whoever
+// leaves a single channel loses the threads, saved messages and notifications there (forgetChannel) and the
+// channel's place in a group, and keeps the scheduled messages; whoever leaves the space
 // has nothing to come back to, a new membership starts afresh, and nothing is sent in their name any more.
 func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid.UUID) error {
 	// The scheduled messages before the threads: sending one of them as a reply locks it first and then the
@@ -267,6 +268,14 @@ func (s *Service) ForgetMember(ctx context.Context, change Change, memberID uuid
 	err := change.Queries.DeleteThreadSubscriptionsOfMember(ctx, dbgen.DeleteThreadSubscriptionsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {
 		return fmt.Errorf("forget threads of member: %w", err)
+	}
+	// Nobody is left to hear that the entries are gone.
+	saved, err := change.Queries.DeleteSavedMessagesOfMember(ctx, dbgen.DeleteSavedMessagesOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
+	if err != nil {
+		return fmt.Errorf("forget saved messages of member: %w", err)
+	}
+	if err := s.dropReminders(ctx, change.Tx, saved); err != nil {
+		return err
 	}
 	err = change.Queries.DeleteNotificationsOfMember(ctx, dbgen.DeleteNotificationsOfMemberParams{SpaceID: change.SpaceID, MemberID: memberID})
 	if err != nil {

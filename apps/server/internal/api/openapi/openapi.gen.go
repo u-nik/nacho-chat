@@ -1179,10 +1179,11 @@ func (e NotificationEventType) Valid() bool {
 
 // Defines values for NotificationKind.
 const (
-	NotificationKindDirect  NotificationKind = "direct"
-	NotificationKindMention NotificationKind = "mention"
-	NotificationKindMessage NotificationKind = "message"
-	NotificationKindThread  NotificationKind = "thread"
+	NotificationKindDirect   NotificationKind = "direct"
+	NotificationKindMention  NotificationKind = "mention"
+	NotificationKindMessage  NotificationKind = "message"
+	NotificationKindReminder NotificationKind = "reminder"
+	NotificationKindThread   NotificationKind = "thread"
 )
 
 // Valid indicates whether the value is a known member of the NotificationKind enum.
@@ -1193,6 +1194,8 @@ func (e NotificationKind) Valid() bool {
 	case NotificationKindMention:
 		return true
 	case NotificationKindMessage:
+		return true
+	case NotificationKindReminder:
 		return true
 	case NotificationKindThread:
 		return true
@@ -1351,6 +1354,21 @@ func (e Role) Valid() bool {
 	case RoleMember:
 		return true
 	case RoleOwner:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SavedChangedEventType.
+const (
+	SavedChanged SavedChangedEventType = "saved.changed"
+)
+
+// Valid indicates whether the value is a known member of the SavedChangedEventType enum.
+func (e SavedChangedEventType) Valid() bool {
+	switch e {
+	case SavedChanged:
 		return true
 	default:
 		return false
@@ -2394,6 +2412,10 @@ type AccountExportSpace struct {
 
 	// Reactions The reactions of the account, including those on messages of others.
 	Reactions []ExportedOwnReaction `json:"reactions"`
+
+	// SavedMessages The messages the account has saved for later, including those of others. Missing in a file of a server that
+	// did not know saved messages yet.
+	SavedMessages *[]ExportedSavedMessage `json:"savedMessages,omitempty"`
 
 	// ScheduledMessages What the account has scheduled and the server has not sent yet, pending or failed; by time.
 	ScheduledMessages []ExportedScheduledMessage `json:"scheduledMessages"`
@@ -4116,6 +4138,16 @@ type ExportedReaction struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 }
 
+// ExportedSavedMessage defines model for ExportedSavedMessage.
+type ExportedSavedMessage struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+
+	// RemindAt When the account wanted to be reminded; `null` without a reminder.
+	RemindAt *time.Time `json:"remindAt"`
+	SavedAt  time.Time  `json:"savedAt"`
+}
+
 // ExportedScheduledMessage defines model for ExportedScheduledMessage.
 type ExportedScheduledMessage struct {
 	Body           string                   `json:"body"`
@@ -5197,8 +5229,8 @@ type Notification struct {
 	CreatedAt      time.Time           `json:"createdAt"`
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
-	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-	// wants to hear everything.
+	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
+	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 
@@ -5213,7 +5245,8 @@ type Notification struct {
 	// ThreadRootId For a reply, the message that starts its thread, whose read state then applies.
 	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
 
-	// Title Who wrote, where and in which Space, in the language of the account.
+	// Title Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
+	// that it is one.
 	Title string `json:"title"`
 }
 
@@ -5245,13 +5278,17 @@ type NotificationChannelsUpdate struct {
 
 // NotificationEvent A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
 // event carries no content: a client that wants to show a notification fetches it with
-// `getNotification`.
+// `getNotification`, that of a reminder with `getSavedMessageNotification`.
 type NotificationEvent struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
+	// CreatedAt Only for a reminder: `NotificationRef.createdAt`. A message can remind the member more than once, and this
+	// tells one reminder from the next.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
-	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-	// wants to hear everything.
+	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
+	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
 	Kind      NotificationKind      `json:"kind"`
 	MessageId openapi_types.UUID    `json:"messageId"`
 	SpaceId   openapi_types.UUID    `json:"spaceId"`
@@ -5262,8 +5299,8 @@ type NotificationEvent struct {
 type NotificationEventType string
 
 // NotificationKind Why the message concerns the member: a direct message, a message that names the member or addresses
-// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-// wants to hear everything.
+// everyone, a reply in a thread the member follows, a message in a conversation in which the member
+// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
 type NotificationKind string
 
 // NotificationLevel defines model for NotificationLevel.
@@ -5285,8 +5322,8 @@ type NotificationRef struct {
 	CreatedAt      time.Time          `json:"createdAt"`
 
 	// Kind Why the message concerns the member: a direct message, a message that names the member or addresses
-	// everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-	// wants to hear everything.
+	// everyone, a reply in a thread the member follows, a message in a conversation in which the member
+	// wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
 	Kind      NotificationKind   `json:"kind"`
 	MessageId openapi_types.UUID `json:"messageId"`
 	SpaceId   openapi_types.UUID `json:"spaceId"`
@@ -5688,6 +5725,60 @@ type ResyncEventType string
 // Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 // guest becomes a member and back, and nothing else.
 type Role string
+
+// SavedChangedEvent What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
+// conversation or its channel, or its reminder changed or fell due; the client reloads the entries
+// (`listSavedMessages`, `listSavedMessageMarks`). Carries no data. Goes only to this member, on all devices.
+type SavedChangedEvent struct {
+	SpaceId openapi_types.UUID    `json:"spaceId"`
+	Type    SavedChangedEventType `json:"type"`
+}
+
+// SavedChangedEventType defines model for SavedChangedEvent.Type.
+type SavedChangedEventType string
+
+// SavedMessage A message the member has saved for later. Only they see the entry.
+type SavedMessage struct {
+	// Due Whether the time of the reminder has come: until the member sets another one, takes the reminder away or
+	// removes the entry.
+	Due bool `json:"due"`
+
+	// Etag Identifier of the state, for `If-Match` when changing the reminder.
+	Etag    string  `json:"etag"`
+	Message Message `json:"message"`
+
+	// RemindAt When the member wants to be reminded, `null` without a reminder. It stays once the time has come.
+	RemindAt *time.Time `json:"remindAt"`
+	SavedAt  time.Time  `json:"savedAt"`
+}
+
+// SavedMessageList defines model for SavedMessageList.
+type SavedMessageList struct {
+	Items      []SavedMessage `json:"items"`
+	NextCursor *string        `json:"nextCursor"`
+}
+
+// SavedMessageMark An entry without its message; the fields as in `SavedMessage`.
+type SavedMessageMark struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	Due            bool               `json:"due"`
+	Etag           string             `json:"etag"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+	RemindAt       *time.Time         `json:"remindAt"`
+}
+
+// SavedMessageMarkList defines model for SavedMessageMarkList.
+type SavedMessageMarkList struct {
+	// Items All entries of the member in the Space, at most `savedMessagesPerMember`.
+	Items []SavedMessageMark `json:"items"`
+}
+
+// SavedMessageUpdate defines model for SavedMessageUpdate.
+type SavedMessageUpdate struct {
+	// RemindAt When to remind the member. Missing leaves the reminder of an entry as it is and gives a new one none; `null`
+	// takes it away.
+	RemindAt ReminderUpdate `json:"remindAt,omitempty"`
+}
 
 // SavedWorkflow A workflow as a save answers it.
 type SavedWorkflow struct {
@@ -7939,6 +8030,26 @@ type ListPrivateChannelsParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// ListSavedMessagesParams defines parameters for ListSavedMessages.
+type ListSavedMessagesParams struct {
+	// Due `true` lists only the entries whose reminder is due, `false` only the others; without it, all of them. A
+	// cursor applies only with the value it was given with.
+	Due *bool `form:"due,omitempty" json:"due,omitempty"`
+
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// PutSavedMessageParams defines parameters for PutSavedMessage.
+type PutSavedMessageParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
 // ListScheduledMessagesParams defines parameters for ListScheduledMessages.
 type ListScheduledMessagesParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -8197,6 +8308,9 @@ type PutChannelGroupChannelJSONRequestBody = ChannelGroupEntry
 
 // PutSidebarSectionJSONRequestBody defines body for PutSidebarSection for application/json ContentType.
 type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
+
+// PutSavedMessageJSONRequestBody defines body for PutSavedMessage for application/json ContentType.
+type PutSavedMessageJSONRequestBody = SavedMessageUpdate
 
 // UpdateScheduledMessageJSONRequestBody defines body for UpdateScheduledMessage for application/json ContentType.
 type UpdateScheduledMessageJSONRequestBody = ScheduledMessageUpdate
@@ -9356,6 +9470,24 @@ type ServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListSavedMessageMarks Which messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
+	ListSavedMessageMarks(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListSavedMessages The messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-messages)
+	ListSavedMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListSavedMessagesParams)
+	// DeleteSavedMessage Remove a message from the saved ones
+	// (DELETE /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	DeleteSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
+	// GetSavedMessage One of the messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	GetSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
+	// PutSavedMessage Save a message for later, or change its reminder
+	// (PUT /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	PutSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId, params PutSavedMessageParams)
+	// GetSavedMessageNotification What the notification of a reminder shows
+	// (GET /api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification)
+	GetSavedMessageNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListScheduledMessagesParams)
@@ -16173,6 +16305,264 @@ func (siw *ServerInterfaceWrapper) DeletePrivateChannel(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// ListSavedMessageMarks operation middleware
+func (siw *ServerInterfaceWrapper) ListSavedMessageMarks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSavedMessageMarks(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListSavedMessages operation middleware
+func (siw *ServerInterfaceWrapper) ListSavedMessages(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListSavedMessagesParams
+
+	// ------------- Optional query parameter "due" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "due", r.URL.Query(), &params.Due, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "due"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "due", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListSavedMessages(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteSavedMessage operation middleware
+func (siw *ServerInterfaceWrapper) DeleteSavedMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteSavedMessage(w, r, spaceId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSavedMessage operation middleware
+func (siw *ServerInterfaceWrapper) GetSavedMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSavedMessage(w, r, spaceId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutSavedMessage operation middleware
+func (siw *ServerInterfaceWrapper) PutSavedMessage(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutSavedMessageParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutSavedMessage(w, r, spaceId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetSavedMessageNotification operation middleware
+func (siw *ServerInterfaceWrapper) GetSavedMessageNotification(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSavedMessageNotification(w, r, spaceId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListScheduledMessages operation middleware
 func (siw *ServerInterfaceWrapper) ListScheduledMessages(w http.ResponseWriter, r *http.Request) {
 
@@ -17979,6 +18369,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.DeleteScheduledMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.GetScheduledMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.UpdateScheduledMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages", wrapper.ListSavedMessages)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-message-marks", wrapper.ListSavedMessageMarks)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}", wrapper.DeleteSavedMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}", wrapper.GetSavedMessage)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}", wrapper.PutSavedMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification", wrapper.GetSavedMessageNotification)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/threads", wrapper.ListThreads)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/notifications/{messageId}", wrapper.GetNotification)
 
@@ -25677,6 +26073,305 @@ func (response DeletePrivateChanneldefaultJSONResponse) VisitDeletePrivateChanne
 	return err
 }
 
+type ListSavedMessageMarksRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type ListSavedMessageMarksResponseObject interface {
+	VisitListSavedMessageMarksResponse(w http.ResponseWriter) error
+}
+
+type ListSavedMessageMarks200JSONResponse SavedMessageMarkList
+
+func (response ListSavedMessageMarks200JSONResponse) VisitListSavedMessageMarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSavedMessageMarksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListSavedMessageMarksdefaultJSONResponse) VisitListSavedMessageMarksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSavedMessagesRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListSavedMessagesParams
+}
+
+type ListSavedMessagesResponseObject interface {
+	VisitListSavedMessagesResponse(w http.ResponseWriter) error
+}
+
+type ListSavedMessages200JSONResponse SavedMessageList
+
+func (response ListSavedMessages200JSONResponse) VisitListSavedMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListSavedMessagesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListSavedMessagesdefaultJSONResponse) VisitListSavedMessagesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteSavedMessageRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	MessageId MessageId `json:"messageId"`
+}
+
+type DeleteSavedMessageResponseObject interface {
+	VisitDeleteSavedMessageResponse(w http.ResponseWriter) error
+}
+
+type DeleteSavedMessage204Response struct {
+}
+
+func (response DeleteSavedMessage204Response) VisitDeleteSavedMessageResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteSavedMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteSavedMessagedefaultJSONResponse) VisitDeleteSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedMessageRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	MessageId MessageId `json:"messageId"`
+}
+
+type GetSavedMessageResponseObject interface {
+	VisitGetSavedMessageResponse(w http.ResponseWriter) error
+}
+
+type GetSavedMessage200ResponseHeaders struct {
+	ETag string
+}
+
+type GetSavedMessage200JSONResponse struct {
+	Body    SavedMessage
+	Headers GetSavedMessage200ResponseHeaders
+}
+
+func (response GetSavedMessage200JSONResponse) VisitGetSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSavedMessagedefaultJSONResponse) VisitGetSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSavedMessageRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	MessageId MessageId `json:"messageId"`
+	Params    PutSavedMessageParams
+	Body      *PutSavedMessageJSONRequestBody
+}
+
+type PutSavedMessageResponseObject interface {
+	VisitPutSavedMessageResponse(w http.ResponseWriter) error
+}
+
+type PutSavedMessage200ResponseHeaders struct {
+	ETag string
+}
+
+type PutSavedMessage200JSONResponse struct {
+	Body    SavedMessage
+	Headers PutSavedMessage200ResponseHeaders
+}
+
+func (response PutSavedMessage200JSONResponse) VisitPutSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSavedMessage201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type PutSavedMessage201JSONResponse struct {
+	Body    SavedMessage
+	Headers PutSavedMessage201ResponseHeaders
+}
+
+func (response PutSavedMessage201JSONResponse) VisitPutSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSavedMessagedefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutSavedMessagedefaultJSONResponse) VisitPutSavedMessageResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedMessageNotificationRequestObject struct {
+	SpaceId   SpaceId   `json:"spaceId"`
+	MessageId MessageId `json:"messageId"`
+}
+
+type GetSavedMessageNotificationResponseObject interface {
+	VisitGetSavedMessageNotificationResponse(w http.ResponseWriter) error
+}
+
+type GetSavedMessageNotification200JSONResponse Notification
+
+func (response GetSavedMessageNotification200JSONResponse) VisitGetSavedMessageNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetSavedMessageNotificationdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetSavedMessageNotificationdefaultJSONResponse) VisitGetSavedMessageNotificationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListScheduledMessagesRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 	Params  ListScheduledMessagesParams
@@ -27821,6 +28516,24 @@ type StrictServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(ctx context.Context, request DeletePrivateChannelRequestObject) (DeletePrivateChannelResponseObject, error)
+	// ListSavedMessageMarks Which messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
+	ListSavedMessageMarks(ctx context.Context, request ListSavedMessageMarksRequestObject) (ListSavedMessageMarksResponseObject, error)
+	// ListSavedMessages The messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-messages)
+	ListSavedMessages(ctx context.Context, request ListSavedMessagesRequestObject) (ListSavedMessagesResponseObject, error)
+	// DeleteSavedMessage Remove a message from the saved ones
+	// (DELETE /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	DeleteSavedMessage(ctx context.Context, request DeleteSavedMessageRequestObject) (DeleteSavedMessageResponseObject, error)
+	// GetSavedMessage One of the messages one has saved
+	// (GET /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	GetSavedMessage(ctx context.Context, request GetSavedMessageRequestObject) (GetSavedMessageResponseObject, error)
+	// PutSavedMessage Save a message for later, or change its reminder
+	// (PUT /api/v1/spaces/{spaceId}/saved-messages/{messageId})
+	PutSavedMessage(ctx context.Context, request PutSavedMessageRequestObject) (PutSavedMessageResponseObject, error)
+	// GetSavedMessageNotification What the notification of a reminder shows
+	// (GET /api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification)
+	GetSavedMessageNotification(ctx context.Context, request GetSavedMessageNotificationRequestObject) (GetSavedMessageNotificationResponseObject, error)
 	// ListScheduledMessages One's own scheduled messages
 	// (GET /api/v1/spaces/{spaceId}/scheduled-messages)
 	ListScheduledMessages(ctx context.Context, request ListScheduledMessagesRequestObject) (ListScheduledMessagesResponseObject, error)
@@ -32944,6 +33657,175 @@ func (sh *strictHandler) DeletePrivateChannel(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePrivateChannelResponseObject); ok {
 		if err := validResponse.VisitDeletePrivateChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSavedMessageMarks operation middleware
+func (sh *strictHandler) ListSavedMessageMarks(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request ListSavedMessageMarksRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSavedMessageMarks(ctx, request.(ListSavedMessageMarksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSavedMessageMarks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSavedMessageMarksResponseObject); ok {
+		if err := validResponse.VisitListSavedMessageMarksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListSavedMessages operation middleware
+func (sh *strictHandler) ListSavedMessages(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListSavedMessagesParams) {
+	var request ListSavedMessagesRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListSavedMessages(ctx, request.(ListSavedMessagesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListSavedMessages")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListSavedMessagesResponseObject); ok {
+		if err := validResponse.VisitListSavedMessagesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteSavedMessage operation middleware
+func (sh *strictHandler) DeleteSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId) {
+	var request DeleteSavedMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteSavedMessage(ctx, request.(DeleteSavedMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteSavedMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteSavedMessageResponseObject); ok {
+		if err := validResponse.VisitDeleteSavedMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSavedMessage operation middleware
+func (sh *strictHandler) GetSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId) {
+	var request GetSavedMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSavedMessage(ctx, request.(GetSavedMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSavedMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSavedMessageResponseObject); ok {
+		if err := validResponse.VisitGetSavedMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutSavedMessage operation middleware
+func (sh *strictHandler) PutSavedMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId, params PutSavedMessageParams) {
+	var request PutSavedMessageRequestObject
+
+	request.SpaceId = spaceId
+	request.MessageId = messageId
+	request.Params = params
+
+	var body PutSavedMessageJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutSavedMessage(ctx, request.(PutSavedMessageRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutSavedMessage")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutSavedMessageResponseObject); ok {
+		if err := validResponse.VisitPutSavedMessageResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetSavedMessageNotification operation middleware
+func (sh *strictHandler) GetSavedMessageNotification(w http.ResponseWriter, r *http.Request, spaceId SpaceId, messageId MessageId) {
+	var request GetSavedMessageNotificationRequestObject
+
+	request.SpaceId = spaceId
+	request.MessageId = messageId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetSavedMessageNotification(ctx, request.(GetSavedMessageNotificationRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetSavedMessageNotification")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetSavedMessageNotificationResponseObject); ok {
+		if err := validResponse.VisitGetSavedMessageNotificationResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
