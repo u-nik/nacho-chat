@@ -9,6 +9,7 @@ import {
   inactiveParticipants,
   isChannel,
   isMuted,
+  isOwnChat,
   levelled,
   listCounts,
   mentionTotal,
@@ -69,7 +70,7 @@ function list(...items) {
 }
 
 function nameOf(conversation) {
-  return conversationName(conversation, ADA.id, "de", "Gelöschter Nutzer");
+  return conversationName(conversation, ADA.id, "de", "Gelöschter Nutzer", de.conversation.own.name);
 }
 
 test("channels are the public and private conversations", () => {
@@ -85,11 +86,19 @@ test("a channel is named by its name; a direct message after the others", () => 
   assert.equal(nameOf(direct("d2", [ADA, BEN, CY])), "Ben und Cy");
   assert.equal(nameOf(direct("d3", [BEN, ADA, CY, GONE])), "Ben, Cy und Gelöschter Nutzer");
   assert.equal(
-    conversationName(direct("d3", [ADA, BEN, CY, GONE]), ADA.id, "en", "Deleted user"),
+    conversationName(direct("d3", [ADA, BEN, CY, GONE]), ADA.id, "en", "Deleted user", en.conversation.own.name),
     "Ben, Cy, and Deleted user",
   );
-  // Whoever is left alone sees themselves instead of an empty line.
-  assert.equal(nameOf(direct("d4", [ADA])), "Ada");
+});
+
+test("the chat with oneself carries one's own name, marked as such, and is no other direct message", () => {
+  const own = direct("d1", [ADA]);
+  assert.equal(nameOf(own), "Ada (du)");
+  assert.equal(conversationName(own, ADA.id, "en", "Deleted user", en.conversation.own.name), "Ada (you)");
+  assert.equal(isOwnChat(own), true);
+  assert.equal(isOwnChat(direct("d2", [ADA, BEN])), false);
+  assert.equal(isOwnChat(direct("d3", [ADA, BEN, CY])), false);
+  assert.equal(isOwnChat(channel("c1", "allgemein")), false);
 });
 
 test("whoever of the others is no longer active is named", () => {

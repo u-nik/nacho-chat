@@ -33,9 +33,56 @@ func invalidMembers(code string) error {
 	return apierror.InvalidFields([]apierror.FieldError{{Field: "memberIds", Code: code}})
 }
 
+// openOwnChat gives a person the direct conversation with nobody but themselves in it, unless they have it already.
+// Every person has one from the moment they enter the space, and it stays: like any direct conversation, it can be
+// neither left nor archived nor deleted (docs/specification.md 3.6). It goes with the account (ForgetOwnChat). The
+// caller holds the lock of the space, or is creating it.
+func openOwnChat(ctx context.Context, queries *dbgen.Queries, spaceID, memberID uuid.UUID) error {
+	key := directKey([]uuid.UUID{memberID})
+	_, err := queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: spaceID, DmKey: &key})
+	if err == nil {
+		return nil
+	}
+	if !isNoRows(err) {
+		return fmt.Errorf("look up own conversation: %w", err)
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return err
+	}
+	conversation, err := queries.CreateConversation(ctx, dbgen.CreateConversationParams{
+		SpaceID: spaceID, ID: id, Kind: kindDM, DmKey: &key, CreatedBy: &memberID,
+	})
+	if err != nil {
+		return fmt.Errorf("create own conversation: %w", err)
+	}
+	_, err = addMember(ctx, queries, &conversation, memberID)
+	return err
+}
+
+// ForgetOwnChat deletes the direct conversation a member has with nobody but themselves (openOwnChat), with everything
+// in it: their account is being deleted, and nobody else ever read it. It needs a transaction of its own, before the
+// member leaves the space: the conversation is locked here, and those the member leaves are locked together in the
+// order of their IDs (MemberLeaving). The caller holds the lock of the space.
+func (s *Service) ForgetOwnChat(ctx context.Context, change Change, memberID uuid.UUID) error {
+	key := directKey([]uuid.UUID{memberID})
+	own, err := change.Queries.GetConversationByDMKey(ctx, dbgen.GetConversationByDMKeyParams{SpaceID: change.SpaceID, DmKey: &key})
+	if isNoRows(err) || (err == nil && own.DeletedAt != nil) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("look up own conversation: %w", err)
+	}
+	if err := lockDiscarding(ctx, change.Queries, change.SpaceID, []uuid.UUID{own.ID}, false); err != nil {
+		return err
+	}
+	return s.discard(ctx, change.Tx, change.Queries, change.Outbox, change.SpaceID, own.ID)
+}
+
 // OpenDirectConversation returns the direct conversation of the acting member with the given others and
 // creates it if there is none yet. It reports whether it did. A guest opens one only with whom they share a
-// conversation already (docs/specification.md 3.3).
+// conversation already (docs/specification.md 3.3). A person who names nobody but themselves gets the one they have
+// had since they entered the space (openOwnChat); a bot has none.
 func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, body openapi.DirectConversationOpen) (openapi.Conversation, bool, error) {
 	others := slices.Clone(body.MemberIds)
 	slices.SortFunc(others, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
@@ -55,15 +102,19 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 	var created bool
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		result, created = openapi.Conversation{}, false
-		// Nobody writes to themselves: a conversation has at least two people in it.
-		if slices.Contains(others, scope.Member.ID) {
+		// The others are named without oneself, except by a person who wants the conversation with nobody else in it.
+		alone := len(others) == 1 && others[0] == scope.Member.ID && !scope.Member.Bot
+		if !alone && slices.Contains(others, scope.Member.ID) {
 			return invalidMembers(apierror.FieldInvalid)
 		}
 		external, err := s.directPartnerOutside(ctx, scope, others)
 		if err != nil {
 			return err
 		}
-		members := append([]uuid.UUID{scope.Member.ID}, others...)
+		members := others
+		if !alone {
+			members = append([]uuid.UUID{scope.Member.ID}, others...)
+		}
 		key := directKey(members)
 		locked := false
 		existing := func() (bool, error) {
@@ -104,6 +155,14 @@ func (s *Service) OpenDirectConversation(ctx context.Context, who tenant.Princip
 			return err
 		}
 		if found, err := existing(); found || err != nil {
+			return err
+		}
+		if alone {
+			if err := openOwnChat(ctx, scope.Queries, spaceID, scope.Member.ID); err != nil {
+				return err
+			}
+			conversationsChanged(scope.Outbox, spaceID, scope.Member.ID)
+			created, err = existing()
 			return err
 		}
 		active, err := scope.Queries.CountActiveMembersIn(ctx, dbgen.CountActiveMembersInParams{SpaceID: spaceID, Ids: others})

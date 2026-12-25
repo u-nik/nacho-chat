@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -450,10 +451,17 @@ func authTokens(subject, email string) auth.Tokens {
 	return authtest.Tokens(subject, email, "refresh-"+subject)
 }
 
-// conversations returns the conversations who belongs to in the space.
+// conversations returns the conversations who belongs to in the space, without the one with only themselves in it.
 func (a *app) conversations(t *testing.T, who *person, space openapi.Space) []openapi.Conversation {
 	t.Helper()
-	return into[openapi.ConversationList](t, a.call(t, who, http.MethodGet, spacePath(space, "/conversations"), nil), http.StatusOK).Items
+	listed := into[openapi.ConversationList](t, a.call(t, who, http.MethodGet, spacePath(space, "/conversations"), nil), http.StatusOK).Items
+	return slices.DeleteFunc(listed, isOwnChat)
+}
+
+// isOwnChat reports whether a conversation is the one that every person has with nobody but themselves in it
+// (docs/specification.md 3.6).
+func isOwnChat(conversation openapi.Conversation) bool {
+	return conversation.Kind == openapi.Dm && conversation.MemberCount == 1
 }
 
 // mainChannel returns the channel every member of the space belongs to.

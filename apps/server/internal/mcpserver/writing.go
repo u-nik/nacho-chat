@@ -285,7 +285,7 @@ var openDirectMessageTool = tool{
 }
 
 type directIn struct {
-	Members []string `json:"members" jsonschema:"the IDs of one to seven other members, from find_members"`
+	Members []string `json:"members" jsonschema:"the IDs of one to seven other members, from find_members, or only the person's own for the chat with themselves, where they keep notes"`
 	Space   string   `json:"space,omitempty" jsonschema:"ID or link of the Space; needed only when there are several"`
 }
 

@@ -224,10 +224,14 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	joined := []string{}
 	for _, conversation := range own.Conversations {
+		if conversation.Kind == openapi.Dm {
+			joined = append(joined, "her own")
+			continue
+		}
 		joined = append(joined, *conversation.Name)
 	}
-	if !slices.Equal(joined, []string{general.Name}) {
-		t.Errorf("conversations %v, want only %s", joined, general.Name)
+	if !slices.Equal(joined, []string{general.Name, "her own"}) {
+		t.Errorf("conversations %v, want only %s and her own", joined, general.Name)
 	}
 	if got := exportedBodies(own.Messages); !slices.Equal(got, []string{"hello", "a reply", "inside"}) {
 		t.Errorf("messages %v", got)
@@ -428,8 +432,8 @@ func TestTheSpaceExportHoldsWhatTheOwnerCanRead(t *testing.T) {
 	for _, conversation := range export.Conversations {
 		kinds[conversation.Id] = conversation
 	}
-	if _, ok := kinds[general.Id]; !ok || len(kinds) != 2 {
-		t.Errorf("conversations %+v, want the main channel and the direct conversation with Ada", export.Conversations)
+	if _, ok := kinds[general.Id]; !ok || len(kinds) != 3 {
+		t.Errorf("conversations %+v, want the main channel, the direct conversation with Ada and Ada's own", export.Conversations)
 	}
 	if got := kinds[direct.Id].MemberIds; len(got) != 2 || !slices.Contains(got, bobMember.Id) {
 		t.Errorf("members of the direct conversation %v", got)

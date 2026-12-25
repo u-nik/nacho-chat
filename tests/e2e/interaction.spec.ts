@@ -2485,10 +2485,11 @@ test("Alt with the arrow keys moves through the sidebar's conversations, with Sh
   const order = await page
     .getByTestId("conversation-link")
     .evaluateAll((links) => links.map((link) => link.getAttribute("data-name") ?? ""));
-  expect(order).toHaveLength(3);
+  // The three channels, then the chat with oneself.
+  expect(order).toHaveLength(4);
   const start = order.indexOf(main.name);
-  const next = order[(start + 1) % 3] ?? "";
-  const previous = order[(start + 2) % 3] ?? "";
+  const next = order[(start + 1) % 4] ?? "";
+  const previous = order[(start + 3) % 4] ?? "";
 
   // Down to the next one; the composer there has focus, and navigation continues from there.
   await page.keyboard.press("Alt+ArrowDown");

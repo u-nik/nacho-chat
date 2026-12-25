@@ -232,7 +232,7 @@ export const de = {
   },
   accountDeleted: {
     title: "Dein Account wird gelöscht",
-    text: "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“.",
+    text: "Du bist auf allen Geräten abgemeldet. In wenigen Minuten sind deine Anmeldung, dein Profil und deine Mitgliedschaften entfernt. Was du geschrieben hast, bleibt in den Spaces stehen, als „Gelöschter Nutzer“; nur die Chats mit dir selbst werden gelöscht.",
   },
   loginFailed: {
     title: "Anmeldung nicht abgeschlossen",
@@ -698,6 +698,13 @@ export const de = {
       failed: "Der Beitritt hat nicht geklappt",
     },
     gone: "Diese Unterhaltung gibt es für dich nicht mehr.",
+    // The person's chat with nobody but themselves: its name, what it is for, and its composer.
+    own: {
+      name: (name: string) => `${name} (du)`,
+      title: "Dieser Chat gehört nur dir",
+      text: "Halte hier Notizen und To-dos fest oder leg Links und Dateien ab, die du griffbereit haben willst. Außer dir liest hier niemand mit.",
+      composer: "Etwas notieren",
+    },
     sharedWith: (space: string) => `Geteilt mit ${space}`,
   },
   channel: {
@@ -4162,7 +4169,7 @@ export const de = {
       button: "Account löschen …",
       dialog: {
         title: "Account löschen?",
-        text: "Du wirst sofort auf allen Geräten abgemeldet. Deine Nachrichten und Dateien bleiben in den Spaces stehen; statt deines Namens steht dort „Gelöschter Nutzer“.",
+        text: "Du wirst sofort auf allen Geräten abgemeldet. Deine Nachrichten und Dateien bleiben in den Spaces stehen; statt deines Namens steht dort „Gelöschter Nutzer“. Die Chats mit dir selbst werden mit allem darin gelöscht.",
         lastOwner:
           "Du bist der einzige Owner dieser Spaces. Ernenne dort zuerst einen weiteren Owner oder lösche den Space, dann kannst du deinen Account löschen.",
         confirmLabel: (email: string) => `Gib zur Bestätigung deine E-Mail-Adresse ein: ${email}`,

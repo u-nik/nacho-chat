@@ -4,7 +4,9 @@ package migrate_test
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -840,6 +842,72 @@ func TestTheMigrationNotesEndsAndRenewals(t *testing.T) {
 		}
 		if !right {
 			t.Error(what)
+		}
+	}
+}
+
+// Whoever was in a Space before 00068 gets the conversation with only themselves in it from the migration, under the
+// key the application looks it up by (chat.directKey: the SHA-256 of the member's ID). A bot, somebody of another Space
+// and whoever was removed get none.
+func TestTheMigrationGivesEveryPersonAConversationOfTheirOwn(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 67); err != nil {
+		t.Fatalf("down to 67: %v", err)
+	}
+	exec := func(query string, args ...any) {
+		t.Helper()
+		if _, err := conn.ExecContext(ctx, query, args...); err != nil {
+			t.Fatalf("%s: %v", query, err)
+		}
+	}
+	space := uuid.New()
+	exec("insert into spaces (id, slug, name) values ($1, 'acme', 'Acme')", space)
+	members := map[string]uuid.UUID{}
+	for _, member := range []struct{ name, role, status, kind string }{
+		{"owner", "owner", "active", "person"},
+		{"guest", "guest", "active", "person"},
+		{"deactivated", "member", "deactivated", "person"},
+		{"removed", "member", "removed", "person"},
+		{"bot", "member", "active", "bot"},
+	} {
+		members[member.name] = uuid.New()
+		exec("insert into memberships (space_id, id, role, status, kind, display_name) values ($1, $2, $3, $4, $5, $6)",
+			space, members[member.name], member.role, member.status, member.kind, member.name)
+	}
+	// A pod of the new release that starts again finds the conversations there and adds none.
+	for range 2 {
+		if _, err := provider.Up(ctx); err != nil {
+			t.Fatalf("up: %v", err)
+		}
+		if _, err := provider.DownTo(ctx, 67); err != nil {
+			t.Fatalf("down to 67: %v", err)
+		}
+	}
+	for name, want := range map[string]int{"owner": 1, "guest": 1, "deactivated": 1, "removed": 0, "bot": 0} {
+		member := members[name]
+		key := sha256.Sum256(member[:])
+		var own, all int
+		err := conn.QueryRowContext(ctx, `
+			select count(*) filter (where c.kind = 'dm' and c.dm_key = $3 and c.member_count = 1 and c.created_by = cm.member_id), count(*)
+			from conversation_members cm
+			join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
+			where cm.space_id = $1 and cm.member_id = $2`, space, member, hex.EncodeToString(key[:])).Scan(&own, &all)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if own != want || all != want {
+			t.Errorf("%s: %d own of %d conversations, want %d", name, own, all, want)
 		}
 	}
 }
