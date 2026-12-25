@@ -86,7 +86,8 @@ where id = @id
 returning *;
 
 -- name: RestoreSpace :execrows
--- Only within the grace period: after that the Space belongs to the job that removes it for good.
+-- Only within the grace period: after that the Space belongs to the job that removes it for good. now() is the start of
+-- the transaction, which may lie before the end of the grace period although the removal has begun since.
 update spaces
 set deleted_at = null,
     purge_at   = null,
@@ -94,10 +95,24 @@ set deleted_at = null,
     updated_at = now()
 where id = @id
   and deleted_at is not null
-  and purge_at > now();
+  and purge_at > now()
+  and purge_started_at is null;
 
 -- name: SpacesDueForPurge :many
-select nacho_spaces_due_for_purge(@max_rows)::uuid as id;
+select nacho_spaces_due_for_purge(@after_id::uuid, @max_rows::integer)::uuid as id;
+
+-- name: SpacePurgeDelay :one
+select nacho_space_purge_delay();
+
+-- name: MarkSpacePurgeStarted :execrows
+-- Nothing of a Space goes before this is committed: from then on nobody restores it. No row if an Owner did so first.
+update spaces
+set purge_started_at = now(),
+    version          = version + 1,
+    updated_at       = now()
+where id = @id
+  and purge_at <= now()
+  and purge_started_at is null;
 
 -- name: PurgeSpace :execrows
 -- The grace period is checked here once more: between selection and deletion an Owner may have restored the

@@ -6,15 +6,23 @@ import { WorkflowStateBadge } from "./workflow-state-badge";
 
 // The state of a workflow in the editor's header, with what changes it: "Publish" for a draft and for one the system
 // switched off, "Make a draft" for one that is published or switched off. Publishing takes what is saved: it waits for
-// unsaved changes.
-export function WorkflowPublication({ workflow, editor }: { workflow: Workflow; editor: WorkflowEditor }) {
+// unsaved changes. One this version does not know all of can only be made a draft.
+export function WorkflowPublication({
+  workflow,
+  editor,
+  editable,
+}: {
+  workflow: Workflow;
+  editor: WorkflowEditor;
+  editable: boolean;
+}) {
   const texts = useMessages().workflows.editor;
   const busy = editor.publishing || editor.saving || editor.removing;
   return (
     <>
       <span className="sr-only">{texts.state}:</span>
       <WorkflowStateBadge workflow={workflow} />
-      {workflow.state !== "published" && (
+      {workflow.state !== "published" && editable && (
         <Button
           size="sm"
           disabled={busy || editor.form.dirty}

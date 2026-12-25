@@ -45,6 +45,10 @@ const (
 	// SignInFailures: what fails before there is a session, a wrong password, code, passkey, link or captcha, counted
 	// per IP address instead of per account. What succeeds is given back (Return).
 	SignInFailures Class = "sign_in_failures"
+	// ClientErrors: the errors a web client reports, counted per session instead of per account: each device has
+	// its own. StrangerErrors: those without a session, per IP address.
+	ClientErrors   Class = "client_errors"
+	StrangerErrors Class = "stranger_errors"
 )
 
 // Rules says what each class allows.
@@ -68,6 +72,9 @@ func Defaults() Rules {
 		Credentials:   {Burst: 10, Every: time.Minute},
 		// Many people can be behind one address; whoever goes on failing gets thirty more in five minutes.
 		SignInFailures: {Burst: 30, Every: 10 * time.Second},
+		// A page reports ten errors at the most.
+		ClientErrors:   {Burst: 20, Every: 30 * time.Second},
+		StrangerErrors: {Burst: 60, Every: time.Second},
 	}
 }
 

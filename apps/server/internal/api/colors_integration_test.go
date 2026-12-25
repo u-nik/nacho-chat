@@ -32,6 +32,7 @@ func (a *app) colorsIn(t *testing.T, who *person, space openapi.Space) *openapi.
 // The scheme is a setting of the account like the skin tone: saved with the profile against the state that was
 // read, and the same on every device.
 func TestTheColorSchemeIsPartOfTheProfile(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	scheme := func(account openapi.Account) openapi.ColorScheme {
@@ -83,6 +84,7 @@ func TestTheColorSchemeIsPartOfTheProfile(t *testing.T) {
 // Only the member sets their colors, in lower case; their tabs hear it, nobody else sees them, and they stay
 // through everything but taking the colors away.
 func TestAMemberSetsAndClearsTheirOwnColors(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -146,6 +148,7 @@ func TestAMemberSetsAndClearsTheirOwnColors(t *testing.T) {
 
 // Nobody sets the colors of somebody else, not even an owner or an admin.
 func TestNobodySetsTheColorsOfSomebodyElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -175,6 +178,7 @@ func TestNobodySetsTheColorsOfSomebodyElse(t *testing.T) {
 }
 
 func TestAColorThatIsNotHexIsRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -219,6 +223,7 @@ func TestAColorThatIsNotHexIsRefused(t *testing.T) {
 // The colors belong to the membership like its picture: leaving or being removed takes them away, being
 // deactivated keeps them.
 func TestTheColorsGoWithTheMembership(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -265,6 +270,7 @@ func TestTheColorsGoWithTheMembership(t *testing.T) {
 // Somebody from another space cannot touch a member's colors here, not even with their own member ID from
 // there; their own colors stay in their own space.
 func TestColorsAreClosedToOtherSpaces(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

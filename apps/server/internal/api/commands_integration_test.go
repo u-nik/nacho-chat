@@ -36,6 +36,7 @@ func channelRef(conversation uuid.UUID) string {
 }
 
 func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -84,6 +85,7 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 }
 
 func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -172,6 +174,7 @@ func TestACommandIsNeverStoredAsAMessage(t *testing.T) {
 }
 
 func TestCommandsThatSendAMessage(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -250,6 +253,7 @@ func TestCommandsThatSendAMessage(t *testing.T) {
 }
 
 func TestCommandsOnChannelsGoByTheRightsOfTheirRoutes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -369,6 +373,7 @@ func TestCommandsOnChannelsGoByTheRightsOfTheirRoutes(t *testing.T) {
 }
 
 func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -450,6 +455,7 @@ func TestACommandTakesTheInputWithIdsOrAsTypedByWhatItReads(t *testing.T) {
 }
 
 func TestAwayIsWhatSomebodySaysAboutThemselves(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")

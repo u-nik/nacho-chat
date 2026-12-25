@@ -54,6 +54,7 @@ func discarded(t *testing.T, collector *worker.Discarded) map[string]float64 {
 // What the queue gave up on within the last day counts, by kind; what it gave up on earlier, what ended
 // otherwise and what still runs does not.
 func TestDiscardedCountsTheJobsGivenUpWithinADay(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putFinished(t, database, "conversation_purge", "discarded", "1 minute", 2)
 	putFinished(t, database, "file_scan", "discarded", "23 hours", 1)
@@ -70,6 +71,7 @@ func TestDiscardedCountsTheJobsGivenUpWithinADay(t *testing.T) {
 
 // A database that does not answer leaves the metric out, as for the backlog.
 func TestDiscardedSaysNothingWithoutTheDatabase(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	putFinished(t, database, "file_scan", "discarded", "1 minute", 1)
 	gone, err := db.Open(context.Background(), database.App, "nacho-test-gone")

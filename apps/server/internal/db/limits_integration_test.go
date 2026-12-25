@@ -20,6 +20,7 @@ import (
 
 // A pool opens as many connections as its role may have, and each starts with the timeouts of the role.
 func TestOpenLimitsThePoolAndItsConnections(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t, func(cfg *config.Database) {
 		cfg.PoolSize = 3
@@ -50,6 +51,7 @@ func TestOpenLimitsThePoolAndItsConnections(t *testing.T) {
 
 // AllowLonger reaches as far as its transaction, whether that is committed or taken back.
 func TestAllowLongerEndsWithItsTransaction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t, func(cfg *config.Database) {
 		cfg.PoolSize = 1
@@ -83,6 +85,7 @@ func TestAllowLongerEndsWithItsTransaction(t *testing.T) {
 
 // An installation that gives a role more time than a job asks for must not lose it there.
 func TestAllowLongerNeverShortensTheLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct {
 		role time.Duration
@@ -110,6 +113,7 @@ func TestAllowLongerNeverShortensTheLimit(t *testing.T) {
 // A database that has no connection left still answers, and a pod that left the Service now would help nobody. The role
 // belongs to this test alone, as roles belong to the whole server.
 func TestAProbeTakesAFullDatabaseForReachable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t)
 	admin := testenv.Admin(t)
@@ -152,6 +156,7 @@ func TestAProbeTakesAFullDatabaseForReachable(t *testing.T) {
 
 // Whoever waits for the connection of the probe gives up with the context, as the readiness check needs it.
 func TestAProbeWaitsNoLongerThanItsContext(t *testing.T) {
+	t.Parallel()
 	probe, err := db.NewProbe(testenv.Database(t).App, "nacho-test-ready")
 	if err != nil {
 		t.Fatal(err)

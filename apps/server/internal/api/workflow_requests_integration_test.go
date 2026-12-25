@@ -86,7 +86,7 @@ func (a *app) requestReceiver(t *testing.T) *requestReceiver {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.commands.open(port)
+	a.commands.Open(port)
 	r.url = "http://localhost:" + port + "/hook?source=nacho"
 	return r
 }
@@ -163,6 +163,7 @@ func (a *app) moveOn(t *testing.T) {
 // fills; what the system answers fills the variables of the steps after it, as text that mentions nobody. The history
 // notes the status of the answer and how long the call took (docs/specification.md 3.25).
 func TestAWebRequestStepCallsItsSystemAndTheAnswerFillsTheNextStep(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -259,11 +260,8 @@ func TestAWebRequestStepCallsItsSystemAndTheAnswerFillsTheNextStep(t *testing.T)
 // runState is the state of a run as the database holds it.
 func (a *app) runState(t *testing.T, run openapi.WorkflowRun) string {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
 	var state string
-	if err := a.owner.QueryRow(t.Context(), "select state from workflow_runs where id = $1", run.Id).Scan(&state); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select state from workflow_runs where id = $1", run.Id).Scan(&state); err != nil {
 		t.Fatal(err)
 	}
 	return state
@@ -279,6 +277,7 @@ func (a *app) requestJobs(t *testing.T, state string) int {
 // ID, and the run waits meanwhile. Any other status, a redirect included, fails the run with request_failed at once.
 // An answer that is no JSON object or too large to read still counts, with empty outputs.
 func TestWhatAnAnswerComesTo(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -392,6 +391,7 @@ func TestWhatAnAnswerComesTo(t *testing.T) {
 // A system that does not answer within five seconds holds up no run without a call: another workflow runs meanwhile. After
 // the last attempt, the run fails with request_failed.
 func TestASlowSystemHoldsUpNoRunWithoutACall(t *testing.T) {
+	t.Parallel()
 	if testing.Short() {
 		t.Skip("waits for two calls to time out")
 	}
@@ -432,6 +432,7 @@ func TestASlowSystemHoldsUpNoRunWithoutACall(t *testing.T) {
 // the audit log notes it. A secret that the keys of the installation no longer open fails every call with
 // request_failed until the workflow gets a new one (docs/operations.md).
 func TestANewSecretEndsTheOldOne(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -519,6 +520,7 @@ func TestANewSecretEndsTheOldOne(t *testing.T) {
 
 // The guard checks an address when the workflow is saved, a draft too, and again when the call goes out.
 func TestTheGuardChecksTheAddressOfACall(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -551,6 +553,7 @@ func TestTheGuardChecksTheAddressOfACall(t *testing.T) {
 // A Space makes at most webRequestsPerMinute calls a minute; a call beyond waits for the next minute, without
 // failing its run or using an attempt.
 func TestASpaceCallsOnlySoOftenAMinute(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -588,6 +591,7 @@ func TestASpaceCallsOnlySoOftenAMinute(t *testing.T) {
 // Where the installation switched outbound integrations off, a workflow with a call is a draft at most: it is not
 // published, a published one does not get a call, and one that runs already is inactive with integrations_off.
 func TestWebRequestsWhereIntegrationsAreOff(t *testing.T) {
+	t.Parallel()
 	a := newAppFrom(t, installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,
@@ -630,6 +634,7 @@ func TestWebRequestsWhereIntegrationsAreOff(t *testing.T) {
 // A web request step of a workflow a message starts may send the text of that message and its link; the channel says
 // so before anybody writes (docs/specification.md 3.25).
 func TestAWebRequestSendsTheTextOfTheMessageThatStartedIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -675,6 +680,7 @@ func TestAWebRequestSendsTheTextOfTheMessageThatStartedIt(t *testing.T) {
 // A workflow that a trigger starts and that calls a system outside starts nothing while the installation keeps
 // integrations off, the same as when somebody starts it by hand.
 func TestATriggerStartsNoCallWhereIntegrationsAreOff(t *testing.T) {
+	t.Parallel()
 	a := newAppFrom(t, installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,
@@ -710,6 +716,7 @@ func TestATriggerStartsNoCallWhereIntegrationsAreOff(t *testing.T) {
 // A call goes out in the name of the workflow's bot, as a message does: once the bot left the space, the next attempt
 // calls nobody and fails the run with bot_gone.
 func TestTheCallOfABotThatLeftFailsWithBotGone(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -740,6 +747,7 @@ func TestTheCallOfABotThatLeftFailsWithBotGone(t *testing.T) {
 // What a call answered is text for the steps after it, a condition included: the run goes on where the answer holds
 // and stops at the condition where it does not (docs/specification.md 3.25).
 func TestAConditionComparesWhatACallAnswered(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")

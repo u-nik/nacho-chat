@@ -165,6 +165,9 @@ type API struct {
 	// 3.10, 3.26). Outbound is how api calls them.
 	OutboundIntegrations bool
 	Outbound             Outbound
+	// ClientErrorReports is the switch of the installation for the reports of errors in the web client
+	// (docs/specification.md 4.4): without it, api takes none and tells the clients to send none.
+	ClientErrorReports bool
 	// Calls is the media server of calls: api hands out the tokens for it and takes what it reports
 	// (docs/specification.md 3.29).
 	Calls Calls
@@ -726,6 +729,7 @@ func LoadAPI() (API, error) {
 	cfg.LinkPreviews = r.switchOn("NACHO_LINK_PREVIEWS")
 	cfg.OutboundIntegrations = r.switchOn("NACHO_OUTBOUND_INTEGRATIONS")
 	cfg.Outbound = r.outbound()
+	cfg.ClientErrorReports = r.switchOn("NACHO_CLIENT_ERROR_REPORTS")
 	cfg.Calls = r.calls()
 	cfg.MCP = r.mcp()
 	return cfg, r.err()

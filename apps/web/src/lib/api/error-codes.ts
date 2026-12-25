@@ -44,6 +44,7 @@ export const ERROR_CODES = [
   "reauthentication_required",
   "sign_in_expired",
   "slug_taken",
+  "space_purge_started",
   "storage_occupied",
   "temporarily_unavailable",
   "unauthenticated",
@@ -53,6 +54,7 @@ export const ERROR_CODES = [
   "workflow_bot_gone",
   "workflow_draft",
   "workflow_failing",
+  "workflow_newer_version",
   "workflow_no_access",
 ] as const;
 

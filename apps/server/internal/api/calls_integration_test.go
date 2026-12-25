@@ -114,6 +114,7 @@ func presentIDs(call *openapi.Call) []uuid.UUID {
 // A call runs from its start until the last person has left: the conversation shows who is in it, and the history
 // keeps one entry that says how long it took and how many took part (docs/specification.md 3.29).
 func TestACallRunsUntilTheLastPersonLeaves(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -231,6 +232,7 @@ func TestACallRunsUntilTheLastPersonLeaves(t *testing.T) {
 // Only who belongs to a conversation calls there, as only they read it; and a call takes as many people as the
 // installation allows.
 func TestACallIsForTheMembersOfItsConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob, cy, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -292,6 +294,7 @@ func TestACallIsForTheMembersOfItsConversation(t *testing.T) {
 // Whoever may no longer be in a call is taken out of its room: who leaves its conversation or the Space, who is
 // deactivated, and who joined with a token from before.
 func TestWhoMayNoLongerBeInACallIsTakenOut(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob, cy := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob"), a.person(t, "cy")
@@ -391,6 +394,7 @@ func (a *app) leavesDone(t *testing.T) {
 // Whatever ends a session takes whoever joined a call with it out of the room, and nobody else: not the others in the
 // call, and not the same person where they are in it with another session (docs/specification.md 3.29).
 func TestTheEndOfASessionEndsTheCallJoinedWithIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -496,6 +500,7 @@ func TestTheEndOfASessionEndsTheCallJoinedWithIt(t *testing.T) {
 // with one of them is taken out; the session that changed the password stays in it. So is whoever signs in anew in the
 // same browser, which replaces the session there.
 func TestANewPasswordEndsTheCallsOfTheSessionsItEnds(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	const address, first, second, third = "grace@example.com", "correct horse battery", "a new horse battery", "another horse battery"
@@ -564,6 +569,7 @@ func TestANewPasswordEndsTheCallsOfTheSessionsItEnds(t *testing.T) {
 
 // Unlinking a provider ends the sessions signed in through it, and with them the calls joined with those.
 func TestUnlinkingAProviderEndsTheCallsJoinedThroughIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -593,6 +599,7 @@ func TestUnlinkingAProviderEndsTheCallsJoinedThroughIt(t *testing.T) {
 // with an ended session is taken out when they join and when worker compares the call with its room. Whoever joined
 // through a pod of the previous release names no session and stays.
 func TestAnEndedSessionJoinsNoCall(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -658,6 +665,7 @@ func TestAnEndedSessionJoinsNoCall(t *testing.T) {
 // A session that ends while its person is being handed a token takes them out all the same: the end waits for the
 // token, and then knows of the join.
 func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -716,6 +724,7 @@ func TestASessionEndingWhileItJoinsACallTakesItOut(t *testing.T) {
 // A session belongs to no Space: its end takes the person out of the calls of all of them, and only of the calls joined
 // with it.
 func TestTheEndOfASessionReachesTheCallsOfEverySpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -778,6 +787,7 @@ func TestTheEndOfASessionReachesTheCallsOfEverySpace(t *testing.T) {
 // Somebody whose session ended joins with another one while a comparison is under way, after it has asked who is in the
 // room: they stay in the call, and the conversation goes on showing them.
 func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -833,6 +843,7 @@ func TestAComparisonLeavesWhoHasJustJoinedWithAnotherSession(t *testing.T) {
 // Worker compares a running call with its room every minute: it notes who joined or left without a report, takes out
 // who may not be there, and ends a call whose room is gone or that nobody joined.
 func TestWorkerComparesACallWithItsRoom(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -912,6 +923,7 @@ func TestWorkerComparesACallWithItsRoom(t *testing.T) {
 // A channel archived or a Space deleted while its call runs loses everybody with the next comparison; the call ends
 // once they are out of its room, not before.
 func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -962,6 +974,7 @@ func TestACallEndsWhenItsPlaceGoes(t *testing.T) {
 
 // A private channel goes with its last member, and its call with it: whether they leave the channel or the whole space.
 func TestACallEndsWithTheLastMemberOfItsChannel(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -989,6 +1002,7 @@ func TestACallEndsWithTheLastMemberOfItsChannel(t *testing.T) {
 // A channel deleted while its call runs ends the call at once and closes its room: the purge of the channel takes the
 // call along within seconds, before any comparison. Whoever joins the room later with an old token closes it again.
 func TestACallEndsWhenItsChannelIsDeleted(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -1038,6 +1052,7 @@ func TestACallEndsWhenItsChannelIsDeleted(t *testing.T) {
 // A call in a direct message rings: the other person is notified, and the notification offers to join while the call
 // runs.
 func TestACallInADirectMessageRings(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
@@ -1064,6 +1079,7 @@ func TestACallInADirectMessageRings(t *testing.T) {
 
 // What claims to come from the media server counts only with its signature; a room of no call changes nothing.
 func TestReportsOfTheMediaServerAreSigned(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

@@ -39,6 +39,7 @@ func (a *app) found(t *testing.T, who *person, space openapi.Space, words string
 }
 
 func TestTheSearchFindsByWordsWhatSomebodyMayRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -166,7 +167,43 @@ func TestTheSearchFindsByWordsWhatSomebodyMayRead(t *testing.T) {
 	}
 }
 
+// Two spaces share the index of the words: a search finds what its own space says, also when only the other one says
+// it, and somebody who belongs to both finds in each what is there.
+func TestTheSearchStaysInItsSpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, eve := a.person(t, "ada"), a.person(t, "eve")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
+	a.join(t, eve, globex, ada, "member")
+	general, lobby := a.mainChannel(t, ada, acme), a.mainChannel(t, eve, globex)
+	a.say(t, ada, acme, general.Id, "The budget of acme")
+	a.say(t, eve, globex, lobby.Id, "The budget of globex")
+	a.say(t, eve, globex, lobby.Id, "The merger is secret")
+
+	for _, tc := range []struct {
+		who   *person
+		space openapi.Space
+		words string
+		want  []string
+	}{
+		{ada, acme, "budget", []string{"The budget of acme"}},
+		{ada, globex, "budget", []string{"The budget of globex"}},
+		{eve, globex, "budget", []string{"The budget of globex"}},
+		{ada, acme, "merger", []string{}},
+		{ada, globex, "merger", []string{"The merger is secret"}},
+	} {
+		if got := a.found(t, tc.who, tc.space, tc.words); !slices.Equal(got, tc.want) {
+			t.Errorf("in %s the search for %q finds %v, want %v", tc.space.Slug, tc.words, got, tc.want)
+		}
+	}
+	// A conversation of the other space is not there, even for somebody who belongs to it.
+	if got := a.search(t, ada, acme, "?query=merger&conversationId="+lobby.Id.String()); !got.failed(t, http.StatusNotFound, "not_found") {
+		t.Errorf("a conversation of the other space: status %d, body %q", got.status, got.body)
+	}
+}
+
 func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -289,6 +326,7 @@ func TestTheSearchIsNarrowedByConversationAuthorTimeAndFiles(t *testing.T) {
 }
 
 func TestTheSearchStemsWordsInTheLanguageOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, uwe := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "uwe")
 	acme := a.space(t, ada, "acme")
@@ -342,6 +380,7 @@ func TestTheSearchStemsWordsInTheLanguageOfTheSpace(t *testing.T) {
 }
 
 func TestMessagesFromBeforeTheSearchAreIndexedByAJob(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -391,6 +430,7 @@ func (a *app) blockedBy(t *testing.T, holder *pgx.Conn) {
 // and then write what the message says: not the text from before the edit, and nothing for a message that
 // is gone.
 func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -445,6 +485,7 @@ func TestTheIndexJobWritesWhatAnEditOrADeletionItMetLeftBehind(t *testing.T) {
 // A message is stemmed in the language the space has when the message is written, even if the language
 // changed while the message waited for its conversation (docs/specification.md 3.12).
 func TestAMessageIsIndexedInTheLanguageTheSpaceHasWhenItIsWritten(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")

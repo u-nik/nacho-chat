@@ -111,7 +111,7 @@ func ours() bool {
 	frames := runtime.CallersFrames(callers[:runtime.Callers(2, callers)])
 	for {
 		frame, more := frames.Next()
-		if strings.HasSuffix(frame.File, "_test.go") || strings.Contains(frame.File, "/internal/testenv/") {
+		if strings.HasSuffix(frame.File, "_test.go") || strings.Contains(frame.File, "/internal/testenv/") || strings.Contains(frame.File, "/internal/apptest/") {
 			return false
 		}
 		// The first that is neither the driver nor what stands between it and the caller.

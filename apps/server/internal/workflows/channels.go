@@ -45,13 +45,14 @@ func activations(ctx context.Context, scope *tenant.Scope, workflow stored, off 
 	if err != nil {
 		return nil, err
 	}
+	newer := needsNewer(workflow.row) != nil
 	for _, row := range rows {
 		shown = append(shown, openapi.WorkflowChannel{
 			Id:             row.ID,
 			ConversationId: row.ConversationID,
 			ActivatedBy:    refs[row.ActivatedBy],
 			ActivatedAt:    row.ActivatedAt,
-			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, off, row.ChannelOpen, row.BotInChannel),
+			InactiveReason: inactiveInChannel(workflow.row.State, workflow.botActive, newer, off, row.ChannelOpen, row.BotInChannel),
 			HasAddress:     row.HasAddress,
 		})
 	}
@@ -331,7 +332,8 @@ func (s *Service) ListOfChannel(ctx context.Context, who tenant.Principal, space
 			if err != nil {
 				return fmt.Errorf("read trigger of workflow: %w", err)
 			}
-			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && !s.switchedOff(row.Steps)
+			_, unknown := readStored(row.Trigger, row.Steps)
+			view.Startable = kind == triggerManual && open && row.BotActive && row.BotInChannel && unknown == nil && !s.switchedOff(row.Steps)
 			if kind == triggerManual {
 				view.Form = startForm(row.Steps)
 			}

@@ -89,6 +89,16 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   All of this is part of the Definition of Done.
 - Go tests that need PostgreSQL or NATS carry the build tag `integration` and get both from `internal/testenv`; all
   others run without services with `go test ./...`.
+- A rule of a domain package (who may, what counts, what goes with what) is tested in that package, without HTTP:
+  `apptest.NewDomain` puts the domain packages together as the role `api` does;
+  `internal/chat/unread_integration_test.go` shows how. `internal/api` tests what the routes add: the status and body of
+  an answer, the permission of each route, and that another Space gets nothing. A test of a rule that still stands in
+  `internal/api` moves when the rule is touched.
+- Integration tests run in parallel and begin with `t.Parallel()`; the linter asks for it. So a test shares nothing: its
+  database, its people and Spaces are its own, and what NATS, the object storage or the server hold for all is
+  addressed by a random ID. A test that changes something of the whole process (an environment variable, the default
+  logger) or measures it stays sequential, with `//nolint:paralleltest` and the reason. `NACHO_TEST_PARALLEL` says how
+  many run at once per package.
 - If the API changes, `apps/server/openapi/openapi.yaml` is committed along with it and the generated code is
   regenerated on both sides: `task server:generate` and, in `apps/web`, `npm run api:generate`. The same applies to
   SQL under `apps/server/internal/db/`: `task server:generate` generates the Go code for it. `task check` fails if
@@ -149,7 +159,9 @@ findings:
   channels and of the warning before a member goes (specification 3.5), which read a private channel for somebody who
   does not belong to it: they return numbers and the columns of that list, never what was said there or by whom, and
   each caller checks the right itself. It also holds the queries of the activations and runs of a workflow
-  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not. The application's database user must not bypass Row-Level Security; migrations
+  (specification 3.25), which say whether the reader sees the channel; their callers leave it out where not; and the
+  candidates of a search (specification 5.11), IDs of messages from every conversation, of which the caller hands on only
+  what a query under Row-Level Security leaves. The application's database user must not bypass Row-Level Security; migrations
   run under a separate user.
 - Every statement and every wait for a lock has a limit per role (specification 5.5). A job or an export that takes longer
   for a good reason calls `db.AllowLonger` at the start of its transaction. Whoever gives a queue more workers, or adds
@@ -216,10 +228,10 @@ findings:
   connects. Logs and errors name only host and status. Web Push keeps its own, stricter list of push services
   (specification 3.20, 5.9).
 - `api.New` and `realtime.New` put their roles together from a `Dependencies`, and nothing else does: `cmd/nacho` fills
-  it from the configuration, the integration tests with stand-ins for what lies outside the process. What a role cannot
-  do without is missing with an error (`check`); what an installation may leave out says at its field what the zero
-  value means. A new option has a test that fails without the line that switches it on, and `everythingOn` in the tests
-  of `internal/api` and `cmd/nacho` switches it on.
+  it from the configuration, the integration tests with stand-ins for what lies outside the process
+  (`internal/apptest`). What a role cannot do without is missing with an error (`check`); what an installation may leave
+  out says at its field what the zero value means. A new option has a test that fails without the line that switches it
+  on, and `everythingOn` in the tests of `internal/api` and `cmd/nacho` switches it on.
 - The domain packages (`internal/spaces`, `internal/accounts`, `internal/chat`, `internal/workflows`) check permissions
   and input and return the types of the API description; the handlers in `internal/api` only translate between HTTP
   and these calls. `internal/spaces` calls `internal/chat` for what joining or leaving entails for conversations, never
@@ -293,6 +305,13 @@ findings:
   release that first uses a new shape must not break the old one (no DROP, no NOT NULL without a default, no rename);
   only the next release does the contract step. This also applies to REST contracts, WebSocket events, NATS subjects
   and their messages, job arguments, and the session cookie: every format stays readable one version back.
+- A stored workflow stays readable for good, not only one version back (specification 3.25): `readStored` in
+  `internal/workflows` asks only for what running needs and never for a limit; a new limit goes into `readDefinition`.
+  Whoever changes the stored format, by a kind of trigger or step or within one, adds an example of it as this release
+  stores it to `apps/server/internal/workflows/testdata/stored/<version>/`, where the version is that of the next
+  release (after `.github/release-please-manifest.json`), and changes none that is there: a test reads all of them.
+  Whatever changes what a trigger or a step does gets a kind or a value of its own, never only a new field in a kind
+  there is: the release before does not notice that field, runs the workflow without it and drops it when it saves.
 - Installations may skip releases (specification 7.6); seamless and lossless is only the step to the next release.
 - A PR with a visible change to the web client shows before and after screenshots in its description.
 

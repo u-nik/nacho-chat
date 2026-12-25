@@ -111,6 +111,7 @@ func stepIDsIn(t *testing.T, steps []openapi.WorkflowStep) []string {
 // activation and a secret of its own; the file holds neither the bot, nor a secret, an address, an activation, nor any
 // ID of the workflow and its steps, and it names what its steps name (docs/specification.md 3.25).
 func TestAWorkflowTravelsAsAFile(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -219,6 +220,7 @@ func TestAWorkflowTravelsAsAFile(t *testing.T) {
 // Imported into another Space, a member or a channel that is not there is left empty and listed with the name it had,
 // and a mention of one in a text becomes that name; publishing refuses the empty places until they are chosen.
 func TestAnImportIntoAnotherSpaceListsWhatIsNotThere(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -262,6 +264,7 @@ func TestAnImportIntoAnotherSpaceListsWhatIsNotThere(t *testing.T) {
 // A file that is too long, of another format, of a later version, or with a trigger or a step this installation does
 // not know, is refused at its field, naming where; so is a source that does not hold together.
 func TestAFileThatCannotBeReadIsRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -324,6 +327,7 @@ func TestAFileThatCannotBeReadIsRefused(t *testing.T) {
 // Where the installation switched outbound integrations off, a file with a web request step still becomes a draft,
 // which does not run there: publishing it is refused, as for any such draft.
 func TestAFileWithACallWhereIntegrationsAreOff(t *testing.T) {
+	t.Parallel()
 	a := newAppFrom(t, installation.Settings{
 		Registration:  installation.Registration{Mode: installation.RegistrationOpen},
 		SpaceCreation: installation.SpaceCreationEveryone,
@@ -349,6 +353,7 @@ func TestAFileWithACallWhereIntegrationsAreOff(t *testing.T) {
 // "Duplicate" is an export and an import in one step: the copy is a draft with the name it is given, without the
 // activations of the original and with a secret of its own; the audit log says what it copies.
 func TestACopyHasNoActivationsAndASecretOfItsOwn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada := a.person(t, "ada")
@@ -434,6 +439,7 @@ func (a *app) fillGaps(t *testing.T, who *person, space openapi.Space, workflow 
 // Every template the server brings makes a draft that publishes once its gaps are filled, in each language, in the
 // order and the language the list shows them; the welcome of new members works as it comes.
 func TestEveryTemplateMakesADraftThatPublishes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
@@ -509,6 +515,7 @@ func TestEveryTemplateMakesADraftThatPublishes(t *testing.T) {
 // Exporting and copying are for those who may manage bots, and only of a workflow of the Space itself; so are the
 // templates.
 func TestFilesAndCopiesStayInTheirSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")

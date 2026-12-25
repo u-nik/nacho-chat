@@ -49,6 +49,7 @@ func (a *app) hold(t *testing.T, locks ...string) (release func()) {
 // Whatever runs into the limit for a statement or for a lock tells the client to try again, changes nothing and gives
 // its connection back (docs/specification.md 5.5, 5.7).
 func TestARequestThatRunsIntoALimitOfTheDatabaseCanBeTriedAgain(t *testing.T) {
+	t.Parallel()
 	for name, timeouts := range map[string]config.DatabaseTimeouts{
 		"statement": {Statement: time.Second},
 		"lock":      {Statement: 30 * time.Second, Lock: 500 * time.Millisecond},
@@ -95,6 +96,7 @@ func TestARequestThatRunsIntoALimitOfTheDatabaseCanBeTriedAgain(t *testing.T) {
 // What takes long for a good reason has a limit of its own, for its transaction alone: removing for good, retention and
 // exports go on where a statement of their role would have been broken off (docs/specification.md 5.5).
 func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
+	t.Parallel()
 	const limit = time.Second
 	// Enough connections that nothing below waits for one instead of for a table.
 	a := newLimitedApp(t, 20, config.DatabaseTimeouts{Statement: limit})
@@ -124,7 +126,9 @@ func TestWhatTakesLongForAGoodReasonHasALimitOfItsOwn(t *testing.T) {
 	row := &rivertype.JobRow{ID: 1}
 	long := map[string]func(ctx context.Context) error{
 		"removal of a space": func(ctx context.Context) error {
-			return spaces.NewPurgeWorker(tenants, jobs).Work(ctx, &river.Job[spaces.PurgeArgs]{JobRow: row})
+			return spaces.NewRemovalWorker(tenants, jobs).Work(ctx, &river.Job[spaces.RemovalArgs]{
+				JobRow: row, Args: spaces.RemovalArgs{SpaceID: gone.Id},
+			})
 		},
 		"removal of a channel": func(ctx context.Context) error {
 			return chat.NewPurgeWorker(tenants).Work(ctx, &river.Job[chat.PurgeArgs]{

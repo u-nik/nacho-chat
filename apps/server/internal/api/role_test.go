@@ -31,7 +31,7 @@ import (
 // optional are the dependencies api does without. Every other one is required; a new one that is not is named here.
 var optional = []string{
 	"AppName", "TrustedProxies", "PasswordSignIn", "Passkeys", "Providers", "Captcha", "LinkPreviews", "OutboundIntegrations", "Calls",
-	"CallPeople", "ConnectedApplications", "Applications", "ManageBucket", "UploadOrigins",
+	"CallPeople", "ConnectedApplications", "ClientErrorReports", "Applications", "ManageBucket", "UploadOrigins",
 }
 
 // required is what api needs, and nothing that is connected to anything: enough to put it together.

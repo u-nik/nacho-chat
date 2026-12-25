@@ -104,6 +104,7 @@ func ready(t *testing.T, cfg config.Database) func() int {
 // A pool without a free connection does not take a pod out of the Service: its requests would go to the others, and
 // they would follow (docs/specification.md 4.4).
 func TestARoleStaysReadyWhileItsPoolIsBusy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	database := testenv.Database(t, func(cfg *config.Database) { cfg.PoolSize = 2 })
 	isReady := ready(t, database.App)
@@ -129,6 +130,7 @@ func TestARoleStaysReadyWhileItsPoolIsBusy(t *testing.T) {
 
 // Without its database a role is not ready, and it is again as soon as the database is back, on a new connection.
 func TestARoleIsNotReadyWithoutItsDatabase(t *testing.T) {
+	t.Parallel()
 	database := testenv.Database(t)
 	cfg := database.App
 	between := newLink(t, net.JoinHostPort(cfg.Host, strconv.Itoa(int(cfg.Port))))

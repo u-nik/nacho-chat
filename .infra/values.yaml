@@ -299,9 +299,9 @@ ingress:
     app: {}
     files: {}
     calls: {}
-  # In addition on the Ingress of what is reachable before sign-in: the application's /auth/ and /hooks/. The place for
-  # the limit per IP address of a controller other than Traefik (signInRateLimit.enabled=false). Wins over
-  # hostAnnotations.
+  # In addition on the Ingress of what is reachable before sign-in: the application's /auth/ and /hooks/, and the routes
+  # for errors of the web client (clientErrorReports). The place for the limit per IP address of a controller other than
+  # Traefik (signInRateLimit.enabled=false). Wins over hostAnnotations.
   signInAnnotations: {}
   # Secret with the certificate per host name. Empty: the ingress controller's default certificate. That of
   # hosts.turn is calls.turn.tlsSecret: no Ingress carries TURN.
@@ -319,8 +319,9 @@ gateway:
   parentRefs: []
   annotations: {}
 
-# Limit per IP address for everything that is reachable before sign-in: the application's /auth/ and the addresses of
-# incoming webhooks under /hooks/, which are checked against their secret only behind it (docs/specification.md 5.7).
+# Limit per IP address for everything that is reachable before sign-in: the application's /auth/, the addresses of
+# incoming webhooks under /hooks/, which are checked against their secret only behind it (docs/specification.md 5.7),
+# and the routes for errors of the web client (clientErrorReports).
 # A Traefik middleware, attached to the Ingresses or, with gateway, to the HTTPRoutes as an ExtensionRef filter; with
 # any other controller or Gateway, switch it off and set it up there. Counted per second on average, with a burst on
 # top; many people can be behind one address (office, mobile network). Off by default, because it needs Traefik; the
@@ -490,6 +491,13 @@ linkPreviews:
 # systems; Spaces keep their commands and subscriptions, nobody can run a command, and no call goes out until they
 # are switched on again.
 outboundIntegrations:
+  enabled: true
+
+# Errors of the web client in people's browsers (docs/specification.md 4.4). The client reports where in its code an
+# error happened, without its message, an address or anything a person wrote, to api of this installation and to nobody
+# else: one line in api's log and a count each, for the alert and the dashboard (observability). enabled: false switches
+# the reports off: no browser sends one, and api takes none.
+clientErrorReports:
   enabled: true
 
 # Calls to addresses that come from members: the links of messages (worker, docs/specification.md 3.20), the

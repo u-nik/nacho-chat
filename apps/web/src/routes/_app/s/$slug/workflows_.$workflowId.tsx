@@ -21,7 +21,7 @@ import { WorkflowSecret } from "@/components/workflows/workflow-secret";
 import { LIMITS } from "@/constants/limits";
 import { loadSpaceBySlug } from "@/lib/queries/spaces";
 import { workflowQueries } from "@/lib/queries/workflows";
-import { canManageWorkflows, workflowStatus } from "@/lib/workflows";
+import { canManageWorkflows, knowsWorkflow, workflowStatus } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Space, Workflow } from "@/types";
 
@@ -99,6 +99,9 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
   const texts = messages.workflows;
   const editor = useWorkflowEditor(space, workflow);
   const { badge, reason } = workflowStatus(workflow);
+  // What this version does not know, the form could only lose (3.25): it shows the rest of the page without it.
+  const editable = reason !== "newer_version" && knowsWorkflow(workflow);
+  const stopped = reason !== null && (badge === "inactive" || reason === "newer_version");
   return (
     <ContentPage
       title={workflow.name}
@@ -107,16 +110,13 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
       context={space.name}
       actions={
         <>
-          <WorkflowPublication workflow={workflow} editor={editor} />
+          <WorkflowPublication workflow={workflow} editor={editor} editable={editable} />
           <WorkflowMenu space={space} workflow={workflow} unsaved={editor.form.dirty} />
         </>
       }
     >
       <WorkflowGaps editor={editor} />
-      {(reloadError !== null ||
-        editor.publishInvalid ||
-        editor.publishError !== null ||
-        (badge === "inactive" && reason !== null)) && (
+      {(reloadError !== null || editor.publishInvalid || editor.publishError !== null || stopped) && (
         <div className="flex flex-col gap-4">
           {reloadError !== null && (
             <div className="flex flex-col items-start gap-2">
@@ -126,7 +126,7 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
               </Button>
             </div>
           )}
-          {badge === "inactive" && reason !== null && (
+          {stopped && (
             <Notice tone="warning" testId="workflow-inactive">
               <span data-reason={reason}>{texts.reason[reason]}</span>
             </Notice>
@@ -139,7 +139,13 @@ function Editor({ space, workflow, reloadError, onRetry }: EditorProps) {
           {editor.publishError !== null && <ErrorNote error={editor.publishError} testId="workflow-publish-error" />}
         </div>
       )}
-      <WorkflowForm space={space} workflow={workflow} editor={editor} />
+      {editable ? (
+        <WorkflowForm space={space} workflow={workflow} editor={editor} />
+      ) : (
+        <Notice tone="info" testId="workflow-not-editable">
+          {texts.editor.notEditable}
+        </Notice>
+      )}
       <WorkflowSecret workflow={workflow} editor={editor} />
       <Section
         title={texts.channels.title}

@@ -41,6 +41,7 @@ func pinnedBy(message openapi.Message) string {
 }
 
 func TestMembersPinMessagesForEverybodyInTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -156,6 +157,7 @@ func TestMembersPinMessagesForEverybodyInTheConversation(t *testing.T) {
 }
 
 func TestOnlyMembersOfAConversationPinThere(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -230,6 +232,7 @@ func TestOnlyMembersOfAConversationPinThere(t *testing.T) {
 // Every route of a Space is closed to outsiders (isolation_integration_test.go); here a member of another
 // Space aims at the pins with what they know of their own and of the other one.
 func TestAMemberOfAnotherSpaceReachesNoPin(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, eve := a.person(t, "ada"), a.person(t, "eve")
 	acme, globex := a.space(t, ada, "acme"), a.space(t, eve, "globex")
@@ -267,6 +270,7 @@ func TestAMemberOfAnotherSpaceReachesNoPin(t *testing.T) {
 }
 
 func TestAConversationTakesAHundredPins(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -348,6 +352,7 @@ func TestAConversationTakesAHundredPins(t *testing.T) {
 }
 
 func TestPinsReachWhoIsInTheConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")

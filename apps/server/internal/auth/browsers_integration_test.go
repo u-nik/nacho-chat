@@ -83,6 +83,7 @@ func (f *builtInFixture) browserFailures(t *testing.T, accountID uuid.UUID) []in
 // an unknown one, and not with the cookie another account got. What the owner does gives nobody elsewhere another ten
 // attempts, and each sign-in replaces the cookie, so that a copy of the one before holds no more.
 func TestALockedAccountSignsInFromAKnownBrowser(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	accountID, _ := f.register(t, "ada@example.com", ownPassword)
 	f.register(t, "eve@example.com", ownPassword)
@@ -112,6 +113,7 @@ func TestALockedAccountSignsInFromAKnownBrowser(t *testing.T) {
 
 // A browser keeps the accounts signed in to with it apart, and forgets the oldest beyond five.
 func TestABrowserIsKnownToSeveralAccounts(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	cookie := ""
 	address := func(i int) string { return fmt.Sprintf("person-%d@example.com", i) }
@@ -132,6 +134,7 @@ func TestABrowserIsKnownToSeveralAccounts(t *testing.T) {
 // The counter of a known browser locks it as the account's locks the account: a stolen cookie is worth ten attempts,
 // sent at once or not, and none of them counts for the account or falls back on its counter.
 func TestAKnownBrowserLocksItself(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	accountID, _ := f.register(t, "ada@example.com", ownPassword)
 	known := f.signInFrom(t, "", "ada@example.com")
@@ -163,6 +166,7 @@ func TestAKnownBrowserLocksItself(t *testing.T) {
 
 // Both counters follow the same rule: how long they lock, up to which count, and when they forget.
 func TestBothCountersLockAlike(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	ctx := context.Background()
 	accountID, _ := f.register(t, "ada@example.com", ownPassword)
@@ -210,6 +214,7 @@ func TestBothCountersLockAlike(t *testing.T) {
 // The cookies of an account hold no more once its password is a new one or all its sessions ended; the browser that
 // set the password gets a new one, so that the lockout others cause does not keep its owner out right after.
 func TestWhatVoidsTheCookiesOfAnAccount(t *testing.T) {
+	t.Parallel()
 	const next = "a new horse battery"
 	for _, tc := range []struct {
 		name string
@@ -278,6 +283,7 @@ func TestWhatVoidsTheCookiesOfAnAccount(t *testing.T) {
 // One-time codes count on the same counter as the password before them. From a known browser both steps pass while the
 // account is locked; codes guessed there stop at ten, and the right password does not give them another ten.
 func TestTheSecondStepCountsOnTheBrowserToo(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	accountID, _ := f.register(t, "ada@example.com", ownPassword)
 	known := f.signInFrom(t, "", "ada@example.com")
@@ -328,6 +334,7 @@ func TestTheSecondStepCountsOnTheBrowserToo(t *testing.T) {
 // The password that confirms a change in the settings counts on the browser's counter as well: a lockout from elsewhere
 // does not keep a signed-in owner from changing the password.
 func TestTheSettingsCountOnTheBrowserToo(t *testing.T) {
+	t.Parallel()
 	f := newBuiltIn(t, installation.Registration{}, nil)
 	accountID, session := f.register(t, "ada@example.com", ownPassword)
 	sessionID := f.sessionOf(t, session)
@@ -356,6 +363,7 @@ func TestTheSettingsCountOnTheBrowserToo(t *testing.T) {
 // A sign-in through a provider makes no browser known: whoever has only that would get ten guesses at the password with
 // each, and a browser that locked itself out would be free again.
 func TestAProviderSignInGivesNoAttempts(t *testing.T) {
+	t.Parallel()
 	f := newProviders(t, installation.Registration{})
 	accountID, _ := f.register(t, "ada@example.com", ownPassword)
 	if _, err := f.db.Pool.Exec(context.Background(), "insert into account_identities (account_id, provider, subject) values ($1, $2, 'sub-ada')", accountID, f.trusted.ID); err != nil {

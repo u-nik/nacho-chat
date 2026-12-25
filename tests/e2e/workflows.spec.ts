@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { Locator, Page } from "@playwright/test";
+import type { Locator, Page, Route } from "@playwright/test";
 import {
   confirmAlert,
   createSpace,
@@ -475,4 +475,92 @@ test("if the channel's workflows cannot be loaded, the lightning says so and loa
   await lightning.click();
   await expect(page.locator('[data-testid="composer-workflow"][data-name="Ansage"]')).toBeVisible();
   await expect(page.getByTestId("composer-workflows-error")).toHaveCount(0);
+});
+
+test("a workflow above a limit of today opens whole, and saving it says what has to change", async ({ page }) => {
+  const { main } = await spaceOfOne(page);
+  const greeting = step({ kind: "run_channel" }, "Hallo");
+  const workflow = await createWorkflow(page, main.spaceId, "Von früher", [greeting]);
+  await publishIn(page, main, workflow);
+  // As a release with a higher limit stored it: a text longer than a message may be today.
+  const long = "a".repeat(10_001);
+  const path = `${workflowsPath(main.spaceId)}/${workflow.id}`;
+  const stored = async (route: Route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: { ...(await response.json()), steps: [{ ...greeting, text: long }] } });
+  };
+  await page.route(`**${path}`, stored);
+  const editor = await openEditor(page, "Von früher");
+  await expect(editor.getByTestId("workflow-state")).toHaveAttribute("data-state", "published");
+
+  await editor.getByTestId("workflow-description").fill("Neu beschrieben");
+  await editor.getByTestId("workflow-save").click();
+  await expect(editor.getByTestId("workflow-invalid")).toBeVisible();
+  await expect(stepCard(editor, greeting.id)).toHaveAttribute("data-problem", "true");
+  await stepCard(editor, greeting.id).getByTestId("workflow-step-toggle").click();
+  await expect(stepCard(editor, greeting.id).getByTestId("step-text-error")).toHaveAttribute("data-code", "too_long");
+  await expect(stepCard(editor, greeting.id).getByTestId("step-text")).toHaveValue(long);
+  // Shorter, it saves.
+  await stepCard(editor, greeting.id).getByTestId("step-text").fill("Hallo zusammen");
+  await expect(stepCard(editor, greeting.id)).toHaveAttribute("data-problem", "false");
+  await page.unroute(`**${path}`, stored);
+  await editor.getByTestId("workflow-save").click();
+  await expect(page.getByTestId("toast-workflow-saved")).toBeVisible();
+});
+
+test("a workflow a newer version saved says so, keeps what it holds and is not edited here", async ({ page }) => {
+  const { main } = await spaceOfOne(page);
+  const direct = step({ kind: "variable", variable: "trigger.member" }, "Hallo");
+  const workflow = await createWorkflow(page, main.spaceId, "Von morgen", [direct]);
+  await publishIn(page, main, workflow);
+  await startRun(page, main, workflow);
+  // As the server shows a workflow with a step it does not know itself, after going back a release.
+  const later = <W extends object>(shown: W & { steps?: unknown[] }) => ({
+    ...shown,
+    inactiveReason: "newer_version",
+    steps: [
+      { id: randomUUID(), type: "loop", steps: [step({ kind: "run_channel" }, "Noch einmal")] },
+      ...(shown.steps ?? []),
+    ],
+  });
+  const path = `${workflowsPath(main.spaceId)}/${workflow.id}`;
+  await page.route(`**${workflowsPath(main.spaceId)}*`, async (route) => {
+    const response = await route.fetch();
+    const list = await response.json();
+    return route.fulfill({ response, json: { ...list, items: list.items.map(later) } });
+  });
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== "GET") {
+      return route.fallback();
+    }
+    const response = await route.fetch();
+    return route.fulfill({ response, json: later(await response.json()) });
+  });
+
+  await openView(page, "workflows");
+  const row = workflowRow(page, "Von morgen");
+  await expect(row).toHaveAttribute("data-state", "inactive");
+  await expect(row.getByTestId("workflow-reason")).toHaveAttribute("data-reason", "newer_version");
+  await row.getByTestId("workflow-link").click();
+  const editor = page.getByTestId("workflow-editor");
+  await expect(editor.getByTestId("workflow-inactive").locator("[data-reason]")).toHaveAttribute(
+    "data-reason",
+    "newer_version",
+  );
+  await expect(editor.getByTestId("workflow-not-editable")).toBeVisible();
+  await expect(editor.getByTestId("workflow-form")).toHaveCount(0);
+  await expect(editor.getByTestId("workflow-publish")).toHaveCount(0);
+  // What does not touch the steps stays: where it is on, its history, making it a draft and removing it.
+  await expect(editor.getByTestId("workflow-channel")).toHaveAttribute("data-conversation-id", main.id);
+  await editor.getByTestId("workflow-run-toggle").click();
+  await expect(
+    editor.getByTestId("workflow-run-steps").or(editor.getByTestId("workflow-run-steps-empty")),
+  ).toBeVisible();
+  await expect(editor.getByTestId("workflow-unpublish")).toBeEnabled();
+  await editor.getByTestId("workflow-remove").click();
+  await confirmAlert(page);
+  await expect(page.getByTestId("toast-workflow-removed")).toBeVisible();
 });

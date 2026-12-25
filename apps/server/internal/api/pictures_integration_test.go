@@ -90,6 +90,7 @@ func (a *app) shown(t *testing.T, who *person, address string) (answer, image.Po
 // An account gives itself a picture, sees it, replaces and removes it. What the server keeps is its own
 // square of it; the version of the profile, which the form of the profile saves against, stays.
 func TestAnAccountSetsShowsAndRemovesItsAvatar(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	before := into[openapi.Account](t, a.call(t, ada, http.MethodGet, "/api/v1/account", nil), http.StatusOK)
@@ -154,6 +155,7 @@ func TestAnAccountSetsShowsAndRemovesItsAvatar(t *testing.T) {
 // The picture of an account shows wherever the person does in their spaces: in the list of members, next
 // to what they say and react with. Whoever shares no space with them does not get it.
 func TestTheMembersOfASpaceSeeTheAvatarOfEachOtherAndNobodyElseDoes(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -220,6 +222,7 @@ func TestTheMembersOfASpaceSeeTheAvatarOfEachOtherAndNobodyElseDoes(t *testing.T
 // their account wherever the space shows them, in their other spaces the avatar of the account stays. Only
 // the member sets it, others see the square the server wrote, and removing it brings the avatar back.
 func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -342,6 +345,7 @@ func TestAMemberShowsAPictureOfTheirOwnInOneSpace(t *testing.T) {
 // The picture in a space goes with the membership: whoever leaves or is removed shows the avatar of their
 // account there again, next to what they said, and whoever shows them hears of it.
 func TestLeavingOrBeingRemovedTakesThePictureInTheSpaceAlong(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, bob := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -387,6 +391,7 @@ func TestLeavingOrBeingRemovedTakesThePictureInTheSpaceAlong(t *testing.T) {
 // The icon of a space is for those who may change the space to set, and for all its members to see. The
 // emoji stays next to it, and the version the settings are saved against does not move.
 func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -450,6 +455,7 @@ func TestWhoMayChangeASpaceGivesItAPictureAsIcon(t *testing.T) {
 // A deleted space shows its icon to its owners, who still see the space and may restore it, and to nobody
 // else: for admins and members the space is gone.
 func TestTheIconOfADeletedSpaceIsForItsOwnersOnly(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, mia := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -482,6 +488,7 @@ func TestTheIconOfADeletedSpaceIsForItsOwnersOnly(t *testing.T) {
 // What is no PNG or JPEG, too large or with too long a side is refused with the field `image`, and
 // nothing is stored. A picture larger than any JSON body the API takes goes through.
 func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -528,6 +535,7 @@ func TestAPictureThatIsNoneOrTooLargeIsRefused(t *testing.T) {
 // Whoever may not store a picture somewhere hears so before the server looks at what they sent: also with data that
 // is no image, which whoever may store one is told.
 func TestWhoMayNotStoreAPictureIsRefusedBeforeItIsRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, gil, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "gil"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -585,6 +593,7 @@ func TestWhoMayNotStoreAPictureIsRefusedBeforeItIsRead(t *testing.T) {
 // The right is checked before the picture is made, and once more where it is stored: whoever loses it in between
 // stores nothing.
 func TestTheRightToStoreAPictureIsCheckedAgainWhereItIsStored(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, cy := a.person(t, "ada"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -641,6 +650,7 @@ func version(t *testing.T, address string) string {
 // to them, and nowhere else: not through a link that no longer counts, and not under the address the space
 // gives its members.
 func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "eve")
@@ -788,6 +798,7 @@ func TestTheLinkOfAnInvitationShowsThePictureOfTheSpace(t *testing.T) {
 // An invitation to the address of an account is offered to it with the picture of the space, without the
 // link at hand. The picture goes to that account alone, and only as long as the invitation is offered.
 func TestAnInvitationOfferedToAnAccountShowsThePictureOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
 	acme, globex, initech := a.space(t, ada, "acme"), a.space(t, eve, "globex"), a.space(t, eve, "initech")

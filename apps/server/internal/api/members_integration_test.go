@@ -55,6 +55,7 @@ func names(members []openapi.Member) []string {
 }
 
 func TestMembersAreListedByNameInPages(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, dan, bob, cy := a.person(t, "ada"), a.person(t, "dan"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -117,6 +118,7 @@ func TestMembersAreListedByNameInPages(t *testing.T) {
 
 // The pickers ask the server for whom they may offer: active members, and for a channel those not in it yet.
 func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	acme := a.space(t, ada, "acme")
@@ -181,6 +183,7 @@ func TestThePickersFindWhomTheyMayOffer(t *testing.T) {
 // directory, also that of a deactivated member and of a guest. A guest sees only their own, a bot none (3.22),
 // and a removed member and a deleted account have none. Nobody learns an address across spaces.
 func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan")
 	eve, gil, mia, zed := a.person(t, "eve"), a.person(t, "gil"), a.person(t, "mia"), a.person(t, "zed")
@@ -316,6 +319,7 @@ func TestMembersSeeTheAddressesOfTheirSpaceAndOfNoOther(t *testing.T) {
 // The rights of docs/specification.md 3.3 through the API: who may give which role, and who may deactivate
 // or remove whom. Every refusal leaves the member as it was.
 func TestRolesAndMembershipsAreChangedByThoseWhoMay(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -407,6 +411,7 @@ func TestRolesAndMembershipsAreChangedByThoseWhoMay(t *testing.T) {
 }
 
 func TestASpaceKeepsItsLastOwner(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme := a.space(t, ada, "acme")
@@ -458,6 +463,7 @@ func TestASpaceKeepsItsLastOwner(t *testing.T) {
 }
 
 func TestDeactivatedAndRemovedMembersAreOut(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
 	acme := a.space(t, ada, "acme")
@@ -556,6 +562,7 @@ func TestDeactivatedAndRemovedMembersAreOut(t *testing.T) {
 }
 
 func TestTheNameInASpaceBelongsToTheMember(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob := a.person(t, "ada"), a.person(t, "bob")
 	acme, other := a.space(t, ada, "acme"), a.space(t, ada, "other")
@@ -599,6 +606,7 @@ func TestTheNameInASpaceBelongsToTheMember(t *testing.T) {
 // Nothing among owners happens unnoticed: every owner gets an e-mail when one is appointed or loses the role,
 // and so does the one who just lost it.
 func TestOwnersHearAboutChangesAmongOwners(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
@@ -712,6 +720,7 @@ func TestOwnersHearAboutChangesAmongOwners(t *testing.T) {
 // An owner who is deactivated keeps the role and was told so. Taking the role or the membership away after
 // that is a change among the owners like any other: the owners hear of it, and so does the one it is about.
 func TestADeactivatedOwnerLosesTheRoleInTheOpen(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	a.startWorker(t)
 	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
@@ -764,6 +773,7 @@ func TestADeactivatedOwnerLosesTheRoleInTheOpen(t *testing.T) {
 // numbers by their value, case aside. Every list is read in pages of one, so that the cursors follow the same
 // order.
 func TestListsByNameGoAsPeopleReadThem(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, bob, cy, dan, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy"), a.person(t, "dan"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")

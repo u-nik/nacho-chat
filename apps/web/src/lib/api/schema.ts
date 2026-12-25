@@ -1073,7 +1073,8 @@ export interface paths {
          * Undo the deletion
          * @description Owners only, within the time limit. Afterwards the Space is there for all members again. A deleted
          *     Space does not count toward the Spaces of an account; whoever brings it back needs a free slot for it,
-         *     as when creating (`limit_reached`).
+         *     as when creating (`limit_reached`). Once its final removal has begun, nothing brings it back
+         *     (`space_purge_started`).
          */
         delete: operations["deleteSpaceDeletion"];
         options?: never;
@@ -1092,8 +1093,8 @@ export interface paths {
         };
         /**
          * Export of the Space
-         * @description Owners only, also while the Space is deleted and can still be restored. What is in the Space and the
-         *     owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
+         * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
+         *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
          *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
@@ -1101,7 +1102,7 @@ export interface paths {
          *     export is recorded in the audit log (`space.exported`).
          *
          *     The file arrives bit by bit, as with `getAccountExport`. If the owner loses their role in the
-         *     meantime, the export aborts.
+         *     meantime, or the final removal of the Space begins, the export aborts.
          */
         get: operations["getSpaceExport"];
         put?: never;
@@ -2301,6 +2302,33 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/client-errors": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Report an error of the web client
+         * @description The web client reports an error nobody caught, reduced to what says where it is (specification 4.4): never its
+         *     message, an address, an ID or anything a person wrote. A body with an unknown field, or with a value of another
+         *     form than the one described, is refused as a whole with `invalid_request`, and nothing of it is noted. A report
+         *     becomes one line in the log and counts in a metric. Of the header `User-Agent` only the family of the browser
+         *     and its major version are kept. A session is not needed: errors before the sign-in count as well. `rate_limited`
+         *     beyond what a session may report, or, without one, the address the request comes from. `not_found` where the
+         *     installation takes no reports (`clientErrorReports.enabled`). The browser reports violations of the content
+         *     security policy by itself, in the forms of those standards, to `POST /api/v1/csp-reports`.
+         */
+        post: operations["createClientError"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations": {
         parameters: {
             query?: never;
@@ -2881,8 +2909,10 @@ export interface paths {
          *     it can check: a workflow that is not switched on in this channel or cannot be started by hand
          *     (`not_found`), an archived channel (`conversation_archived`), and a workflow that does not run, each with
          *     its reason: a draft (`workflow_draft`), switched off after failing (`workflow_failing`), its bot removed
-         *     (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`), and a workflow with a step
-         *     `web_request` where the installation switched outbound integrations off (`integrations_off`). The run executes afterwards;
+         *     (`workflow_bot_gone`) or no longer in the channel (`workflow_no_access`), a workflow with a step
+         *     `web_request` where the installation switched outbound integrations off (`integrations_off`), and one that would
+         *     run but for a trigger or a step only a later release of the server knows (`workflow_newer_version`). The run
+         *     executes afterwards;
          *     what a step refuses then is in the history (`listWorkflowRuns`). A workflow has at most
          *     `unfinishedRunsPerWorkflow` runs that have not ended, a Space `unfinishedRunsPerSpace`; beyond that, and
          *     beyond `workflowRunBurst` starts at once and one every two seconds per person, the answer is
@@ -4791,6 +4821,13 @@ export interface components {
              * @description From then on the Space is finally removed.
              */
             purgeAt: string;
+            /**
+             * Format: date-time
+             * @description When the final removal began; `null` before. From then on the Space can neither be restored nor
+             *     exported, and it disappears as soon as everything in it is gone. Missing in the answers of a pod of an
+             *     earlier release; a client then takes it as `null`.
+             */
+            purgeStartedAt?: string | null;
         };
         AccountDeletionCheck: {
             /** @description The Spaces in which the person is the last active owner, by name. */
@@ -5787,13 +5824,16 @@ export interface components {
         WorkflowState: "draft" | "published" | "disabled";
         /**
          * @description Why a workflow starts no run, computed when it is read. For the workflow as a whole: `draft`, `failing`
-         *     (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space) and
-         *     `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off).
+         *     (switched off after too many failed runs in a row), `bot_gone` (its bot was removed from the Space),
+         *     `integrations_off` (it has a step `web_request`, and the installation switched outbound integrations off)
+         *     and `newer_version` (a later release of the server saved it with a trigger or a step this one does not know,
+         *     as during an update or after going back to an older release; also for a draft and one that was switched
+         *     off, in the place of that reason). It stays as it is until the server is updated.
          *     In one channel also: `no_access` (its bot is no longer in the channel) and `archived` (the channel is
          *     archived). A client that does not know a value shows the workflow as inactive.
          * @enum {string}
          */
-        WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived" | "integrations_off";
+        WorkflowInactiveReason: "draft" | "failing" | "bot_gone" | "no_access" | "archived" | "integrations_off" | "newer_version";
         /**
          * @description What starts a run of a workflow; `kind` says which trigger it is. A workflow has exactly one. Besides the start
          *     by hand, a workflow starts by itself on what happens in a channel it is switched on in: a message with a
@@ -6452,8 +6492,9 @@ export interface components {
             /**
              * Format: date-time
              * @description When a published workflow with the trigger `schedule` runs next; `null` for every other workflow, for a
-             *     draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off`, once
-             *     the time of a `once` has come, and after its job gave up (publishing it again plans it anew).
+             *     draft, for one that is switched off, whose bot is gone or that is inactive with `integrations_off` or
+             *     `newer_version`, once the time of a `once` has come, and after its job gave up (publishing it again plans
+             *     it anew).
              */
             nextRunAt: string | null;
             /**
@@ -6478,8 +6519,9 @@ export interface components {
             steps: components["schemas"]["WorkflowStep"][];
             state: components["schemas"]["WorkflowState"];
             /**
-             * @description Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`); `null` if it runs in the
-             *     channels it is switched on in, as far as each of them lets it (`WorkflowChannel.inactiveReason`).
+             * @description Why the workflow starts no run anywhere (`draft`, `failing`, `bot_gone`, `integrations_off`,
+             *     `newer_version`); `null` if it runs in the channels it is switched on in, as far as each of them lets it
+             *     (`WorkflowChannel.inactiveReason`).
              */
             inactiveReason: components["schemas"]["WorkflowInactiveReason"] | null;
             /** @description Whether a step may use `<@channel>` and `<@here>` and mention a group beyond `groupMentionFreeMembers`. */
@@ -6682,8 +6724,8 @@ export interface components {
             trigger: components["schemas"]["WorkflowTrigger"];
             /**
              * @description Whether a person in the channel can start it by hand now (`createWorkflowRun`): its trigger is `manual`,
-             *     its bot is in the channel, the channel is not archived, and it has no web request step where the
-             *     installation switched outbound integrations off.
+             *     its bot is in the channel, the channel is not archived, it has no web request step where the
+             *     installation switched outbound integrations off, and this version of the server knows all of it.
              */
             startable: boolean;
             /**
@@ -6711,15 +6753,17 @@ export interface components {
          *     leads nowhere (no person active in the Space by that ID or email address, no channel of the Space by that ID),
          *     and the run fails before its first step; or a step needs a member or a channel the call left out: a message to
          *     it or into it, a chooser of buttons or of a form, or whom it adds to a channel. `invalid`: the step could not
-         *     be executed as it stands, for example a text that is empty or longer than `messageLength` once its
-         *     placeholders are filled. `request_failed`: the call of a step `web_request` got no usable answer: a status
+         *     be executed as it stands, for example a text that is empty once its placeholders are filled.
+         *     `limit_exceeded`: a limit of the server stopped it: a text longer than `messageLength` once its placeholders
+         *     are filled, or a workflow with more steps, more web requests or deeper branches than one run may have, which
+         *     fails before its step acts. `request_failed`: the call of a step `web_request` got no usable answer: a status
          *     other than 2xx, a refused address, or still a timeout, a broken connection, `429` or a status from 500 on
          *     after its retries; also a secret that can no longer be opened, until the workflow gets a new one. `error`: the
          *     server could not execute the step for another reason, after several attempts. A client that does not know a
          *     value shows it like `error`.
          * @enum {string}
          */
-        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "request_failed" | "error";
+        WorkflowRunFailure: "bot_gone" | "no_access" | "archived" | "mention_not_allowed" | "recipient_gone" | "thread_gone" | "message_gone" | "invalid_input" | "invalid" | "limit_exceeded" | "request_failed" | "error";
         /** @description One execution of a workflow in one channel. */
         WorkflowRun: {
             /** Format: uuid */
@@ -7101,6 +7145,29 @@ export interface components {
          *     hyphens, for example `hotkeys-mac`.
          */
         ClientSettingKey: string;
+        /** @description An error of the web client without its message (specification 4.4). */
+        ClientErrorReport: {
+            /** @description Build of the page. */
+            build: string;
+            /**
+             * @description `uncaught` for an error nobody caught, `rejection` for a promise rejected the same way, `render` for an
+             *     error that an error boundary of the interface caught.
+             * @enum {string}
+             */
+            kind: "uncaught" | "rejection" | "render";
+            /** @description Name of the error, such as `TypeError`; `NonError` for a thrown value that is no error. */
+            name: string;
+            /**
+             * @description Places in the files of the build, the innermost first, as `file:line:column`; `document` stands for the
+             *     script of the page itself. Frames elsewhere, such as in the browser, and the names of functions are left out.
+             */
+            stack: string[];
+            /**
+             * @description Pattern of the route the page shows, such as `/s/$slug/c/$conversationId`, never the address; missing
+             *     before the client knows it.
+             */
+            route?: string;
+        };
         /**
          * @description A setting of the web client, kept with the account for all of its devices (specification 3.16). The server
          *     stores the value as it came, without spaces, and never reads it.
@@ -7674,7 +7741,9 @@ export interface components {
         /**
          * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
          *     (`send_buttons`, `form`). The first choice decides; then `choice` says which button was chosen and by whom.
-         *     Choosing, expiring and closing count as a change of the message (`revision`).
+         *     Choosing, expiring and closing count as a change of the message (`revision`). How many there are of something
+         *     and how long it is was checked when the workflow was saved: a message of a workflow from before a release
+         *     that lowered a limit can be above it.
          */
         MessageActions: {
             kind?: components["schemas"]["MessageActionsKind"];
@@ -12098,6 +12167,32 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Bootstrap"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createClientError: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Set by the browser. */
+                "User-Agent"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClientErrorReport"];
+            };
+        };
+        responses: {
+            /** @description The report is noted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

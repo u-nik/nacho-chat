@@ -26,10 +26,11 @@ func (a *app) from(t *testing.T, address, path string, body any) answer {
 }
 
 func TestFailuresBeforeASessionAreBrakedPerAddress(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	a.registered(t, "ada@example.com", "correct horse battery", 0)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 3, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 3, Every: time.Hour}}, nil))
 	const guesser, colleague = "203.0.113.7", "203.0.113.8"
 	signIn := func(address, email, password string) answer {
 		return a.from(t, address, "/auth/sign-ins", map[string]string{"email": email, "password": password, "captcha": ""})
@@ -82,10 +83,11 @@ func TestFailuresBeforeASessionAreBrakedPerAddress(t *testing.T) {
 // A request that did not come through the named proxies has an address that may be everybody's: its attempts wait once
 // the bucket is empty, and none is refused.
 func TestAnAddressThatMayBeEverybodysIsOnlyHeldUp(t *testing.T) {
+	t.Parallel()
 	a := newBuiltInApp(t, everybody)
 	a.startWorker(t)
 	a.registered(t, "ada@example.com", "correct horse battery", 0)
-	a.limits.set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 1, Every: time.Hour}}, nil))
+	a.limits.Set.Store(ratelimit.NewSet(ratelimit.Rules{ratelimit.SignInFailures: {Burst: 1, Every: time.Hour}}, nil))
 	signIn := func(password string) (answer, time.Duration) {
 		began := time.Now()
 		answer := a.from(t, "", "/auth/sign-ins", map[string]string{"email": "ada@example.com", "password": password, "captcha": ""})

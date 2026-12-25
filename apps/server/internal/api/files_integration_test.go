@@ -130,6 +130,7 @@ func pngOf(t *testing.T, width, height int) []byte {
 // The way of a file (docs/specification.md 5.10): announced, uploaded past the API, confirmed, sent while
 // it is still being checked, released by the worker, and only then handed out.
 func TestAFileIsLockedUntilItIsReleasedAndThenHandedOutAsADownload(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia := a.person(t, "ada"), a.person(t, "mia")
 	acme := a.space(t, ada, "acme")
@@ -202,6 +203,7 @@ func TestAFileIsLockedUntilItIsReleasedAndThenHandedOutAsADownload(t *testing.T)
 }
 
 func TestAnImageGetsAPreviewOnceItIsReleased(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -266,6 +268,7 @@ func TestAnImageGetsAPreviewOnceItIsReleased(t *testing.T) {
 // A WebP whose header does not bound what decoding takes, here one stored losslessly, gets its preview
 // from a process of its own (docs/specification.md 3.11).
 func TestALosslessWebPGetsAPreviewFromAProcessOfItsOwn(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -302,14 +305,14 @@ func TestALosslessWebPGetsAPreviewFromAProcessOfItsOwn(t *testing.T) {
 	if got := response.Header.Get("Content-Type"); got != "image/jpeg" {
 		t.Errorf("Content-Type of the preview = %q", got)
 	}
-	if got := a.thumbnails.images.Load(); got != 1 {
+	if got := a.thumbnails.Images.Load(); got != 1 {
 		t.Errorf("the process of its own got %d images, want 1", got)
 	}
 }
 
 // A crafted WebP that claims a small image and decodes large costs the process that decodes it, not
 // worker: worker's memory stays flat while the image is processed, and it stays a file to download.
-func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
+func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) { //nolint:paralleltest // measures what the whole process allocates
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -332,7 +335,7 @@ func TestACraftedWebPCostsWorkerNothingOfWhatDecodingItTakes(t *testing.T) {
 	if allocated := after.TotalAlloc - before.TotalAlloc; allocated > 64_000_000 {
 		t.Errorf("worker allocated %d MB while it processed the image", allocated/1_000_000)
 	}
-	if got := a.thumbnails.images.Load(); got != 1 {
+	if got := a.thumbnails.Images.Load(); got != 1 {
 		t.Errorf("the process of its own got %d images, want 1", got)
 	}
 	shown := a.file(t, ada, acme, file.Id)
@@ -366,6 +369,7 @@ func (s *pausingStore) Open(ctx context.Context, key string) (io.ReadCloser, err
 // A file deleted while its preview is made keeps the preview in its row, so that the cleanup removes the
 // object along with the file's own.
 func TestAPreviewMadeForAFileDeletedMeanwhileIsRemovedWithIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -387,7 +391,7 @@ func TestAPreviewMadeForAFileDeletedMeanwhileIsRemovedWithIt(t *testing.T) {
 		return a.count(t, "select count(*) from files where id = $1 and deleted_at is not null and thumbnail_key is not null", file.Id) == 1
 	})
 	var previewKey string
-	if err := a.owner.QueryRow(t.Context(), "select thumbnail_key from files where id = $1", file.Id).Scan(&previewKey); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select thumbnail_key from files where id = $1", file.Id).Scan(&previewKey); err != nil {
 		t.Fatal(err)
 	}
 	if !a.stored(t, previewKey) {
@@ -437,6 +441,7 @@ func (s *failingStore) Put(ctx context.Context, key, contentType string, data []
 // A preview that a failed run stored, but did not note, is removed with its file: The file was deleted
 // before the next run, which then found nothing to do.
 func TestAPreviewAFailedRunLeftBehindIsRemovedWithItsFile(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -480,6 +485,7 @@ func TestAPreviewAFailedRunLeftBehindIsRemovedWithItsFile(t *testing.T) {
 }
 
 func TestAFileIsOnlyThereForThoseWhoReadItsConversation(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, sam := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam")
 	acme := a.space(t, ada, "acme")
@@ -545,6 +551,7 @@ func TestAFileIsOnlyThereForThoseWhoReadItsConversation(t *testing.T) {
 }
 
 func TestAnAnnouncementIsHeldToTheLimitsAndTheQuotaOfTheSpace(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -608,6 +615,7 @@ func TestAnAnnouncementIsHeldToTheLimitsAndTheQuotaOfTheSpace(t *testing.T) {
 }
 
 func TestAnUploadIsOnlyConfirmedOnceItsContentHasArrived(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -663,6 +671,7 @@ func TestAnUploadIsOnlyConfirmedOnceItsContentHasArrived(t *testing.T) {
 }
 
 func TestAMessageCarriesItsFilesAndTakesThemWithIt(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -764,6 +773,7 @@ func namesOf(files []openapi.File) []string {
 // A wrong file goes without its message (docs/specification.md 3.11): the message keeps its text, its other
 // files, its replies and reactions, the others see it change at once, and the search forgets the name.
 func TestASentFileIsRemovedFromItsMessageWhichKeepsEverythingElse(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, tom := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "tom")
 	acme := a.space(t, ada, "acme")
@@ -842,6 +852,7 @@ func TestASentFileIsRemovedFromItsMessageWhichKeepsEverythingElse(t *testing.T) 
 // admins in a conversation they read. The audit log keeps the name of the file, not the text. Where they do
 // not read, and outside the space, the file does not exist.
 func TestOwnersAndAdminsRemoveTheFilesOfOthersOnlyWhereTheyRead(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada, mia, sam, eve := a.person(t, "ada"), a.person(t, "mia"), a.person(t, "sam"), a.person(t, "eve")
 	acme := a.space(t, ada, "acme")
@@ -917,6 +928,7 @@ func TestOwnersAndAdminsRemoveTheFilesOfOthersOnlyWhereTheyRead(t *testing.T) {
 // A message keeps text or at least one file; an archived channel and a deleted message stay as they are; a
 // blocked file goes like any other (docs/specification.md 3.11).
 func TestWhatAFileCannotBeRemovedFrom(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -992,10 +1004,7 @@ func (a *app) stored(t *testing.T, key string) bool {
 
 func (a *app) objectKey(t *testing.T, file uuid.UUID) (key string) {
 	t.Helper()
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	if err := a.owner.QueryRow(t.Context(), "select object_key from files where id = $1", file).Scan(&key); err != nil {
+	if err := a.Owner(t).QueryRow(t.Context(), "select object_key from files where id = $1", file).Scan(&key); err != nil {
 		t.Fatal(err)
 	}
 	return key
@@ -1004,6 +1013,7 @@ func (a *app) objectKey(t *testing.T, file uuid.UUID) (key string) {
 // What nobody sent is taken back after a day; what is deleted keeps its object for 30 days, so that a
 // database set back to any moment of that time still finds its files (docs/specification.md 7.4).
 func TestUnsentFilesAreTakenBackAndDeletedOnesRemovedAfter30Days(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme := a.space(t, ada, "acme")
@@ -1052,6 +1062,7 @@ func TestUnsentFilesAreTakenBackAndDeletedOnesRemovedAfter30Days(t *testing.T) {
 // A channel that is removed for good leaves its files behind as deleted ones, and a space that is removed
 // for good leaves its objects for a job that runs 30 days later.
 func TestFilesOutliveTheirChannelAndTheirSpaceByTheRetention(t *testing.T) {
+	t.Parallel()
 	a := newApp(t)
 	ada := a.person(t, "ada")
 	acme, other := a.space(t, ada, "acme"), a.space(t, ada, "other")
@@ -1084,10 +1095,7 @@ func TestFilesOutliveTheirChannelAndTheirSpaceByTheRetention(t *testing.T) {
 		return a.count(t, "select count(*) from spaces where id = $1", acme.Id) == 0
 	})
 	var wait time.Duration
-	if a.owner == nil {
-		a.owner = a.database.Owner(t)
-	}
-	err := a.owner.QueryRow(t.Context(), "select scheduled_at - now() from river.river_job where kind = 'space_files_purge' and args->>'spaceId' = $1", acme.Id.String()).Scan(&wait)
+	err := a.Owner(t).QueryRow(t.Context(), "select scheduled_at - now() from river.river_job where kind = 'space_files_purge' and args->>'spaceId' = $1", acme.Id.String()).Scan(&wait)
 	if err != nil || wait < 29*24*time.Hour || wait > 30*24*time.Hour+time.Minute {
 		t.Fatalf("the objects of the space are due in %s (%v), want 30 days", wait, err)
 	}

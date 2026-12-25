@@ -1,0 +1,55 @@
+{
+  "steps": [
+    {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "text": "Hello {{trigger.member}}, \\{{this}} stays",
+      "to": {
+        "kind": "run_channel"
+      },
+      "type": "send_message"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000002",
+      "text": "\u003c@channel\u003e Two\nlines",
+      "to": {
+        "conversationId": "01900000-0000-7000-8000-0000000000c1",
+        "kind": "channel"
+      },
+      "type": "send_message"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000003",
+      "text": "For you",
+      "to": {
+        "kind": "member",
+        "memberId": "01900000-0000-7000-8000-0000000000a1"
+      },
+      "type": "send_message"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000004",
+      "text": "For whoever wrote",
+      "to": {
+        "kind": "variable",
+        "variable": "trigger.member"
+      },
+      "type": "send_message"
+    },
+    {
+      "id": "01900000-0000-7000-8000-000000000005",
+      "text": "In the thread",
+      "to": {
+        "kind": "thread"
+      },
+      "type": "send_message"
+    }
+  ],
+  "trigger": {
+    "includeReplies": true,
+    "keywords": [
+      "outage",
+      "down for everyone"
+    ],
+    "kind": "message_posted"
+  }
+}
