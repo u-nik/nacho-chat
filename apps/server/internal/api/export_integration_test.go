@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/prometheus/client_golang/prometheus"
@@ -110,6 +111,7 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	if got := a.call(t, ada, http.MethodPatch, memberPath(acme, acme.Membership.MemberId), object{"colors": plum}); got.status != http.StatusOK {
 		t.Fatalf("colors: status %d, body %q", got.status, got.body)
 	}
+	seen := into[openapi.ActivityVisit](t, a.call(t, ada, http.MethodPut, spacePath(acme, "/activity/visit"), object{"visitedAt": time.Now()}), http.StatusOK)
 	a.openToApps(t, acme, true)
 	for _, who := range []*person{ada, bob} {
 		a.connected(t, who, false, acme)
@@ -206,6 +208,9 @@ func TestTheAccountExportHoldsWhatTheAccountIsAndWrote(t *testing.T) {
 	}
 	if colors := own.Membership.Colors; colors == nil || colors.Navigation != "#3b1a3e" || colors.Background != "#ffffff" {
 		t.Errorf("colors of the membership in the export = %+v", colors)
+	}
+	if at := own.Membership.ActivityVisitedAt; at == nil || !at.Equal(seen.VisitedAt) {
+		t.Errorf("the visit of the activity in the export = %v, want %v", at, seen.VisitedAt)
 	}
 	// The picture of her own in the space, as the server stored and serves it.
 	if inAcme.AvatarUrl == nil {

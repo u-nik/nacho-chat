@@ -7141,6 +7141,114 @@ paths:
                 $ref: "#/components/schemas/ThreadList"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listActivity
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: What concerned the member in the last 30 days
+      description: |
+        In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
+        reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
+        everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
+        reaction. The reminders of saved messages are not in it.
+        Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
+        or muted. Nobody is notified about a reaction; it appears here alone.
+        A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
+        at its new place when the list is read again from the start.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: kind
+          in: query
+          description: |
+            Only entries of these kinds, for example `kind=mention&kind=thread`; without it, all of them. A cursor applies
+            only with the kinds and the value of `unread` it was given with.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 5
+            items:
+              $ref: "#/components/schemas/ActivityKind"
+        - name: unread
+          in: query
+          description: |
+            `true` lists only the notifications whose message the member has not read, and no reactions: they have no read
+            state. Without it or with `false`, everything.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: One page of the activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity/unread:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getActivityUnread
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: How many mentions in the activity are unread
+      description: |
+        The counter of the activity. It counts what `listActivity` lists with `kind=mention&unread=true`, also mentions in
+        replies; `Membership.mentionCount` of a conversation and `UnreadCount.mentionCount` count the messages of the
+        conversations instead, also of muted ones.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The counter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityUnread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity/visit:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    put:
+      operationId: putActivityVisit
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: Say up to where one has seen the activity
+      description: |
+        `visitedAt` is the time (`at`) of the latest entry the member has seen. It applies on all their devices: a reaction
+        after it counts as new (`ActivityList.visitedAt`). It never goes back: an earlier one changes nothing, and one in
+        the future counts as now. The answer says what applies. It changes no read state.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, forbidden, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityVisit"
+      responses:
+        "200":
+          description: Up to where the member has seen it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityVisit"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/notifications/{messageId}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -8292,6 +8400,91 @@ components:
         Why the message concerns the member: a direct message, a message that names the member or addresses
         everyone, a reply in a thread the member follows, a message in a conversation in which the member
         wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+    ActivityKind:
+      type: string
+      enum: [direct, mention, thread, message, reaction]
+      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction]
+      description: |
+        Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+        reacted to a message of the member. A reply that mentions the member is a `mention`.
+    ActivityEntry:
+      type: object
+      required: [kind, at, unread, message, reactions]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ActivityKind"
+        at:
+          type: string
+          format: date-time
+          description: When the member was notified, or the time of the latest reaction. The list goes by it.
+        unread:
+          type: boolean
+          description: |
+            Whether the member has not read the message yet, by the read state of its conversation or its thread. Always
+            `false` for a reaction, which has none: whether it is new follows from `ActivityList.visitedAt`.
+        message:
+          allOf:
+            - $ref: "#/components/schemas/Message"
+          description: The message that concerns the member, or theirs that others reacted to, as it is now.
+        reactions:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ActivityReactions"
+          description: For the kind `reaction`, who reacted and how; `null` for every other.
+    ActivityReactions:
+      type: object
+      description: |
+        The reactions of others to a message of the member in the last 30 days. Those of the member themselves and earlier
+        ones are not in it, unlike in `Message.reactions`.
+      required: [emoji, members, memberCount]
+      properties:
+        emoji:
+          type: array
+          description: The different emoji, in the order in which they first came; at most `reactionsPerMessage`.
+          items:
+            type: string
+        members:
+          type: array
+          description: Who reacted, whoever did so last first; at most 3.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        memberCount:
+          type: integer
+          format: int64
+          description: How many reacted altogether.
+    ActivityList:
+      type: object
+      required: [items, nextCursor, visitedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityEntry"
+        nextCursor:
+          type: string
+          nullable: true
+        visitedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Up to where the member had seen their activity when this page was read (`putActivityVisit`), on whichever
+            device; `null` before their first visit. A reaction after it is new to them.
+    ActivityUnread:
+      type: object
+      required: [mentionCount]
+      properties:
+        mentionCount:
+          type: integer
+          format: int64
+          description: Unread mentions the member was notified about, counted up to 100.
+    ActivityVisit:
+      type: object
+      required: [visitedAt]
+      properties:
+        visitedAt:
+          type: string
+          format: date-time
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -9004,7 +9197,7 @@ components:
           description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, joinedAt]
+      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, activityVisitedAt, joinedAt]
       properties:
         memberId:
           type: string
@@ -9036,6 +9229,11 @@ components:
           description: Both sections of the sidebar below the groups, each with whether the account has collapsed it.
           items:
             $ref: "#/components/schemas/SidebarSection"
+        activityVisitedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
         joinedAt:
           type: string
           format: date-time

@@ -1,6 +1,7 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
+import { mentionsMayBeGone, reloadActivitySoon } from "@/lib/queries/activity";
 import { botKeys } from "@/lib/queries/bots";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
@@ -158,6 +159,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   // Leaving a channel takes it out of its group, without an event of its own (specification 3.24).
   void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(spaceId), exact: true });
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  // The activity shows what the person can read: with a channel its entries go, or its reactions come back.
+  reloadActivitySoon(queryClient, spaceId, { mentions: true });
   // A thread counts only while one belongs to its conversation.
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   // Whoever left a conversation follows nothing there any more, also if they are back in it by now: the followed
@@ -319,6 +322,8 @@ function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  // Read there on another device, a reply is read in the activity as well; a new one comes with its notification.
+  reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
   reloadThread(queryClient, threadQueries.detail(spaceId, conversationId, messageId).queryKey);
   // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters and for the
   // marks in the conversation's history after its own delay. Marks that nobody shows go at once: a conversation that
@@ -380,7 +385,7 @@ function scheduledChanged(queryClient: QueryClient, spaceId: string): void {
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
 // (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts), which
-// reloads only the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
+// reloads only the activity and the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
 // `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
@@ -405,6 +410,10 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "notification.created":
       if (event.kind === "mention") {
         mentionArrived(queryClient, event.spaceId, event.conversationId);
+      }
+      // A reminder is none of what others did (specification 3.14).
+      if (event.kind !== "reminder" && isMemberOf(queryClient, event.spaceId)) {
+        reloadActivitySoon(queryClient, event.spaceId, { mentions: event.kind === "mention" });
       }
       return;
     case "typing":

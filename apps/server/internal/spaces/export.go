@@ -264,7 +264,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
-			SidebarSections: sections,
+			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
 		if err != nil {

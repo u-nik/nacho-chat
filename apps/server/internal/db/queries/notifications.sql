@@ -158,10 +158,12 @@ where space_id = @space_id
   and thread_root_id = @root_id
   and not_following;
 
--- name: DeleteThreadNotices :execrows
+-- name: SettleThreadNotices :execrows
 -- The member has read the thread up to seq without following it: what notified them there through a group is
--- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
-delete from notifications d
+-- read. Unfollowing passes a seq beyond every reply: what came before following is read as well. The row stays, without
+-- its mark, as every other notification does once its message is read: the activity lists it (ListActivity).
+update notifications d
+set not_following = false
 where d.space_id = @space_id
   and d.member_id = @member_id
   and not d.reminder
@@ -174,7 +176,7 @@ where d.space_id = @space_id
                          and not l.reminder
                          and l.seq <= @seq
                        order by l.message_id, l.reminder
-                       for update);
+                       for no key update);
 
 -- name: DeleteNotificationsOfMessage :exec
 delete from notifications d

@@ -22,6 +22,8 @@ Eine Erwähnung sorgt dafür, dass eine Nachricht jemanden erreicht: Die Person 
 
 Eine Erwähnung hängt an der Person, nicht an der Schreibweise: Ändert jemand seinen Namen, steht in älteren Nachrichten der neue.
 
+Die Nachrichten, die dich erwähnt haben, stehen in deiner [Aktivität](./activity.md).
+
 ## Wer erreichbar ist
 
 - Nur wer zur Unterhaltung gehört. Erwähnst du jemand anderen, erfährt die Person nichts davon.

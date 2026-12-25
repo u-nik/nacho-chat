@@ -50,6 +50,8 @@ export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupR
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
+  ActivityEntry,
+  ActivityList,
   Command,
   CommandReply,
   CommandResult,

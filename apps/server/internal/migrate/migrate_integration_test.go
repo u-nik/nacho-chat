@@ -414,12 +414,12 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066, 00069 and 00072 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069, 00072 and 00079 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -848,6 +848,100 @@ func TestTheMigrationOfRemindersRunsAgainAfterAnInterruption(t *testing.T) {
 			t.Errorf("after the way down: key %s, index %s", key, index)
 		}
 	}
+	up("up again", 1)
+}
+
+// 00078 commits statement by statement, and the indexes of 00079 are built concurrently: a pod that dies halfway leaves a
+// column without the rest or an invalid index behind, and the next one goes on from there. The function that reads across
+// all spaces keeps its rights when it is replaced.
+func TestTheMigrationsOfTheActivityRunAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Whatever comes after them is not looked at here.
+	down := func() {
+		t.Helper()
+		if _, err := provider.DownTo(ctx, 72); err != nil {
+			t.Fatalf("down to 72: %v", err)
+		}
+	}
+	state := func() (columns, valid, invalid int, open bool) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, `select
+			(select count(*) from information_schema.columns
+			 where (table_name, column_name) in (('reactions', 'message_author_id'), ('memberships', 'activity_visited_at'))),
+			(select count(*) from pg_index where indisvalid
+			 and indexrelid in (to_regclass('reactions_message_author_idx'), to_regclass('notifications_member_idx'))),
+			(select count(*) from pg_index where not indisvalid),
+			has_function_privilege('public', 'nacho_spaces_with_unkeyed_reactions(integer)', 'execute')
+			or not has_function_privilege('nacho_app', 'nacho_spaces_with_unkeyed_reactions(integer)', 'execute')`,
+		).Scan(&columns, &valid, &invalid, &open); err != nil {
+			t.Fatal(err)
+		}
+		return columns, valid, invalid, open
+	}
+	up := func(what string, pods int) {
+		t.Helper()
+		failures := make(chan error, pods)
+		for range pods {
+			go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+		}
+		for range pods {
+			if err := <-failures; err != nil {
+				t.Errorf("%s: %v", what, err)
+			}
+		}
+		if columns, valid, invalid, open := state(); columns != 2 || valid != 2 || invalid != 0 || open {
+			t.Errorf("%s: %d columns, %d valid and %d invalid indexes, the function has other rights: %t", what, columns, valid, invalid, open)
+		}
+	}
+	down()
+	if columns, valid, _, open := state(); columns != 0 || valid != 0 || open {
+		t.Fatalf("after the way down: %d columns, %d indexes, the function has other rights: %t", columns, valid, open)
+	}
+
+	// As far as a pod got that died in 00078, after its first statement.
+	owner := database.Owner(t)
+	exec := func(statement string) {
+		t.Helper()
+		if _, err := owner.Exec(ctx, statement); err != nil {
+			t.Fatalf("%s: %v", statement, err)
+		}
+	}
+	exec("alter table reactions add column message_author_id uuid")
+	up("several pods after an interruption", 3)
+
+	// And in 00079, while it built the second index; no version says it ran.
+	exec("delete from goose_db_version where version_id >= 78")
+	exec("drop index notifications_member_idx")
+	exec("set lock_timeout = '200ms'")
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table notifications in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, "create index concurrently notifications_member_idx on notifications (space_id, member_id)"); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if _, valid, invalid, _ := state(); valid != 1 || invalid != 1 {
+		t.Fatalf("%d valid and %d invalid indexes after the interruption, want one each", valid, invalid)
+	}
+	up("after a build broke off", 1)
+	down()
 	up("up again", 1)
 }
 

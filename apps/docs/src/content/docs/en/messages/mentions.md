@@ -22,6 +22,8 @@ A mention makes sure that a message reaches somebody: they get a notification, a
 
 Mentions follow the person, not the spelling: if somebody changes their name, older messages show the new one.
 
+The messages that mentioned you are listed in your [activity](./activity.md).
+
 ## Who can be reached
 
 - Only people who belong to the conversation. Somebody you mention who does not belong to it is not told.

@@ -49,6 +49,33 @@ func (e AccountExportVersion) Valid() bool {
 	}
 }
 
+// Defines values for ActivityKind.
+const (
+	ActivityDirect   ActivityKind = "direct"
+	ActivityMention  ActivityKind = "mention"
+	ActivityMessage  ActivityKind = "message"
+	ActivityReaction ActivityKind = "reaction"
+	ActivityThread   ActivityKind = "thread"
+)
+
+// Valid indicates whether the value is a known member of the ActivityKind enum.
+func (e ActivityKind) Valid() bool {
+	switch e {
+	case ActivityDirect:
+		return true
+	case ActivityMention:
+		return true
+	case ActivityMessage:
+		return true
+	case ActivityReaction:
+		return true
+	case ActivityThread:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivitySignalType.
 const (
 	Activity ActivitySignalType = "activity"
@@ -2483,6 +2510,53 @@ type AccountUpdate struct {
 	Notifications *NotificationChannelsUpdate `json:"notifications,omitempty"`
 }
 
+// ActivityEntry defines model for ActivityEntry.
+type ActivityEntry struct {
+	// At When the member was notified, or the time of the latest reaction. The list goes by it.
+	At time.Time `json:"at"`
+
+	// Kind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+	// reacted to a message of the member. A reply that mentions the member is a `mention`.
+	Kind ActivityKind `json:"kind"`
+
+	// Message The message that concerns the member, or theirs that others reacted to, as it is now.
+	Message Message `json:"message"`
+
+	// Reactions For the kind `reaction`, who reacted and how; `null` for every other.
+	Reactions *ActivityReactions `json:"reactions"`
+
+	// Unread Whether the member has not read the message yet, by the read state of its conversation or its thread. Always
+	// `false` for a reaction, which has none: whether it is new follows from `ActivityList.visitedAt`.
+	Unread bool `json:"unread"`
+}
+
+// ActivityKind Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+// reacted to a message of the member. A reply that mentions the member is a `mention`.
+type ActivityKind string
+
+// ActivityList defines model for ActivityList.
+type ActivityList struct {
+	Items      []ActivityEntry `json:"items"`
+	NextCursor *string         `json:"nextCursor"`
+
+	// VisitedAt Up to where the member had seen their activity when this page was read (`putActivityVisit`), on whichever
+	// device; `null` before their first visit. A reaction after it is new to them.
+	VisitedAt *time.Time `json:"visitedAt"`
+}
+
+// ActivityReactions The reactions of others to a message of the member in the last 30 days. Those of the member themselves and earlier
+// ones are not in it, unlike in `Message.reactions`.
+type ActivityReactions struct {
+	// Emoji The different emoji, in the order in which they first came; at most `reactionsPerMessage`.
+	Emoji []string `json:"emoji"`
+
+	// MemberCount How many reacted altogether.
+	MemberCount int64 `json:"memberCount"`
+
+	// Members Who reacted, whoever did so last first; at most 3.
+	Members []MemberRef `json:"members"`
+}
+
 // ActivitySignal The schemas with the suffix `Signal` describe what the client sends over the WebSocket connection:
 // only transient things. The server skips what it does not understand; whoever sends more than a human
 // can trigger is disconnected (code 1008).
@@ -2501,6 +2575,17 @@ type ActivitySignal struct {
 
 // ActivitySignalType defines model for ActivitySignal.Type.
 type ActivitySignalType string
+
+// ActivityUnread defines model for ActivityUnread.
+type ActivityUnread struct {
+	// MentionCount Unread mentions the member was notified about, counted up to 100.
+	MentionCount int64 `json:"mentionCount"`
+}
+
+// ActivityVisit defines model for ActivityVisit.
+type ActivityVisit struct {
+	VisitedAt time.Time `json:"visitedAt"`
+}
 
 // ApplicationRequest What an application asks for that wants to act in Nacho as a person, checked by the server.
 type ApplicationRequest struct {
@@ -4030,6 +4115,9 @@ type ExportedMember struct {
 
 // ExportedMembership defines model for ExportedMembership.
 type ExportedMembership struct {
+	// ActivityVisitedAt Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
+	ActivityVisitedAt *time.Time `json:"activityVisitedAt"`
+
 	// Avatar The picture of one's own in the Space; empty if the avatar of the account applies there.
 	Avatar *ExportedPicture `json:"avatar"`
 	Away   bool             `json:"away"`
@@ -7833,6 +7921,23 @@ type UpdateSpaceParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// ListActivityParams defines parameters for ListActivity.
+type ListActivityParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Kind Only entries of these kinds, for example `kind=mention&kind=thread`; without it, all of them. A cursor applies
+	// only with the kinds and the value of `unread` it was given with.
+	Kind *[]ActivityKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Unread `true` lists only the notifications whose message the member has not read, and no reactions: they have no read
+	// state. Without it or with `false`, everything.
+	Unread *bool `form:"unread,omitempty" json:"unread,omitempty"`
+}
+
 // ListAuditEventsParams defines parameters for ListAuditEvents.
 type ListAuditEventsParams struct {
 	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
@@ -8297,6 +8402,9 @@ type CreateSpaceJSONRequestBody = SpaceCreate
 
 // UpdateSpaceJSONRequestBody defines body for UpdateSpace for application/json ContentType.
 type UpdateSpaceJSONRequestBody = SpaceUpdate
+
+// PutActivityVisitJSONRequestBody defines body for PutActivityVisit for application/json ContentType.
+type PutActivityVisitJSONRequestBody = ActivityVisit
 
 // CreateBotJSONRequestBody defines body for CreateBot for application/json ContentType.
 type CreateBotJSONRequestBody = BotCreate
@@ -9174,6 +9282,15 @@ type ServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params UpdateSpaceParams)
+	// ListActivity What concerned the member in the last 30 days
+	// (GET /api/v1/spaces/{spaceId}/activity)
+	ListActivity(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListActivityParams)
+	// GetActivityUnread How many mentions in the activity are unread
+	// (GET /api/v1/spaces/{spaceId}/activity/unread)
+	GetActivityUnread(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutActivityVisit Say up to where one has seen the activity
+	// (PUT /api/v1/spaces/{spaceId}/activity/visit)
+	PutActivityVisit(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// ListAuditEvents The audit log of the Space
 	// (GET /api/v1/spaces/{spaceId}/audit-events)
 	ListAuditEvents(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListAuditEventsParams)
@@ -10767,6 +10884,139 @@ func (siw *ServerInterfaceWrapper) UpdateSpace(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.UpdateSpace(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListActivity operation middleware
+func (siw *ServerInterfaceWrapper) ListActivity(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListActivityParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "array", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "unread" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "unread", r.URL.Query(), &params.Unread, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "unread"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "unread", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListActivity(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetActivityUnread operation middleware
+func (siw *ServerInterfaceWrapper) GetActivityUnread(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetActivityUnread(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutActivityVisit operation middleware
+func (siw *ServerInterfaceWrapper) PutActivityVisit(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutActivityVisit(w, r, spaceId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -18464,6 +18714,9 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}", wrapper.PutSavedMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification", wrapper.GetSavedMessageNotification)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/threads", wrapper.ListThreads)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/activity", wrapper.ListActivity)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/activity/unread", wrapper.GetActivityUnread)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/activity/visit", wrapper.PutActivityVisit)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/notifications/{messageId}", wrapper.GetNotification)
 
 	return m
@@ -20349,6 +20602,125 @@ type UpdateSpacedefaultJSONResponse struct {
 }
 
 func (response UpdateSpacedefaultJSONResponse) VisitUpdateSpaceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActivityRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListActivityParams
+}
+
+type ListActivityResponseObject interface {
+	VisitListActivityResponse(w http.ResponseWriter) error
+}
+
+type ListActivity200JSONResponse ActivityList
+
+func (response ListActivity200JSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListActivitydefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListActivitydefaultJSONResponse) VisitListActivityResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityUnreadRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type GetActivityUnreadResponseObject interface {
+	VisitGetActivityUnreadResponse(w http.ResponseWriter) error
+}
+
+type GetActivityUnread200JSONResponse ActivityUnread
+
+func (response GetActivityUnread200JSONResponse) VisitGetActivityUnreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetActivityUnreaddefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetActivityUnreaddefaultJSONResponse) VisitGetActivityUnreadResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutActivityVisitRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *PutActivityVisitJSONRequestBody
+}
+
+type PutActivityVisitResponseObject interface {
+	VisitPutActivityVisitResponse(w http.ResponseWriter) error
+}
+
+type PutActivityVisit200JSONResponse ActivityVisit
+
+func (response PutActivityVisit200JSONResponse) VisitPutActivityVisitResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutActivityVisitdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutActivityVisitdefaultJSONResponse) VisitPutActivityVisitResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -28220,6 +28592,15 @@ type StrictServerInterface interface {
 	// UpdateSpace Change name, icon and settings
 	// (PATCH /api/v1/spaces/{spaceId})
 	UpdateSpace(ctx context.Context, request UpdateSpaceRequestObject) (UpdateSpaceResponseObject, error)
+	// ListActivity What concerned the member in the last 30 days
+	// (GET /api/v1/spaces/{spaceId}/activity)
+	ListActivity(ctx context.Context, request ListActivityRequestObject) (ListActivityResponseObject, error)
+	// GetActivityUnread How many mentions in the activity are unread
+	// (GET /api/v1/spaces/{spaceId}/activity/unread)
+	GetActivityUnread(ctx context.Context, request GetActivityUnreadRequestObject) (GetActivityUnreadResponseObject, error)
+	// PutActivityVisit Say up to where one has seen the activity
+	// (PUT /api/v1/spaces/{spaceId}/activity/visit)
+	PutActivityVisit(ctx context.Context, request PutActivityVisitRequestObject) (PutActivityVisitResponseObject, error)
 	// ListAuditEvents The audit log of the Space
 	// (GET /api/v1/spaces/{spaceId}/audit-events)
 	ListAuditEvents(ctx context.Context, request ListAuditEventsRequestObject) (ListAuditEventsResponseObject, error)
@@ -29999,6 +30380,92 @@ func (sh *strictHandler) UpdateSpace(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(UpdateSpaceResponseObject); ok {
 		if err := validResponse.VisitUpdateSpaceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListActivity operation middleware
+func (sh *strictHandler) ListActivity(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListActivityParams) {
+	var request ListActivityRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListActivity(ctx, request.(ListActivityRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListActivity")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListActivityResponseObject); ok {
+		if err := validResponse.VisitListActivityResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetActivityUnread operation middleware
+func (sh *strictHandler) GetActivityUnread(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request GetActivityUnreadRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetActivityUnread(ctx, request.(GetActivityUnreadRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetActivityUnread")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetActivityUnreadResponseObject); ok {
+		if err := validResponse.VisitGetActivityUnreadResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutActivityVisit operation middleware
+func (sh *strictHandler) PutActivityVisit(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request PutActivityVisitRequestObject
+
+	request.SpaceId = spaceId
+
+	var body PutActivityVisitJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutActivityVisit(ctx, request.(PutActivityVisitRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutActivityVisit")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutActivityVisitResponseObject); ok {
+		if err := validResponse.VisitPutActivityVisitResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

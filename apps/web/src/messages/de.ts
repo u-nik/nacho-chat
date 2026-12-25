@@ -68,6 +68,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} ungelesene Erwähnung` : `${count} ungelesene Erwähnungen`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
@@ -1169,6 +1171,48 @@ export const de = {
       // The text of the message it answers follows.
       replied: "Hat auf einen Thread geantwortet:",
       newer: "Neuere Antworten anzeigen",
+    },
+  },
+  activity: {
+    title: "Aktivität",
+    description:
+      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+    unreadTotal: unreadMentions,
+    filter: "Aktivität filtern",
+    tabs: { all: "Alle", mentions: "Erwähnungen", threads: "Threads", reactions: "Reaktionen" },
+    onlyUnread: "Nur Ungelesenes",
+    // Was jemand getan hat, hinter dem Namen.
+    mentioned: "hat dich erwähnt",
+    mentionedInThread: "hat dich in einem Thread erwähnt",
+    replied: "hat in einem Thread geantwortet, dem du folgst",
+    wroteToYou: "hat dir geschrieben",
+    wrote: "hat geschrieben",
+    // Dahinter stehen die Emoji.
+    reacted: (count: number): string => (plural.select(count) === "one" ? "hat reagiert mit" : "haben reagiert mit"),
+    others: (count: number) => (plural.select(count) === "one" ? `${count} weitere Person` : `${count} weitere`),
+    unread: "Ungelesen",
+    new: "Neu",
+    empty: {
+      all: {
+        title: "Hier ist noch nichts",
+        text: "Hier stehen Erwähnungen, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+      },
+      mentions: {
+        title: "Niemand hat dich erwähnt",
+        text: "Hier stehen Nachrichten, die dich mit @ erwähnen.",
+      },
+      threads: {
+        title: "Keine Antworten",
+        text: "Hier stehen neue Antworten in den Threads, denen du folgst.",
+      },
+      reactions: {
+        title: "Keine Reaktionen",
+        text: "Hier stehen deine Nachrichten, auf die andere reagiert haben.",
+      },
+    },
+    nothingUnread: {
+      title: "Nichts Ungelesenes",
+      text: "Du hast alles gelesen, was hier steht.",
     },
   },
   threads: {

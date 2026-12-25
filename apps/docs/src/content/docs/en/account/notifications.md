@@ -17,6 +17,8 @@ Without any change, Nacho notifies you about
 
 Other messages in channels only make the channel bold in the sidebar.
 
+What concerned you in the last 30 days is listed in your [activity](../messages/activity.md), together with the reactions to your messages, which do not notify you.
+
 ## Change a conversation
 
 Click the bell in the header of the conversation.

@@ -986,6 +986,43 @@ test("on a phone, a message is saved with a reminder and done by touch", async (
   await expect(page.getByTestId("saved-empty")).toBeVisible();
 });
 
+test("on a phone, the activity is a page of its own, and its entries lead to their message by touch", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk mentions Ben and reacts to his message; he sees both on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const [bens] = await postMessages(page, main, ["Ich bringe den Kuchen mit"]);
+
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  const [mention] = await postMessages(annasPage, main, [`<@${await ownMemberId(page, space)}> schaust du mal?`]);
+  const entries = page.getByTestId("activity-entry");
+  await expect(entries).toHaveCount(1);
+  const reactions = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${bens?.id}/reactions`;
+  await call(annasPage, "PUT", `${reactions}/${encodeURIComponent("🎉")}`);
+  await expect(entries).toHaveCount(2);
+  await expectTouchTargets(page.getByTestId("activity"));
+  await expectNoSidewaysScroll(page);
+
+  await page.getByTestId("activity-tab-mentions").tap();
+  await expect(entries).toHaveCount(1);
+  await entries.tap();
+  await expectConversation(page, main.name);
+  await expect(messageAt(page, mention?.seq ?? 0)).toHaveAttribute("data-anchor", "true");
+});
+
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
   guard.allowSignedOut();
   for (const step of ["passkey", "code"]) {
