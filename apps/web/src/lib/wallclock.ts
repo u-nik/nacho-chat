@@ -31,17 +31,32 @@ export function timeZoneOptions(supported: readonly string[], current: string): 
   return ["UTC", ...[...zones].sort()];
 }
 
-// Whether two names mean the same zone. One zone can have two names, and browsers differ in the one they use:
-// Asia/Kolkata and Asia/Calcutta.
-export function sameZone(one: string, other: string): boolean {
-  return one === other || nameHere(one) === nameHere(other);
+interface ZonedMoment {
+  equals: (other: ZonedMoment) => boolean;
 }
 
-// The name this browser uses for a zone; the one given if it does not know the zone.
-function nameHere(zone: string): string {
-  try {
-    return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
-  } catch {
-    return zone;
+// The part of Temporal that compares zones, where the browser has it; TypeScript does not describe it yet.
+interface WithTemporal {
+  Temporal?: { ZonedDateTime: new (epochNanoseconds: bigint, timeZone: string) => ZonedMoment };
+}
+
+// Whether two names mean the same zone. One zone can have two names, and browsers differ in the one they use:
+// Asia/Kolkata and Asia/Calcutta. Temporal knows; a browser without it gives every zone one name of its own.
+export function sameZone(one: string, other: string): boolean {
+  if (one === other) {
+    return true;
   }
+  const { Temporal } = globalThis as WithTemporal;
+  try {
+    return Temporal === undefined
+      ? nameHere(one) === nameHere(other)
+      : new Temporal.ZonedDateTime(0n, one).equals(new Temporal.ZonedDateTime(0n, other));
+  } catch {
+    // The browser does not know one of them.
+    return false;
+  }
+}
+
+function nameHere(zone: string): string {
+  return new Intl.DateTimeFormat("en", { timeZone: zone }).resolvedOptions().timeZone;
 }

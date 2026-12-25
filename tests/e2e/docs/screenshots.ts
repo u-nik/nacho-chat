@@ -385,8 +385,10 @@ picture("account/working-hours", async ({ as }) => {
   // The pictures are taken in whichever zone has working hours right now; the profile shows one people know.
   await page.addInitScript(() => {
     const options = Intl.DateTimeFormat.prototype.resolvedOptions;
+    const own = options.call(new Intl.DateTimeFormat()).timeZone;
     Intl.DateTimeFormat.prototype.resolvedOptions = function resolvedOptions() {
-      return { ...options.call(this), timeZone: "Europe/Berlin" };
+      const given = options.call(this);
+      return given.timeZone === own ? { ...given, timeZone: "Europe/Berlin" } : given;
     };
   });
   await page.goto("/account");

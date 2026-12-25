@@ -3816,7 +3816,7 @@ export const en: Messages = {
       timeZone: "Time zone",
       timeZoneHint: "The working hours and the pauses “until tomorrow” and “until Monday” go by it.",
       timeZoneFollows: "Follows your browser until you choose one here. The working hours and pauses go by it.",
-      asBrowser: (zone) => `As in this browser: ${zone}`,
+      automatic: (zone) => `Automatic: ${zone}`,
       differs: (zone) => `This browser is in another time zone, ${zone}.`,
       takeBrowserZone: (zone) => `Use ${zone}`,
     },

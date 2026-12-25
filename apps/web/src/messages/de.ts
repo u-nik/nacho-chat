@@ -3970,7 +3970,7 @@ export const de = {
       timeZone: "Zeitzone",
       timeZoneHint: "Nach ihr richten sich die Arbeitszeit und die Pausen „bis morgen“ und „bis Montag“.",
       timeZoneFollows: "Folgt deinem Browser, bis du hier eine wählst. Arbeitszeit und Pausen richten sich nach ihr.",
-      asBrowser: (zone: string) => `Wie dieser Browser: ${zone}`,
+      automatic: (zone: string) => `Automatisch: ${zone}`,
       differs: (zone: string) => `Dieser Browser ist in einer anderen Zeitzone, ${zone}.`,
       takeBrowserZone: (zone: string) => `${zone} verwenden`,
     },

@@ -121,7 +121,9 @@ export function WorkingHours({ account, form, errors, busy }: WorkingHoursProps)
               data-testid="profile-time-zone"
               data-chosen={chosen}
             >
-              {account.timeZoneChosen !== true && <option value="">{texts.asBrowser(browserZone)}</option>}
+              {(account.timeZoneChosen !== true || !chosen) && (
+                <option value="">{texts.automatic(account.timeZone ?? browserZone)}</option>
+              )}
               {zones.map((zone) => (
                 <option key={zone} value={zone}>
                   {zone}

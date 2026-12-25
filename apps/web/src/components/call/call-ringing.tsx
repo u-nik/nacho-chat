@@ -58,7 +58,7 @@ export function CallRinging({ space }: { space: Space }) {
         continue;
       }
       if (!mayDisturb(quietTime, call.startedAt, Date.now())) {
-        noteRung(call.id);
+        // Not noted as rung: it may have begun after a quiet time whose end the page has not heard of yet.
         continue;
       }
       now.add(call.id);
