@@ -46,7 +46,9 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onPointerDown: (event) => {
       cancel();
       held.current = false;
-      ignored.current = event.pointerType === "mouse" || document.querySelector(CLOSING_LAYER) !== null;
+      // A screen reader's activation comes as a mouse too, but without pressure (TalkBack in Chrome); it is a tap.
+      const byMouse = event.pointerType === "mouse" && event.pressure > 0;
+      ignored.current = byMouse || document.querySelector(CLOSING_LAYER) !== null;
       if (
         onHold === null ||
         event.pointerType !== "touch" ||

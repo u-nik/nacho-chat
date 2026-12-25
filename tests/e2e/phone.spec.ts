@@ -319,6 +319,13 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   // Neither does the click of a mouse connected to the phone.
   await followUp.getByTestId("message-body").click();
   await expectNoThreadToCome(page, followUp);
+  // A screen reader activates the message with the events of a mouse that has no pressure: that opens the thread.
+  await followUp.dispatchEvent("pointerdown", { pointerType: "mouse", isPrimary: true, pressure: 0 });
+  await followUp.dispatchEvent("click");
+  await expect(thread(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, mainName);
 
   // A tap on a message without replies opens its thread, to write the first one; back closes it again.
   await followUp.getByTestId("message-body").tap();
