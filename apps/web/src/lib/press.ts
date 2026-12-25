@@ -23,10 +23,11 @@ export function pressable(target: Pressed): boolean {
 }
 
 // Whether a click on `target` is a tap on `element` itself. Its links and controls keep their own click, and so does
-// a layer it opened: React hands on a click there as well, though the layer lies elsewhere in the document.
+// a layer it opened: React hands on a click there as well, though the layer lies elsewhere in the document. An area
+// with `data-own-taps` keeps every click in it: a disabled button lets its click through to what lies behind it.
 export function tapsOn<Target extends Pressed>(
   element: { contains: (other: Target) => boolean },
   target: Target,
 ): boolean {
-  return element.contains(target) && pressable(target);
+  return element.contains(target) && pressable(target) && target.closest("[data-own-taps]") === null;
 }

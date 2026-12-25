@@ -296,8 +296,17 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(question.getByTestId("thread-participants")).toBeVisible();
   await expect(question.getByTestId("thread-summary-last")).toBeHidden();
 
-  // A tap on a message without replies opens its thread, to write the first one; back closes it again.
+  // A hold opens the menu only: a click that follows the lifted finger opens no thread. One step back closes the menu,
+  // and the conversation is in front.
   await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  await longPress(page, followUp.getByTestId("message-body"));
+  await followUp.getByTestId("message-body").dispatchEvent("click");
+  await page.goBack();
+  await expect(page.getByTestId("message-menu-content")).toHaveCount(0);
+  await expectConversation(page, mainName);
+  await expect(thread(page)).toHaveCount(0);
+
+  // A tap on a message without replies opens its thread, to write the first one; back closes it again.
   await followUp.getByTestId("message-body").tap();
   await expect(thread(page)).toHaveAttribute("data-root-id", (await followUp.getAttribute("data-message-id")) ?? "");
   await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
@@ -332,6 +341,18 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await expect(page.getByTestId("emoji-picker")).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
+  // A tap outside closes the popover and nothing else; the next one opens the thread of its message. The picker leaves
+  // only the start of the row free.
+  await mainComposer(page).getByTestId("composer-emoji").tap();
+  await expect(page.getByTestId("emoji-picker")).toBeFocused();
+  await followUp.tap({ position: { x: 8, y: 8 } });
+  await expect(page.getByTestId("emoji-picker")).toHaveCount(0);
+  await expect(followUp).toHaveAttribute("data-starts-thread", "true");
+  await expect(thread(page)).toHaveCount(0);
+  await followUp.tap({ position: { x: 8, y: 8 } });
+  await expect(thread(page)).toBeVisible();
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
 
   // There the thread lies next to the conversation; a finger takes the edge between them on either side of the line.
   await question.getByTestId("message-menu").tap();
@@ -772,6 +793,65 @@ test("on a phone, the buttons of a message take a finger and choose by touch", a
   const outcome = request.getByTestId("message-buttons-outcome");
   await expect(outcome).toHaveAttribute("data-state", "decided");
   await expect(outcome).toContainText("Release");
+});
+
+test("on a phone, a tap on a button that somebody else may choose opens no thread", async ({ page, newSession }) => {
+  // Anna at her desk asks for a decision only she may take; Ben sees the message on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  const annasId = await ownMemberId(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+
+  const workflows = `/api/v1/spaces/${main.spaceId}/workflows`;
+  const workflow = await call<{ id: string }>(annasPage, "POST", workflows, {
+    name: "Freigabe",
+    trigger: { kind: "manual" },
+    bot: { name: "Deploy-Bot" },
+    steps: [
+      {
+        id: randomUUID(),
+        type: "send_buttons",
+        key: "decision",
+        to: { kind: "run_channel" },
+        text: "Das Deployment ist bereit",
+        buttons: [{ label: "Release", style: "primary" }],
+        choosers: { kind: "members", memberIds: [annasId] },
+      },
+    ],
+  });
+  await call(annasPage, "PUT", `${workflows}/${workflow.id}/publication`);
+  await call(annasPage, "PUT", `${workflows}/${workflow.id}/channels/${main.id}`);
+  await call(annasPage, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/workflow-runs`, {
+    workflowId: workflow.id,
+    clientId: randomUUID(),
+  });
+
+  // A disabled button takes no click: the browser gives it to what lies behind it.
+  const request = history(page).locator('[data-testid="message"]', { hasText: "Das Deployment ist bereit" });
+  await expect(request).toHaveAttribute("data-starts-thread", "true");
+  const button = request.getByTestId("message-button");
+  await expect(button).toBeDisabled();
+  await history(page).evaluate((element) =>
+    element.addEventListener("click", () => element.setAttribute("data-probe", "tapped"), { once: true }),
+  );
+  const box = await button.boundingBox();
+  await page.touchscreen.tap((box?.x ?? 0) + (box?.width ?? 0) / 2, (box?.y ?? 0) + (box?.height ?? 0) / 2);
+  await expect(history(page)).toHaveAttribute("data-probe", "tapped");
+  // The conversation is still in front: a tap on the message's text reaches it and opens the thread.
+  await request.getByTestId("message-body").tap();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await request.getAttribute("data-message-id")) ?? "");
+  // One step back is the conversation again.
+  await page.goBack();
+  await expect(thread(page)).toHaveCount(0);
+  await expectConversation(page, main.name);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

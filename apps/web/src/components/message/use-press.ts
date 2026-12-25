@@ -9,6 +9,9 @@ interface Presses {
   onTap: (() => void) | null;
 }
 
+// A popover that is open: a press outside only closes it, though the click reaches what was pressed.
+const OPEN_POPOVER = "[data-slot='popover-content'][data-state='open']";
+
 interface PressHandlers {
   onPointerDown: (event: PointerEvent) => void;
   onPointerMove: (event: PointerEvent) => void;
@@ -20,11 +23,12 @@ interface PressHandlers {
 
 // What pressing an element asks for, anywhere but on its links and controls. A finger held on it (touch only) triggers
 // `onHold`; the device's own reaction to holding (the context menu, a selection) does not follow then. A click on it
-// triggers `onTap`, except for the click that follows a hold.
+// triggers `onTap`, except for the click that follows a hold or closes a popover.
 export function usePress({ onHold, onTap }: Presses): PressHandlers {
   const timer = useRef<number | undefined>(undefined);
   const start = useRef<{ x: number; y: number; pointerId: number } | null>(null);
   const held = useRef(false);
+  const dismissing = useRef(false);
   const latest = useRef(onHold);
   useEffect(() => {
     latest.current = onHold;
@@ -40,6 +44,7 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     onPointerDown: (event) => {
       cancel();
       held.current = false;
+      dismissing.current = document.querySelector(OPEN_POPOVER) !== null;
       if (
         onHold === null ||
         event.pointerType !== "touch" ||
@@ -76,9 +81,10 @@ export function usePress({ onHold, onTap }: Presses): PressHandlers {
     },
     onClick: (event) => {
       // Where a click follows the finger lifted from a hold, it belongs to the hold.
-      const afterHold = held.current;
+      const spent = held.current || dismissing.current;
       held.current = false;
-      if (afterHold || onTap === null || event.defaultPrevented || !(event.target instanceof Element)) {
+      dismissing.current = false;
+      if (spent || onTap === null || event.defaultPrevented || !(event.target instanceof Element)) {
         return;
       }
       if (tapsOn(event.currentTarget, event.target)) {

@@ -35,4 +35,7 @@ test("a tap on an element is a click inside it, away from its links and controls
   assert.equal(tapsOn(row, button), false);
   // A layer the element opened (its menu, an emoji picker) lies outside it; React hands on the click all the same.
   assert.equal(tapsOn(row, { closest: () => null }), false);
+  // A disabled button lets its click through to the area around it, which keeps it.
+  const area = { closest: (selector) => (selector.includes("data-own-taps") ? {} : null) };
+  assert.equal(tapsOn({ contains: () => true }, area), false);
 });

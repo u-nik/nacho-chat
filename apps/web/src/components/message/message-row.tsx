@@ -303,7 +303,7 @@ export const MessageRow = memo(function MessageRow({
         // With the mouse, the toolbar appears when the pointer is over the row, at its top edge, so that it does not
         // cover the text; while invisible it catches no clicks. With the keyboard it is in the Tab order; it stays open
         // as long as its menu or the emoji picker is. Without a mouse it is always shown, next to the text.
-        <div className={ACTIONS} data-testid="message-actions">
+        <div className={ACTIONS} data-own-taps data-testid="message-actions">
           {!archived && (
             <EmojiPicker
               label={messages.reactions.add}
