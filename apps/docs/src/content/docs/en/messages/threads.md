@@ -26,7 +26,7 @@ If a reply matters to everybody, tick **Also send to** with the name of the chan
 - It counts in the channel like any other message: it is unread there, and `@channel` and `@here` address the channel, not only those who follow the thread.
 - It stays one message. If you edit or delete it, it changes in both places.
 
-You decide this when you send: a reply cannot be sent to the channel later. Commands such as `/me` go only into the thread.
+You decide this when you send: a reply cannot be sent to the channel later. Slash commands such as `/me` go only into the thread.
 
 ## Follow a thread
 
