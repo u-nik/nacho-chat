@@ -1082,6 +1082,16 @@ export const en: Messages = {
     none: "No replies yet.",
     composer: "Reply in thread",
     resize: "Width of the thread column",
+    also: {
+      sendToChannel: "Also send to",
+      sendDirect: "Also send as a direct message",
+      goesToChannel: "Also goes to the channel",
+      goesDirect: "Also goes out as a direct message",
+      sentToChannel: "Also sent to the channel",
+      sentDirect: "Also sent as a direct message",
+      replied: "Replied to a thread:",
+      newer: "Show newer replies",
+    },
   },
   threads: {
     title: "Threads",
@@ -1101,6 +1111,7 @@ export const en: Messages = {
     running: "Call in progress",
     people: (count) => (plural.select(count) === "one" ? `${count} person` : `${count} people`),
     started: "started a call",
+    entry: "Call",
     summary: (minutes, people) =>
       people === 0
         ? "Call, nobody joined"
@@ -1182,6 +1193,8 @@ export const en: Messages = {
     scheduledFor: (when) => `Scheduled for ${when}`,
     dueAt: (when) => `Was due ${when}`,
     reply: "Reply in a thread",
+    replyAndChannel: "Reply in a thread, also to the channel",
+    replyAndDirect: "Reply in a thread, also as a direct message",
     unknownConversation: "A conversation you no longer see",
     notSent: "Not sent",
     failures: {

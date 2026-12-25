@@ -142,6 +142,22 @@ export function lastAuthor(messages: readonly Message[], memberId: string): Mess
   return messages.findLast((message) => message.author.id === memberId)?.author ?? null;
 }
 
+// The message as the conversation's history holds it: a reply that was also sent there (`conversationPlace`) has a place of
+// its own in it. null: a reply that is only in its thread.
+export function historyEntry(message: Message): Message | null {
+  if (message.threadRootId === null) {
+    return message;
+  }
+  const place = message.conversationPlace;
+  return place == null ? null : { ...message, seq: place.seq };
+}
+
+// The reply as its thread holds it, wherever it was read.
+export function threadEntry(message: Message): Message {
+  const place = message.conversationPlace;
+  return place == null ? message : { ...message, seq: place.threadSeq };
+}
+
 function timeOf(iso: string | null): number {
   const time = iso === null ? Number.NaN : Date.parse(iso);
   return Number.isNaN(time) ? 0 : time;
@@ -173,6 +189,26 @@ function keepOwnReactions(current: Message, next: Message): Message {
   };
 }
 
+type RepliedMessage = components["schemas"]["RepliedMessage"];
+
+// The message a thread hangs on changes without its replies: of two copies the higher revision wins, and the thread
+// only grows.
+function newerReplied(current: RepliedMessage, next: RepliedMessage): RepliedMessage {
+  const newer = next.revision < current.revision ? current : next;
+  const lastReplySeq = Math.max(current.lastReplySeq, next.lastReplySeq);
+  return newer.lastReplySeq === lastReplySeq ? newer : { ...newer, lastReplySeq };
+}
+
+// A reply keeps its place in the conversation for good: a copy without it comes from a pod of the previous release.
+function keepPlace(current: Message, next: Message): Message {
+  const place = current.conversationPlace;
+  if (place == null) {
+    return next;
+  }
+  const root = next.conversationPlace == null ? place.root : newerReplied(place.root, next.conversationPlace.root);
+  return { ...next, seq: current.seq, conversationPlace: { ...place, root } };
+}
+
 // The response and the event for the same change arrive in any order: the higher revision wins. With equal revisions (a
 // server before M3 does not count them), deleted stays deleted, and the later edit wins.
 export function newerMessage(current: Message, next: Message): Message {
@@ -187,7 +223,7 @@ export function newerMessage(current: Message, next: Message): Message {
       return current;
     }
   }
-  return keepOwnReactions(current, next);
+  return keepPlace(current, keepOwnReactions(current, next));
 }
 
 // The message without one of its files, as the server shows it after the removal. The same object if the file is no
@@ -213,6 +249,35 @@ export interface Placement {
 
 function mapPages(history: History, change: (items: Message[], index: number) => Message[]): History {
   return { ...history, pages: history.pages.map((page, index) => ({ ...page, items: change(page.items, index) })) };
+}
+
+// The history after a message in it or before it has changed that replies there hang on: they name it.
+export function withRepliedMessage(history: History | undefined, root: Message): History | undefined {
+  const names = (message: Message) => message.conversationPlace?.root.id === root.id;
+  if (history === undefined || !history.pages.some((page) => page.items.some(names))) {
+    return history;
+  }
+  return mapPages(history, (items) =>
+    items.map((message) => {
+      const place = message.conversationPlace;
+      if (place == null || !names(message)) {
+        return message;
+      }
+      const next = {
+        id: root.id,
+        kind: root.kind,
+        body: root.body,
+        mentions: root.mentions,
+        groupMentions: root.groupMentions,
+        customEmoji: root.customEmoji ?? [],
+        attachmentCount: root.attachments.length,
+        deletedAt: root.deletedAt,
+        revision: root.revision,
+        lastReplySeq: root.thread?.lastReplySeq ?? 0,
+      };
+      return { ...message, conversationPlace: { ...place, root: newerReplied(place.root, next) } };
+    }),
+  );
 }
 
 // Enters a message from a response or an event into the section. `knownLastSeq` is how far the conversation reached
@@ -282,6 +347,8 @@ interface RowOptions {
   // The read state after which the "New" divider sits; null without a divider.
   unreadAfterSeq: number | null;
   ownMemberId: string;
+  // The rows are the replies of a thread.
+  inThread?: boolean;
 }
 
 interface Previous {
@@ -297,6 +364,11 @@ interface Previous {
 function labelOf(message: Pick<Message, "label" | "via">): string {
   const { label, via } = message;
   return label == null && via == null ? "" : `${label?.emoji ?? ""}\u0000${label?.name ?? ""}\u0000${via ?? ""}`;
+}
+
+// A reply stands apart in the history: what it answers sits above it, and the next message is none of its thread's.
+function groupLabel(message: Message, inThread: boolean): string {
+  return !inThread && message.threadRootId !== null ? message.id : labelOf(message);
 }
 
 function follows(previous: Previous | null, authorId: string, createdAt: string, label = ""): boolean {
@@ -322,6 +394,7 @@ export function historyRows(
   let previous: Previous | null = null;
   let day: number | null = null;
   for (const message of messages) {
+    const label = groupLabel(message, options.inThread === true);
     const messageDay = dayOf(message.createdAt);
     const startsDay = messageDay !== day;
     const startsUnread = options.unreadAfterSeq !== null && message.seq === options.unreadAfterSeq + 1;
@@ -333,12 +406,9 @@ export function historyRows(
       startsDay,
       startsUnread,
       grouped:
-        !startsDay &&
-        !startsUnread &&
-        !deleted &&
-        follows(previous, message.author.id, message.createdAt, labelOf(message)),
+        !startsDay && !startsUnread && !deleted && follows(previous, message.author.id, message.createdAt, label),
     });
-    previous = { authorId: message.author.id, createdAt: message.createdAt, deleted, label: labelOf(message) };
+    previous = { authorId: message.author.id, createdAt: message.createdAt, deleted, label };
     day = messageDay;
   }
   for (const entry of outgoing) {

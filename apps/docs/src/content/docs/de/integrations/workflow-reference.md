@@ -12,7 +12,7 @@ Den Auslöser legst du unter **Auslöser** fest. Er lässt sich nur ändern, sol
 | Auslöser | Startet, wenn | Gut zu wissen |
 | --- | --- | --- |
 | **Von Hand** | jemand ihn über den Blitz am Eingabefeld wählt | Nicht in Threads und Direktnachrichten |
-| **Nachricht mit Stichwort** | eine Person eine Nachricht mit einem von bis zu 10 Stichwörtern schreibt | Groß- und Kleinschreibung zählen nicht; ein Stichwort zählt auch mitten im Wort. Bearbeiten startet nichts. Mit **Antworten in Threads zählen auch** gelten auch Antworten. |
+| **Nachricht mit Stichwort** | eine Person eine Nachricht mit einem von bis zu 10 Stichwörtern schreibt | Groß- und Kleinschreibung zählen nicht; ein Stichwort zählt auch mitten im Wort. Bearbeiten startet nichts. Eine Antwort zählt nur mit **Antworten in Threads zählen auch** oder wenn sie auch an den Channel ging. |
 | **Reaktion** | eine Person mit dem gewählten Emoji reagiert | Jeder Hautton zählt, einmal je Person und Nachricht |
 | **Jemand kommt dazu** | eine Person in den Channel kommt, egal auf welchem Weg | Im Haupt-Channel begrüßt er alle, die neu im Space sind |
 | **Von einem Webhook** | ein anderes System die Adresse des Workflows aufruft | Siehe [Von einem anderen System starten](#von-einem-anderen-system-starten) |

@@ -26,7 +26,7 @@ Mentions follow the person, not the spelling: if somebody changes their name, ol
 
 - Only people who belong to the conversation. Somebody you mention who does not belong to it is not told.
 - Whoever muted the conversation gets no notification, but still sees the number with the @.
-- In a thread, `@channel` and `@here` reach only those who follow it.
+- In a thread, `@channel` and `@here` reach only those who follow it, unless the reply is [also sent to the channel](./threads.md#send-a-reply-to-the-channel-as-well).
 
 ## Who may use @channel and @here
 

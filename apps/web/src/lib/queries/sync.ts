@@ -20,7 +20,15 @@ import {
 } from "@/lib/conversations";
 import { groupsToldBy, mentionedThroughGroups } from "@/lib/groups";
 import { type MemberLook, showsMember, withMember } from "@/lib/members";
-import { findMessage, type History, newerMessage, placeMessage } from "@/lib/messages";
+import {
+  findMessage,
+  type History,
+  historyEntry,
+  newerMessage,
+  placeMessage,
+  threadEntry,
+  withRepliedMessage,
+} from "@/lib/messages";
 import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { seesWholeSpace } from "@/lib/permissions";
 import { withPinnedMessage } from "@/lib/pins";
@@ -131,8 +139,9 @@ function settleOutgoing(queryClient: QueryClient, outboxKey: QueryKey, clientId:
   }
 }
 
-// A reply sits in its thread, not in the conversation's history, and does not count as unread there. What changes on
-// the thread as a result (number of replies, unread) comes with the root message and `threads.changed`.
+// A reply sits in its thread; in the conversation's history, and unread there, only if it was also sent to it
+// (applyMessage). What changes on the thread as a result (number of replies, unread) comes with the root message and
+// `threads.changed`.
 function applyReply(
   queryClient: QueryClient,
   spaceId: string,
@@ -149,7 +158,7 @@ function applyReply(
   placeInto(
     queryClient,
     threadQueries.replies(spaceId, conversationId, rootId).queryKey,
-    message,
+    threadEntry(message),
     created,
     knownLastSeq,
   );
@@ -184,6 +193,17 @@ function applyRoot(queryClient: QueryClient, spaceId: string, message: Message):
       }),
     );
     reloadAfterFetch(queryClient, listKey);
+  }
+}
+
+// A changed message may be one that replies in the history hang on, which name it.
+function applyReplied(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const historyKey = messageQueries.history(spaceId, message.conversationId).queryKey;
+  const history = queryClient.getQueryData<History>(historyKey);
+  const next = withRepliedMessage(history, message);
+  if (next !== history) {
+    writeKeepingStale(queryClient, historyKey, () => queryClient.setQueryData(historyKey, next));
+    reloadAfterFetch(queryClient, historyKey);
   }
 }
 
@@ -263,7 +283,11 @@ export function dropThreadFollow(
 }
 
 // A message the cache may show in an old state: the history of its conversation and its thread reload.
-export function reloadMessage(queryClient: QueryClient, spaceId: string, message: Message): void {
+export function reloadMessage(
+  queryClient: QueryClient,
+  spaceId: string,
+  message: Pick<Message, "id" | "conversationId" | "threadRootId">,
+): void {
   const { conversationId, threadRootId } = message;
   const stale = [
     messageQueries.history(spaceId, conversationId).queryKey,
@@ -325,20 +349,34 @@ export function applyMessage(
   }
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
-    return;
   }
   const conversationId = message.conversationId;
+  const historyKey = messageQueries.history(spaceId, conversationId).queryKey;
+  // A pod of the previous release does not say that a reply is in the history as well.
+  const known = findMessage(queryClient.getQueryData<History>(historyKey), message.id);
+  const placed = historyEntry(message) ?? known;
+  if (placed === null) {
+    return;
+  }
   const listKey = conversationQueries.list(spaceId).queryKey;
   const list = shownList(queryClient, spaceId);
   const knownLastSeq = list?.items.find((entry) => entry.id === conversationId)?.lastSeq ?? null;
 
-  placeInto(queryClient, messageQueries.history(spaceId, conversationId).queryKey, message, created, knownLastSeq);
-  if (own) {
+  placeInto(queryClient, historyKey, { ...message, seq: placed.seq }, created, knownLastSeq);
+  if (created && message.threadRootId !== null) {
+    // Another pod's change to the message it answers may have arrived before the reply, which then names its old state.
+    const root = cachedMessage(queryClient, spaceId, conversationId, message.threadRootId, null);
+    if (root !== null) {
+      applyReplied(queryClient, spaceId, root);
+    }
+  }
+  if (own && message.threadRootId === null) {
     settleOutgoing(queryClient, messageQueries.outbox(spaceId, conversationId).queryKey, message.clientId);
   }
 
   if (!created) {
     applyRoot(queryClient, spaceId, message);
+    applyReplied(queryClient, spaceId, message);
     return;
   }
   // A group mention counts as a mention of its members (specification 3.21); without the Space's groups as they are now,
@@ -360,7 +398,9 @@ export function applyMessage(
     reloadUnreadSoon(queryClient);
   }
   const muted = spaceMuted(queryClient.getQueryData(unreadQueries.counts().queryKey), spaceId);
-  const counted = countMessage(list, conversationId, message.seq, own, mentioned, muted, message.via != null);
+  // What an application wrote for the person, or they wrote in a thread, leaves what they have not read before it unread.
+  const passesOnly = message.via != null || message.threadRootId !== null;
+  const counted = countMessage(list, conversationId, placed.seq, own, mentioned, muted, passesOnly);
   switch (counted.kind) {
     case "listed":
       if (counted.list !== list) {

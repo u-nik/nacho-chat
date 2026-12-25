@@ -15,6 +15,7 @@ import { isChannel, isOwnChat } from "@/lib/conversations";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { ChannelWorkflow, Conversation, Space } from "@/types";
+import { AlsoInConversation } from "./also-in-conversation";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
 import { CommandReply } from "./command-reply";
@@ -186,6 +187,14 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
             data-locked={locked}
             data-field={richShown ? "rich" : "text"}
           >
+            {inThread && (
+              <AlsoInConversation
+                channel={isChannel(conversation) ? name : null}
+                checked={composer.also.checked}
+                disabled={composer.also.disabled}
+                onChange={composer.also.change}
+              />
+            )}
             {richShown && (
               <FormatToolbar
                 field={rich}

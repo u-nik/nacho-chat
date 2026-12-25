@@ -25,9 +25,7 @@ import { cachedChannelName } from "@/lib/queries/conversations";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
 import { groupQueries } from "@/lib/queries/groups";
 import { memberQueries } from "@/lib/queries/members";
-import { messageQueries } from "@/lib/queries/messages";
-import { applyMessage, cachedMessage, pinsChanged, reloadConversation } from "@/lib/queries/sync";
-import { threadQueries } from "@/lib/queries/threads";
+import { applyMessage, cachedMessage, pinsChanged, reloadConversation, reloadMessage } from "@/lib/queries/sync";
 import { reactionWith, withoutOwnReaction } from "@/lib/reactions";
 import { type Messages, useMessages } from "@/messages";
 import type { CustomEmojiRef, FileAttachment, LinkPreview, Member, Message } from "@/types";
@@ -134,6 +132,7 @@ interface ActionOptions {
 interface MessageTarget {
   spaceId: string;
   conversationId: string;
+  messageId: string;
 }
 
 // The actions on a message. The server decides what is allowed; the response is in the cache at once, and the event for
@@ -157,21 +156,15 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     openId.current = edit?.messageId ?? null;
   }, [edit]);
 
-  // After an error, something about the message or the channel has usually changed: whatever shows the messages
-  // reloads.
-  const reload = (path: MessageTarget) => {
-    const stale = [
-      messageQueries.history(path.spaceId, path.conversationId).queryKey,
-      ...(threadRootId === null
-        ? []
-        : [
-            threadQueries.replies(path.spaceId, path.conversationId, threadRootId).queryKey,
-            threadQueries.detail(path.spaceId, path.conversationId, threadRootId).queryKey,
-          ]),
-    ];
-    for (const queryKey of stale) {
-      void queryClient.invalidateQueries({ queryKey, exact: true });
-    }
+  // After an error, something about the message or the channel has usually changed: whatever shows the message reloads,
+  // for a reply its thread and, as it may be there as well, the history.
+  const reload = ({ spaceId: space, conversationId: id, messageId }: MessageTarget) => {
+    const known = cachedMessage(queryClient, space, id, messageId, threadRootId);
+    reloadMessage(queryClient, space, {
+      id: messageId,
+      conversationId: id,
+      threadRootId: known?.threadRootId ?? threadRootId,
+    });
   };
 
   const {
@@ -231,7 +224,9 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     onError: (error, variables) => {
       const { spaceId: space, fileId } = variables.params.path;
       const removal = removals.current.get(fileId);
-      reload({ spaceId: space, conversationId });
+      if (removal !== undefined) {
+        reload({ spaceId: space, conversationId, messageId: removal.message.id });
+      }
       if (removal !== undefined && hasErrorCode(error, "message_would_be_empty")) {
         // The message has lost its text in the meantime.
         void deleteInstead(messages.files, removal.file).then((confirmed) => {

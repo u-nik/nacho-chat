@@ -572,7 +572,7 @@ order by w.id;
 -- name: GetTriggerMessage :one
 -- The message of a trigger, with whether its author is a person: only what a person writes or reacts to counts. A
 -- deleted message is not there.
-select msg.id, msg.body, msg.author_id, msg.thread_root_id, (m.kind = 'person')::boolean as by_person
+select msg.id, msg.body, msg.author_id, msg.thread_root_id, msg.conversation_seq, (m.kind = 'person')::boolean as by_person
 from messages msg
 join memberships m on m.space_id = msg.space_id and m.id = msg.author_id
 where msg.space_id = @space_id

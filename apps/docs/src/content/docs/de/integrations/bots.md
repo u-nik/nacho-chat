@@ -93,6 +93,7 @@ curl "$NACHO_API/conversations/<Unterhaltungs-ID>/messages?limit=20" \
 | Aufgabe | Aufruf | Berechtigung |
 | --- | --- | --- |
 | In einem Thread antworten | `POST /conversations/{id}/messages/{messageId}/replies` | `messages:write` |
+| Diese Antwort auch an den Channel senden | derselbe, mit `"alsoInConversation": true` | `messages:write` |
 | Eine Nachricht des Bots bearbeiten | `PATCH /conversations/{id}/messages/{messageId}` | `messages:write` |
 | Reagieren | `PUT /conversations/{id}/messages/{messageId}/reactions/{emoji}` | `reactions:write` |
 | Eine Direktnachricht öffnen | `POST /direct-conversations` | `conversations:write` |
