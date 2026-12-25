@@ -1,0 +1,28 @@
+---
+title: Pinned messages
+description: How to keep important messages of a conversation one click away for everybody.
+---
+
+Pins collect what everybody in a conversation needs again and again: the schedule, the address of a document, a decision.
+
+![The column with the pinned messages next to the conversation](../../../../assets/screenshots/en/messages/pins.webp)
+
+## Pin a message
+
+Open the menu of the message and choose **Pin**. Replies in a thread can be pinned as well. The message then shows who pinned it.
+
+Pinning sends no notification. If others should know about it, write a message.
+
+## Open the pinned messages
+
+Click the pin in the header of the conversation, or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. The number next to it says how many there are. Click an entry to jump to the message.
+
+## Unpin a message
+
+Open the menu of the message and choose **Unpin**. Everybody in the conversation can do that, whoever pinned the message.
+
+## Limits
+
+- Up to 100 pins per conversation, in channels and direct messages.
+- In an archived channel the pins stay as they are.
+- A deleted message disappears from the pins.

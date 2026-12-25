@@ -17,6 +17,8 @@ apps/desktop/src-tauri/gen/
 node_modules/
 apps/web/dist/
 apps/web/.vite/
+apps/docs/dist/
+apps/docs/.astro/
 *.tsbuildinfo
 
 # Tests
