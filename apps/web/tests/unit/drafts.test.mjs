@@ -29,7 +29,7 @@ test("the settings draft holds name, icon, every switch and the search language"
 
 test("without a change nothing goes to the server", () => {
   assert.deepEqual(settingsUpdate({}), {});
-  assert.deepEqual(profileUpdate({}), {});
+  assert.deepEqual(profileUpdate({}, { hoursEnabled: false, timeZone: "" }, "Europe/Berlin"), {});
 });
 
 test("only changed fields go to the server, switches bundled under settings", () => {
@@ -59,6 +59,12 @@ const ACCOUNT = {
   notifications: { browser: true, push: true, email: false, sound: false },
 };
 
+const HOURS = { enabled: false, weekdays: ["monday", "friday"], from: "09:00", to: "17:00" };
+
+// What the form sends for this draft, from a browser in Berlin.
+const saved = (draft, account = ACCOUNT) =>
+  profileUpdate(changedFields(profileDraft(account), draft), draft, "Europe/Berlin");
+
 test("the profile sends name and language separately", () => {
   const base = profileDraft(ACCOUNT);
   assert.deepEqual(base, {
@@ -68,28 +74,34 @@ test("the profile sends name and language separately", () => {
     notifyPush: true,
     notifyEmail: false,
     notifySound: false,
+    // A pod of an earlier release names no working hours; the form does not show them then.
+    timeZone: "",
+    hoursEnabled: false,
+    hoursWeekdays: [],
+    hoursFrom: "",
+    hoursTo: "",
   });
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, locale: "en" })), { locale: "en" });
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: " Ada L. " })), { name: "Ada L." });
-  assert.deepEqual(profileUpdate(changedFields(base, base)), {});
+  assert.deepEqual(saved({ ...base, locale: "en" }), { locale: "en" });
+  assert.deepEqual(saved({ ...base, name: " Ada L. " }), { name: "Ada L." });
+  assert.deepEqual(saved(base), {});
 });
 
 test("of the notification methods only what changed goes out", () => {
   const base = profileDraft(ACCOUNT);
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyPush: false })), {
+  assert.deepEqual(saved({ ...base, notifyPush: false }), {
     notifications: { push: false },
   });
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyBrowser: false, notifyEmail: true })), {
+  assert.deepEqual(saved({ ...base, notifyBrowser: false, notifyEmail: true }), {
     notifications: { browser: false, email: true },
   });
   // A switch that is back where it was is not a change.
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifyEmail: false })), {});
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, name: "Ada L.", notifyEmail: true })), {
+  assert.deepEqual(saved({ ...base, notifyEmail: false }), {});
+  assert.deepEqual(saved({ ...base, name: "Ada L.", notifyEmail: true }), {
     name: "Ada L.",
     notifications: { email: true },
   });
   // The sound goes with the notification methods.
-  assert.deepEqual(profileUpdate(changedFields(base, { ...base, notifySound: true })), {
+  assert.deepEqual(saved({ ...base, notifySound: true }), {
     notifications: { sound: true },
   });
 });
@@ -98,4 +110,32 @@ test("an account from a pod of an earlier release names no sound: it is off", ()
   const { sound: _, ...earlier } = ACCOUNT.notifications;
   assert.equal(profileDraft({ ...ACCOUNT, notifications: earlier }).notifySound, false);
   assert.equal(profileDraft({ ...ACCOUNT, notifications: { ...earlier, sound: true } }).notifySound, true);
+});
+
+test("of the working hours only what changed and what is shown goes out", () => {
+  const account = { ...ACCOUNT, timeZone: "Europe/Paris", timeZoneChosen: true, workingHours: HOURS };
+  const base = profileDraft(account);
+  assert.deepEqual(saved(base, account), {});
+  assert.deepEqual(saved({ ...base, hoursEnabled: true }, account), { workingHours: { enabled: true } });
+  assert.deepEqual(saved({ ...base, hoursEnabled: true, hoursWeekdays: ["sunday"], hoursTo: "02:00" }, account), {
+    workingHours: { enabled: true, weekdays: ["sunday"], to: "02:00" },
+  });
+  // Changed while they were on, and switched off again before saving.
+  assert.deepEqual(saved({ ...base, hoursWeekdays: [], hoursFrom: "" }, account), {});
+  assert.deepEqual(saved({ ...base, timeZone: "Asia/Tokyo" }, account), { timeZone: "Asia/Tokyo" });
+});
+
+test("working hours of an account without a time zone go by the one of the browser, which nobody chose", () => {
+  const account = { ...ACCOUNT, timeZone: null, timeZoneChosen: false, workingHours: HOURS };
+  const base = profileDraft(account);
+  assert.deepEqual(saved({ ...base, hoursEnabled: true }, account), {
+    timeZone: "Europe/Berlin",
+    timeZoneChosen: false,
+    workingHours: { enabled: true },
+  });
+  assert.deepEqual(saved({ ...base, hoursEnabled: true, timeZone: "UTC" }, account), {
+    timeZone: "UTC",
+    workingHours: { enabled: true },
+  });
+  assert.deepEqual(saved({ ...base, name: "Ada L." }, account), { name: "Ada L." });
 });

@@ -46,6 +46,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Was | Grenze |
 | --- | --- |
 | Spaces je Account | 50 |
+| Wie weit im Voraus eine Pause deiner Benachrichtigungen enden kann | 30 Tage |
 | Neue Spaces je Account und Tag | 5 |
 | Adresse eines Space | 2 bis 63 Zeichen |
 | Einen gelöschten Space wiederherstellen | innerhalb von 30 Tagen |

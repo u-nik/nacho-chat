@@ -392,17 +392,42 @@ function isRef(value) {
   );
 }
 
+// Whether the person is not to be disturbed (docs/specification.md 3.14): they have paused the notifications, or it is
+// outside their working hours. `since`: when the last such time ended, null if none did; nothing is shown afterwards
+// for what came before. The answer is as of this moment, so that the device's clock does not count. A pod of an
+// earlier release names neither.
+function quietTimeOf(account) {
+  const given = account !== null && typeof account === "object" ? account.quietTime : null;
+  const time = given !== null && typeof given === "object" ? given : {};
+  return { quiet: isMoment(time.until), since: isMoment(time.endedAt) ? time.endedAt : null };
+}
+
+function later(first, second) {
+  return second !== null && isAfter(second, first) ? second : first;
+}
+
 async function announce() {
   const state = await readState();
-  let list;
-  try {
-    list = await getJSON(`/api/v1/notifications?limit=${PAGE}`);
-  } catch {
+  const [account, listed] = await Promise.allSettled([
+    getJSON("/api/v1/account"),
+    getJSON(`/api/v1/notifications?limit=${PAGE}`),
+  ]);
+  const { quiet, since } = quietTimeOf(account.status === "fulfilled" ? account.value : null);
+  if (quiet) {
+    // The server wakes nobody who is quiet: this push was under way when the quiet time began, or waited for the
+    // device. What it is about is in the counters.
+    return;
+  }
+  if (listed.status === "rejected") {
     await showUnknown(null);
     return;
   }
-  // The API lists the newest notification first.
-  const refs = isList(list) ? list.items.filter(isRef) : [];
+  const list = listed.value;
+  const floor = later(state.floor, since);
+  // The API lists the newest notification first. What came during a quiet time is not caught up on.
+  const refs = isList(list)
+    ? list.items.filter(isRef).filter((ref) => since === null || isAfter(ref.createdAt, since))
+    : [];
   if (refs.length === 0) {
     // Everything has been read in the meantime.
     return;
@@ -410,7 +435,7 @@ async function announce() {
   const more = typeof list.nextCursor === "string";
   const oldest = refs[refs.length - 1];
   const known = new Set(state.known.map((entry) => entry.id));
-  const news = refs.filter((ref) => !known.has(ref.messageId) && isAfter(ref.createdAt, state.floor));
+  const news = refs.filter((ref) => !known.has(ref.messageId) && isAfter(ref.createdAt, floor));
   // A device's first push shows only the newest: otherwise it would show everything unread from the last weeks at
   // once. After that, each push shows what the device does not know yet, in the order of creation.
   let picked = state.started ? news.slice(0, BATCH).reverse() : [];
@@ -448,10 +473,11 @@ async function announce() {
     if (!next.started) {
       // The device knows what the first push found; whatever no longer fit on the page is old.
       next.started = true;
-      next.floor = more ? oldest.createdAt : null;
+      next.floor = later(more ? oldest.createdAt : null, since);
       remember(next, entries(refs.toReversed()));
       return next;
     }
+    next.floor = later(next.floor, since);
     // Whatever only a page knew about so far now gets its moment.
     remember(next, entries(refs.filter((ref) => next.known.some((entry) => entry.id === ref.messageId))));
     remember(next, entries([...news.toReversed(), ...picked]));
@@ -488,13 +514,17 @@ async function looking() {
 }
 
 // The switches of the account, at the moment of showing: another tab may have changed them, and the page that asked
-// hears nothing of that. If the account cannot be fetched, what the page knows applies; without a session (401), no
-// notification: the person has signed out, and a page that has not noticed yet asks in vain.
+// hears nothing of that. During a quiet time they are off. If the account cannot be fetched, what the page knows
+// applies; without a session (401), no notification: the person has signed out, and a page that has not noticed yet
+// asks in vain.
 async function switches(request) {
   try {
     const account = await getJSON("/api/v1/account");
     const given = account !== null && typeof account === "object" ? account.notifications : null;
     if (given !== null && typeof given === "object" && typeof given.browser === "boolean") {
+      if (quietTimeOf(account).quiet) {
+        return { browser: false, sound: false };
+      }
       // A pod of an earlier release does not name the sound: then it is off.
       return { browser: given.browser, sound: given.sound === true, locale: account.locale };
     }
@@ -506,8 +536,8 @@ async function switches(request) {
   return { browser: request.browser, sound: request.sound };
 }
 
-// Shows what a page heard of, unless the person is looking or has switched notifications off in the profile. The page in
-// the desktop app, which has no worker, follows the same rules (src/lib/notifications.ts, desktopSwitches).
+// Shows what a page heard of, unless the person is looking, is not to be disturbed right now or has switched
+// notifications off in the profile. The page in the desktop app, which has no worker, follows the same rules (src/lib/notifications.ts, desktopSwitches).
 async function decide(request) {
   if (await looking()) {
     return QUIET;
@@ -604,7 +634,7 @@ function hear(request, port) {
 }
 
 // Nobody has checked what a page sends: only a request with the IDs it needs is read. `browser` and `sound`: what the
-// page knows of the switches in the profile.
+// page knows of the switches in the profile; off while it knows of a quiet time.
 function heardOf(data) {
   if (!isId(data.spaceId) || !isId(data.conversationId) || !isId(data.messageId)) {
     return null;

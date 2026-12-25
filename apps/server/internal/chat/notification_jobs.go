@@ -126,6 +126,9 @@ type candidate struct {
 	// push: the account wants Web Push and a browser of it has signed up. email: it wants e-mails.
 	push  bool
 	email bool
+	// quietUntil is until when the account is quiet, nil if it is not (internal/quiet): until then nothing beyond the
+	// counters says that there is something.
+	quietUntil *time.Time
 	// all: the member wants to hear of every message of the conversation. named: the message names them,
 	// or a group it mentions did when it was sent.
 	all   bool
@@ -210,6 +213,7 @@ type candidatePage struct {
 // message, its conversation or the space is gone.
 func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid.UUID, namedOnly bool) (candidatePage, error) {
 	var read candidatePage
+	now := w.service.now()
 	add := func(member candidate, readSeq int64) {
 		read.last = member.memberID
 		if run.skips(member.memberID, readSeq, read.about.message.Seq) {
@@ -263,7 +267,8 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 			for _, row := range rows {
 				add(candidate{
 					memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
-					email: row.NotifyEmail, named: row.Named, follows: row.Follows, status: openapi.Offline,
+					email: row.NotifyEmail, quietUntil: row.Quiet.At(now, row.TimeZone).Until, named: row.Named,
+					follows: row.Follows, status: openapi.Offline,
 				}, row.LastReadSeq)
 			}
 			read.full = len(rows) == int(limit)
@@ -281,7 +286,8 @@ func (w *NotifyWorker) candidates(ctx context.Context, run notifyRun, after uuid
 		for _, row := range rows {
 			add(candidate{
 				memberID: row.MemberID, accountID: row.AccountID, push: row.NotifyPush && row.HasPush,
-				email: row.NotifyEmail, all: row.Level == string(openapi.All), named: row.Named, status: openapi.Offline,
+				email: row.NotifyEmail, quietUntil: row.Quiet.At(now, row.TimeZone).Until,
+				all: row.Level == string(openapi.All), named: row.Named, status: openapi.Offline,
 			}, row.LastReadSeq)
 		}
 		read.full = len(rows) == int(limit)
@@ -331,7 +337,8 @@ type told struct {
 	candidate
 	kind string
 	// mail: the member is not at a browser and wants e-mails. wake: nor connected at all, and a browser of
-	// theirs has signed up for Web Push.
+	// theirs has signed up for Web Push; never while the account is quiet, and nothing is caught up after that. The
+	// e-mail waits for the end of the quiet time.
 	mail bool
 	wake bool
 	// notFollowing: a reply concerns the member, who does not follow its thread; the notification stays
@@ -414,10 +421,16 @@ func (w *NotifyWorker) tell(ctx context.Context, spaceID uuid.UUID, about posted
 		// would hold the locks above for as many round trips.
 		if len(mailed) > 0 {
 			slices.SortFunc(mailed, compareIDs)
-			due := &river.InsertOpts{ScheduledAt: s.now().Add(DigestDelay)}
+			soon := s.now().Add(DigestDelay)
 			digests := make([]river.InsertManyParams, len(mailed))
 			for i, memberID := range mailed {
-				digests[i] = river.InsertManyParams{Args: DigestArgs{SpaceID: spaceID, MemberID: memberID}, InsertOpts: due}
+				due := soon
+				if until := byMember[memberID].quietUntil; until != nil && until.After(soon) {
+					due = *until
+				}
+				digests[i] = river.InsertManyParams{
+					Args: DigestArgs{SpaceID: spaceID, MemberID: memberID}, InsertOpts: &river.InsertOpts{ScheduledAt: due},
+				}
 			}
 			if _, err := s.jobs.InsertManyTx(ctx, scope.Tx, digests); err != nil {
 				return fmt.Errorf("queue e-mails about unread messages: %w", err)
@@ -469,7 +482,7 @@ func (w *NotifyWorker) workPage(ctx context.Context, run notifyRun, after uuid.U
 			candidate:    member,
 			kind:         kind,
 			mail:         member.email && member.status != openapi.Online,
-			wake:         w.push && member.push && member.status == openapi.Offline,
+			wake:         w.push && member.push && member.quietUntil == nil && member.status == openapi.Offline,
 			notFollowing: read.about.message.ThreadRootID != nil && !member.follows,
 		})
 	}
@@ -547,8 +560,9 @@ func (w *NotifyNamedWorker) Work(ctx context.Context, job *river.Job[NotifyNamed
 }
 
 // DigestArgs sends a member the e-mail about what they have not read in a space. worker inserts the job
-// with every notification that belongs into an e-mail, to run DigestDelay later; within that time one job
-// stands for all of them.
+// with every notification that belongs into an e-mail, to run DigestDelay later, or at the end of the quiet time of
+// the account if that is later; within that time one job stands for all of them. api inserts it when the person ends a
+// quiet time early (internal/accounts).
 type DigestArgs struct {
 	SpaceID  uuid.UUID `json:"spaceId"`
 	MemberID uuid.UUID `json:"memberId"`
@@ -593,6 +607,8 @@ type digest struct {
 	claimed bool
 	// wait is how long the oldest unread one still has until it is DigestDelay old.
 	wait time.Duration
+	// quiet is how long the account is still quiet: the run looked at nothing and comes again after that.
+	quiet time.Duration
 }
 
 func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (digest, error) {
@@ -610,6 +626,13 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 		}
 		if err != nil {
 			return fmt.Errorf("load recipient: %w", err)
+		}
+		// Before anything is claimed: what waits stays free for whichever job runs once the quiet time is over.
+		if now := s.now(); recipient.NotifyEmail {
+			if until := recipient.Quiet.At(now, recipient.TimeZone).Until; until != nil {
+				found.quiet = until.Sub(now)
+				return nil
+			}
 		}
 		err = scope.Queries.ClaimNotificationMails(ctx, dbgen.ClaimNotificationMailsParams{
 			JobID: &jobID, SpaceID: args.SpaceID, MemberID: args.MemberID, StaleSeconds: digestClaim.Seconds(),
@@ -702,6 +725,9 @@ func (w *DigestWorker) Work(ctx context.Context, job *river.Job[DigestArgs]) err
 	found, err := w.read(ctx, job.ID, args)
 	if err != nil {
 		return err
+	}
+	if found.quiet > 0 {
+		return river.JobSnooze(found.quiet)
 	}
 	if !found.claimed {
 		return nil

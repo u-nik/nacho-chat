@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 type Account struct {
@@ -28,6 +29,9 @@ type Account struct {
 	NotifySound      bool
 	ColorScheme      string
 	EmailConfirmedAt time.Time
+	TimeZone         string
+	TimeZoneChosen   bool
+	Quiet            quiet.Rules
 }
 
 type AccountAvatar struct {

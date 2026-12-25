@@ -14,7 +14,9 @@ import type { TimeField } from "./use-time-field";
 interface ScheduleFormProps {
   draft: TimeDraft;
   onChange: (draft: TimeDraft) => void;
-  field: TimeField;
+  // The latest instant on offer, as of now; without it, that of a scheduled message.
+  latest?: (now: Date) => Date;
+  field: TimeField<string>;
   errorTexts?: ErrorTexts;
   busy: boolean;
   // The fields no longer change anything (the message is gone).
@@ -27,11 +29,12 @@ interface ScheduleFormProps {
   testId: string;
 }
 
-// The day and the time at which a message goes out, both in the browser's time zone, which the form names. The API
-// takes the instant.
+// The day and the time at which a message goes out or a pause of the notifications ends, both in the browser's time zone,
+// which the form names. The API takes the instant.
 export function ScheduleForm({
   draft,
   onChange,
+  latest = latestSchedule,
   field,
   errorTexts = {},
   busy,
@@ -64,7 +67,7 @@ export function ScheduleForm({
                 type="date"
                 value={draft.date}
                 min={dateInputValue(now)}
-                max={dateInputValue(latestSchedule(now))}
+                max={dateInputValue(latest(now))}
                 aria-invalid={field.code === null ? undefined : true}
                 onChange={(event) => onChange({ ...draft, date: event.target.value })}
                 data-testid="schedule-date"

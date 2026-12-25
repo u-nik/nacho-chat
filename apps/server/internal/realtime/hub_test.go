@@ -127,6 +127,7 @@ func TestOnlyChangesOfWhereSomebodyBelongsMakeAConnectionListenAnew(t *testing.T
 		"conversations of a member":       {events.ToMember(space, member), `{"type":"conversations.changed"}`, true},
 		"conversations of everybody":      {events.ToSpace(space), `{"type":"conversations.changed"}`, true},
 		"spaces of an account":            {events.ToAccount(account), `{"type":"memberships.changed"}`, true},
+		"quiet times of an account":       {events.ToAccount(account), `{"type":"account.updated"}`, true},
 		"read state":                      {events.ToMember(space, member), `{"type":"read.updated"}`, false},
 		"members of the space":            {events.ToSpace(space), `{"type":"members.changed"}`, false},
 		"whom a guest sees":               {events.ToMember(space, member), `{"type":"members.changed"}`, true},

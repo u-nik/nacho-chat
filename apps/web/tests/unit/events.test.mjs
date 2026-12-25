@@ -441,8 +441,8 @@ test("presence names the status of members of a Space; an unknown status is drop
     spaceId: "s1",
     members: [
       { memberId: "m1", status: "online", seit: "eben" },
-      { memberId: "m2", status: "away" },
-      { memberId: "m3", status: "offline" },
+      { memberId: "m2", status: "away", notificationsPaused: true, pausedUntil: "2030-03-05T12:00:00Z" },
+      { memberId: "m3", status: "offline", notificationsPaused: "yes" },
       { memberId: "m4", status: "busy" },
       { memberId: "", status: "online" },
       null,
@@ -453,13 +453,19 @@ test("presence names the status of members of a Space; an unknown status is drop
     spaceId: "s1",
     members: [
       { memberId: "m1", status: "online" },
-      { memberId: "m2", status: "away" },
+      { memberId: "m2", status: "away", notificationsPaused: true },
       { memberId: "m3", status: "offline" },
     ],
   });
   assert.deepEqual(parse({ ...event, members: [] }), { type: "presence", spaceId: "s1", members: [] });
   assert.equal(parse({ ...event, members: "alle" }), null);
   assert.equal(parse({ ...event, spaceId: undefined }), null);
+});
+
+test("account.updated carries nothing: the account loads again", () => {
+  assert.deepEqual(parse({ type: "account.updated", pausedUntil: "2030-03-05T12:00:00Z" }), {
+    type: "account.updated",
+  });
 });
 
 test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {

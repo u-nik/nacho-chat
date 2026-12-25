@@ -118,6 +118,23 @@ export function formatDue(locale: string, iso: string, now: Date): string {
   return `${day}, ${time}`;
 }
 
+// Until when something lasts, inside a sentence: today only the time, otherwise as something due.
+export function formatUntil(locale: string, iso: string, now: Date): string {
+  const date = new Date(iso);
+  return startOfDay(date) === startOfDay(now) ? formatTime(locale, iso) : formatDue(locale, iso, now);
+}
+
+// A time of day (`HH:MM`) as the language writes it.
+export function formatClock(locale: string, clock: string): string {
+  const [hours, minutes] = clock.split(":").map(Number);
+  // Any day will do, as long as no clock is changed on it.
+  const date = new Date(Date.UTC(2000, 0, 1, hours, minutes));
+  if (Number.isNaN(date.getTime())) {
+    return clock;
+  }
+  return new Intl.DateTimeFormat(locale, { timeStyle: "short", timeZone: "UTC" }).format(date);
+}
+
 // The name of the weekday, written out.
 export function formatWeekday(locale: string, date: Date): string {
   return new Intl.DateTimeFormat(locale, { weekday: "long" }).format(date);

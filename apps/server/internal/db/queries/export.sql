@@ -1,6 +1,6 @@
 -- name: GetAccountForExport :one
 select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
-       created_at
+       time_zone, quiet, created_at
 from accounts
 where id = @id
   and deleted_at is null;

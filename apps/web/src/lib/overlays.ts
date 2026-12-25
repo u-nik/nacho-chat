@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 
 // What the app shell opens from anywhere; at most one at a time, so opening another from the drawer closes the drawer.
-export type Overlay = "switcher" | "shortcuts" | "create-space" | "navigation";
+export type Overlay = "switcher" | "shortcuts" | "create-space" | "pause" | "navigation";
 
 export const overlayStore = createStore<{ open: Overlay | null }>(() => ({ open: null }));
 

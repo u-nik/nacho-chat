@@ -49,6 +49,21 @@ func (e AccountExportVersion) Valid() bool {
 	}
 }
 
+// Defines values for AccountUpdatedEventType.
+const (
+	AccountUpdated AccountUpdatedEventType = "account.updated"
+)
+
+// Valid indicates whether the value is a known member of the AccountUpdatedEventType enum.
+func (e AccountUpdatedEventType) Valid() bool {
+	switch e {
+	case AccountUpdated:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ActivitySignalType.
 const (
 	Activity ActivitySignalType = "activity"
@@ -1252,6 +1267,33 @@ func (e PasskeyDescriptorType) Valid() bool {
 	}
 }
 
+// Defines values for PauseChoice.
+const (
+	PauseHalfHour PauseChoice = "thirty_minutes"
+	PauseHour     PauseChoice = "one_hour"
+	PauseMonday   PauseChoice = "monday"
+	PauseTomorrow PauseChoice = "tomorrow"
+	PauseTwoHours PauseChoice = "two_hours"
+)
+
+// Valid indicates whether the value is a known member of the PauseChoice enum.
+func (e PauseChoice) Valid() bool {
+	switch e {
+	case PauseHalfHour:
+		return true
+	case PauseHour:
+		return true
+	case PauseMonday:
+		return true
+	case PauseTomorrow:
+		return true
+	case PauseTwoHours:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresenceEventType.
 const (
 	Presence PresenceEventType = "presence"
@@ -1297,6 +1339,24 @@ const (
 func (e PresenceWatchSignalType) Valid() bool {
 	switch e {
 	case PresenceWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QuietReason.
+const (
+	QuietReasonPaused       QuietReason = "paused"
+	QuietReasonWorkingHours QuietReason = "working_hours"
+)
+
+// Valid indicates whether the value is a known member of the QuietReason enum.
+func (e QuietReason) Valid() bool {
+	switch e {
+	case QuietReasonPaused:
+		return true
+	case QuietReasonWorkingHours:
 		return true
 	default:
 		return false
@@ -2320,6 +2380,29 @@ type Account struct {
 
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
+
+	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
+	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// QuietTime Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+	// ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+	// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+	QuietTime *QuietTime `json:"quietTime,omitempty"`
+
+	// TimeZone The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
+	// the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
+	// fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
+	// working hours.
+	TimeZone *string `json:"timeZone"`
+
+	// TimeZoneChosen Whether the person has chosen the time zone. While they have not, the client keeps it at the one of the
+	// browser (`AccountUpdate.timeZoneChosen`).
+	TimeZoneChosen *bool `json:"timeZoneChosen,omitempty"`
+
+	// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+	// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+	// with Monday to Friday, 09:00 to 17:00, as the start.
+	WorkingHours *WorkingHours `json:"workingHours,omitempty"`
 }
 
 // AccountDeletionCheck defines model for AccountDeletionCheck.
@@ -2459,7 +2542,39 @@ type AccountUpdate struct {
 	Locale        *Locale                     `json:"locale,omitempty"`
 	Name          *string                     `json:"name,omitempty"`
 	Notifications *NotificationChannelsUpdate `json:"notifications,omitempty"`
+
+	// NotifyAnyway `true` outside the working hours: notify until the next ones begin. `false` takes it back. Changes nothing
+	// within the working hours and without any.
+	NotifyAnyway *bool `json:"notifyAnyway,omitempty"`
+
+	// PauseFor A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+	// the clocks of the time zone of the account (UTC while it has none).
+	PauseFor *PauseChoice `json:"pauseFor,omitempty"`
+
+	// PausedUntil Pauses the notifications until this moment, in the future and at most `notificationPauseMaxDays` days ahead;
+	// `null` ends the pause. Not together with `pauseFor`.
+	PausedUntil MomentUpdate `json:"pausedUntil,omitempty"`
+
+	// TimeZone The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
+	// otherwise.
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// TimeZoneChosen `false` with `timeZone`: the browser named the zone, not the person. The account takes it only while its
+	// person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
+	TimeZoneChosen *bool               `json:"timeZoneChosen,omitempty"`
+	WorkingHours   *WorkingHoursUpdate `json:"workingHours,omitempty"`
 }
+
+// AccountUpdatedEvent The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
+// loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
+// only to this account. The client also loads it when a quiet time begins or ends by itself
+// (`QuietTime`): no event says that.
+type AccountUpdatedEvent struct {
+	Type AccountUpdatedEventType `json:"type"`
+}
+
+// AccountUpdatedEventType defines model for AccountUpdatedEvent.Type.
+type AccountUpdatedEventType string
 
 // ActivitySignal The schemas with the suffix `Signal` describe what the client sends over the WebSocket connection:
 // only transient things. The server skips what it does not understand; whoever sends more than a human
@@ -2948,6 +3063,10 @@ type Command struct {
 	// Bot For a custom command, the bot it answers as.
 	Bot *MemberRef `json:"bot,omitempty"`
 
+	// Choices What the client offers as arguments once the name is there (for example for `/pause`); a command may take
+	// others as well. Missing for a command that has none to offer.
+	Choices *[]CommandChoice `json:"choices,omitempty"`
+
 	// Description What the command does, in the language of the account.
 	Description string `json:"description"`
 
@@ -2970,6 +3089,15 @@ type Command struct {
 // CommandSource Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
 // (`bot` then names the bot it answers as). A server of the previous release does not send it.
 type CommandSource string
+
+// CommandChoice defines model for CommandChoice.
+type CommandChoice struct {
+	// Label What it means, in the language of the account.
+	Label string `json:"label"`
+
+	// Value The argument as it goes behind the name, in the language of the account.
+	Value string `json:"value"`
+}
 
 // CommandList defines model for CommandList.
 type CommandList struct {
@@ -3783,6 +3911,17 @@ type ExportedAccount struct {
 
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
+
+	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
+	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// TimeZone The time zone of the account; `null` if none was ever set.
+	TimeZone *string `json:"timeZone"`
+
+	// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+	// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+	// with Monday to Friday, 09:00 to 17:00, as the start.
+	WorkingHours WorkingHours `json:"workingHours"`
 }
 
 // ExportedActions defines model for ExportedActions.
@@ -4846,6 +4985,11 @@ type MemberList struct {
 type MemberPresence struct {
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// NotificationsPaused Whether the notifications of the member are paused, by hand or outside their working hours: never which of
+	// the two, nor until when. Missing if the server does not know it yet, or a pod of an earlier release sent it;
+	// a client then keeps what it knows.
+	NotificationsPaused *bool `json:"notificationsPaused,omitempty"`
+
 	// Status `online`: connected and active in the last ten minutes. `away`: connected, but without activity for
 	// ten minutes or manually away. `offline`: not connected.
 	Status PresenceStatus `json:"status"`
@@ -5491,6 +5635,10 @@ type PasswordState struct {
 	ChangedAt time.Time `json:"changedAt"`
 }
 
+// PauseChoice A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+// the clocks of the time zone of the account (UTC while it has none).
+type PauseChoice string
+
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
 // has now.
@@ -5513,7 +5661,8 @@ type PinList struct {
 }
 
 // PresenceEvent The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
-// the server knows something about, afterwards, on every change, the one member whose status changed. A
+// the server knows something about, afterwards, on every change, the members whose status changed, or whose
+// notifications are paused or no longer (`notificationsPaused`). A
 // response says nothing about whoever is missing from it: that does not make them offline. Transient:
 // there is nothing to load for it. Goes only to connections that reported these members and belong to
 // the Space.
@@ -5585,6 +5734,34 @@ type PushSubscription struct {
 // PushSubscriptionUpdate defines model for PushSubscriptionUpdate.
 type PushSubscriptionUpdate struct {
 	Endpoint string `json:"endpoint"`
+}
+
+// QuietReason Why an account is quiet: its person has paused the notifications, or it is outside their working hours. A pause
+// comes first where both apply.
+type QuietReason string
+
+// QuietTime Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+// ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+type QuietTime struct {
+	// BeginsAt When the account becomes quiet by itself, at the end of the working hours; `null` while it is quiet and if
+	// nothing is ahead.
+	BeginsAt *time.Time `json:"beginsAt"`
+
+	// EndedAt When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
+	// shown for what came before.
+	EndedAt *time.Time `json:"endedAt"`
+
+	// NotifyAnyway It is outside the working hours, and the person wants to be notified anyway until the next ones begin
+	// (`AccountUpdate.notifyAnyway`).
+	NotifyAnyway bool `json:"notifyAnyway"`
+
+	// Reason `null` if the account is not quiet.
+	Reason *QuietReason `json:"reason"`
+
+	// Until When the account stops being quiet if nothing is changed; `null` if it is not quiet. A pause that ends outside
+	// the working hours counts until they begin.
+	Until *time.Time `json:"until"`
 }
 
 // Reaction defines model for Reaction.
@@ -7469,6 +7646,32 @@ type WorkflowsChangedEvent struct {
 
 // WorkflowsChangedEventType defines model for WorkflowsChangedEvent.Type.
 type WorkflowsChangedEventType string
+
+// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+// with Monday to Friday, 09:00 to 17:00, as the start.
+type WorkingHours struct {
+	Enabled bool `json:"enabled"`
+
+	// From When the span begins, as `HH:MM`.
+	From string `json:"from"`
+
+	// To When it ends. An end that is not later than the beginning lies on the next day: the span goes over midnight
+	// and belongs to the day on which it begins; the same time twice is a whole day.
+	To string `json:"to"`
+
+	// Weekdays The days on which the span begins, at least one, each once and Monday first.
+	Weekdays []Weekday `json:"weekdays"`
+}
+
+// WorkingHoursUpdate defines model for WorkingHoursUpdate.
+type WorkingHoursUpdate struct {
+	// Enabled Switching them on needs a time zone, that of the account or one in the same request.
+	Enabled  *bool      `json:"enabled,omitempty"`
+	From     *string    `json:"from,omitempty"`
+	To       *string    `json:"to,omitempty"`
+	Weekdays *[]Weekday `json:"weekdays,omitempty"`
+}
 
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID

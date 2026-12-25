@@ -1,0 +1,182 @@
+import { memberRow, openProfile, openView, spacePath } from "./support/app.ts";
+import {
+  conversationLink,
+  expectConversation,
+  openConversation,
+  openDirect,
+  ownMemberId,
+  postMessages,
+  spaceWithTwo,
+} from "./support/chat.ts";
+import { expect, test } from "./support/fixtures.ts";
+import { presence } from "./support/interaction.ts";
+import {
+  expectSettled,
+  fakeBrowser,
+  knownTo,
+  recordIn,
+  setLooking,
+  shownBy,
+  shownIn,
+  textRequests,
+  workerOf,
+} from "./support/notifications.ts";
+import { expectNotice, pauseFor, resume } from "./support/quiet.ts";
+
+// What stands next to the status of somebody who has paused their notifications: no more than that.
+const PAUSED = "Benachrichtigungen pausiert";
+
+test("pausing in one tab silences the other, and nothing is caught up afterwards", async ({ page, newSession }) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  await fakeBrowser(bensPage, { access: "granted" });
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  await openView(bensPage, "members");
+  const front = await bensPage.context().newPage();
+  await fakeBrowser(front, { access: "granted" });
+  await front.goto(spacePath(space.slug));
+  await expect(front.getByTestId("connection-status")).toHaveAttribute("data-status", "open");
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  const asked = textRequests(bensPage.context());
+
+  await pauseFor(front, "two_hours");
+  await expectNotice(front, "paused");
+  // The tab in the background hears of it as well.
+  await expectNotice(bensPage, "paused");
+
+  // The message counts as always, and nothing reports it.
+  const link = conversationLink(bensPage, main.name);
+  const [quiet] = await postMessages(page, main, [`<@${bensId}> eins`]);
+  await expect(link).toHaveAttribute("data-mentions", "1");
+  await expect.poll(() => knownTo(worker)).toContain(quiet?.id);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toEqual([]);
+  expect(asked, "the worker fetches no text during a pause").toEqual([]);
+  for (const tab of [bensPage, front]) {
+    expect(await shownBy(tab), "no tab shows anything itself").toEqual([]);
+  }
+
+  // After the pause the next message is reported; the one from the pause stays in the counter and is not caught up.
+  await resume(front);
+  await expectNotice(bensPage, null);
+  const [loud] = await postMessages(page, main, [`<@${bensId}> zwei`]);
+  await expect.poll(async () => (await shownIn(worker)).map((notification) => notification.tag)).toEqual([loud?.id]);
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toHaveLength(1);
+  await expect(link).toHaveAttribute("data-mentions", "2");
+});
+
+test("others see that somebody has paused their notifications, but not until when", async ({ page, newSession }) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const direct = await openDirect(page, space, [bensId]);
+  await openView(page, "members");
+  const row = memberRow(page, ben);
+  await expect(presence(row, bensId)).toHaveAttribute("data-status", "online");
+  await expect(row.getByTestId("notifications-paused")).toHaveCount(0);
+
+  // An own time, at the far end of what the form offers for tomorrow.
+  await bensPage.getByTestId("account-menu").click();
+  await bensPage.getByTestId("quiet-pause").click();
+  await bensPage.getByTestId("quiet-custom").click();
+  const dialog = bensPage.getByTestId("pause-dialog");
+  await dialog.getByTestId("schedule-time").fill("23:47");
+  await dialog.getByTestId("schedule-date").fill(isoDay(1));
+  await dialog.getByTestId("schedule-submit").click();
+  await expect(dialog).toHaveCount(0);
+  await bensPage.getByTestId("account-menu").click();
+  await expect(bensPage.getByTestId("quiet-notice")).toContainText("23:47");
+  await bensPage.keyboard.press("Escape");
+
+  // Ben is still there, with the mark next to his status: in the member list, in the sidebar and in the header.
+  const link = conversationLink(page, ben.name);
+  for (const place of [row, link]) {
+    await expect(place.getByTestId("notifications-paused")).toHaveText(PAUSED);
+    await expect(presence(place, bensId)).toHaveAttribute("data-status", "online");
+    await expect(place).not.toContainText("23:47");
+  }
+  await openConversation(page, ben.name);
+  await expect(page).toHaveURL(new RegExp(`/c/${direct.id}`));
+  const header = page.getByTestId("conversation-header");
+  await expect(header.getByTestId("notifications-paused")).toHaveText(PAUSED);
+
+  await resume(bensPage);
+  await expect(header.getByTestId("notifications-paused")).toHaveCount(0);
+  await expect(link.getByTestId("notifications-paused")).toHaveCount(0);
+});
+
+test("outside the working hours the notifications are paused, unless the person wants them anyway", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  await openProfile(bensPage);
+  // The zone comes from the browser, and the hours start out as Monday to Friday, nine to five.
+  const zone = bensPage.getByTestId("profile-time-zone");
+  await expect(zone).toHaveAttribute("data-chosen", "false");
+  await expect(zone).toHaveValue(await bensPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+  await expect(bensPage.getByTestId("profile-hours-enabled")).toHaveAttribute("aria-checked", "false");
+  await bensPage.getByTestId("profile-hours-enabled").click();
+  await expect(bensPage.getByTestId("profile-hours-from")).toHaveValue("09:00");
+  await expect(bensPage.getByTestId("profile-hours-to")).toHaveValue("17:00");
+  const days = bensPage.getByTestId("profile-hours-weekday");
+  await expect(days).toHaveCount(7);
+  await expect(days.and(bensPage.locator('[aria-checked="true"]'))).toHaveCount(5);
+
+  // Only the day three days from now: this moment is outside, whatever the time and the zone.
+  const only = (new Date().getUTCDay() + 2) % 7;
+  for (const [index, day] of (await days.all()).entries()) {
+    await day.setChecked(index === only);
+  }
+  await bensPage.getByTestId("profile-save").click();
+  await expect(bensPage.getByTestId("toast-profile-saved")).toBeVisible();
+  await expectNotice(bensPage, "outside");
+
+  await bensPage.getByTestId("account-menu").click();
+  await bensPage.getByTestId("quiet-notify-anyway").click();
+  await expectNotice(bensPage, "anyway");
+  await bensPage.getByTestId("account-menu").click();
+  await bensPage.getByTestId("quiet-until-hours").click();
+  await expectNotice(bensPage, "outside");
+  // Others learn no more than that he has paused them.
+  await openView(page, "members");
+  await expect(page.getByTestId("notifications-paused")).toHaveText(PAUSED);
+  await expect(page).toHaveURL(new RegExp(space.slug));
+});
+
+test("a time zone the person has chosen stays, and the profile says when the browser is in another one", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  await openProfile(bensPage);
+  const zone = bensPage.getByTestId("profile-time-zone");
+  const differs = bensPage.getByTestId("profile-time-zone-differs");
+  await expect(zone).toHaveAttribute("data-chosen", "false");
+  await expect(differs).toHaveCount(0);
+  await zone.selectOption("Pacific/Auckland");
+  await expect(differs).toBeVisible();
+  await bensPage.getByTestId("profile-save").click();
+  await expect(bensPage.getByTestId("toast-profile-saved")).toBeVisible();
+
+  // The page starts anew and leaves the zone alone.
+  await bensPage.goto(spacePath(space.slug));
+  await openProfile(bensPage);
+  await expect(zone).toHaveValue("Pacific/Auckland");
+  await expect(zone).toHaveAttribute("data-chosen", "true");
+  await bensPage.getByTestId("profile-time-zone-use").click();
+  await expect(differs).toHaveCount(0);
+  await bensPage.getByTestId("profile-save").click();
+  await expect(bensPage.getByTestId("profile-unsaved")).toHaveCount(0);
+  await expect(zone).toHaveValue(await bensPage.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone));
+});
+
+/** The day this many days from now, as a date field takes it. */
+function isoDay(days: number): string {
+  const day = new Date();
+  day.setDate(day.getDate() + days);
+  return [day.getFullYear(), day.getMonth() + 1, day.getDate()].map((part) => String(part).padStart(2, "0")).join("-");
+}

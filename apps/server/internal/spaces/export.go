@@ -84,7 +84,14 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
 			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
 			ColorScheme:   openapi.ColorScheme(row.ColorScheme),
+			WorkingHours:  row.Quiet.Working().API(),
 			CreatedAt:     row.CreatedAt,
+		}
+		if row.TimeZone != "" {
+			account.TimeZone = &row.TimeZone
+		}
+		if row.Quiet.Paused(time.Now()) {
+			account.PausedUntil = row.Quiet.PausedUntil
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
 		switch {

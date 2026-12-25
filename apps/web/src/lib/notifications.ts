@@ -1,4 +1,5 @@
 import type { NotificationKind, NotificationLevel, NotificationRef } from "../types/index.ts";
+import { isQuiet, type QuietTime } from "./quiet.ts";
 
 // A conversation's levels, from loud to quiet.
 export const NOTIFICATION_LEVELS = ["all", "mentions", "muted"] as const satisfies readonly NotificationLevel[];
@@ -113,21 +114,41 @@ export function playsSound(verdict: WorkerVerdict, activated: boolean | undefine
 // gone, or no answer to go by.
 export type Asked<T> = { data: T } | { failed: "unauthenticated" | "not_found" | "other" };
 
+interface Switches {
+  browser: boolean;
+  sound: boolean;
+}
+
+// What the account says about being notified. A pod of an earlier release names neither the sound, which is then off,
+// nor a quiet time.
+export interface Notified {
+  notifications: { browser: boolean; sound?: boolean };
+  quietTime?: QuietTime;
+}
+
+const NO_SWITCHES: Switches = { browser: false, sound: false };
+
+// The switches in the profile as the page knows them, for whoever cannot learn them from the server: off during a quiet
+// time, and without an account in the cache (signed out).
+export function knownSwitches(known: Notified | undefined, now: number): Switches {
+  if (known === undefined || isQuiet(known.quietTime, now)) {
+    return NO_SWITCHES;
+  }
+  return { browser: known.notifications.browser, sound: known.notifications.sound === true };
+}
+
 // The switches in the profile as they count for a notification of the desktop app, by the rules of the service worker
 // (public/sw.js, switches), which the app does without: as the server names them at this moment, since another device
-// may have changed them; if it does not answer, as the page knows them; without a session, none. A pod of an earlier
-// release does not name the sound: then it is off.
-export function desktopSwitches(
-  asked: Asked<{ notifications: { browser: boolean; sound?: boolean } }>,
-  known: { browser: boolean; sound?: boolean } | undefined,
-): { browser: boolean; sound: boolean } {
-  if ("data" in asked) {
-    return { browser: asked.data.notifications.browser, sound: asked.data.notifications.sound === true };
+// may have changed them; if it does not answer, as the page knows them; without a session and during a quiet time, none.
+export function desktopSwitches(asked: Asked<Notified>, known: Notified | undefined, now: number): Switches {
+  if ("failed" in asked) {
+    return asked.failed === "unauthenticated" ? NO_SWITCHES : knownSwitches(known, now);
   }
-  if (asked.failed === "unauthenticated" || known === undefined) {
-    return { browser: false, sound: false };
+  // The server's answer is as of this moment: the clock of the device does not count.
+  if (asked.data.quietTime !== undefined && asked.data.quietTime.until !== null) {
+    return NO_SWITCHES;
   }
-  return { browser: known.browser, sound: known.sound === true };
+  return { browser: asked.data.notifications.browser, sound: asked.data.notifications.sound === true };
 }
 
 // What the desktop app shows of a message (public/sw.js, decide): nothing for a message that is gone, or whose

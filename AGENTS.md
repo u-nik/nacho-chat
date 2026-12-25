@@ -252,10 +252,16 @@ findings:
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
-  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
-  queues the job that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14). So does `internal/auth`: the end of a session takes the person out
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for two jobs only: it
+  queues the one that shows a new name or picture of an account in the copies of shared channels
+  (`chat.SharedMemberShownArgs`, specification 5.14), and the one that sends what waited for the end of a quiet time
+  that a person ends early (`chat.DigestArgs`, 3.14). So does `internal/auth`: the end of a session takes the person out
   of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
+- Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
+  (specification 3.14): the rules and the time zone go in with the moment as a parameter, and nothing else compares a
+  pause or working hours with a clock. Whatever tells somebody something on their device asks it right before it does so;
+  a new way to notify asks it too. What a person writes as a day and a time on the clocks of a zone becomes a moment in
+  `internal/wallclock` alone, which knows what happens when the clocks change.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a

@@ -4,6 +4,7 @@ import { pickableEmoji } from "../../src/lib/emoji.ts";
 import {
   broadcastSuggestions,
   channelSuggestions,
+  choiceSuggestions,
   commandSuggestions,
   emojiSuggestions,
   groupSuggestions,
@@ -147,6 +148,34 @@ test("a command of the Space names the bot that answers, a built-in one none", (
       ["topic", null],
       ["deploy", "Deployer"],
     ],
+  );
+});
+
+test("a command offers its arguments by what they are or what they mean", () => {
+  const choices = [
+    { value: "30m", label: "30 minutes" },
+    { value: "2h", label: "2 hours" },
+    { value: "tomorrow", label: "until 9:00 AM" },
+  ];
+  const commands = [
+    { name: "pause", choices },
+    { name: "topic", usage: "/topic text", description: "" },
+  ];
+  const values = (name, query) => choiceSuggestions(commands, name, query).map((entry) => entry.value);
+  assert.deepEqual(values("pause", ""), ["30m", "2h", "tomorrow"]);
+  assert.deepEqual(values("pause", "TOM"), ["tomorrow"]);
+  assert.deepEqual(values("pause", "hour"), ["2h"]);
+  assert.deepEqual(values("pause", "x"), []);
+  for (const name of ["topic", "nothing", undefined]) {
+    assert.deepEqual(values(name, ""), []);
+  }
+  const [entry] = choiceSuggestions(commands, "pause", "2h");
+  assert.deepEqual(insertOf(entry), { text: "2h", pick: null });
+  assert.equal(suggestionKey(entry), "choice:2h");
+  // The list goes on behind the name of a command that offers something.
+  assert.deepEqual(
+    commandSuggestions(commands, "").map((command) => command.choices),
+    [true, false],
   );
 });
 

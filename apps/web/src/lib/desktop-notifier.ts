@@ -17,7 +17,7 @@ type NotificationEvent = components["schemas"]["NotificationEvent"];
 export async function announceInDesktopApp(queryClient: QueryClient, event: NotificationEvent): Promise<void> {
   const known = queryClient.getQueryData(accountQueries.current().queryKey);
   const account = await ask(readAccountNow());
-  const switches = desktopSwitches(account, known?.notifications);
+  const switches = desktopSwitches(account, known, Date.now());
   if (!switches.browser) {
     return;
   }

@@ -13,7 +13,7 @@ import { SpaceRailList } from "./space-rail-list";
 import { useActiveSpace } from "./use-active-space";
 
 // The account at the foot of the rail, with one's own presence in the Space that is open: as one has set it there
-// (OwnStatus), away or online. Outside a Space, the avatar alone.
+// (OwnStatus), away or online. Outside a Space, the avatar alone, with the mark of a pause (AccountMenu).
 function RailAccount() {
   const space = useActiveSpace();
   return (

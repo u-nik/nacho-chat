@@ -72,7 +72,7 @@ function caretOf(input: HTMLTextAreaElement): number | null {
   return input.selectionStart === input.selectionEnd ? input.selectionStart : null;
 }
 
-// The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go): what is typed at the caret opens
+// The suggestion lists of a text field (`@`, `#`, `:`, and `/` where commands go, with what a command offers behind it): what is typed at the caret opens
 // them, arrow keys move through them, Enter and Tab insert, Escape closes them until the text changes.
 export function useSuggestionField(options: SuggestionFieldOptions): SuggestionField {
   const { space, conversation, inputRef, text, ranges, commands, caretText, insert } = options;
@@ -182,8 +182,11 @@ export function useSuggestionField(options: SuggestionFieldOptions): SuggestionF
       const enter = isSubmitKey(event.nativeEvent);
       if ((event.key === "Tab" && !event.shiftKey) || enter) {
         const chosen = items.find((entry) => suggestionKey(entry) === active);
-        // A command that is already complete runs with Enter instead of being inserted once more.
-        const typed = chosen?.kind === "command" && trigger?.query.toLowerCase() === chosen.name.toLowerCase();
+        // A command that is already complete runs with Enter instead of being inserted once more, and so does one with
+        // its argument. A command that offers arguments is not complete by its name: the list goes on with them.
+        const complete =
+          chosen?.kind === "command" && !chosen.choices ? chosen.name : chosen?.kind === "choice" ? chosen.value : null;
+        const typed = complete !== null && trigger?.query.toLowerCase() === complete.toLowerCase();
         if (chosen !== undefined && !(enter && typed)) {
           event.preventDefault();
           pick(chosen);

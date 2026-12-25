@@ -1,0 +1,396 @@
+//go:build integration
+
+package api_test
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
+	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+)
+
+// settles changes the profile of who, based on what it says right now.
+func (a *app) settles(t *testing.T, who *person, change object) openapi.Account {
+	t.Helper()
+	now, _ := a.account(t, who)
+	return into[openapi.Account](t, a.call(t, who, http.MethodPatch, "/api/v1/account", change, ifMatch(now.Etag)), http.StatusOK)
+}
+
+// reads says that who has read a conversation up to seq.
+func (a *app) reads(t *testing.T, who *person, space openapi.Space, conversation uuid.UUID, seq int64) {
+	t.Helper()
+	if got := a.readState(t, who, space, conversation, seq); got.status != http.StatusOK {
+		t.Fatalf("reading: status %d, body %q", got.status, got.body)
+	}
+}
+
+// around reports whether a moment is so far from now, give or take a minute.
+func around(at *time.Time, ahead time.Duration) bool {
+	if at == nil {
+		return false
+	}
+	off := time.Until(*at) - ahead
+	return off < time.Minute && off > -time.Minute
+}
+
+func TestTheTimeZoneIsTheBrowsersUntilThePersonChooses(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	zone := func(account openapi.Account) (string, bool) {
+		if account.TimeZone == nil {
+			return "", *account.TimeZoneChosen
+		}
+		return *account.TimeZone, *account.TimeZoneChosen
+	}
+	account, _ := a.account(t, ada)
+	if name, chosen := zone(account); name != "" || chosen {
+		t.Fatalf("a new account is in %q, chosen %v", name, chosen)
+	}
+	for _, browser := range []string{"Europe/Berlin", "America/New_York"} {
+		if name, chosen := zone(a.settles(t, ada, object{"timeZone": browser, "timeZoneChosen": false})); name != browser || chosen {
+			t.Errorf("the browser is in %s, the account in %q, chosen %v", browser, name, chosen)
+		}
+	}
+	chosen := a.settles(t, ada, object{"timeZone": "Asia/Tokyo"})
+	if name, byHand := zone(chosen); name != "Asia/Tokyo" || !byHand {
+		t.Fatalf("after choosing: %q, chosen %v", name, byHand)
+	}
+	// From now on the browser's zone changes nothing, not even the version.
+	if kept := a.settles(t, ada, object{"timeZone": "Europe/Berlin", "timeZoneChosen": false}); *kept.TimeZone != "Asia/Tokyo" || kept.Etag != chosen.Etag {
+		t.Errorf("the browser replaced the chosen zone: %q, etag %s before %s", *kept.TimeZone, kept.Etag, chosen.Etag)
+	}
+	for name, value := range map[string]string{"empty": "", "the server's": "Local", "unknown": "Mars/Olympus", "a path": "../etc/passwd"} {
+		got := a.call(t, ada, http.MethodPatch, "/api/v1/account", object{"timeZone": value}, ifMatch(chosen.Etag))
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{"timeZone: invalid"}) {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+}
+
+func TestAPauseIsSetEndedAndHeardOnEveryDevice(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	l := a.startRealtime(t)
+	adaTab, bobTab, bobPhone := l.open(t, ada), l.open(t, bob), l.open(t, bob)
+	heard := func() {
+		t.Helper()
+		bobTab.hears(t, "account.updated")
+		bobPhone.hears(t, "account.updated")
+	}
+
+	account, _ := a.account(t, bob)
+	if account.PausedUntil != nil || account.QuietTime.Until != nil || account.QuietTime.EndedAt != nil || account.WorkingHours.Enabled {
+		t.Fatalf("a new account: %+v, working hours %+v", account.QuietTime, account.WorkingHours)
+	}
+	paused := a.settles(t, bob, object{"pauseFor": "one_hour"})
+	if !around(paused.PausedUntil, time.Hour) || !around(paused.QuietTime.Until, time.Hour) || *paused.QuietTime.Reason != openapi.QuietReasonPaused {
+		t.Fatalf("paused for an hour: until %v, %+v", paused.PausedUntil, paused.QuietTime)
+	}
+	heard()
+	// An end of one's own takes the place of the one before, and null ends it.
+	until := time.Now().Add(5 * 24 * time.Hour).UTC().Truncate(time.Second)
+	if own := a.settles(t, bob, object{"pausedUntil": until}); own.PausedUntil == nil || !own.PausedUntil.Equal(until) {
+		t.Errorf("paused until %v, want %v", own.PausedUntil, until)
+	}
+	heard()
+	resumed := a.settles(t, bob, object{"pausedUntil": nil})
+	if resumed.PausedUntil != nil || resumed.QuietTime.Until != nil || !around(resumed.QuietTime.EndedAt, 0) {
+		t.Errorf("after resuming: until %v, %+v", resumed.PausedUntil, resumed.QuietTime)
+	}
+	heard()
+	// A change of something else, and one that changes nothing, are no news to the devices.
+	a.settles(t, bob, object{"emojiSkinTone": "dark"})
+	a.settles(t, bob, object{"pausedUntil": nil})
+	l.quiet(t, adaTab, bobTab, bobPhone)
+
+	latest, _ := a.account(t, bob)
+	for name, test := range map[string]struct {
+		change object
+		field  string
+	}{
+		"a pause in the past":           {object{"pausedUntil": time.Now().Add(-time.Minute)}, "pausedUntil: invalid"},
+		"a pause of more than a month":  {object{"pausedUntil": time.Now().Add(31 * 24 * time.Hour)}, "pausedUntil: invalid"},
+		"an end that is no time":        {object{"pausedUntil": "tomorrow"}, "pausedUntil: invalid"},
+		"a pause nobody offers":         {object{"pauseFor": "forever"}, "pauseFor: invalid"},
+		"two ends":                      {object{"pauseFor": "one_hour", "pausedUntil": until}, "pausedUntil: not_allowed"},
+		"no weekday":                    {object{"timeZone": "UTC", "workingHours": object{"weekdays": []string{}}}, "workingHours.weekdays: required"},
+		"a weekday that is none":        {object{"timeZone": "UTC", "workingHours": object{"weekdays": []string{"monday", "someday"}}}, "workingHours.weekdays[1]: invalid"},
+		"too many weekdays":             {object{"timeZone": "UTC", "workingHours": object{"weekdays": slices.Repeat([]string{"monday"}, 8)}}, "workingHours.weekdays: too_long"},
+		"a beginning that is no time":   {object{"timeZone": "UTC", "workingHours": object{"from": "9:00"}}, "workingHours.from: invalid"},
+		"an end of the day after":       {object{"timeZone": "UTC", "workingHours": object{"to": "24:00"}}, "workingHours.to: invalid"},
+		"working hours without a clock": {object{"workingHours": object{"enabled": true}}, "timeZone: required"},
+	} {
+		got := a.call(t, bob, http.MethodPatch, "/api/v1/account", test.change, ifMatch(latest.Etag))
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{test.field}) {
+			t.Errorf("%s: status %d, body %q", name, got.status, got.body)
+		}
+	}
+	if after, _ := a.account(t, bob); after.Etag != latest.Etag {
+		t.Error("a refused change was saved")
+	}
+}
+
+func TestWorkingHoursAreSavedAndCanBePassedOver(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada := a.person(t, "ada")
+	// Working hours that ended an hour ago, on the clocks of UTC, whenever the test runs: only today.
+	now := time.Now().UTC()
+	today := strings.ToLower(now.Weekday().String())
+	from, to := now.Add(-3*time.Hour).Format("15:04"), now.Add(-time.Hour).Format("15:04")
+	if now.Hour() < 4 {
+		// The span began yesterday.
+		today = strings.ToLower(now.Add(-3 * time.Hour).Weekday().String())
+	}
+	hours := object{"enabled": true, "weekdays": []string{today}, "from": from, "to": to}
+	set := a.settles(t, ada, object{"timeZone": "UTC", "workingHours": hours})
+	if !set.WorkingHours.Enabled || set.WorkingHours.From != from || set.WorkingHours.To != to || len(set.WorkingHours.Weekdays) != 1 {
+		t.Fatalf("working hours %+v, want %v", set.WorkingHours, hours)
+	}
+	if state := set.QuietTime; state.Until == nil || *state.Reason != openapi.QuietReasonWorkingHours || set.PausedUntil != nil {
+		t.Fatalf("after the working hours: %+v", state)
+	}
+	anyway := a.settles(t, ada, object{"notifyAnyway": true})
+	if state := anyway.QuietTime; state.Until != nil || !state.NotifyAnyway || state.BeginsAt == nil || !around(state.EndedAt, 0) {
+		t.Errorf("notified anyway: %+v", state)
+	}
+	if state := a.settles(t, ada, object{"notifyAnyway": false}).QuietTime; state.Until == nil || state.NotifyAnyway {
+		t.Errorf("taken back: %+v", state)
+	}
+	// Only what the request names changes; each weekday counts once, Monday first.
+	some := a.settles(t, ada, object{"workingHours": object{"weekdays": []string{"sunday", "monday", "sunday"}}}).WorkingHours
+	if !some.Enabled || some.From != from || !slices.Equal(some.Weekdays, []openapi.Weekday{openapi.Monday, openapi.Sunday}) {
+		t.Errorf("after other weekdays: %+v", some)
+	}
+	if off := a.settles(t, ada, object{"workingHours": object{"enabled": false}}); off.QuietTime.Until != nil || off.WorkingHours.From != from {
+		t.Errorf("switched off: %+v, %+v", off.QuietTime, off.WorkingHours)
+	}
+
+	// The export names what the account has set.
+	a.settles(t, ada, object{"pauseFor": "two_hours"})
+	exported := a.call(t, ada, http.MethodGet, "/api/v1/account/export", nil)
+	var export struct {
+		Account openapi.ExportedAccount `json:"account"`
+	}
+	if err := json.Unmarshal([]byte(exported.body), &export); err != nil || exported.status != http.StatusOK {
+		t.Fatalf("export: status %d, %v", exported.status, err)
+	}
+	if got := export.Account; got.TimeZone == nil || *got.TimeZone != "UTC" || got.WorkingHours.From != from || !around(got.PausedUntil, 2*time.Hour) {
+		t.Errorf("exported: zone %v, hours %+v, paused until %v", got.TimeZone, got.WorkingHours, got.PausedUntil)
+	}
+}
+
+// While an account is quiet, no channel says anything, whoever writes and however: the counters do. The e-mail comes
+// after the end, about what is still unread then.
+func TestAQuietAccountIsLeftAloneAndMissesNothing(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, cy := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "cy")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	cyMember := a.join(t, ada, acme, cy, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	direct := into[openapi.Conversation](t, a.call(t, ada, http.MethodPost, spacePath(acme, "/direct-conversations"),
+		object{"memberIds": []uuid.UUID{bobMember.Id}}), http.StatusCreated)
+	for who, name := range map[*person]string{bob: "laptop", cy: "cy-laptop"} {
+		into[openapi.PushSubscription](t, a.call(t, who, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint(name)}), http.StatusOK)
+	}
+	due := func(member uuid.UUID) []time.Time {
+		t.Helper()
+		rows, err := a.Owner(t).Query(t.Context(),
+			"select scheduled_at from river.river_job where kind = 'notification_digest' and state = 'scheduled' and args->>'memberId' = $1 order by scheduled_at", member.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var times []time.Time
+		for rows.Next() {
+			var at time.Time
+			if err := rows.Scan(&at); err != nil {
+				t.Fatal(err)
+			}
+			times = append(times, at)
+		}
+		return times
+	}
+
+	earlyIn(chat.DigestDelay, 20*time.Second)
+	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	first := a.say(t, ada, acme, direct.Id, "psst")
+	second := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" and <@channel>, read this")
+	a.told(t)
+	eventually(t, "the push for cy", func() bool { return a.pushes.Pushed("cy-laptop") == 1 })
+	if got := a.pushes.Pushed("laptop"); got != 0 {
+		t.Errorf("bob was woken %d times while he had paused", got)
+	}
+	if n := a.count(t, "select count(*) from river.river_job where kind = 'push_wake' and args->>'accountId' = $1", bob.id.String()); n != 0 {
+		t.Errorf("%d pushes queued for bob, who has paused", n)
+	}
+	// The counters know both messages.
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{first.Id: openapi.NotificationKindDirect, second.Id: openapi.NotificationKindMention})
+	// One job waits for the end of the pause; cy's comes after the usual time.
+	if times := due(bobMember.Id); len(times) != 1 || !around(&times[0], 2*time.Hour) {
+		t.Errorf("bob's e-mail is due at %v, want at the end of the pause", times)
+	}
+	if times := due(cyMember.Id); len(times) != 1 || !around(&times[0], chat.DigestDelay) {
+		t.Errorf("cy's e-mail is due at %v, want after %s", times, chat.DigestDelay)
+	}
+
+	// A job from before the pause moves itself to its end and claims nothing.
+	a.age(t, acme, "16 minutes")
+	var snooze *rivertype.JobSnoozeError
+	if err := a.digest(t, acme, bobMember.Id); !errors.As(err, &snooze) || snooze.Duration < 119*time.Minute || snooze.Duration > 2*time.Hour {
+		t.Fatalf("during the pause the job returned %v, want it to wait for its end", err)
+	}
+	if n := a.count(t, "select count(*) from notifications where mail_claim is not null"); n != 0 {
+		t.Errorf("%d notifications claimed during the pause", n)
+	}
+	if got := a.outbox.To(bob.email); len(got) != 0 {
+		t.Fatalf("%d e-mails during the pause", len(got))
+	}
+
+	// Whoever ends the pause early gets the usual time to read, then the e-mail.
+	a.settles(t, bob, object{"pausedUntil": nil})
+	if times := due(bobMember.Id); len(times) != 2 || !around(&times[0], chat.DigestDelay) {
+		t.Errorf("after resuming bob's e-mails are due at %v, want one after %s", times, chat.DigestDelay)
+	}
+	if got := a.pushes.Pushed("laptop"); got != 0 {
+		t.Errorf("bob was woken %d times for what came during the pause", got)
+	}
+	a.reads(t, bob, acme, direct.Id, first.Seq)
+	if err := a.digest(t, acme, bobMember.Id); err != nil {
+		t.Fatal(err)
+	}
+	letter := a.mails(t, bob.email, 1)[0]
+	if !strings.Contains(letter.Body, "– #"+general.Name+": 1 mention\n") || strings.Contains(letter.Body, "Ada") {
+		t.Errorf("the e-mail does not list what is unread, and only that:\n%s", letter.Body)
+	}
+	// From now on bob hears of what is new, and only of that.
+	a.say(t, ada, acme, direct.Id, "still there?")
+	a.told(t)
+	eventually(t, "the push for bob", func() bool { return a.pushes.Pushed("laptop") == 1 })
+}
+
+// What was read before the end of the pause goes into no e-mail.
+func TestWhatIsReadDuringAPauseIsNotSaidByEmail(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	a.settles(t, bob, object{"pauseFor": "tomorrow"})
+	message := a.say(t, ada, acme, general.Id, mention(bobMember.Id)+" hello")
+	a.told(t)
+	a.reads(t, bob, acme, general.Id, message.Seq)
+	a.settles(t, bob, object{"pausedUntil": nil})
+	a.age(t, acme, "1 day")
+	if err := a.digest(t, acme, bobMember.Id); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.outbox.To(bob.email); len(got) != 0 {
+		t.Errorf("%d e-mails about what bob has read", len(got))
+	}
+}
+
+func TestPauseAndResumeAsCommands(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	a.settles(t, bob, object{"timeZone": "Europe/Berlin"})
+
+	said := a.ran(t, bob, acme, general.Id, "/pause 2h")
+	if account, _ := a.account(t, bob); !around(account.PausedUntil, 2*time.Hour) {
+		t.Errorf("after /pause 2h until %v", account.PausedUntil)
+	}
+	if said.Reply == nil || !strings.HasPrefix(said.Reply.Body, "Notifications are paused until ") || !strings.HasSuffix(said.Reply.Body, "(Europe/Berlin).") {
+		t.Errorf("/pause answers %+v", said.Reply)
+	}
+	if own, _ := a.account(t, ada); own.PausedUntil != nil {
+		t.Error("/pause paused somebody else")
+	}
+	if back := a.ran(t, bob, acme, general.Id, "/resume"); back.Reply == nil || back.Reply.Body != "You are notified again." {
+		t.Errorf("/resume answers %+v", back.Reply)
+	}
+	if account, _ := a.account(t, bob); account.PausedUntil != nil || account.QuietTime.Until != nil {
+		t.Errorf("after /resume: %+v", account.QuietTime)
+	}
+	for text, want := range map[string]string{"/pause": "text: required", "/pause forever": "text: invalid", "/resume now": "text: invalid"} {
+		got := a.call(t, bob, http.MethodPost, spacePath(acme, "/conversations/"+general.Id.String()+"/commands"), object{"text": text, "clientId": uuid.New()})
+		if !got.failed(t, http.StatusBadRequest, "invalid_request") || !slices.Equal(got.fields(t), []string{want}) {
+			t.Errorf("%s: status %d, body %q", text, got.status, got.body)
+		}
+	}
+	for _, command := range into[openapi.CommandList](t, a.call(t, bob, http.MethodGet, spacePath(acme, "/commands"), nil), http.StatusOK).Items {
+		if (command.Choices != nil) != (command.Name == "pause") {
+			t.Errorf("/%s offers %v", command.Name, command.Choices)
+		}
+	}
+}
+
+// The others see that somebody's notifications are paused, also while they are offline, and neither why nor until
+// when. Another space sees nothing.
+func TestWhoHasPausedIsShownToTheMembersOfTheirSpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob, eve := a.person(t, "ada"), a.person(t, "bob"), a.person(t, "eve")
+	acme := a.space(t, ada, "acme")
+	a.join(t, ada, acme, bob, "member")
+	globex := a.space(t, eve, "globex")
+	adaMember := acme.Membership.MemberId
+	l := a.startRealtime(t)
+	bobTab, eveTab := l.open(t, bob), l.open(t, eve)
+	paused := func(b *tab) *bool {
+		t.Helper()
+		got := b.hears(t, "presence")[0]
+		if len(got.Members) != 1 || got.Members[0].MemberId != adaMember {
+			t.Fatalf("%s heard of %+v, want ada", b.who.name, got.Members)
+		}
+		return got.Members[0].NotificationsPaused
+	}
+	is := func(got *bool, want bool, when string) {
+		t.Helper()
+		if got == nil || *got != want {
+			t.Errorf("%s: paused %v, want %v", when, got, want)
+		}
+	}
+	watch := object{"type": "presence.watch", "spaceId": acme.Id, "memberIds": []uuid.UUID{adaMember}}
+
+	// Ada has no tab open.
+	a.settles(t, ada, object{"pauseFor": "one_hour"})
+	bobTab.says(t, watch)
+	is(paused(bobTab), true, "while ada is offline")
+
+	adaTab := l.open(t, ada)
+	is(paused(bobTab), true, "once ada is connected")
+	a.settles(t, ada, object{"pausedUntil": nil})
+	adaTab.hears(t, "account.updated")
+	is(paused(bobTab), false, "once ada has resumed")
+	a.settles(t, ada, object{"pauseFor": "two_hours"})
+	adaTab.hears(t, "account.updated")
+	is(paused(bobTab), true, "once ada has paused again")
+
+	// Neither the space of others nor one's own tells anything about ada.
+	eveTab.says(t, watch)
+	eveTab.says(t, object{"type": "presence.watch", "spaceId": globex.Id, "memberIds": []uuid.UUID{adaMember}})
+	is(paused(eveTab), false, "from another space")
+	l.quiet(t, adaTab, bobTab, eveTab)
+}

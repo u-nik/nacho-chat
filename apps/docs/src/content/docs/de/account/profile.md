@@ -9,7 +9,7 @@ Dein Profil gilt in allen Spaces. In einem einzelnen Space kannst du unter einem
 
 Klick unten links auf dein Bild und wähle **Profil**.
 
-![Das geöffnete Account-Menü mit Profil, Tastenkürzeln und Abmelden](../../../../assets/screenshots/de/account/menu.webp)
+![Das geöffnete Account-Menü mit der Pause für Benachrichtigungen, Profil, Tastenkürzeln und Abmelden](../../../../assets/screenshots/de/account/menu.webp)
 
 ![Das Profil mit Bild, Name, Sprache und Benachrichtigungen](../../../../assets/screenshots/de/account/profile.webp)
 
@@ -19,10 +19,11 @@ Klick unten links auf dein Bild und wähle **Profil**.
 | **Name** | So sehen dich andere. |
 | **Sprache** | Deutsch oder Englisch. **Wie im Browser** folgt deinem Browser. |
 | **Benachrichtigungen** | Siehe [Benachrichtigungen](./notifications.md). |
+| **Arbeitszeit**, **Zeitzone** | Wann Nacho dich benachrichtigen darf: [Deine Arbeitszeit festlegen](./notifications.md#deine-arbeitszeit-festlegen). |
 | **Darstellung** | Hell, dunkel oder wie dein System. |
 | **Anmeldung und Sicherheit** | Siehe [Anmeldung und Sicherheit](./security.md). |
 
-Name und Sprache gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
+Name, Sprache, Benachrichtigungen und Arbeitszeit gelten nach **Speichern**. Bilder und die Darstellung gelten sofort.
 
 ## Hell oder dunkel
 

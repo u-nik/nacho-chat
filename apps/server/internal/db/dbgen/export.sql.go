@@ -10,11 +10,12 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const getAccountForExport = `-- name: GetAccountForExport :one
 select id, email, name, locale, notify_browser, notify_push, notify_email, emoji_skin_tone, notify_sound, color_scheme,
-       created_at
+       time_zone, quiet, created_at
 from accounts
 where id = $1
   and deleted_at is null
@@ -31,6 +32,8 @@ type GetAccountForExportRow struct {
 	EmojiSkinTone string
 	NotifySound   bool
 	ColorScheme   string
+	TimeZone      string
+	Quiet         quiet.Rules
 	CreatedAt     time.Time
 }
 
@@ -48,6 +51,8 @@ func (q *Queries) GetAccountForExport(ctx context.Context, id uuid.UUID) (GetAcc
 		&i.EmojiSkinTone,
 		&i.NotifySound,
 		&i.ColorScheme,
+		&i.TimeZone,
+		&i.Quiet,
 		&i.CreatedAt,
 	)
 	return i, err

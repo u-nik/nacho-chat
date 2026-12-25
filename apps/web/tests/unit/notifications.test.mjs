@@ -8,6 +8,7 @@ import {
   desktopSwitches,
   isWorkerGo,
   isWorkerTaken,
+  knownSwitches,
   NOTIFICATION_LEVELS,
   parseWorkerRequest,
   parseWorkerVerdict,
@@ -17,6 +18,8 @@ import {
   sameKey,
   wantsPush,
 } from "../../src/lib/notifications.ts";
+
+const NOW = Date.UTC(2030, 2, 5, 12);
 
 test("the levels go from loud to quiet", () => {
   assert.deepEqual(NOTIFICATION_LEVELS, ["all", "mentions", "muted"]);
@@ -60,22 +63,45 @@ test("the page plays the sound for what the worker showed at its request, if the
 });
 
 test("the desktop app goes by the switches as the server names them when it shows something", () => {
-  const known = { browser: true, sound: true };
-  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: false, sound: true } } }, known), {
+  const switches = { browser: true, sound: true };
+  const known = { notifications: switches };
+  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: false, sound: true } } }, known, NOW), {
     browser: false,
     sound: true,
   });
   // A pod of an earlier release does not name the sound.
-  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: true } } }, known), {
+  assert.deepEqual(desktopSwitches({ data: { notifications: { browser: true } } }, known, NOW), {
     browser: true,
     sound: false,
   });
   // Without an answer, what the page knows; without that, nothing.
-  assert.deepEqual(desktopSwitches({ failed: "other" }, known), known);
-  assert.deepEqual(desktopSwitches({ failed: "other" }, { browser: true }), { browser: true, sound: false });
-  assert.deepEqual(desktopSwitches({ failed: "other" }, undefined), { browser: false, sound: false });
+  assert.deepEqual(desktopSwitches({ failed: "other" }, known, NOW), switches);
+  assert.deepEqual(desktopSwitches({ failed: "other" }, { notifications: { browser: true } }, NOW), {
+    browser: true,
+    sound: false,
+  });
+  assert.deepEqual(desktopSwitches({ failed: "other" }, undefined, NOW), { browser: false, sound: false });
   // The person has signed out somewhere else, and the page has not noticed yet.
-  assert.deepEqual(desktopSwitches({ failed: "unauthenticated" }, known), { browser: false, sound: false });
+  assert.deepEqual(desktopSwitches({ failed: "unauthenticated" }, known, NOW), { browser: false, sound: false });
+});
+
+test("during a quiet time every switch is off, as the server says it or, without an answer, as the page knows it", () => {
+  const on = { browser: true, sound: true };
+  const off = { browser: false, sound: false };
+  const quiet = { until: null, reason: null, beginsAt: null, endedAt: null, notifyAnyway: false };
+  const paused = (until) => ({ notifications: on, quietTime: { ...quiet, until, reason: "paused" } });
+  const awake = { notifications: on, quietTime: quiet };
+  const later = new Date(NOW + 60_000).toISOString();
+  const before = new Date(NOW - 60_000).toISOString();
+  assert.deepEqual(desktopSwitches({ data: paused(later) }, awake, NOW), off);
+  assert.deepEqual(desktopSwitches({ data: awake }, paused(later), NOW), on, "the server knows better");
+  // The clock of the device is ahead: the server says that the pause still runs.
+  assert.deepEqual(desktopSwitches({ data: paused(before) }, awake, NOW), off);
+  assert.deepEqual(desktopSwitches({ failed: "other" }, paused(later), NOW), off);
+  assert.deepEqual(desktopSwitches({ failed: "other" }, paused(before), NOW), on, "the pause has ended since");
+  assert.deepEqual(knownSwitches(paused(later), NOW), off);
+  assert.deepEqual(knownSwitches(awake, NOW), on);
+  assert.deepEqual(knownSwitches(undefined, NOW), off);
 });
 
 test("the desktop app shows nothing of a message that is gone, and that there is something without its text", () => {
