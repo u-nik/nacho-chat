@@ -208,8 +208,8 @@ func (s *Service) GetNotification(ctx context.Context, who tenant.Principal, spa
 			Body:           notificationBody(reads, shown, channels),
 			Permalink:      shown.Permalink,
 			AvatarUrl:      shown.Author.AvatarUrl,
-			Seq:            shown.Seq,
-			ThreadRootId:   shown.ThreadRootId,
+			Seq:            note.Seq,
+			ThreadRootId:   note.ThreadRootID,
 			CreatedAt:      note.CreatedAt,
 		}
 		// The entry of a call that still runs offers to join it.

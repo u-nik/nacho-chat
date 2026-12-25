@@ -18,6 +18,7 @@ test("a sent message waits under its client ID, and only once", () => {
       groupMentions: [],
       customEmoji: [],
       attachments: [],
+      alsoInConversation: false,
     },
   ]);
   assert.deepEqual(queued(outbox, "a", "Hallo", NOW), outbox);
@@ -116,4 +117,12 @@ test("a message takes its files into the queue, even without text", () => {
 test("a message on its way keeps the groups it mentions with their handle", () => {
   const [entry] = queued([], "a", "<@&g1>", NOW, [], false, [], [{ id: "g1", handle: "design" }]);
   assert.deepEqual(entry?.groupMentions, [{ id: "g1", handle: "design" }]);
+});
+
+test("a reply that also goes to the conversation keeps that across a failure and its retry", () => {
+  const [plain] = queued([], "a", "Ja", NOW);
+  assert.equal(plain?.alsoInConversation, false);
+  const outbox = queued([], "a", "Ja", NOW, [], false, [], [], [], true);
+  const [entry] = retried(failed(outbox, "a", new Error("no connection")), "a");
+  assert.equal(entry?.alsoInConversation, true);
 });

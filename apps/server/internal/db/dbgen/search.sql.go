@@ -136,7 +136,7 @@ func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchPara
 }
 
 const searchAmongCandidates = `-- name: SearchAmongCandidates :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via,
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
@@ -236,6 +236,7 @@ func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCand
 			&i.Message.PeerRevision,
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
+			&i.Message.ConversationSeq,
 			&i.Marked,
 		); err != nil {
 			return nil, err
@@ -291,7 +292,7 @@ func (q *Queries) SearchCandidates(ctx context.Context, arg SearchCandidatesPara
 }
 
 const searchMessages = `-- name: SearchMessages :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via,
+select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
@@ -394,6 +395,7 @@ func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) 
 			&i.Message.PeerRevision,
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
+			&i.Message.ConversationSeq,
 			&i.Marked,
 		); err != nil {
 			return nil, err

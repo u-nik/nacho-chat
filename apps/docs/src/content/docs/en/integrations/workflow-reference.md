@@ -12,7 +12,7 @@ The trigger is set under **Starts**. It can be changed only while the workflow i
 | Trigger | Starts when | Good to know |
 | --- | --- | --- |
 | **By hand** | somebody chooses it from the lightning button of the composer | Not in threads and direct messages |
-| **A message with a keyword** | a person writes a message with one of up to 10 keywords | Case does not matter; a keyword also counts inside a word. Edits start nothing. With **Replies in threads count too**, replies count as well. |
+| **A message with a keyword** | a person writes a message with one of up to 10 keywords | Case does not matter; a keyword also counts inside a word. Edits start nothing. A reply counts only with **Replies in threads count too**, or if it was also sent to the channel. |
 | **A reaction** | a person reacts with the chosen emoji | Every skin tone counts, once per person and message |
 | **Somebody joins** | a person joins the channel, in whatever way | In the main channel it greets everybody who is new in the space |
 | **From a webhook** | another system calls the address of the workflow | See [Start from another system](#start-from-another-system) |

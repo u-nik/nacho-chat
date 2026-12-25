@@ -26,7 +26,7 @@ Eine Erwähnung hängt an der Person, nicht an der Schreibweise: Ändert jemand 
 
 - Nur wer zur Unterhaltung gehört. Erwähnst du jemand anderen, erfährt die Person nichts davon.
 - Wer die Unterhaltung stummgeschaltet hat, wird nicht benachrichtigt, sieht aber die Zahl mit dem @.
-- In einem Thread erreichen `@channel` und `@here` nur diejenigen, die ihm folgen.
+- In einem Thread erreichen `@channel` und `@here` nur diejenigen, die ihm folgen, außer die Antwort geht [auch an den Channel](./threads.md#eine-antwort-auch-an-den-channel-senden).
 
 ## Wer @channel und @here verwenden darf
 

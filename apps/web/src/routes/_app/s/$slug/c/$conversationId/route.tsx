@@ -77,6 +77,7 @@ const LAYERED = "relative [&>[data-layer]]:absolute [&>[data-layer]]:inset-0 [&>
 type FocusRequest = "pins" | "button" | null;
 // What lies in the column beside or over the conversation.
 type Side = "thread" | "pins";
+type SideSearch = { thread?: string; reply?: string; pins?: boolean };
 
 function ConversationRoute() {
   const messages = useMessages();
@@ -112,7 +113,7 @@ function ConversationRoute() {
   // The column comes and goes, the URL below it stays: on a permalink the linked message would otherwise be dropped,
   // and the history would reopen at another spot.
   const showSide = useCallback(
-    (search: { thread?: string; pins?: boolean }, history: Pick<NavigateOptions, "replace" | "state">) =>
+    (search: SideSearch, history: Pick<NavigateOptions, "replace" | "state">) =>
       messageId === undefined
         ? navigate({ search, ...history })
         : navigate({
@@ -126,7 +127,7 @@ function ConversationRoute() {
   // A thread or the pinned messages opened from the conversation get an entry of their own: going back closes them.
   // What opens while one of them is open takes its place.
   const openSide = useCallback(
-    (search: { thread?: string; pins?: boolean }) => {
+    (search: SideSearch) => {
       const now = router.state.location.search;
       const open = now.thread !== undefined || now.pins === true;
       void showSide(
@@ -138,7 +139,14 @@ function ConversationRoute() {
     },
     [showSide, router],
   );
-  const openThread = useCallback((message: Message) => openSide({ thread: message.id }), [openSide]);
+  // A reply in the history opens the thread it is in, at itself.
+  const openThread = useCallback(
+    (message: Message) =>
+      openSide(
+        message.threadRootId === null ? { thread: message.id } : { thread: message.threadRootId, reply: message.id },
+      ),
+    [openSide],
+  );
   // Back to the entry the column was opened from; a column that came with the address gives way in its entry.
   const closeSide = useCallback(() => {
     if (router.state.location.state.sideOpened === true) {
