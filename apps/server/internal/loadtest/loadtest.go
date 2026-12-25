@@ -313,17 +313,34 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 }
 
 // readCalls are the reading calls of the web client that a member sends most: the history of the
-// conversation in front, the list of conversations, a page of members and a search.
+// conversation in front, the list of conversations, a page of members and a search. The search takes its turns in either
+// order (docs/specification.md 3.12): twice as many searches would run into its limit.
 var readCalls = []struct {
 	name string
 	path func(space, conversation uuid.UUID) string
 }{
-	{"messages", func(s, c uuid.UUID) string {
-		return "/api/v1/spaces/" + s.String() + "/conversations/" + c.String() + "/messages?limit=50"
-	}},
-	{"conversations", func(s, _ uuid.UUID) string { return "/api/v1/spaces/" + s.String() + "/conversations" }},
-	{"members", func(s, _ uuid.UUID) string { return "/api/v1/spaces/" + s.String() + "/members?limit=100" }},
+	{"messages", historyPath},
+	{"conversations", conversationsPath},
+	{"members", membersPath},
 	{"search", func(s, _ uuid.UUID) string { return "/api/v1/spaces/" + s.String() + "/messages?query=Last" }},
+	{"messages", historyPath},
+	{"conversations", conversationsPath},
+	{"members", membersPath},
+	{"ranked search", func(s, _ uuid.UUID) string {
+		return "/api/v1/spaces/" + s.String() + "/messages?query=Last&sort=relevance"
+	}},
+}
+
+func historyPath(space, conversation uuid.UUID) string {
+	return "/api/v1/spaces/" + space.String() + "/conversations/" + conversation.String() + "/messages?limit=50"
+}
+
+func conversationsPath(space, _ uuid.UUID) string {
+	return "/api/v1/spaces/" + space.String() + "/conversations"
+}
+
+func membersPath(space, _ uuid.UUID) string {
+	return "/api/v1/spaces/" + space.String() + "/members?limit=100"
 }
 
 func defaultChannel(ctx context.Context, client *api, owner *person, spaceID uuid.UUID) (uuid.UUID, error) {

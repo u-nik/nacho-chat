@@ -116,8 +116,10 @@ func (s *Server) SearchMessages(ctx context.Context, request openapi.SearchMessa
 		Since:          params.Since,
 		Until:          params.Until,
 		HasFile:        params.HasFile != nil && *params.HasFile,
+		HasLink:        params.HasLink != nil && *params.HasLink,
+		InThreads:      params.InThreads != nil && *params.InThreads,
 	}
-	list, err := s.chat.SearchMessages(ctx, who.Principal(), request.SpaceId, params.Query, filter, params.Cursor, params.Limit)
+	list, err := s.chat.SearchMessages(ctx, who.Principal(), request.SpaceId, params.Query, filter, params.Sort, params.Cursor, params.Limit)
 	if err != nil {
 		return nil, err
 	}

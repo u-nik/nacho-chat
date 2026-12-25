@@ -13,11 +13,12 @@ import (
 )
 
 const indexMessages = `-- name: IndexMessages :exec
-insert into message_search (space_id, message_id, search)
+insert into message_search (space_id, message_id, search, has_link)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
                    regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
-                   regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
+                   regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g')),
+       m.id = any ($1::uuid[])
 from messages m
 join spaces s on s.id = m.space_id
 cross join lateral (
@@ -27,17 +28,18 @@ cross join lateral (
       and f.message_id = m.id
       and f.deleted_at is null
 ) n
-where m.space_id = $1
-  and m.id = any ($2::uuid[])
+where m.space_id = $2
+  and m.id = any ($3::uuid[])
   and m.deleted_at is null
 order by m.id
 for no key update of m
-on conflict (space_id, message_id) do update set search = excluded.search
+on conflict (space_id, message_id) do update set search = excluded.search, has_link = excluded.has_link
 `
 
 type IndexMessagesParams struct {
-	SpaceID uuid.UUID
-	Ids     []uuid.UUID
+	WithLink []uuid.UUID
+	SpaceID  uuid.UUID
+	Ids      []uuid.UUID
 }
 
 // Rewrites the search index of the given messages: the text without the identifiers of mentions, channels
@@ -46,43 +48,45 @@ type IndexMessagesParams struct {
 // search reads a file name as one word.
 // The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
 // language change committed in between already applies (specification 3.12).
+// with_link are the ones among them whose text has a link a preview could be fetched for (internal/linkpreview).
 // The messages are locked before their row in the index is written, in the order of their ID: the same order
 // as for editing and deleting (first the message, then the index). Whoever is editing or deleting right now is
 // waited for, then PostgreSQL reads the newest state; a message deleted in the meantime drops out. A job that
 // afterwards marks what is in the index (MarkMessagesIndexed) thus already holds the rows the way it changes
 // them.
 func (q *Queries) IndexMessages(ctx context.Context, arg IndexMessagesParams) error {
-	_, err := q.db.Exec(ctx, indexMessages, arg.SpaceID, arg.Ids)
+	_, err := q.db.Exec(ctx, indexMessages, arg.WithLink, arg.SpaceID, arg.Ids)
 	return err
 }
 
-const listMessagesToIndex = `-- name: ListMessagesToIndex :many
-select id
-from messages
-where space_id = $1
-  and id > $2
-  and deleted_at is null
-  and (not $3::boolean or not search_indexed)
-order by id
-limit $4
+const listMessagesMissingInIndex = `-- name: ListMessagesMissingInIndex :many
+select missing.id::uuid as id
+from (
+    (select m.id
+     from messages m
+     where m.space_id = $1 and m.id > $2 and m.deleted_at is null and not m.search_indexed
+     order by m.id
+     limit $3)
+    union
+    (select x.message_id
+     from message_search x
+     where x.space_id = $1 and x.message_id > $2 and x.has_link is null
+     order by x.message_id
+     limit $3)
+) missing (id)
+order by missing.id
+limit $3
 `
 
-type ListMessagesToIndexParams struct {
-	SpaceID     uuid.UUID
-	After       uuid.UUID
-	OnlyMissing bool
-	MaxRows     int32
+type ListMessagesMissingInIndexParams struct {
+	SpaceID uuid.UUID
+	After   uuid.UUID
+	MaxRows int32
 }
 
-// The next messages of a Space for the search index, in the order of their ID: all, or only those that are
-// not in it yet.
-func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToIndexParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listMessagesToIndex,
-		arg.SpaceID,
-		arg.After,
-		arg.OnlyMissing,
-		arg.MaxRows,
-	)
+// As ListMessagesToIndex, only those that are not in the search index yet or whose entry does not know about links yet.
+func (q *Queries) ListMessagesMissingInIndex(ctx context.Context, arg ListMessagesMissingInIndexParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMessagesMissingInIndex, arg.SpaceID, arg.After, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -101,117 +105,88 @@ func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToInd
 	return items, nil
 }
 
-const markMessagesIndexed = `-- name: MarkMessagesIndexed :exec
-update messages
-set search_indexed = true
+const listMessagesToIndex = `-- name: ListMessagesToIndex :many
+select id
+from messages
 where space_id = $1
-  and id = any ($2::uuid[])
-  and not search_indexed
+  and id > $2
+  and deleted_at is null
+order by id
+limit $3
 `
 
-type MarkMessagesIndexedParams struct {
+type ListMessagesToIndexParams struct {
 	SpaceID uuid.UUID
-	Ids     []uuid.UUID
+	After   uuid.UUID
+	MaxRows int32
 }
 
-func (q *Queries) MarkMessagesIndexed(ctx context.Context, arg MarkMessagesIndexedParams) error {
-	_, err := q.db.Exec(ctx, markMessagesIndexed, arg.SpaceID, arg.Ids)
-	return err
+// The next messages of a Space for the search index, in the order of their ID.
+func (q *Queries) ListMessagesToIndex(ctx context.Context, arg ListMessagesToIndexParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listMessagesToIndex, arg.SpaceID, arg.After, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
-const removeFromSearch = `-- name: RemoveFromSearch :exec
-delete from message_search
-where space_id = $1
-  and message_id = $2
-`
-
-type RemoveFromSearchParams struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-}
-
-func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchParams) error {
-	_, err := q.db.Exec(ctx, removeFromSearch, arg.SpaceID, arg.MessageID)
-	return err
-}
-
-const searchAmongCandidates = `-- name: SearchAmongCandidates :many
+const listSearchHits = `-- name: ListSearchHits :many
 select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
        ts_headline(nacho_search_config($1),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
-from (
-    select x.message_id
-    from message_search x
-    join messages h on h.space_id = x.space_id and h.id = x.message_id
-    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
-    join conversation_members cm
-      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $5
-    where x.space_id = $6
-      and x.search @@ websearch_to_tsquery(nacho_search_config($1), $2)
-      and x.message_id = any ($7::uuid[])
-      and h.deleted_at is null
-      and ($8::uuid is null or h.conversation_id = $8)
-      and ($9::uuid is null or h.author_id = $9)
-      and ($10::timestamptz is null or h.created_at >= $10)
-      and ($11::timestamptz is null or h.created_at < $11)
-      and (not $12::boolean or exists (
-          select 1 from files f
-          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
-    order by x.message_id desc
-    limit $13
-) hit
-join messages m on m.space_id = $6 and m.id = hit.message_id
-order by m.id desc
+from messages m
+where m.space_id = $5
+  and m.id = any ($6::uuid[])
+  and m.deleted_at is null
+order by array_position($6::uuid[], m.id)
 `
 
-type SearchAmongCandidatesParams struct {
+type ListSearchHitsParams struct {
 	SearchLanguage string
 	Query          string
 	MarkStart      string
 	MarkEnd        string
-	MemberID       uuid.UUID
 	SpaceID        uuid.UUID
-	Candidates     []uuid.UUID
-	ConversationID *uuid.UUID
-	AuthorID       *uuid.UUID
-	Since          *time.Time
-	Until          *time.Time
-	HasFile        bool
-	MaxRows        int32
+	Ids            []uuid.UUID
 }
 
-type SearchAmongCandidatesRow struct {
+type ListSearchHitsRow struct {
 	Message Message
 	Marked  string
 }
 
-// SearchMessages, looking only at the given candidates instead of everything before a message. All other conditions
-// are the same and stay in step with it.
-func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCandidatesParams) ([]SearchAmongCandidatesRow, error) {
-	rows, err := q.db.Query(ctx, searchAmongCandidates,
+// The given messages of a page of a search, in the order they are given; the member finds each. marked is the text with
+// the words that matched between the two characters from mark_start and mark_end.
+func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) ([]ListSearchHitsRow, error) {
+	rows, err := q.db.Query(ctx, listSearchHits,
 		arg.SearchLanguage,
 		arg.Query,
 		arg.MarkStart,
 		arg.MarkEnd,
-		arg.MemberID,
 		arg.SpaceID,
-		arg.Candidates,
-		arg.ConversationID,
-		arg.AuthorID,
-		arg.Since,
-		arg.Until,
-		arg.HasFile,
-		arg.MaxRows,
+		arg.Ids,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SearchAmongCandidatesRow
+	var items []ListSearchHitsRow
 	for rows.Next() {
-		var i SearchAmongCandidatesRow
+		var i ListSearchHitsRow
 		if err := rows.Scan(
 			&i.Message.SpaceID,
 			&i.Message.ID,
@@ -242,6 +217,239 @@ func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCand
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockMessagesToIndex = `-- name: LockMessagesToIndex :many
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+from messages
+where space_id = $1
+  and id = any ($2::uuid[])
+  and deleted_at is null
+order by id
+for no key update
+`
+
+type LockMessagesToIndexParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+// The messages of a batch with the text they have once nobody else changes them any more: a message that is being
+// edited is waited for, one deleted in the meantime drops out. They are locked in the order of their ID, as everywhere.
+func (q *Queries) LockMessagesToIndex(ctx context.Context, arg LockMessagesToIndexParams) ([]Message, error) {
+	rows, err := q.db.Query(ctx, lockMessagesToIndex, arg.SpaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []Message
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.SpaceID,
+			&i.ID,
+			&i.ConversationID,
+			&i.Seq,
+			&i.AuthorID,
+			&i.ClientID,
+			&i.Body,
+			&i.EditedAt,
+			&i.DeletedAt,
+			&i.CreatedAt,
+			&i.ThreadRootID,
+			&i.Kind,
+			&i.Revision,
+			&i.ReplyCount,
+			&i.LastReplySeq,
+			&i.LastReplyAt,
+			&i.ReplyAuthors,
+			&i.SearchIndexed,
+			&i.LabelName,
+			&i.LabelEmoji,
+			&i.PeerRevision,
+			&i.PeerMessageID,
+			&i.Via,
+			&i.ConversationSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markMessagesIndexed = `-- name: MarkMessagesIndexed :exec
+update messages
+set search_indexed = true
+where space_id = $1
+  and id = any ($2::uuid[])
+  and not search_indexed
+`
+
+type MarkMessagesIndexedParams struct {
+	SpaceID uuid.UUID
+	Ids     []uuid.UUID
+}
+
+func (q *Queries) MarkMessagesIndexed(ctx context.Context, arg MarkMessagesIndexedParams) error {
+	_, err := q.db.Exec(ctx, markMessagesIndexed, arg.SpaceID, arg.Ids)
+	return err
+}
+
+const rankMessages = `-- name: RankMessages :many
+select x.message_id,
+       (ln(greatest(ts_rank_cd(x.search, websearch_to_tsquery(nacho_search_config($1), $2), $3::integer),
+                    $4::real)::double precision) / ln(2::double precision)
+        + extract(epoch from m.created_at)::double precision / $5::double precision)::double precision as relevance
+from message_search x
+join messages m on m.space_id = x.space_id and m.id = x.message_id
+where x.space_id = $6
+  and x.message_id = any ($7::uuid[])
+order by relevance desc, x.message_id desc
+`
+
+type RankMessagesParams struct {
+	SearchLanguage  string
+	Query           string
+	Normalization   int32
+	LeastRank       float32
+	HalfLifeSeconds float64
+	SpaceID         uuid.UUID
+	Ids             []uuid.UUID
+}
+
+type RankMessagesRow struct {
+	MessageID uuid.UUID
+	Relevance float64
+}
+
+// The given messages, of which the member finds each, by how well they match the query, the best first. A match loses
+// half of its worth with every half_life_seconds of its age; with the logarithm that is a sum in which the present does
+// not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
+// that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches without any word of the query,
+// as for one that only excludes words: zero has no logarithm.
+func (q *Queries) RankMessages(ctx context.Context, arg RankMessagesParams) ([]RankMessagesRow, error) {
+	rows, err := q.db.Query(ctx, rankMessages,
+		arg.SearchLanguage,
+		arg.Query,
+		arg.Normalization,
+		arg.LeastRank,
+		arg.HalfLifeSeconds,
+		arg.SpaceID,
+		arg.Ids,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RankMessagesRow
+	for rows.Next() {
+		var i RankMessagesRow
+		if err := rows.Scan(&i.MessageID, &i.Relevance); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const removeFromSearch = `-- name: RemoveFromSearch :exec
+delete from message_search
+where space_id = $1
+  and message_id = $2
+`
+
+type RemoveFromSearchParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+func (q *Queries) RemoveFromSearch(ctx context.Context, arg RemoveFromSearchParams) error {
+	_, err := q.db.Exec(ctx, removeFromSearch, arg.SpaceID, arg.MessageID)
+	return err
+}
+
+const searchAmongCandidates = `-- name: SearchAmongCandidates :many
+select x.message_id
+from message_search x
+join messages h on h.space_id = x.space_id and h.id = x.message_id
+join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $1
+where x.space_id = $2
+  and x.search @@ websearch_to_tsquery(nacho_search_config($3), $4)
+  and x.message_id = any ($5::uuid[])
+  and h.deleted_at is null
+  and ($6::uuid is null or h.conversation_id = $6)
+  and ($7::uuid is null or h.author_id = $7)
+  and ($8::timestamptz is null or h.created_at >= $8)
+  and ($9::timestamptz is null or h.created_at < $9)
+  and (not $10::boolean or exists (
+      select 1 from files f
+      where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+  -- Null, not known yet, is no link.
+  and (not $11::boolean or x.has_link)
+  and (not $12::boolean or h.thread_root_id is not null)
+order by x.message_id desc
+limit $13
+`
+
+type SearchAmongCandidatesParams struct {
+	MemberID       uuid.UUID
+	SpaceID        uuid.UUID
+	SearchLanguage string
+	Query          string
+	Candidates     []uuid.UUID
+	ConversationID *uuid.UUID
+	AuthorID       *uuid.UUID
+	Since          *time.Time
+	Until          *time.Time
+	HasFile        bool
+	HasLink        bool
+	InThreads      bool
+	MaxRows        int32
+}
+
+// SearchMessages, looking only at the given candidates instead of everything before a message. All other conditions
+// are the same and stay in step with it.
+func (q *Queries) SearchAmongCandidates(ctx context.Context, arg SearchAmongCandidatesParams) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, searchAmongCandidates,
+		arg.MemberID,
+		arg.SpaceID,
+		arg.SearchLanguage,
+		arg.Query,
+		arg.Candidates,
+		arg.ConversationID,
+		arg.AuthorID,
+		arg.Since,
+		arg.Until,
+		arg.HasFile,
+		arg.HasLink,
+		arg.InThreads,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []uuid.UUID
+	for rows.Next() {
+		var message_id uuid.UUID
+		if err := rows.Scan(&message_id); err != nil {
+			return nil, err
+		}
+		items = append(items, message_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
@@ -292,115 +500,77 @@ func (q *Queries) SearchCandidates(ctx context.Context, arg SearchCandidatesPara
 }
 
 const searchMessages = `-- name: SearchMessages :many
-select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq,
-       ts_headline(nacho_search_config($1),
-                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
-                   websearch_to_tsquery(nacho_search_config($1), $2),
-                   'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
-from (
-    select x.message_id
-    from message_search x
-    join messages h on h.space_id = x.space_id and h.id = x.message_id
-    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
-    join conversation_members cm
-      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $5
-    where x.space_id = $6
-      and x.search @@ websearch_to_tsquery(nacho_search_config($1), $2)
-      and x.message_id < $7
-      and h.deleted_at is null
-      and ($8::uuid is null or h.conversation_id = $8)
-      and ($9::uuid is null or h.author_id = $9)
-      and ($10::timestamptz is null or h.created_at >= $10)
-      and ($11::timestamptz is null or h.created_at < $11)
-      and (not $12::boolean or exists (
-          select 1 from files f
-          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
-    order by x.message_id desc
-    limit $13
-) hit
-join messages m on m.space_id = $6 and m.id = hit.message_id
-order by m.id desc
+select x.message_id
+from message_search x
+join messages h on h.space_id = x.space_id and h.id = x.message_id
+join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = $1
+where x.space_id = $2
+  and x.search @@ websearch_to_tsquery(nacho_search_config($3), $4)
+  and x.message_id < $5
+  and h.deleted_at is null
+  and ($6::uuid is null or h.conversation_id = $6)
+  and ($7::uuid is null or h.author_id = $7)
+  and ($8::timestamptz is null or h.created_at >= $8)
+  and ($9::timestamptz is null or h.created_at < $9)
+  and (not $10::boolean or exists (
+      select 1 from files f
+      where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+  -- Null, not known yet, is no link.
+  and (not $11::boolean or x.has_link)
+  and (not $12::boolean or h.thread_root_id is not null)
+order by x.message_id desc
+limit $13
 `
 
 type SearchMessagesParams struct {
-	SearchLanguage string
-	Query          string
-	MarkStart      string
-	MarkEnd        string
 	MemberID       uuid.UUID
 	SpaceID        uuid.UUID
+	SearchLanguage string
+	Query          string
 	BeforeID       uuid.UUID
 	ConversationID *uuid.UUID
 	AuthorID       *uuid.UUID
 	Since          *time.Time
 	Until          *time.Time
 	HasFile        bool
+	HasLink        bool
+	InThreads      bool
 	MaxRows        int32
 }
 
-type SearchMessagesRow struct {
-	Message Message
-	Marked  string
-}
-
-// Messages whose text or file names match the query, the newest first; only from conversations the member
-// belongs to. before_id is the last message of the previous page. marked is the text with the words that
-// matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
-// page. Under row-level security it cannot use the index of the words (specification 5.11): for a word that hardly
-// occurs it reads the whole Space. It is for what the candidates of the index leave open.
-func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]SearchMessagesRow, error) {
+// The messages whose text or file names match the query, the newest first; only from conversations the member
+// belongs to. before_id is the last message of the previous page. Under row-level security it cannot use the index of
+// the words (specification 5.11): for a word that hardly occurs it reads the whole Space. It is for what the candidates
+// of the index leave open.
+func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
-		arg.SearchLanguage,
-		arg.Query,
-		arg.MarkStart,
-		arg.MarkEnd,
 		arg.MemberID,
 		arg.SpaceID,
+		arg.SearchLanguage,
+		arg.Query,
 		arg.BeforeID,
 		arg.ConversationID,
 		arg.AuthorID,
 		arg.Since,
 		arg.Until,
 		arg.HasFile,
+		arg.HasLink,
+		arg.InThreads,
 		arg.MaxRows,
 	)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []SearchMessagesRow
+	var items []uuid.UUID
 	for rows.Next() {
-		var i SearchMessagesRow
-		if err := rows.Scan(
-			&i.Message.SpaceID,
-			&i.Message.ID,
-			&i.Message.ConversationID,
-			&i.Message.Seq,
-			&i.Message.AuthorID,
-			&i.Message.ClientID,
-			&i.Message.Body,
-			&i.Message.EditedAt,
-			&i.Message.DeletedAt,
-			&i.Message.CreatedAt,
-			&i.Message.ThreadRootID,
-			&i.Message.Kind,
-			&i.Message.Revision,
-			&i.Message.ReplyCount,
-			&i.Message.LastReplySeq,
-			&i.Message.LastReplyAt,
-			&i.Message.ReplyAuthors,
-			&i.Message.SearchIndexed,
-			&i.Message.LabelName,
-			&i.Message.LabelEmoji,
-			&i.Message.PeerRevision,
-			&i.Message.PeerMessageID,
-			&i.Message.Via,
-			&i.Message.ConversationSeq,
-			&i.Marked,
-		); err != nil {
+		var message_id uuid.UUID
+		if err := rows.Scan(&message_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, message_id)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err

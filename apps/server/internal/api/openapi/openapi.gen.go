@@ -1483,6 +1483,24 @@ func (e SearchLanguage) Valid() bool {
 	}
 }
 
+// Defines values for SearchSort.
+const (
+	Newest    SearchSort = "newest"
+	Relevance SearchSort = "relevance"
+)
+
+// Valid indicates whether the value is a known member of the SearchSort enum.
+func (e SearchSort) Valid() bool {
+	switch e {
+	case Newest:
+		return true
+	case Relevance:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for SecondFactor.
 const (
 	SecondFactorOneTimeCode SecondFactor = "one_time_code"
@@ -5969,7 +5987,14 @@ type SearchResult struct {
 type SearchResultList struct {
 	Items      []SearchResult `json:"items"`
 	NextCursor *string        `json:"nextCursor"`
+
+	// Truncated With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
+	// are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+	Truncated bool `json:"truncated"`
 }
+
+// SearchSort The order of the hits of a search: the newest first, or the most relevant first.
+type SearchSort string
 
 // SecondFactor defines model for SecondFactor.
 type SecondFactor string
@@ -8016,6 +8041,17 @@ type SearchMessagesParams struct {
 
 	// HasFile `true`: only messages with a file.
 	HasFile *bool `form:"hasFile,omitempty" json:"hasFile,omitempty"`
+
+	// HasLink `true`: only messages whose text has a link to a page outside this installation, whether or not it has a
+	// preview. After an update from a release without this filter, older messages are missing under it until a job
+	// has looked at them.
+	HasLink *bool `form:"hasLink,omitempty" json:"hasLink,omitempty"`
+
+	// InThreads `true`: only replies in threads, those also sent to the conversation included.
+	InThreads *bool `form:"inThreads,omitempty" json:"inThreads,omitempty"`
+
+	// Sort The order of the hits.
+	Sort *SearchSort `form:"sort,omitempty" json:"sort,omitempty"`
 }
 
 // ListPrivateChannelsParams defines parameters for ListPrivateChannels.
@@ -16121,6 +16157,45 @@ func (siw *ServerInterfaceWrapper) SearchMessages(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hasFile"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hasFile", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "hasLink" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "hasLink", r.URL.Query(), &params.HasLink, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "hasLink"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "hasLink", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "inThreads" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "inThreads", r.URL.Query(), &params.InThreads, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "inThreads"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "inThreads", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "sort" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "sort", r.URL.Query(), &params.Sort, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "sort"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "sort", Err: err})
 		}
 		return
 	}

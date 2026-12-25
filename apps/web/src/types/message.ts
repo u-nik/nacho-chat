@@ -19,6 +19,7 @@ export type Command = Schema<"Command">;
 export type CommandResult = Schema<"CommandResult">;
 export type CommandReply = Schema<"CommandReply">;
 export type SearchResult = Schema<"SearchResult">;
+export type SearchSort = Schema<"SearchSort">;
 export type SearchResultList = Schema<"SearchResultList">;
 export type ScheduledMessage = Schema<"ScheduledMessage">;
 export type ScheduledMessageList = Schema<"ScheduledMessageList">;

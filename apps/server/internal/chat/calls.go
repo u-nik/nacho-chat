@@ -346,7 +346,7 @@ func (s *Service) callEntry(ctx context.Context, scope *tenant.Scope, conversati
 	if err != nil {
 		return dbgen.Message{}, fmt.Errorf("store entry of call: %w", err)
 	}
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return dbgen.Message{}, err
 	}
 	// A direct message rings: its other people get a notification, as for a message (docs/specification.md 3.14).

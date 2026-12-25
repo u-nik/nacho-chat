@@ -3990,8 +3990,8 @@ export interface paths {
         };
         /**
          * Search the messages of the Space
-         * @description Full-text search over the text of the messages and the names of their files, the newest message first.
-         *     Hits come only from conversations the member belongs to, including archived channels and threads;
+         * @description Full-text search over the text of the messages and the names of their files, by default the newest message
+         *     first. Hits come only from conversations the member belongs to, including archived channels and threads;
          *     nobody finds deleted messages.
          *
          *     The words of the query must all occur, in any order and in any form of their stem in the search
@@ -4001,7 +4001,16 @@ export interface paths {
          *     nothing.
          *
          *     The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
-         *     member as author, to a time span and to messages with a file.
+         *     member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
+         *     combine, with either order.
+         *
+         *     With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
+         *     together the words occur in it, and for less the older it is. What is ranked are the latest
+         *     `rankedSearchResults` hits (`x-limits`) after the filters; `truncated` says that there are more. The pages end
+         *     with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
+         *     first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
+         *     so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
+         *     `invalid_request` with the field `cursor`.
          */
         get: operations["searchMessages"];
         put?: never;
@@ -8561,9 +8570,20 @@ export interface components {
              */
             matches: string[];
         };
+        /**
+         * @description The order of the hits of a search: the newest first, or the most relevant first.
+         * @default newest
+         * @enum {string}
+         */
+        SearchSort: "newest" | "relevance";
         SearchResultList: {
             items: components["schemas"]["SearchResult"][];
             nextCursor: string | null;
+            /**
+             * @description With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
+             *     are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
+             */
+            truncated: boolean;
         };
         ThreadList: {
             items: components["schemas"]["Thread"][];
@@ -14543,6 +14563,16 @@ export interface operations {
                 until?: string;
                 /** @description `true`: only messages with a file. */
                 hasFile?: boolean;
+                /**
+                 * @description `true`: only messages whose text has a link to a page outside this installation, whether or not it has a
+                 *     preview. After an update from a release without this filter, older messages are missing under it until a job
+                 *     has looked at them.
+                 */
+                hasLink?: boolean;
+                /** @description `true`: only replies in threads, those also sent to the conversation included. */
+                inThreads?: boolean;
+                /** @description The order of the hits. */
+                sort?: components["schemas"]["SearchSort"];
             };
             header?: never;
             path: {

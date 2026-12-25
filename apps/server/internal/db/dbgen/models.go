@@ -589,6 +589,7 @@ type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
 	Search    interface{}
+	HasLink   *bool
 }
 
 type Notification struct {

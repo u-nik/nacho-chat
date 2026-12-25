@@ -414,12 +414,12 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066 and 00069 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
-// pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
+// The builds of 00066, 00069 and 00076 end their wait whatever the connection comes with. A PgBouncer in between may drop the
+// limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00076_search_links_index.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -744,6 +744,73 @@ func TestTheMigrationOfRepliesInTheConversationRunsAgainAfterAnInterruption(t *t
 		t.Fatalf("down again: %v", err)
 	}
 	run("up again", 1)
+}
+
+// The index of 00076 is built concurrently: a pod that dies meanwhile leaves an invalid one behind, which PostgreSQL never
+// reads, and the next pod builds it anew.
+func TestTheIndexOfEntriesWithoutLinksIsBuiltAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 75); err != nil {
+		t.Fatalf("down to 75: %v", err)
+	}
+	expect := func(when, want string) {
+		t.Helper()
+		var index string
+		if err := conn.QueryRowContext(ctx, `select coalesce(
+			(select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			 where indexrelid = to_regclass('message_search_without_links_idx')), 'none')`).Scan(&index); err != nil {
+			t.Fatal(err)
+		}
+		if index != want {
+			t.Fatalf("%s the index is %s, want %s", when, index, want)
+		}
+	}
+	expect("after the way down", "none")
+
+	// A build gives up on a lock it does not get in time and leaves the index behind, as a connection that ends does.
+	owner := database.Owner(t)
+	if _, err := owner.Exec(ctx, "set lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table message_search in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create index concurrently message_search_without_links_idx
+		on message_search (space_id, message_id) where has_link is null`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	expect("after the interruption", "invalid")
+
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("the next pod: %v", err)
+	}
+	expect("after the next pod", "valid")
+	// Once more, as if the version had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 76"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 76, true); err != nil {
+		t.Fatalf("up to 76 a second time: %v", err)
+	}
+	expect("after a second time", "valid")
 }
 
 // The application role gets what the migrations grant it and nothing else.

@@ -1620,6 +1620,13 @@ new ones wait until it is done. A pod of the release before that starts at the s
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
+The release that sorts the search by relevance (specification v0.116) needs no change of the values. Its migration
+`00076` builds an index and reads the search index once for it: the pods that run keep working meanwhile, the new ones
+wait until it is done. "Only messages with a link" finds the messages from before the upgrade only after `worker` has
+looked at them: 50,000 messages per Space every 15 minutes, so about five hours for a million. Everything else of the
+search is complete at once. How far it is: `select count(*) from message_search where has_link is null`. Until the
+rollout of `api` has finished, an old pod ignores the order and the new filters (specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1896,8 +1903,8 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068` and `00069`) are written so that every statement can run
-again: what went through before the failure stays. If a release has several migrations, those before the failed one
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00076`) are written so that every statement can
+run again: what went through before the failure stays. If a release has several migrations, those before the failed one
 stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 

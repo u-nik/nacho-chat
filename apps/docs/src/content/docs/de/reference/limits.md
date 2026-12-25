@@ -17,6 +17,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Geplante Nachrichten je Person und Space | 100 |
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | Länge eines Suchbegriffs | 200 Zeichen |
+| Nach Relevanz sortierte Suchtreffer | die neuesten 500 |
 
 ## Dateien und Bilder
 

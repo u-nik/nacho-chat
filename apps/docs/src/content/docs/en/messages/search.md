@@ -1,18 +1,18 @@
 ---
 title: Search
-description: How to find messages and files, narrow a search by conversation, person and time, and what the search does not find.
+description: How to find messages and files, sort them by time or relevance, narrow a search by conversation, person and time, and what the search does not find.
 ---
 
 Choose **Search** in the sidebar or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd>.
 
-![The search with a term, the filters and the highlighted results](../../../../assets/screenshots/en/messages/search.webp)
+![The search with a term, the filters, the order and the highlighted results](../../../../assets/screenshots/en/messages/search.webp)
 
 ## Search
 
 1. Enter one or more words and press <kbd>Enter</kbd>.
 2. Click a result to open the message in its conversation.
 
-Results are sorted by time, the newest first. You can also start from any conversation with `/search term`.
+You can also start from any conversation with `/search term`.
 
 | You enter | It finds |
 | --- | --- |
@@ -21,14 +21,25 @@ Results are sorted by time, the newest first. You can also start from any conver
 | `launch or release` | messages with at least one of the words |
 | `launch -draft` | messages with “launch” but without “draft” |
 
+## Sort the results
+
+Choose under **Order** what comes first:
+
+- **Newest** – the latest message. This is how every search starts.
+- **Most relevant** – the message that says your words most often and closest together. Older messages count for less, so of two that match equally well the newer one comes first.
+
+**Most relevant** helps when you look for an older message and many newer ones contain the same word. It sorts the latest 500 results. If there are more, a line above the results says so; narrow the search to reach older ones.
+
 ## Narrow the search
 
 - **Conversation** – only one channel or one direct message.
 - **Written by** – only messages of one person.
 - **From** and **To** – a range of days, both included.
 - **Only messages with a file** – only messages with an attachment.
+- **Only messages with a link** – only messages with a link to another website. Links to messages and channels in Nacho do not count.
+- **Only replies in threads** – only replies, also those that were sent to the channel as well.
 
-**Reset filters** clears all of them. The search with its filters is part of the address, so you can save it as a bookmark or send it to a colleague. They see only what they may read.
+You can combine all of them. **Reset filters** clears them and keeps the order. The search with its filters and its order is part of the address, so you can save it as a bookmark or send it to a colleague. They see only what they may read.
 
 ## What is searched
 

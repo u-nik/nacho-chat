@@ -832,7 +832,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 		return openapi.Message{}, false, err
 	}
 	// After its files: their names are searched with the text.
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return openapi.Message{}, false, err
 	}
 	// Whom the message concerns is worked out after the commit, by worker (docs/specification.md 3.14).
@@ -1200,7 +1200,7 @@ func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uu
 	if err := recordEmojiUses(ctx, scope, message); err != nil {
 		return message, err
 	}
-	if err := index(ctx, scope, message.ID); err != nil {
+	if err := s.index(ctx, scope, message); err != nil {
 		return message, err
 	}
 	// Previews of links that are gone go, new links get theirs.

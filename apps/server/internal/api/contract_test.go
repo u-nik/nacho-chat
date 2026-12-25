@@ -225,6 +225,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"fileSize":                       chat.MaxFileSize,
 		"fileNameLength":                 chat.MaxFileNameLength,
 		"searchQueryLength":              chat.MaxSearchQueryLength,
+		"rankedSearchResults":            chat.MaxRankedSearchResults,
 		"attachmentsPerMessage":          chat.MaxAttachmentsPerMessage,
 		"uploadsPerMemberAndHour":        chat.MaxUploadsPerMemberAndHour,
 		"deletedFileDays":                int(chat.DeletedFileRetention / (24 * time.Hour)),

@@ -17,11 +17,14 @@ import type { Space } from "@/types";
 import { useDayField } from "./use-day-field";
 import { useSearchForm } from "./use-search-form";
 
-// A Space's search field with its filters: conversation, author, period and "has file".
+// A Space's search field with its filters (conversation, author, period, "has file", "has link", "only in threads") and
+// the order of the hits.
 export function SearchForm({ space }: { space: Space }) {
   const messages = useMessages();
   const texts = messages.search;
-  const { text, setText, problem, submit, address, setFilter, resetFilters, inputRef } = useSearchForm(space.id);
+  const { text, setText, problem, submit, address, setFilter, setSort, resetFilters, inputRef } = useSearchForm(
+    space.id,
+  );
   const since = useDayField(address.since, (day) => setFilter({ since: day }));
   const until = useDayField(address.until, (day) => setFilter({ until: day }));
   const id = useId();
@@ -132,14 +135,34 @@ export function SearchForm({ space }: { space: Space }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id={`${id}-files`}
-              checked={address.files === true}
-              onCheckedChange={(checked) => setFilter({ files: checked === true })}
-              data-testid="search-has-file"
-            />
-            <Label htmlFor={`${id}-files`}>{texts.filters.hasFile}</Label>
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-files`}
+                checked={address.files === true}
+                onCheckedChange={(checked) => setFilter({ files: checked === true })}
+                data-testid="search-has-file"
+              />
+              <Label htmlFor={`${id}-files`}>{texts.filters.hasFile}</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-links`}
+                checked={address.links === true}
+                onCheckedChange={(checked) => setFilter({ links: checked === true })}
+                data-testid="search-has-link"
+              />
+              <Label htmlFor={`${id}-links`}>{texts.filters.hasLink}</Label>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`${id}-threads`}
+                checked={address.threads === true}
+                onCheckedChange={(checked) => setFilter({ threads: checked === true })}
+                data-testid="search-in-threads"
+              />
+              <Label htmlFor={`${id}-threads`}>{texts.filters.inThreads}</Label>
+            </div>
           </div>
           {filterCount(address) > 0 && (
             <Button variant="secondary" size="sm" onClick={resetFilters} data-testid="search-reset">
@@ -148,6 +171,20 @@ export function SearchForm({ space }: { space: Space }) {
           )}
         </div>
       </fieldset>
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="flex min-w-0 flex-col gap-2">
+          <Label htmlFor={`${id}-sort`}>{texts.sort.label}</Label>
+          <NativeSelect
+            id={`${id}-sort`}
+            value={address.sort ?? "newest"}
+            onChange={(event) => setSort(event.target.value === "relevance" ? "relevance" : "newest")}
+            data-testid="search-sort"
+          >
+            <option value="newest">{texts.sort.newest}</option>
+            <option value="relevance">{texts.sort.relevance}</option>
+          </NativeSelect>
+        </div>
+      </div>
     </search>
   );
 }

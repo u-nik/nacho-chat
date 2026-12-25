@@ -5,16 +5,18 @@
 -- search reads a file name as one word.
 -- The language applies as the Space has it at the time of writing, not as at the start of the transaction: a
 -- language change committed in between already applies (specification 3.12).
+-- with_link are the ones among them whose text has a link a preview could be fetched for (internal/linkpreview).
 -- The messages are locked before their row in the index is written, in the order of their ID: the same order
 -- as for editing and deleting (first the message, then the index). Whoever is editing or deleting right now is
 -- waited for, then PostgreSQL reads the newest state; a message deleted in the meantime drops out. A job that
 -- afterwards marks what is in the index (MarkMessagesIndexed) thus already holds the rows the way it changes
 -- them.
-insert into message_search (space_id, message_id, search)
+insert into message_search (space_id, message_id, search, has_link)
 select m.space_id, m.id,
        to_tsvector(nacho_search_config(s.search_language),
                    regexp_replace(m.body, '<(?:[@#]&?|:)[0-9a-z-]+>', ' ', 'g') || ' ' || n.names || ' ' ||
-                   regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g'))
+                   regexp_replace(n.names, '[._\-()\[\]{}+,;=~]+', ' ', 'g')),
+       m.id = any (@with_link::uuid[])
 from messages m
 join spaces s on s.id = m.space_id
 cross join lateral (
@@ -29,7 +31,7 @@ where m.space_id = @space_id
   and m.deleted_at is null
 order by m.id
 for no key update of m
-on conflict (space_id, message_id) do update set search = excluded.search;
+on conflict (space_id, message_id) do update set search = excluded.search, has_link = excluded.has_link;
 
 -- name: RemoveFromSearch :exec
 delete from message_search
@@ -48,81 +50,126 @@ order by c.message_id desc;
 -- name: SearchAmongCandidates :many
 -- SearchMessages, looking only at the given candidates instead of everything before a message. All other conditions
 -- are the same and stay in step with it.
-select sqlc.embed(m),
-       ts_headline(nacho_search_config(@search_language),
-                   regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
-                   websearch_to_tsquery(nacho_search_config(@search_language), @query),
-                   'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
-from (
-    select x.message_id
-    from message_search x
-    join messages h on h.space_id = x.space_id and h.id = x.message_id
-    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
-    join conversation_members cm
-      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
-    where x.space_id = @space_id
-      and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
-      and x.message_id = any (@candidates::uuid[])
-      and h.deleted_at is null
-      and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
-      and (sqlc.narg('author_id')::uuid is null or h.author_id = sqlc.narg('author_id'))
-      and (sqlc.narg('since')::timestamptz is null or h.created_at >= sqlc.narg('since'))
-      and (sqlc.narg('until')::timestamptz is null or h.created_at < sqlc.narg('until'))
-      and (not @has_file::boolean or exists (
-          select 1 from files f
-          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
-    order by x.message_id desc
-    limit @max_rows
-) hit
-join messages m on m.space_id = @space_id and m.id = hit.message_id
-order by m.id desc;
+select x.message_id
+from message_search x
+join messages h on h.space_id = x.space_id and h.id = x.message_id
+join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
+where x.space_id = @space_id
+  and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
+  and x.message_id = any (@candidates::uuid[])
+  and h.deleted_at is null
+  and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
+  and (sqlc.narg('author_id')::uuid is null or h.author_id = sqlc.narg('author_id'))
+  and (sqlc.narg('since')::timestamptz is null or h.created_at >= sqlc.narg('since'))
+  and (sqlc.narg('until')::timestamptz is null or h.created_at < sqlc.narg('until'))
+  and (not @has_file::boolean or exists (
+      select 1 from files f
+      where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+  -- Null, not known yet, is no link.
+  and (not @has_link::boolean or x.has_link)
+  and (not @in_threads::boolean or h.thread_root_id is not null)
+order by x.message_id desc
+limit @max_rows;
 
 -- name: SearchMessages :many
--- Messages whose text or file names match the query, the newest first; only from conversations the member
--- belongs to. before_id is the last message of the previous page. marked is the text with the words that
--- matched between the two characters from mark_start and mark_end; it is only produced for the rows of the
--- page. Under row-level security it cannot use the index of the words (specification 5.11): for a word that hardly
--- occurs it reads the whole Space. It is for what the candidates of the index leave open.
+-- The messages whose text or file names match the query, the newest first; only from conversations the member
+-- belongs to. before_id is the last message of the previous page. Under row-level security it cannot use the index of
+-- the words (specification 5.11): for a word that hardly occurs it reads the whole Space. It is for what the candidates
+-- of the index leave open.
+select x.message_id
+from message_search x
+join messages h on h.space_id = x.space_id and h.id = x.message_id
+join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
+where x.space_id = @space_id
+  and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
+  and x.message_id < @before_id
+  and h.deleted_at is null
+  and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
+  and (sqlc.narg('author_id')::uuid is null or h.author_id = sqlc.narg('author_id'))
+  and (sqlc.narg('since')::timestamptz is null or h.created_at >= sqlc.narg('since'))
+  and (sqlc.narg('until')::timestamptz is null or h.created_at < sqlc.narg('until'))
+  and (not @has_file::boolean or exists (
+      select 1 from files f
+      where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
+  -- Null, not known yet, is no link.
+  and (not @has_link::boolean or x.has_link)
+  and (not @in_threads::boolean or h.thread_root_id is not null)
+order by x.message_id desc
+limit @max_rows;
+
+-- name: RankMessages :many
+-- The given messages, of which the member finds each, by how well they match the query, the best first. A match loses
+-- half of its worth with every half_life_seconds of its age; with the logarithm that is a sum in which the present does
+-- not occur, so the same messages have the same relevance, and stand in the same order, whenever somebody asks. Of two
+-- that match equally well, the newer one comes first. least_rank stands in for the rank of a message that matches without any word of the query,
+-- as for one that only excludes words: zero has no logarithm.
+select x.message_id,
+       (ln(greatest(ts_rank_cd(x.search, websearch_to_tsquery(nacho_search_config(@search_language), @query), @normalization::integer),
+                    @least_rank::real)::double precision) / ln(2::double precision)
+        + extract(epoch from m.created_at)::double precision / @half_life_seconds::double precision)::double precision as relevance
+from message_search x
+join messages m on m.space_id = x.space_id and m.id = x.message_id
+where x.space_id = @space_id
+  and x.message_id = any (@ids::uuid[])
+order by relevance desc, x.message_id desc;
+
+-- name: ListSearchHits :many
+-- The given messages of a page of a search, in the order they are given; the member finds each. marked is the text with
+-- the words that matched between the two characters from mark_start and mark_end.
 select sqlc.embed(m),
        ts_headline(nacho_search_config(@search_language),
                    regexp_replace(m.body, '<[@#]&?[0-9a-z-]+>', ' ', 'g'),
                    websearch_to_tsquery(nacho_search_config(@search_language), @query),
                    'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
-from (
-    select x.message_id
-    from message_search x
-    join messages h on h.space_id = x.space_id and h.id = x.message_id
-    join conversations c on c.space_id = h.space_id and c.id = h.conversation_id and c.deleted_at is null
-    join conversation_members cm
-      on cm.space_id = h.space_id and cm.conversation_id = h.conversation_id and cm.member_id = @member_id
-    where x.space_id = @space_id
-      and x.search @@ websearch_to_tsquery(nacho_search_config(@search_language), @query)
-      and x.message_id < @before_id
-      and h.deleted_at is null
-      and (sqlc.narg('conversation_id')::uuid is null or h.conversation_id = sqlc.narg('conversation_id'))
-      and (sqlc.narg('author_id')::uuid is null or h.author_id = sqlc.narg('author_id'))
-      and (sqlc.narg('since')::timestamptz is null or h.created_at >= sqlc.narg('since'))
-      and (sqlc.narg('until')::timestamptz is null or h.created_at < sqlc.narg('until'))
-      and (not @has_file::boolean or exists (
-          select 1 from files f
-          where f.space_id = h.space_id and f.message_id = h.id and f.deleted_at is null))
-    order by x.message_id desc
-    limit @max_rows
-) hit
-join messages m on m.space_id = @space_id and m.id = hit.message_id
-order by m.id desc;
+from messages m
+where m.space_id = @space_id
+  and m.id = any (@ids::uuid[])
+  and m.deleted_at is null
+order by array_position(@ids::uuid[], m.id);
 
 -- name: ListMessagesToIndex :many
--- The next messages of a Space for the search index, in the order of their ID: all, or only those that are
--- not in it yet.
+-- The next messages of a Space for the search index, in the order of their ID.
 select id
 from messages
 where space_id = @space_id
   and id > @after
   and deleted_at is null
-  and (not @only_missing::boolean or not search_indexed)
 order by id
 limit @max_rows;
+
+-- name: ListMessagesMissingInIndex :many
+-- As ListMessagesToIndex, only those that are not in the search index yet or whose entry does not know about links yet.
+select missing.id::uuid as id
+from (
+    (select m.id
+     from messages m
+     where m.space_id = @space_id and m.id > @after and m.deleted_at is null and not m.search_indexed
+     order by m.id
+     limit @max_rows)
+    union
+    (select x.message_id
+     from message_search x
+     where x.space_id = @space_id and x.message_id > @after and x.has_link is null
+     order by x.message_id
+     limit @max_rows)
+) missing (id)
+order by missing.id
+limit @max_rows;
+
+-- name: LockMessagesToIndex :many
+-- The messages of a batch with the text they have once nobody else changes them any more: a message that is being
+-- edited is waited for, one deleted in the meantime drops out. They are locked in the order of their ID, as everywhere.
+select *
+from messages
+where space_id = @space_id
+  and id = any (@ids::uuid[])
+  and deleted_at is null
+order by id
+for no key update;
 
 -- name: MarkMessagesIndexed :exec
 update messages

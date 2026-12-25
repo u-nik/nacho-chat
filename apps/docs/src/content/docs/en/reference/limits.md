@@ -17,6 +17,7 @@ These limits are the same for every space. Only the number of people in a call c
 | Scheduled messages per person and space | 100 |
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | Length of a search term | 200 characters |
+| Search results sorted by relevance | the latest 500 |
 
 ## Files and pictures
 
