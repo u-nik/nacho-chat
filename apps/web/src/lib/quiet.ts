@@ -27,6 +27,12 @@ export function cameBeforeEnd(quietTime: QuietTime | undefined, at: string): boo
   return ended !== null && Date.parse(at) <= Date.parse(ended);
 }
 
+// Whether something from that moment may still make itself heard: not during a quiet time, and not afterwards if it
+// began before the end of one.
+export function mayDisturb(quietTime: QuietTime | undefined, at: string, now: number): boolean {
+  return !isQuiet(quietTime, now) && !cameBeforeEnd(quietTime, at);
+}
+
 // When the quiet time changes by itself; null if it does not.
 export function nextQuietChange(quietTime: QuietTime | undefined): string | null {
   return quietTime?.until ?? quietTime?.beginsAt ?? null;

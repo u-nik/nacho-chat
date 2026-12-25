@@ -5017,7 +5017,8 @@ export interface components {
             notifyAnywayUntil: string | null;
             /**
              * Format: date-time
-             * @description When the person last ended a pause or the time outside their working hours early; `null` if never.
+             * @description When a pause or the time outside the working hours last ended early, or had ended when the person changed
+             *     their working hours or time zone; `null` if never.
              */
             quietTimeEndedAt: string | null;
             avatar: components["schemas"]["ExportedPicture"] | null;

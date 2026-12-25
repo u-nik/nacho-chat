@@ -8597,7 +8597,9 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: When the person last ended a pause or the time outside their working hours early; `null` if never.
+          description: |
+            When a pause or the time outside the working hours last ended early, or had ended when the person changed
+            their working hours or time zone; `null` if never.
         avatar:
           allOf:
             - $ref: "#/components/schemas/ExportedPicture"

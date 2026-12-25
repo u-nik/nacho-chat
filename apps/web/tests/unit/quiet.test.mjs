@@ -3,12 +3,12 @@ import test from "node:test";
 import { LIMITS } from "../../src/constants/limits.ts";
 import { QUIET_CHECK_MS, QUIET_RETRY_MS } from "../../src/constants/quiet.ts";
 import {
-  cameBeforeEnd,
   followsBrowserZone,
   hoursProblems,
   hoursSpan,
   isQuiet,
   latestPause,
+  mayDisturb,
   nextQuietChange,
   otherZone,
   PAUSE_MAX_MS,
@@ -39,13 +39,16 @@ test("a quiet time begins by itself, and ends when the server says so", () => {
   assert.equal(isQuiet(time({ beginsAt: at(0) }), NOW), true);
 });
 
-test("what came before the end of a quiet time is known afterwards, up to the moment itself", () => {
-  assert.equal(cameBeforeEnd(undefined, at(0)), false);
-  assert.equal(cameBeforeEnd(time(), at(0)), false);
+test("nothing from a quiet time makes itself heard, neither during it nor afterwards", () => {
+  assert.equal(mayDisturb(undefined, at(0), NOW), true);
+  assert.equal(mayDisturb(time(), at(0), NOW), true);
+  assert.equal(mayDisturb(time({ until: at(1), reason: "paused" }), at(0), NOW), false);
+  // It has just ended, and the page does not know it yet.
+  assert.equal(mayDisturb(time({ until: at(-1), reason: "paused" }), at(-5), NOW), false);
   const over = time({ endedAt: at(-5) });
-  assert.equal(cameBeforeEnd(over, at(-6)), true);
-  assert.equal(cameBeforeEnd(over, at(-5)), true);
-  assert.equal(cameBeforeEnd(over, at(-4)), false);
+  assert.equal(mayDisturb(over, at(-6), NOW), false);
+  assert.equal(mayDisturb(over, at(-5), NOW), false);
+  assert.equal(mayDisturb(over, at(-4), NOW), true);
 });
 
 test("the page looks at the clock until the change has come, at least once a minute", () => {

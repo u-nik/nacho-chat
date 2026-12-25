@@ -8,7 +8,7 @@ import { CALL_RING_MS, CALL_RUNG_KEPT } from "@/constants/chat";
 import { useCallStore } from "@/lib/call-session";
 import { ringsFor, runningCall } from "@/lib/calls";
 import { conversationQueries } from "@/lib/queries/conversations";
-import { cameBeforeEnd, isQuiet } from "@/lib/quiet";
+import { mayDisturb } from "@/lib/quiet";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import { useCallActions } from "./use-call-actions";
@@ -57,13 +57,8 @@ export function CallRinging({ space }: { space: Space }) {
       if (call === null) {
         continue;
       }
-      if (isQuiet(quietTime, Date.now())) {
+      if (!mayDisturb(quietTime, call.startedAt, Date.now())) {
         // Not noted as rung: it may have begun after a quiet time whose end the page has not heard of yet.
-        continue;
-      }
-      if (cameBeforeEnd(quietTime, call.startedAt)) {
-        // Noted: other working hours, or none, move the end the server names, and the call stays silent all the same.
-        noteRung(call.id);
         continue;
       }
       now.add(call.id);

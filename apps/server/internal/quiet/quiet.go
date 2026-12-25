@@ -41,7 +41,8 @@ type Rules struct {
 	// AnywayUntil is until when the person wants to be notified although it is outside their working hours: the moment
 	// the next ones begin.
 	AnywayUntil *time.Time `json:"anywayUntil,omitempty"`
-	// EndedAt is when the person last ended a quiet time by hand, before it would have ended by itself.
+	// EndedAt is when a quiet time last ended without the rest of the rules saying so: the person ended it by hand, or it
+	// had ended by itself before they changed the working hours or the time zone.
 	EndedAt *time.Time `json:"endedAt,omitempty"`
 }
 
@@ -127,14 +128,20 @@ func (r Rules) At(now time.Time, timeZone string) State {
 }
 
 // Change returns the rules after a person changed them, in the time zone that then applies, compared with what applied
-// before: whoever wants to be notified outside their working hours keeps that until the new ones begin, and a quiet
-// time that the change ends is noted as ended (State.Ended).
+// before: whoever wants to be notified outside their working hours keeps that until the new ones begin. A quiet time
+// that the change ends is noted as ended (State.Ended), and so is one that had ended by itself where the new rules know
+// nothing of it or name an earlier one: what came in during it is not caught up either.
 func (r Rules) Change(now time.Time, timeZone string, before Rules, timeZoneBefore string) Rules {
 	if r.AnywayUntil != nil && now.Before(*r.AnywayUntil) && (timeZone != timeZoneBefore || !r.Hours.equal(before.Hours)) {
 		r = r.NotifyAnyway(now, timeZone)
 	}
-	if before.At(now, timeZoneBefore).Quiet() && !r.At(now, timeZone).Quiet() {
+	was, is := before.At(now, timeZoneBefore), r.At(now, timeZone)
+	switch {
+	case is.Quiet():
+	case was.Quiet():
 		r.EndedAt = moment(now)
+	case was.Ended != nil && (is.Ended == nil || is.Ended.Before(*was.Ended)):
+		r.EndedAt = moment(*was.Ended)
 	}
 	return r
 }

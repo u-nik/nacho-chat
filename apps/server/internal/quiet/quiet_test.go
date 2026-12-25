@@ -229,6 +229,39 @@ func TestAQuietTimeEndedByHandIsNoted(t *testing.T) {
 	}
 }
 
+// Somebody writes at 8:55, the working hours begin at 9:00, and a few minutes later the person changes them: what came at
+// 8:55 stays something from a quiet time.
+func TestTheEndOfAQuietTimeOutlastsAChangeOfTheHours(t *testing.T) {
+	working := Rules{Hours: hours("09:00", "17:00")}
+	began := at(t, berlin, "2027-06-07 09:00")
+	now := began.Add(5 * time.Minute)
+	off := working
+	off.Hours.Enabled = false
+	earlier := working
+	earlier.Hours.From = "08:00"
+	weekend := working
+	weekend.Hours.Weekdays = []openapi.Weekday{openapi.Sunday}
+	for name, change := range map[string]struct {
+		rules Rules
+		zone  string
+		want  *time.Time
+	}{
+		"nothing":           {working, berlin, &began},
+		"switched off":      {off, berlin, &began},
+		"from an hour ago":  {earlier, berlin, &began},
+		"a zone further on": {working, "Europe/Helsinki", &began},
+		"quiet from now on": {weekend, berlin, nil},
+	} {
+		state := change.rules.Change(now, change.zone, working, berlin).At(now, change.zone)
+		if state.Quiet() != (change.want == nil) || (state.Ended == nil) != (change.want == nil) || change.want != nil && !state.Ended.Equal(*change.want) {
+			t.Errorf("%s: %+v, want the end at %v", name, state, change.want)
+		}
+	}
+	if same := working.Change(now, berlin, working, berlin); !same.Equal(working) {
+		t.Errorf("a change of nothing: %+v", same)
+	}
+}
+
 func TestPauseEnd(t *testing.T) {
 	for name, test := range map[string]struct {
 		choice openapi.PauseChoice

@@ -3923,7 +3923,8 @@ type ExportedAccount struct {
 	// PausedUntil When the last pause of the notifications ends or ended by itself; `null` without one.
 	PausedUntil *time.Time `json:"pausedUntil"`
 
-	// QuietTimeEndedAt When the person last ended a pause or the time outside their working hours early; `null` if never.
+	// QuietTimeEndedAt When a pause or the time outside the working hours last ended early, or had ended when the person changed
+	// their working hours or time zone; `null` if never.
 	QuietTimeEndedAt *time.Time `json:"quietTimeEndedAt"`
 
 	// TimeZone The time zone of the account; `null` if none was ever set.
