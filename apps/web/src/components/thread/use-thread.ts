@@ -82,7 +82,7 @@ export function useThread(spaceId: string, ownMemberId: string, conversationId: 
   // that fails, the reply stays in reach where they are, on its way or failed with its retry.
   const outgoing = useMemo(() => pendingOutgoing(outbox, replies, ownMemberId), [outbox, replies, ownMemberId]);
   const rows = useMemo(
-    () => historyRows(replies, outgoing, { unreadAfterSeq, ownMemberId }),
+    () => historyRows(replies, outgoing, { unreadAfterSeq, ownMemberId, inThread: true }),
     [replies, outgoing, unreadAfterSeq, ownMemberId],
   );
 

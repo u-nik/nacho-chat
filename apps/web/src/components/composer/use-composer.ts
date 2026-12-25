@@ -67,6 +67,13 @@ interface Composer {
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
+  // A thread's composer: whether the next reply goes to the conversation as well. Chosen anew for each one.
+  also: {
+    checked: boolean;
+    // A command answers only where it was typed.
+    disabled: boolean;
+    change: (checked: boolean) => void;
+  };
   // Characters left, once the limit is in sight; negative: too long.
   remaining: number | null;
   // Enter sends; otherwise it starts a new line, and only the button sends.
@@ -112,6 +119,7 @@ export function useComposer(
   const [draft, setDraft] = useState<Draft>(() => readDraft(account.id, place));
   const { text, mentions } = draft;
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
+  const [alsoChecked, setAlsoChecked] = useState(false);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
@@ -128,11 +136,16 @@ export function useComposer(
     typing(next.text);
   };
 
-  const command = useRunCommand(space, conversationId, threadRootId, () => store({ text: "", mentions: NO_MENTIONS }));
+  const command = useRunCommand(space, conversationId, threadRootId, () => {
+    store({ text: "", mentions: NO_MENTIONS });
+    // A command can be a reply itself (`/me`): the next one is chosen for anew.
+    setAlsoChecked(false);
+  });
   // The files leave the field only once the server has the scheduled message: after an error everything is still there.
   const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
     attachments.take();
     store({ text: "", mentions: NO_MENTIONS });
+    setAlsoChecked(false);
   });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
   const listWanted = storedText(text).startsWith("/");
@@ -157,6 +170,7 @@ export function useComposer(
   // A command carries no files: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
+  const alsoInConversation = alsoChecked && threadRootId !== null && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
     : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
@@ -283,8 +297,10 @@ export function useComposer(
         customEmoji: usedCustomEmoji(submission.body, customEmoji),
       },
       attachments.take(),
+      alsoInConversation,
     );
     store({ text: "", mentions: NO_MENTIONS });
+    setAlsoChecked(false);
   };
 
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
@@ -361,6 +377,11 @@ export function useComposer(
     attachments,
     canSend,
     broadcast,
+    also: {
+      checked: alsoInConversation,
+      disabled: running || isCommand,
+      change: setAlsoChecked,
+    },
     remaining: remainingNearLimit(body),
     enterSends: sendsOnEnter,
     suggestions: field.suggestions,
@@ -379,7 +400,7 @@ export function useComposer(
           return;
         }
         command.clear();
-        scheduler.schedule(submission.body, at, outgoingAttachments(attachments.items), onDone);
+        scheduler.schedule(submission.body, at, outgoingAttachments(attachments.items), alsoInConversation, onDone);
       },
       running: scheduler.running,
       error: scheduler.error,

@@ -65,6 +65,7 @@ export type {
   PinList,
   Reaction,
   ReactionChange,
+  RepliedMessage,
   ScheduledFailure,
   ScheduledMessage,
   ScheduledMessageList,

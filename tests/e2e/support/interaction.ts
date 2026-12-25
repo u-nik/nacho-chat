@@ -54,6 +54,22 @@ export async function replyInThread(page: Page, text: string): Promise<Locator> 
   return reply;
 }
 
+/** The choice in the open thread to send the next reply to the conversation as well. */
+export function alsoChoice(page: Page): Locator {
+  return thread(page).getByTestId("composer-also");
+}
+
+/** Replies in the open thread like `replyInThread`, and sends the reply to the conversation as well. */
+export async function replyToBoth(page: Page, text: string): Promise<Locator> {
+  await alsoChoice(page).click();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "checked");
+  const reply = await replyInThread(page, text);
+  await expect(reply).toHaveAttribute("data-also-sent", "true");
+  // The choice holds for one reply: the next one makes it anew.
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+  return reply;
+}
+
 /** Searches in the open emoji picker and picks the emoji from the results. */
 export async function pickEmoji(page: Page, query: string, emoji: string): Promise<void> {
   const picker = page.getByTestId("emoji-picker");

@@ -9,7 +9,7 @@ Eine geplante Nachricht geht zu der Zeit raus, die du wählst, auch wenn du dann
 
 ![Das Menü neben dem Knopf zum Senden mit vorgeschlagenen Zeiten](../../../../assets/screenshots/de/messages/schedule.webp)
 
-1. Schreib die Nachricht, in einer Unterhaltung oder in einem Thread. Dateien gehen mit, Slash-Commands nicht.
+1. Schreib die Nachricht, in einer Unterhaltung oder in einem Thread. Dateien gehen mit, Slash-Commands nicht. Eine Antwort kann [auch an den Channel gehen](./threads.md#eine-antwort-auch-an-den-channel-senden).
 2. Öffne das Menü neben dem Knopf zum Senden (**Später senden**).
 3. Wähle eine vorgeschlagene Zeit oder **Eigene Zeit …**, stelle Datum und Uhrzeit ein und wähle **Planen**.
 

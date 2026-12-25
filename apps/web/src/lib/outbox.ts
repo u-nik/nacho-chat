@@ -21,6 +21,8 @@ export interface OutgoingMessage {
   customEmoji: OutgoingCustomEmoji[];
   // The files that go out with it: already uploaded, with the server's ID.
   attachments: OutgoingAttachment[];
+  // The reply also goes to the conversation, not only into its thread.
+  alsoInConversation: boolean;
   // What the last attempt failed on; null while it is running.
   error: unknown;
 }
@@ -51,6 +53,7 @@ export function queued(
   attachments: readonly OutgoingAttachment[] = [],
   groupMentions: readonly OutgoingGroupMention[] = [],
   customEmoji: readonly OutgoingCustomEmoji[] = [],
+  alsoInConversation = false,
 ): OutgoingMessage[] {
   if (outbox.some((entry) => entry.clientId === clientId)) {
     return [...outbox];
@@ -68,6 +71,7 @@ export function queued(
       groupMentions: [...groupMentions],
       customEmoji: [...customEmoji],
       attachments: [...attachments],
+      alsoInConversation,
     },
   ];
 }

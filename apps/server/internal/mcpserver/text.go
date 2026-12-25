@@ -60,7 +60,7 @@ type reaction struct {
 type message struct {
 	ID       string     `json:"id"`
 	URL      string     `json:"url" jsonschema:"link to the message, for the person and for the other tools"`
-	Position int64      `json:"position" jsonschema:"place in the conversation, or in its thread for a reply; counts from 1"`
+	Position int64      `json:"position" jsonschema:"place in the conversation, or in its thread for a reply, except in read_messages: there every message has its place in the conversation; counts from 1"`
 	Author   person     `json:"author"`
 	ShownAs  string     `json:"shownAs,omitempty" jsonschema:"a name the bot shows next to its own"`
 	Via      string     `json:"via,omitempty" jsonschema:"the application the author wrote it through: a model may have written the text"`

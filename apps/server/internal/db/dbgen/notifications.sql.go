@@ -307,7 +307,7 @@ func (q *Queries) ForgetLeftChannels(ctx context.Context, maxRows int32) (int32,
 
 const forgetMentionNotifications = `-- name: ForgetMentionNotifications :exec
 with left_over as (
-    select n.member_id,
+    select n.member_id, msg.thread_root_id as root_id, msg.seq as thread_seq,
            case
                when n.thread_root_id is not null then
                    case when exists (select 1
@@ -319,8 +319,15 @@ with left_over as (
                when $3::boolean then 'mention'
                when coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end) = 'all'
                    then case when c.kind in ('dm', 'group_dm') then 'direct' else 'message' end
+               when exists (select 1
+                            from thread_subscriptions ts
+                            where ts.space_id = n.space_id
+                              and ts.root_id = msg.thread_root_id
+                              and ts.member_id = n.member_id)
+                   then 'thread'
            end as reason
     from notifications n
+    join messages msg on msg.space_id = n.space_id and msg.id = n.message_id
     join conversations c on c.space_id = n.space_id and c.id = n.conversation_id
     left join conversation_members cm
       on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
@@ -340,7 +347,9 @@ dropped as (
       and l.reason is null
 )
 update notifications n
-set kind = l.reason
+set kind           = l.reason,
+    thread_root_id = case when l.reason = 'thread' then l.root_id else n.thread_root_id end,
+    seq            = case when l.reason = 'thread' then l.thread_seq else n.seq end
 from left_over l
 where n.space_id = $1
   and n.message_id = $2
@@ -360,7 +369,8 @@ type ForgetMentionNotificationsParams struct {
 // notification that only the mention gave them goes, one that another reason still gives them takes that reason
 // (3.14). The reasons are those of the job that notifies: a reply concerns whoever follows its thread; a message of
 // the history whoever it still addresses with everyone (everyone), and whoever wants to hear everything in the
-// conversation.
+// conversation. A reply that was also sent to the conversation concerns those first, and then whoever follows its
+// thread: the notification then moves to its place there.
 func (q *Queries) ForgetMentionNotifications(ctx context.Context, arg ForgetMentionNotificationsParams) error {
 	_, err := q.db.Exec(ctx, forgetMentionNotifications,
 		arg.SpaceID,
@@ -395,7 +405,7 @@ func (q *Queries) GetFirstThreadNotice(ctx context.Context, arg GetFirstThreadNo
 }
 
 const getMessageByID = `-- name: GetMessageByID :one
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
 from messages
 where space_id = $1
   and id = $2
@@ -433,12 +443,13 @@ func (q *Queries) GetMessageByID(ctx context.Context, arg GetMessageByIDParams) 
 		&i.PeerRevision,
 		&i.PeerMessageID,
 		&i.Via,
+		&i.ConversationSeq,
 	)
 	return i, err
 }
 
 const getNotification = `-- name: GetNotification :one
-select kind, conversation_id, thread_root_id, created_at
+select kind, conversation_id, thread_root_id, seq, created_at
 from notifications
 where space_id = $1
   and member_id = $2
@@ -455,6 +466,7 @@ type GetNotificationRow struct {
 	Kind           string
 	ConversationID uuid.UUID
 	ThreadRootID   *uuid.UUID
+	Seq            int64
 	CreatedAt      time.Time
 }
 
@@ -465,6 +477,7 @@ func (q *Queries) GetNotification(ctx context.Context, arg GetNotificationParams
 		&i.Kind,
 		&i.ConversationID,
 		&i.ThreadRootID,
+		&i.Seq,
 		&i.CreatedAt,
 	)
 	return i, err

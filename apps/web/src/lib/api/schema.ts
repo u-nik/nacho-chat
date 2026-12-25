@@ -2997,8 +2997,10 @@ export interface paths {
          * @description Without `before` and `after`, the newest messages; with `before` the ones before, with `after` the
          *     ones after. The response is always sorted ascending by `seq`. The sequence has no gaps per
          *     conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
-         *     whether there is more before or after. Deleted messages appear as placeholders without text. Only
-         *     whoever belongs to the conversation reads the history (`forbidden` for a public channel).
+         *     whether there is more before or after. Deleted messages appear as placeholders without text. A reply that
+         *     was also sent to the conversation stands at its place among them, and its `seq` here is that place
+         *     (`Message.conversationPlace`). Only whoever belongs to the conversation reads the history (`forbidden` for a
+         *     public channel).
          */
         get: operations["listMessages"];
         put?: never;
@@ -3090,6 +3092,11 @@ export interface paths {
          *     unread; whoever is mentioned in it and belongs to the
          *     conversation follows it as well, and with the first reply so does whoever wrote the root message. The
          *     read state of the conversation stays as it is.
+         *
+         *     With `alsoInConversation`, the reply also takes a place in the history of the conversation
+         *     (`Message.conversationPlace`): it stays one message, counts as unread there as well, and `<@channel>` and
+         *     `<@here>` address the conversation. The read state of the conversation moves past it where nothing before
+         *     it was unread.
          */
         post: operations["createReply"];
         delete?: never;
@@ -4705,7 +4712,8 @@ export interface components {
             /**
              * Format: int64
              * @description Sequence number of the message, like `Message.seq`: in the conversation, for a reply in its
-             *     thread. Marking the notification as read sets the read state up to it.
+             *     thread. Marking the notification as read sets the read state up to it. A reply that was also sent to the
+             *     conversation notifies whom it concerns there with its position there, and without `threadRootId`.
              */
             seq: number;
             /**
@@ -5094,6 +5102,8 @@ export interface components {
             createdAt: string;
             /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
             via?: string | null;
+            /** @description As in `ScheduledMessage`. Missing in a file of a pod of an earlier release. */
+            alsoInConversation?: boolean;
         };
         ExportedMembership: {
             /**
@@ -5156,6 +5166,12 @@ export interface components {
              * @description The position in the history; for a reply, the position in the thread.
              */
             seq: number;
+            /**
+             * Format: int64
+             * @description For a reply that was also sent to the conversation, the position in its history; `null` for every other
+             *     message. Missing in a file of a pod of an earlier release.
+             */
+            conversationSeq?: number | null;
             kind: components["schemas"]["MessageKind"];
             /**
              * Format: uuid
@@ -5858,8 +5874,8 @@ export interface components {
         };
         /**
          * @description A person writes a message in a channel the workflow is switched on in, and its text contains one of the
-         *     keywords, without regard to case and also inside a word. A message in the channel counts, a reply in one of
-         *     its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
+         *     keywords, without regard to case and also inside a word. A message in the channel counts, and so does a reply
+         *     that was also sent to the channel; any other reply in one of its threads only with `includeReplies`. A scheduled message counts when it is sent, and so does `/me`; a
          *     message of a bot starts nothing, nor does an edit, also one that adds a keyword. It provides `trigger.member`
          *     (who wrote it, a member), `trigger.message.text` (the text of the message as it stands when a step runs, a
          *     text; empty once the message is deleted), `trigger.message.link` (its permalink, a text), `trigger.channel`,
@@ -7229,7 +7245,7 @@ export interface components {
             lastReadSeq: number;
             /**
              * Format: int64
-             * @description Messages after the read state. Replies in threads do not count.
+             * @description Messages after the read state. Replies in threads count only if they were also sent to the conversation.
              */
             unreadCount: number;
             /**
@@ -7432,7 +7448,8 @@ export interface components {
             activeMemberCount: number;
             /**
              * Format: date-time
-             * @description When the newest message of its history was written; replies in threads do not count. `null` without messages.
+             * @description When the newest message of its history was written; a reply in a thread counts only if it was also sent to the
+             *     channel. `null` without messages.
              */
             lastMessageAt: string | null;
         };
@@ -7637,7 +7654,8 @@ export interface components {
             /**
              * Format: int64
              * @description Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
-             *     without gaps from 1.
+             *     without gaps from 1; only in the history of the conversation (`listMessages`), a reply that was also
+             *     sent there has its position there.
              */
             seq: number;
             /**
@@ -7692,6 +7710,12 @@ export interface components {
              * @description For a reply, the message it replies to.
              */
             threadRootId: string | null;
+            /**
+             * @description For a reply that was also sent to the conversation, the place it has there besides the one in its thread;
+             *     `null` for a message that has only one place. Missing in the answers and events of a pod of an earlier
+             *     release.
+             */
+            conversationPlace?: components["schemas"]["ConversationPlace"] | null;
             /** @description Set on a message with replies. */
             thread: components["schemas"]["ThreadSummary"] | null;
             /**
@@ -7737,6 +7761,48 @@ export interface components {
              *     events of a pod of an earlier release.
              */
             call?: components["schemas"]["Call"] | null;
+        };
+        /**
+         * @description The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
+         *     of the thread it comes from.
+         */
+        ConversationPlace: {
+            /**
+             * Format: int64
+             * @description Position in the history of the conversation, in one sequence with its other messages.
+             */
+            seq: number;
+            /**
+             * Format: int64
+             * @description Position in the thread. The thread has newer replies while `root.lastReplySeq` is higher.
+             */
+            threadSeq: number;
+            root: components["schemas"]["RepliedMessage"];
+        };
+        /** @description The message a thread hangs on, as far as a reply that was also sent to the conversation names it. */
+        RepliedMessage: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["MessageKind"];
+            /** @description As `Message.body`; empty for a deleted message. */
+            body: string;
+            /** @description As `Message.mentions`. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description As `Message.groupMentions`. */
+            groupMentions: components["schemas"]["GroupRef"][];
+            /** @description The emoji of the Space behind the tokens in the text, as `Message.customEmoji`. */
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+            /** @description How many files the message carries. */
+            attachmentCount: number;
+            /** Format: date-time */
+            deletedAt: string | null;
+            /** @description As `Message.revision` of the message. */
+            revision: number;
+            /**
+             * Format: int64
+             * @description As `ThreadSummary.lastReplySeq`.
+             */
+            lastReplySeq: number;
         };
         /**
          * @description Buttons on a message of a bot (specification 3.7). In this version only a workflow sends them
@@ -7859,6 +7925,10 @@ export interface components {
              */
             attachments?: string[];
         };
+        ReplyCreate: components["schemas"]["MessageCreate"] & {
+            /** @description Sends the reply to the conversation as well; `false` without it. */
+            alsoInConversation?: boolean;
+        };
         MessageUpdate: {
             /** @description May be empty if the message carries files. */
             body: string;
@@ -7893,6 +7963,11 @@ export interface components {
              * @description For a reply, the message it replies to.
              */
             threadRootId: string | null;
+            /**
+             * @description Whether the reply goes to the conversation as well, as in `ReplyCreate`. Missing in the answers of a pod
+             *     of an earlier release.
+             */
+            alsoInConversation?: boolean;
             /**
              * Format: uuid
              * @description The identifier the client assigned; the sent message carries it as well.
@@ -7942,6 +8017,11 @@ export interface components {
              * @description Makes the message a reply to this message of the conversation.
              */
             threadRootId?: string;
+            /**
+             * @description Sends the reply to the conversation as well, as in `ReplyCreate`. Without `threadRootId` it is
+             *     `invalid_request` on the field `alsoInConversation`.
+             */
+            alsoInConversation?: boolean;
             /** @description As in `MessageCreate`. */
             attachments?: string[];
         };
@@ -8550,8 +8630,9 @@ export interface components {
          * @description A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
          *     carries `deletedAt` and no text), with one reaction more or less, one file less, pinned or unpinned, with
          *     its buttons chosen, expired or closed (`actions`, the same for everyone) or, as the root message of a
-         *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread,
-         *     not in the history. Goes to all members of the conversation; `reactions[].reacted` is therefore missing.
+         *     thread, with another reply. A reply carries `threadRootId` and belongs in its thread, not in the history; one
+         *     that was also sent to the conversation (`conversationPlace`) belongs in both and comes once. Goes to all
+         *     members of the conversation; `reactions[].reacted` is therefore missing.
          *     The event names of the mentioned only those who belong to the conversation, and no group (`mentions`,
          *     `groupMentions`): it is the same for everyone there, a guest included. The tokens stay in the text, and
          *     whoever loads the message gets every name they may see.
@@ -13250,7 +13331,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MessageCreate"];
+                "application/json": components["schemas"]["ReplyCreate"];
             };
         };
         responses: {
