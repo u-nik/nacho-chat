@@ -112,7 +112,7 @@ type conversationsOut struct {
 type conversationOut struct {
 	ID         string `json:"id"`
 	URL        string `json:"url"`
-	Kind       string `json:"kind" jsonschema:"public or private for a channel, dm for a direct message between two, group_dm for one of several"`
+	Kind       string `json:"kind" jsonschema:"public or private for a channel, dm for a direct message between two or the person's own with nobody else in it, group_dm for one of several"`
 	Name       string `json:"name" jsonschema:"name of the channel, or who else is in the direct message"`
 	Topic      string `json:"topic,omitempty"`
 	Members    int    `json:"members"`

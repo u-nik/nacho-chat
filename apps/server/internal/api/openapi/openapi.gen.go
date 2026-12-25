@@ -3096,7 +3096,8 @@ type Conversation struct {
 	// IsMain The main channel of the Space, which every person belongs to except guests; a bot only where added.
 	IsMain bool `json:"isMain"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind ConversationKind `json:"kind"`
 
 	// LastSeq Sequence number of the newest message; 0 without messages.
@@ -3133,7 +3134,8 @@ type ConversationChangedEvent struct {
 // ConversationChangedEventType defines model for ConversationChangedEvent.Type.
 type ConversationChangedEventType string
 
-// ConversationKind Public or private channel, direct message between two or as a group.
+// ConversationKind Public or private channel, direct message between two or as a group. A person's conversation with only
+// themselves in it is a `dm` with one participant.
 type ConversationKind string
 
 // ConversationList defines model for ConversationList.
@@ -3884,7 +3886,8 @@ type ExportedConversation struct {
 	IsDefault   bool                `json:"isDefault"`
 	IsMain      bool                `json:"isMain"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind      ConversationKind     `json:"kind"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 
@@ -3901,7 +3904,8 @@ type ExportedConversationMembership struct {
 	Id       openapi_types.UUID `json:"id"`
 	JoinedAt time.Time          `json:"joinedAt"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind        ConversationKind `json:"kind"`
 	LastReadSeq int64            `json:"lastReadSeq"`
 
@@ -5974,7 +5978,8 @@ type SecondFactor string
 type SharedChannel struct {
 	ConversationId openapi_types.UUID `json:"conversationId"`
 
-	// Kind Public or private channel, direct message between two or as a group.
+	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
+	// themselves in it is a `dm` with one participant.
 	Kind ConversationKind `json:"kind"`
 
 	// MemberCount Members of the channel in this Space, the people of the other Space included.

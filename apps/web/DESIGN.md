@@ -369,7 +369,8 @@ time in the avatar's place only while it is hovered, has focus or has its menu o
 `surface-raised`. The day divider puts its date between two fading lines, the "New" divider a `new` badge after an
 accent line. The history begins with "This is where the conversation begins." in `text-heading`, in a channel with who
 created it and when in `caption`, `muted` below it; an empty conversation shows its icon in a 48 px circle on
-`surface-raised` above its title and text.
+`surface-raised` above its title and text. The chat with oneself has a title and a text of its own in both places, the text
+in `muted`.
 
 A message of one to three emoji and nothing else shows them in `text-emoji`, an emoji of the Space next to them as a
 picture of 40 px (`isFewEmoji` in `src/lib/large-emoji.ts`). Everywhere else in a text, an emoji has the size of the

@@ -66,12 +66,13 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
 
   const ownMemberId = space?.membership.memberId ?? null;
   const deletedAccount = messages.members.deletedAccount;
+  const ownName = messages.conversation.own.name;
   const groups = useMemo(
     () =>
       switcherGroups(
         {
           conversations: space === null ? [] : (own ?? []),
-          nameOf: (conversation) => conversationName(conversation, ownMemberId ?? "", locale, deletedAccount),
+          nameOf: (conversation) => conversationName(conversation, ownMemberId ?? "", locale, deletedAccount, ownName),
           channels: browsing ? (channels ?? []) : [],
           members: searching ? (members ?? []) : [],
           spaces: spaces ?? [],
@@ -82,7 +83,7 @@ export function useSwitcher(query: string, onDone: () => void): Switcher {
         locale,
         SWITCHER_GROUP_MAX,
       ),
-    [space, own, channels, members, spaces, searching, browsing, ownMemberId, wanted, locale, deletedAccount],
+    [space, own, channels, members, spaces, searching, browsing, ownMemberId, wanted, locale, deletedAccount, ownName],
   );
 
   const open = async (spaceSlug: string, conversationId: string) => {

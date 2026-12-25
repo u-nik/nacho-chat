@@ -1296,7 +1296,8 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(dialog).toBeHidden();
   expect(page.url()).toBe(first);
   await expect(bodyAt(page, 1)).toHaveText("Hallo Ben");
-  await expect(directs).toHaveCount(1);
+  // Next to it stands only the chat with oneself.
+  await expect(directs).toHaveCount(2);
 
   // With three people it is a separate conversation, named after the two others.
   await page.getByTestId("new-direct").click();
@@ -1314,7 +1315,7 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(page.getByTestId("conversation-name")).toContainText(carla.name);
   await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
   expect(page.url()).not.toBe(first);
-  await expect(directs).toHaveCount(2);
+  await expect(directs).toHaveCount(3);
   await expect(page.getByTestId("composer-input")).toBeVisible();
   await sendMessage(page, "Hallo ihr beiden");
 
@@ -1329,6 +1330,30 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(bodyAt(carlasPage, 1)).toHaveText("Hallo ihr beiden");
   await sendMessage(carlasPage, "Hallo zurück");
   await expect(bodyAt(page, 2)).toHaveText("Hallo zurück");
+});
+
+test("everybody has a chat with themselves from the start, for notes, and cannot remove it", async ({ page }) => {
+  const anna = newPerson();
+  await signUp(page, anna);
+  await createSpace(page);
+  const name = `${anna.name} (du)`;
+
+  // It is there without anybody opening it, and says what it is for instead of asking for a first message.
+  await expect(page.getByTestId("direct-list").getByTestId("conversation-link")).toHaveCount(1);
+  await openConversation(page, name);
+  await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "dm");
+  await expect(page.getByTestId("history-empty")).toContainText("Dieser Chat gehört nur dir");
+  await expect(page.getByTestId("composer-input")).toHaveAccessibleName("Etwas notieren");
+  // Neither a menu to leave or delete it nor a call with oneself.
+  await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
+  await expect(page.getByTestId("call-start")).toHaveCount(0);
+
+  await sendMessage(page, "Käse kaufen");
+  await expect(page.getByTestId("history-own")).toBeVisible();
+  await expect(conversationLink(page, name)).toHaveAttribute("data-unread", "0");
+  await page.reload();
+  await expectConversation(page, name);
+  await expect(bodyAt(page, 1)).toHaveText("Käse kaufen");
 });
 
 test("whoever is no longer active in the meantime drops out of the selection; the others stay selected", async ({

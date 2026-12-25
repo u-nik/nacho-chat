@@ -165,7 +165,7 @@ type AccountDeleteArgs struct {
 
 func (AccountDeleteArgs) Kind() string { return "account_delete" }
 
-// accountDeleteTimeout bounds one run; a person in fifty spaces is fifty short transactions.
+// accountDeleteTimeout bounds one run; a person in fifty spaces is a hundred short transactions.
 const accountDeleteTimeout = 5 * time.Minute
 
 type AccountDeleteWorker struct {
@@ -218,14 +218,17 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 		return fmt.Errorf("list memberships: %w", err)
 	}
 	for _, membership := range memberships {
-		err := w.tenants.InSpaceAsSystem(ctx, membership.SpaceID, func(scope *tenant.Scope) error {
-			if err := db.AllowLonger(ctx, scope.Tx, accountDeleteTimeout); err != nil {
-				return err
+		// What only the person read goes first, while the membership still leads to it.
+		for _, step := range []func(context.Context, *tenant.Scope, uuid.UUID, uuid.UUID) error{w.spaces.forgetOwnChat, w.spaces.leaveForGood} {
+			err := w.tenants.InSpaceAsSystem(ctx, membership.SpaceID, func(scope *tenant.Scope) error {
+				if err := db.AllowLonger(ctx, scope.Tx, accountDeleteTimeout); err != nil {
+					return err
+				}
+				return step(ctx, scope, accountID, membership.ID)
+			})
+			if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
+				return fmt.Errorf("leave space %s: %w", membership.SpaceID, err)
 			}
-			return w.spaces.leaveForGood(ctx, scope, accountID, membership.ID)
-		})
-		if err != nil && !errors.Is(err, tenant.ErrSpaceGone) {
-			return fmt.Errorf("leave space %s: %w", membership.SpaceID, err)
 		}
 	}
 	var deleted bool
@@ -249,6 +252,16 @@ func (w *AccountDeleteWorker) Work(ctx context.Context, job *river.Job[AccountDe
 		return errors.New("the account still has memberships")
 	}
 	return nil
+}
+
+// forgetOwnChat deletes the conversation the member of a deleted account has with nobody but themselves
+// (chat.Service.ForgetOwnChat).
+func (s *Service) forgetOwnChat(ctx context.Context, scope *tenant.Scope, _, memberID uuid.UUID) error {
+	if err := scope.Lock(ctx); err != nil {
+		return err
+	}
+	change := chat.Change{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox, SpaceID: scope.Space.ID, Actor: memberID}
+	return s.channels.ForgetOwnChat(ctx, change, memberID)
 }
 
 // leaveForGood takes the member of a deleted account out of the space as RemoveMember does, and then cuts
