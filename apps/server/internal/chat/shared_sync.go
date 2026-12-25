@@ -1293,8 +1293,8 @@ func copiedRoot(ctx context.Context, scope *tenant.Scope, conversationID uuid.UU
 }
 
 // storeCopy stores the copy of a message of the other space, as its external member wrote it here: with an ID of its
-// own, the client ID, time, label and application of the original, and the next sequence number of this conversation or of its
-// thread. It reports whether there was a place for it: a reply whose root is not in this conversation, or is a reply
+// own, the client ID, time, label and application of the original, and the next sequence number of this conversation, of its
+// thread, or of both. It reports whether there was a place for it: a reply whose root is not in this conversation, or is a reply
 // itself, has none (noteCopiedReply).
 // The caller holds the lock of the conversation.
 func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, source sourceMessage, author, rootAuthor uuid.UUID, standIns map[uuid.UUID]uuid.UUID) (dbgen.Message, bool, error) {
@@ -1305,6 +1305,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	var root *dbgen.Message
 	var rootID *uuid.UUID
 	var seq int64
+	var conversationSeq *int64
 	if source.root != nil {
 		id, ok, err := copiedRoot(ctx, scope, conversation.ID, *source.root)
 		if errors.Is(err, errRootMissing) && source.root.deleted() {
@@ -1325,6 +1326,14 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 			return dbgen.Message{}, false, err
 		}
 		rootID, seq = &id, root.LastReplySeq
+		if original.ConversationSeq != nil {
+			// There, it was also sent to the conversation: here as well.
+			next, err := scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversation.ID})
+			if err != nil {
+				return dbgen.Message{}, false, fmt.Errorf("assign sequence number: %w", err)
+			}
+			conversationSeq = &next
+		}
 	} else {
 		next, err := scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversation.ID})
 		if err != nil {
@@ -1340,7 +1349,7 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: author, ClientID: original.ClientID,
 		Body: text, Kind: original.Kind, ThreadRootID: rootID, LabelName: original.LabelName,
 		LabelEmoji: original.LabelEmoji, Via: original.Via, CreatedAt: original.CreatedAt, PeerRevision: original.Revision,
-		PeerMessageID: original.ID,
+		PeerMessageID: original.ID, ConversationSeq: conversationSeq,
 	})
 	if err != nil {
 		return dbgen.Message{}, false, fmt.Errorf("store copy of message: %w", err)

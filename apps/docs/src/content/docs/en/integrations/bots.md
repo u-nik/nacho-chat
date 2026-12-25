@@ -93,6 +93,7 @@ curl "$NACHO_API/conversations/<conversation ID>/messages?limit=20" \
 | Task | Call | Permission |
 | --- | --- | --- |
 | Reply in a thread | `POST /conversations/{id}/messages/{messageId}/replies` | `messages:write` |
+| Send that reply to the channel as well | the same, with `"alsoInConversation": true` | `messages:write` |
 | Edit a message of the bot | `PATCH /conversations/{id}/messages/{messageId}` | `messages:write` |
 | React | `PUT /conversations/{id}/messages/{messageId}/reactions/{emoji}` | `reactions:write` |
 | Open a direct message | `POST /direct-conversations` | `conversations:write` |

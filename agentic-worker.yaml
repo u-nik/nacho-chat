@@ -201,6 +201,7 @@ github:
           - If the change is riskier than its label says, put the right label on the pull request and the issue (remove the old one) and review at that depth. Never lower a label.
         - Read the description (`gh pr view <number> --repo {{.issue.repository}} --json title,body`), the comments and reviews with the commands above, and the diff: `gh pr diff <number> --repo {{.issue.repository}}`. To read the code in context: `gh pr checkout <number> --detach` (the branch itself is checked out in the main workflow's worktree).
         - Wait for the checks to finish: `gh pr checks <number> --repo {{.issue.repository}} --watch`. Red checks are a blocking finding.
+        - A change that needs the browser tests and the checks of a running cluster (AGENTS.md, "Development and verification") also needs a run of them by hand, which does not show among those checks: `gh run list --repo {{.issue.repository}} --workflow ci.yml --event workflow_dispatch --branch <headRefName> --json databaseId,headSha,status,conclusion,url`. What counts is the newest one whose `headSha` contains the last commit that changed something they cover; if it is still running, wait for it (`gh run watch <run> --repo {{.issue.repository}} --exit-status`). None, or a red one, is a blocking finding.
         - Against the issue: does the change meet every requirement and acceptance criterion? Is anything missing? Does it change things the issue did not ask for?
         - Correctness (edge cases, error handling), tests for new or changed behaviour, security (input validation, secrets, permissions) and the repository rules.
         - Split your findings into **blocking** (wrong behaviour, missing requirement, missing tests, red checks, security problem) and **nits** (style, naming, small simplifications). Only blocking findings send the change back. Give file and line for each finding.
@@ -504,17 +505,19 @@ prompt: |
   - Branch: the one this worktree is on, from the up-to-date default branch.
   - Change only what the issue asks for. No drive-by refactoring.
   - Add tests for new or changed behaviour.
-  - Build, tests and linters must pass before you push.
+  - Tests and linters run in CI, not necessarily on this machine, which other sessions share. Run locally what is necessary or useful, and what CI does not run (AGENTS.md, "Development and verification").
   - Follow the repository's commit conventions and reference the issue.
   - Run nacho-release and resolve findings.
 
   ## 4. Finish
   - Push and open a pull request that contains "Closes #{{.issue.number}}", a short summary and how you tested it.
+  - If AGENTS.md asks for the browser tests and the checks of a running cluster, start them (`gh workflow run ci.yml --repo {{.issue.repository}} --ref <branch>`) and link the run in the description: it does not show among the checks of the pull request.
+  - Wait for the checks (`gh pr checks <number> --repo {{.issue.repository}} --watch`) and for that run (`gh run watch <run> --repo {{.issue.repository}} --exit-status`). Fix what fails in the same pull request.
   - Set the status to "{{.status.review}}".
   - Comment on the issue with a link to the pull request.
 
   ## If you cannot finish
-  - Tests stay red, the push is rejected or there is a technical blocker: comment on the issue with the cause and the current state, then set the status to "{{.status.failed}}". Do not open a pull request with half-finished work.
+  - Tests stay red, the push is rejected or there is a technical blocker: comment on the issue with the cause and the current state, then set the status to "{{.status.failed}}". Do not open a pull request with half-finished work; one that is already open stays open, and your comment names what is red.
   - If your issue builds on top of another issue or depends on it, mention the dependency and ensure the other issue is resolved first. Set the "is-blocked-by" relationship in the GitHub issue and set the status to "{{.status.ready}}".
 
   ## Limits

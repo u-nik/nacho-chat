@@ -55,13 +55,12 @@ func sendMessage(ctx context.Context, who *caller, in sendIn) (sentOut, error) {
 	if err != nil {
 		return sentOut{}, err
 	}
-	body := openapi.MessageCreate{Body: in.Text, ClientId: id}
 	var sent openapi.Message
 	var created bool
 	if root != nil {
-		sent, created, err = who.operations.CreateReply(ctx, openapi.CreateReplyRequestObject{SpaceId: at.space.Id, ConversationId: at.conversation, MessageId: *root, Body: &body})
+		sent, created, err = who.operations.CreateReply(ctx, openapi.CreateReplyRequestObject{SpaceId: at.space.Id, ConversationId: at.conversation, MessageId: *root, Body: &openapi.ReplyCreate{Body: in.Text, ClientId: id}})
 	} else {
-		sent, created, err = who.operations.CreateMessage(ctx, openapi.CreateMessageRequestObject{SpaceId: at.space.Id, ConversationId: at.conversation, Body: &body})
+		sent, created, err = who.operations.CreateMessage(ctx, openapi.CreateMessageRequestObject{SpaceId: at.space.Id, ConversationId: at.conversation, Body: &openapi.MessageCreate{Body: in.Text, ClientId: id}})
 	}
 	if err != nil {
 		return sentOut{}, err

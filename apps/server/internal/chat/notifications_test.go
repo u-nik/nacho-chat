@@ -27,7 +27,9 @@ func TestWhyAMessageConcernsAMember(t *testing.T) {
 	root := uuid.New()
 	plain := posted{}
 	direct := posted{direct: true}
-	reply := posted{message: dbgen.Message{ThreadRootID: &root}}
+	reply := posted{message: dbgen.Message{ThreadRootID: &root}, rootID: &root}
+	place := int64(3)
+	also := posted{message: dbgen.Message{ThreadRootID: &root, ConversationSeq: &place}, seq: place}
 	everybody := posted{everyone: true}
 	here := posted{everyone: true, connectedOnly: true}
 	cases := []struct {
@@ -44,6 +46,8 @@ func TestWhyAMessageConcernsAMember(t *testing.T) {
 		{"a direct message turned down to mentions", direct, candidate{}, ""},
 		// The query hands out only those who follow the thread or are named.
 		{"an answer for a follower", reply, candidate{}, noteThread},
+		{"an answer also in the conversation, mentions only", also, candidate{}, ""},
+		{"an answer also in the conversation for who wants everything", also, candidate{all: true}, noteMessage},
 		{"an answer that names", reply, candidate{named: true}, noteMention},
 		{"<@channel> for somebody offline", everybody, candidate{status: openapi.Offline}, noteMention},
 		{"<@here> for somebody offline", here, candidate{status: openapi.Offline}, ""},

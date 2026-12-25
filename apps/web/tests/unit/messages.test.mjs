@@ -9,6 +9,7 @@ import {
   findMessage,
   HISTORY_WINDOW,
   historyBounds,
+  historyEntry,
   historyMessages,
   historyRows,
   isLastContent,
@@ -24,7 +25,9 @@ import {
   resizedByTrim,
   startParam,
   summarize,
+  threadEntry,
   withoutFile,
+  withRepliedMessage,
 } from "../../src/lib/messages.ts";
 import { withOwnChange } from "../../src/lib/reactions.ts";
 
@@ -557,4 +560,91 @@ test("an event about the own reaction under one spelling leaves the mark of the 
   assert.deepEqual(newerMessage(before, withOwnChange(merged, other, "ich", before)).reactions, [
     { emoji: plain, count: 2, reacted: true },
   ]);
+});
+
+// A reply as the server sends it outside the history: with its number in the thread.
+function replyToo(overrides = {}) {
+  return message(2, {
+    id: "reply",
+    clientId: "client-reply",
+    threadRootId: "id-1",
+    conversationPlace: { seq: 5, threadSeq: 2, root: replied() },
+    ...overrides,
+  });
+}
+
+function replied(overrides = {}) {
+  return {
+    id: "id-1",
+    kind: "text",
+    body: "Nachricht 1",
+    mentions: [],
+    groupMentions: [],
+    customEmoji: [],
+    attachmentCount: 0,
+    deletedAt: null,
+    revision: 3,
+    lastReplySeq: 2,
+    ...overrides,
+  };
+}
+
+test("a reply that was also sent to the conversation has a place in the history and one in its thread", () => {
+  assert.equal(historyEntry(replyToo())?.seq, 5);
+  assert.equal(threadEntry(replyToo())?.seq, 2);
+  // Read from the history, it finds its place in the thread again.
+  assert.equal(threadEntry(historyEntry(replyToo())).seq, 2);
+  // Any other reply is only in its thread, any other message only in the history.
+  assert.equal(historyEntry(message(2, { threadRootId: "id-1", conversationPlace: null })), null);
+  assert.equal(historyEntry(message(2, { threadRootId: "id-1" })), null);
+  assert.equal(historyEntry(message(4))?.seq, 4);
+  assert.equal(threadEntry(message(2, { threadRootId: "id-1", conversationPlace: null })).seq, 2);
+});
+
+test("a reply in the history stays in its place, also when a pod of the previous release reports a change", () => {
+  const loaded = history([message(4), historyEntry(replyToo())]);
+  const edited = replyToo({ conversationPlace: null, body: "neu", revision: 2 });
+  const placed = placeMessage(loaded, edited, 5);
+  assert.equal(placed.reload, false);
+  const row = findMessage(placed.history, "reply");
+  assert.equal(row?.body, "neu");
+  assert.equal(row?.seq, 5);
+  assert.equal(row?.conversationPlace?.seq, 5);
+});
+
+test("what a reply answers follows its changes, whichever copy arrives last", () => {
+  const loaded = history([historyEntry(replyToo())]);
+  const root = message(1, { body: "geändert", revision: 4, attachments: [{ id: "f1" }], thread: { lastReplySeq: 3 } });
+  const changed = withRepliedMessage(loaded, root);
+  const named = findMessage(changed, "reply")?.conversationPlace?.root;
+  assert.equal(named?.body, "geändert");
+  assert.equal(named?.attachmentCount, 1);
+  assert.equal(named?.lastReplySeq, 3);
+  // An older copy that comes with a change of the reply does not take that back.
+  const placed = placeMessage(changed, replyToo({ seq: 5, body: "neu", revision: 2 }), 5);
+  assert.equal(findMessage(placed.history, "reply")?.body, "neu");
+  assert.equal(findMessage(placed.history, "reply")?.conversationPlace?.root.body, "geändert");
+  // An older revision of the message itself changes nothing, and neither does another message.
+  assert.equal(
+    findMessage(withRepliedMessage(changed, message(1, { revision: 2, attachments: [] })), "reply")?.conversationPlace
+      ?.root.body,
+    "geändert",
+  );
+  assert.equal(withRepliedMessage(changed, message(9)), changed);
+  assert.equal(withRepliedMessage(undefined, root), undefined);
+});
+
+test("a reply in the history stands apart, in its thread it continues its author's replies", () => {
+  const options = { unreadAfterSeq: null, ownMemberId: "m-ben" };
+  const inHistory = historyRows([message(4), historyEntry(replyToo()), message(6)], [], options);
+  assert.deepEqual(
+    inHistory.map((row) => row.grouped),
+    [false, false, false],
+  );
+  const before = message(1, { id: "first", threadRootId: "id-1", conversationPlace: null });
+  const inThread = historyRows([before, replyToo()], [], { ...options, inThread: true });
+  assert.deepEqual(
+    inThread.map((row) => row.grouped),
+    [false, true],
+  );
 });

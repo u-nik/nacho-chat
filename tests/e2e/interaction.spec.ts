@@ -43,8 +43,10 @@ import {
 } from "./support/chat.ts";
 import { expectField, writeMarkdown } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { createGroup } from "./support/groups.ts";
 import {
   afterDeferredWork,
+  alsoChoice,
   chooseSkinTone,
   emojiOption,
   inHistory,
@@ -55,6 +57,7 @@ import {
   reaction,
   replyAt,
   replyInThread,
+  replyToBoth,
   shortcut,
   suggestion,
   switcherItem,
@@ -367,6 +370,192 @@ test("replies appear in the thread, count for those who follow it, and drop when
   await expect(page.getByTestId("threads-empty")).toBeVisible();
   await expect(page.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
   await expect(rail).toHaveAttribute("data-threads", "0");
+});
+
+test("a reply also sent to the channel stands in both, marked, and the choice is made anew for each reply", async ({
+  page,
+  newSession,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const question = await sendMessage(page, "Wann treffen wir uns?");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Wann treffen wir uns?");
+
+  // The choice names the channel and is off; a click leaves the focus in the field.
+  await openThread(bensPage, messageAt(bensPage, 1));
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
+  await expect(thread(bensPage).getByTestId("composer")).toContainText(`#${main.name}`);
+  await threadInput(bensPage).focus();
+  await alsoChoice(bensPage).click();
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "checked");
+  await expect(threadInput(bensPage)).toBeFocused();
+  // A command answers only where it is typed: with one in the field there is nothing to choose.
+  await threadInput(bensPage).fill("/help");
+  await expect(alsoChoice(bensPage)).toBeDisabled();
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "unchecked");
+  await threadInput(bensPage).fill("");
+  await expect(alsoChoice(bensPage)).toHaveAttribute("data-state", "checked");
+  await alsoChoice(bensPage).click();
+
+  // In the thread the reply is marked as sent to the channel, in the channel with what it answers.
+  const reply = await replyToBoth(bensPage, "Um zehn");
+  await expect(reply.getByTestId("message-also-sent")).toBeVisible();
+  await expect(reply.getByTestId("message-replied")).toHaveCount(0);
+  for (const view of [page, bensPage]) {
+    const inChannel = inHistory(view, 2);
+    await expect(inChannel.getByTestId("message-body")).toHaveText("Um zehn");
+    await expect(inChannel.getByTestId("message-replied-text")).toHaveText("Wann treffen wir uns?");
+    await expect(inChannel.getByTestId("message-also-sent")).toHaveCount(0);
+    await expect(inChannel.getByTestId("message-newer-replies")).toHaveCount(0);
+    await expect(inHistory(view, 1).getByTestId("thread-summary")).toHaveAttribute("data-replies", "1");
+  }
+
+  // The next reply stays in the thread; in the channel, the first one leads to it.
+  const plain = await replyInThread(bensPage, "Oder um elf");
+  await expect(plain).toHaveAttribute("data-also-sent", "false");
+  await expect(plain.getByTestId("message-also-sent")).toHaveCount(0);
+  await expect(inHistory(page, 2).getByTestId("message-newer-replies")).toBeVisible();
+  await expect(history(page).getByTestId("message")).toHaveCount(2);
+
+  // What the root message says now shows on the reply as well.
+  await openMessageMenu(page, question);
+  await page.getByTestId("message-edit").click();
+  await page.getByTestId("message-editor-input").fill("Wann treffen wir uns morgen?");
+  await page.getByTestId("message-editor-input").press("Enter");
+  for (const view of [page, bensPage]) {
+    await expect(inHistory(view, 2).getByTestId("message-replied-text")).toHaveText("Wann treffen wir uns morgen?");
+  }
+
+  // From the channel, the mark opens the thread at the reply.
+  await inHistory(page, 2).getByTestId("message-replied").click();
+  await expect(thread(page)).toHaveAttribute("data-root-id", (await question.getAttribute("data-message-id")) ?? "");
+  await expect(replyAt(page, 1)).toHaveAttribute("data-highlighted", "true");
+  await expect(replyAt(page, 2).getByTestId("message-body")).toHaveText("Oder um elf");
+
+  // It is one message: a reaction, an edit and its deletion show in both places.
+  await react(page, inHistory(page, 2), "daumen", "👍");
+  await expect(reaction(replyAt(page, 1), "👍")).toHaveAttribute("data-count", "1");
+  await expect(reaction(replyAt(bensPage, 1), "👍")).toHaveAttribute("data-count", "1");
+  await openMessageMenu(bensPage, reply);
+  await bensPage.getByTestId("message-edit").click();
+  await bensPage.getByTestId("message-editor-input").fill("Um neun");
+  await bensPage.getByTestId("message-editor-input").press("Enter");
+  for (const view of [page, bensPage]) {
+    await expect(inHistory(view, 2).getByTestId("message-body")).toHaveText("Um neun");
+    await expect(replyAt(view, 1).getByTestId("message-body")).toHaveText("Um neun");
+  }
+  await openMessageMenu(bensPage, inHistory(bensPage, 2));
+  await bensPage.getByTestId("message-delete").click();
+  await confirmAlert(bensPage);
+  for (const view of [page, bensPage]) {
+    await expect(inHistory(view, 2)).toHaveAttribute("data-deleted", "true");
+    await expect(replyAt(view, 1)).toHaveAttribute("data-deleted", "true");
+  }
+});
+
+test("a reply also sent to the channel counts there, and its permalink leads to its place in the channel", async ({
+  page,
+  newSession,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const aside = await createChannel(page, space, `abseits-${unique()}`);
+  await joinChannel(bensPage, space, aside);
+  await openConversation(bensPage, aside.name);
+  const question = await sendMessage(page, "Wer kommt mit?");
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "1");
+
+  // Only what also goes to the channel counts there.
+  await openThread(page, question);
+  await replyInThread(page, "Ich schon mal");
+  const reply = await replyToBoth(page, "Und wer noch?");
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "2");
+  // Whoever writes it has read it in the channel as well.
+  await expect(conversationLink(page, main.name)).toHaveAttribute("data-unread", "0");
+
+  const replyId = await reply.getAttribute("data-message-id");
+  await bensPage.goto(`/s/${space.slug}/c/${main.id}/m/${replyId}`);
+  await expectConversation(bensPage, main.name);
+  await expect(inHistory(bensPage, 2)).toHaveAttribute("data-anchor", "true");
+  await expect(inHistory(bensPage, 2).getByTestId("message-body")).toHaveText("Und wer noch?");
+  await expect(thread(bensPage)).toHaveCount(0);
+  await expect(conversationLink(bensPage, main.name)).toHaveAttribute("data-unread", "0");
+});
+
+test("in a direct message the choice says so, and a command that replies takes it with it", async ({
+  page,
+  newSession,
+}) => {
+  const { ben, space, bensPage } = await spaceWithTwo(page, newSession);
+  await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openConversation(page, ben.name);
+  await openThread(page, await sendMessage(page, "Kurze Frage"));
+  await expect(thread(page).getByTestId("composer")).toContainText("Auch als Direktnachricht senden");
+
+  // `/me` replies in the thread alone, and the next reply is chosen for anew.
+  await alsoChoice(page).click();
+  await threadInput(page).fill("/me überlegt");
+  await threadInput(page).press("Enter");
+  await expect(replyAt(page, 1).getByTestId("message-action")).toBeVisible();
+  await expect(replyAt(page, 1)).toHaveAttribute("data-also-sent", "false");
+  await expect(alsoChoice(page)).toBeEnabled();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+
+  const reply = await replyToBoth(page, "Hat sich erledigt");
+  await expect(reply.getByTestId("message-also-sent")).toHaveText("Wurde auch als Direktnachricht gesendet");
+  await expect(inHistory(page, 2).getByTestId("message-replied-text")).toHaveText("Kurze Frage");
+  await expect(history(page).getByTestId("message")).toHaveCount(2);
+});
+
+test("the mark in the channel names groups and members its thread's message mentions", async ({ page, newSession }) => {
+  const { ben, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const design = await createGroup(page, main.spaceId, "design", "Design");
+  // Ben is not in this channel: an event does not name him there, and no group (specification 5.8).
+  const aside = await createChannel(page, space, `abseits-${unique()}`);
+  await openConversation(page, aside.name);
+  const bensId = await ownMemberId(bensPage, space);
+  await postMessages(page, aside, [`<@&${design.id}> oder <@${bensId}>, wer schaut?`]);
+  await openThread(page, messageAt(page, 1));
+  await replyToBoth(page, "Ich frage nach");
+  const answered = inHistory(page, 2).getByTestId("message-replied-text");
+  await expect(answered).toHaveText(`@design oder @${ben.name}, wer schaut?`);
+  // The next reply changes the message, whose event names nobody either.
+  await replyInThread(page, "Design schaut");
+  await expect(inHistory(page, 2).getByTestId("message-newer-replies")).toBeVisible();
+  await expect(answered).toHaveText(`@design oder @${ben.name}, wer schaut?`);
+});
+
+test("a reply that failed to go out still goes to the channel as well with its retry", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowConsole(/net::ERR_FAILED/);
+  const { bensPage } = await spaceWithTwo(page, newSession);
+  await openThread(page, await sendMessage(page, "Frage"));
+  let failed = false;
+  await page.route(
+    (url) => REPLY_LIST_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() !== "POST" || failed) {
+        await route.fallback();
+        return;
+      }
+      failed = true;
+      await route.abort("failed");
+    },
+  );
+  await alsoChoice(page).click();
+  await threadInput(page).fill("Antwort");
+  await threadInput(page).press("Enter");
+  const outgoing = thread(page).getByTestId("outgoing-message");
+  await expect(outgoing).toHaveAttribute("data-status", "failed");
+  await expect(outgoing.getByTestId("message-also-sent")).toBeVisible();
+  await expect(alsoChoice(page)).toHaveAttribute("data-state", "unchecked");
+
+  await outgoing.getByTestId("outgoing-retry").click();
+  await expect(replyAt(page, 1)).toHaveAttribute("data-also-sent", "true");
+  await expect(outgoing).toHaveCount(0);
+  await expect(inHistory(bensPage, 2).getByTestId("message-body")).toHaveText("Antwort");
+  await expect(inHistory(page, 2).getByTestId("message-replied-text")).toHaveText("Frage");
 });
 
 test("new replies in a followed thread are marked on its message in the channel until the thread is read", async ({
@@ -1094,6 +1283,8 @@ test("a thread that gets taller loads on once the end of what is loaded comes in
   });
   await expect(scroller).toHaveAttribute("data-at-bottom", "false");
   await expect(scroller).toHaveAttribute("data-last-seq", "85");
+  await expect(replyAt(bensPage, 65)).toBeInViewport();
+  const before = await replyY(bensPage, 65);
 
   // His window gets taller by 300 pixels, which scrolls nothing: the end of what is loaded comes into view, and the
   // next replies load below it.
@@ -1103,7 +1294,7 @@ test("a thread that gets taller loads on once the end of what is loaded comes in
   }
   await bensPage.setViewportSize({ width: size.width, height: size.height + 300 });
   await expect(scroller).toHaveAttribute("data-last-seq", "135");
-  await expect(replyAt(bensPage, 60)).toBeInViewport();
+  expect(Math.abs((await replyY(bensPage, 65)) - before)).toBeLessThanOrEqual(2);
 });
 
 test("whoever goes to the end of a thread while older replies are on their way stays there", async ({

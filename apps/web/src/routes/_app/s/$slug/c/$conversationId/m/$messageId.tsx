@@ -3,7 +3,8 @@ import { loadConversation } from "@/lib/queries/conversations";
 import { linkedThreadRoot, preloadHistory } from "@/lib/queries/messages";
 
 // A message's permalink: the same view, opened at this message. If the message does not exist, the URL does not exist.
-// A reply's permalink leads to the root message, with the thread next to it opened at the reply.
+// A reply's permalink leads to the root message, with the thread next to it opened at the reply; one that was also sent
+// to the conversation is in the history itself.
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId/m/$messageId")({
   loader: async ({ context, params }) => {
     const loaded = await loadConversation(context.queryClient, params.slug, params.conversationId);

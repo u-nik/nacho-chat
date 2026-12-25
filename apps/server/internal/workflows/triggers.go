@@ -166,7 +166,8 @@ func (s *Service) Enqueue(ctx context.Context, tx pgx.Tx, occurred []tenant.Occu
 			if err != nil {
 				return fmt.Errorf("read sent message: %w", err)
 			}
-			what.text, what.reply = message.Body, message.ThreadRootID != nil
+			// A reply that was also sent to the channel is a message of the channel.
+			what.text, what.reply = message.Body, message.ThreadRootID != nil && message.ConversationSeq == nil
 		}
 		args := EventArgs{SpaceID: spaceID, ConversationID: o.ConversationID, Trigger: kind}
 		for _, one := range listeners {
