@@ -438,8 +438,10 @@ a message without replies opens its thread; nothing marks that, since the menu o
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
 since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
-line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
-empty, so that the names line up.
+line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. A submenu opens beside its
+entry; in the narrow layout, which has no room there, it unfolds below it in the same menu, indented by 24 px, so that
+its entries begin where the text above them does. In a list of choices, the chosen entry's check mark leads, in a slot
+of 16 px that the others keep empty, so that the names line up.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
