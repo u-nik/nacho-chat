@@ -189,16 +189,27 @@ where d.space_id = @space_id
                       order by l.member_id, l.reminder
                       for update);
 
+-- name: ListKeywordsNotifiedAbout :many
+-- The keywords that notified members of a message, each once, as they typed them.
+select distinct keyword::text as keyword
+from notifications
+where space_id = @space_id
+  and message_id = @message_id
+  and kind = 'keyword'
+  and not reminder;
+
 -- name: SettleNotificationsAfterEdit :exec
--- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names), and for whom it
--- said a word they listen for and now says none: a notification that only this gave them goes, one that another reason
--- still gives them takes that reason (3.14). The reasons are those of the job that notifies: a reply concerns whoever
--- follows its thread, and then whoever listens for a word it says; a message of the history whoever it still addresses
--- with everyone (everyone), who listens for a word, and whoever wants to hear everything in the conversation. A reply
--- that was also sent to the conversation concerns those first, and then whoever follows its thread: the notification
--- then moves to its place there. Whoever a word notified keeps it as the reason while the text says one of theirs.
--- mentions_dropped says whether the edit took out a mention; without that only the words can have changed something.
--- phrases are what the text says now (ListKeywordCandidates).
+-- After an edit, for whom the message mentioned and now no longer names (named_ids are those it names), and for whose
+-- keyword it no longer says (gone, as they typed it): a notification that only this gave them goes, one that another
+-- reason still gives them takes that reason (3.14). The reasons are those of the job that notifies: a reply concerns
+-- whoever follows its thread, and then whoever listens for a word it says; a message of the history whoever it still
+-- addresses with everyone (everyone), who listens for a word, and whoever wants to hear everything in the conversation. A
+-- reply that was also sent to the conversation concerns those first, and then whoever follows its thread: the
+-- notification then moves to its place there. Whom a word notified and the message now names has a mention instead.
+-- everyone counts only for whom the message mentioned: it reached the others already if it was to, and an edit that adds
+-- it notifies nobody. mentions_dropped says whether the edit took out a mention; without that only the words can have
+-- changed something. A notification whose word is still there is not touched, also if the member has given up the word
+-- since. phrases are what the text says now (ListKeywordCandidates).
 -- heard and settled are one value each, an object by member, and not joined row by row: PostgreSQL expects few
 -- notifications of a message and would compare each with every other, which takes many seconds for one that thousands
 -- heard of.
@@ -212,7 +223,6 @@ with heard as (
 left_over as (
     select n.member_id,
            case
-               when n.kind = 'keyword' and jsonb_exists((select words from heard), n.member_id::text) then 'keyword'
                when n.member_id = any (@named_ids::uuid[]) then 'mention'
                when n.thread_root_id is not null then
                    case when exists (select 1
@@ -222,7 +232,7 @@ left_over as (
                                        and ts.member_id = n.member_id)
                         then 'thread'
                         when jsonb_exists((select words from heard), n.member_id::text) then 'keyword' end
-               when @everyone::boolean then 'mention'
+               when n.kind = 'mention' and @everyone::boolean then 'mention'
                when c.kind in ('dm', 'group_dm') and coalesce(cm.notification_level, 'all') = 'all' then 'direct'
                when jsonb_exists((select words from heard), n.member_id::text) then 'keyword'
                when cm.notification_level = 'all' then 'message'
@@ -240,7 +250,7 @@ left_over as (
       on cm.space_id = n.space_id and cm.conversation_id = n.conversation_id and cm.member_id = n.member_id
     where n.space_id = @space_id
       and n.message_id = @message_id
-      and (n.kind = 'keyword'
+      and ((n.kind = 'keyword' and (n.keyword = any (@gone::text[]) or n.member_id = any (@named_ids::uuid[])))
            or (n.kind = 'mention' and @mentions_dropped::boolean and not (n.member_id = any (@named_ids::uuid[]))))
       and not n.reminder
     order by n.member_id, n.reminder

@@ -18,8 +18,7 @@ export function KeywordSettings({ space }: { space: Space }) {
         <p role="status" className="text-muted" data-testid="keywords-pending">
           {messages.loading}
         </p>
-      ) : list == null ? (
-        // null comes from a pod of the previous release: the next try reaches one that knows the route.
+      ) : list === undefined ? (
         <ErrorPanel error={error ?? clientError("unknown", "No keywords")} onRetry={() => void refetch()} />
       ) : (
         <KeywordForm space={space} list={list} />

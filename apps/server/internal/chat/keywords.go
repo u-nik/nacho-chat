@@ -41,12 +41,12 @@ var word = regexp.MustCompile(`[\p{L}\p{N}][\p{L}\p{N}\p{M}]*`)
 // notWritten is what a text holds as IDs: mentions, channels and the emoji of the space. Nobody wrote the words in it.
 var notWritten = regexp.MustCompile(anyToken.String() + "|" + customEmojiToken.String())
 
-// wordsIn returns the words of a text in the form in which they are compared: composed, and in lower case letter by
-// letter, as the web client can do it as well.
+// wordsIn returns the words of a text in the form in which they are compared: composed, and without regard to case letter
+// by letter, as the web client can do it as well. The Turkish "İ" is an "i" here, which folding alone keeps apart.
 func wordsIn(text string) []string {
 	words := word.FindAllString(norm.NFC.String(text), -1)
 	for i, found := range words {
-		words[i] = strings.ToLower(found)
+		words[i] = strings.ToLower(validate.Folded(found))
 	}
 	return words
 }
@@ -135,6 +135,28 @@ func ownKeywords(ctx context.Context, scope *tenant.Scope) (keywordList, error) 
 		list.normalized = append(list.normalized, row.Normalized)
 	}
 	return list, nil
+}
+
+// noLongerSaid returns which of the keywords that notified members of a message its text no longer says, as they typed
+// them. The caller holds the message: no job adds to them meanwhile.
+func noLongerSaid(ctx context.Context, scope *tenant.Scope, message dbgen.Message, phrases []string) ([]string, error) {
+	typed, err := scope.Queries.ListKeywordsNotifiedAbout(ctx, dbgen.ListKeywordsNotifiedAboutParams{
+		SpaceID: message.SpaceID, MessageID: message.ID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list keywords that notified of a message: %w", err)
+	}
+	said := make(map[string]bool, len(phrases))
+	for _, phrase := range phrases {
+		said[phrase] = true
+	}
+	gone := []string{}
+	for _, keyword := range typed {
+		if !said[strings.Join(wordsIn(keyword), " ")] {
+			gone = append(gone, keyword)
+		}
+	}
+	return gone, nil
 }
 
 // OwnKeywords returns the acting member's keywords as they typed them, for the information an account is owed

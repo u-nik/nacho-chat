@@ -2974,8 +2974,8 @@ export interface paths {
         /**
          * Set what the conversation notifies about
          * @description The level applies to the member on all devices: `all` reports every message, `mentions` only what
-         *     names the member or addresses everyone, `muted` nothing. Replies in threads the member follows are
-         *     reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
+         *     names the member, addresses everyone or says one of the member's keywords, `muted` nothing. Replies in
+         *     threads the member follows are reported except with `muted`. Without a setting, `all` applies in direct messages and `mentions` in
          *     channels. A muted conversation does not count toward the unread count of the Space; mentions there
          *     still count. Whoever does not belong to the conversation has no level (`forbidden` for a public
          *     channel).

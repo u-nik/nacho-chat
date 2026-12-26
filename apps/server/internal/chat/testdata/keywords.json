@@ -31,5 +31,14 @@
   { "name": "a heading and a table are text", "text": "# Release notes\n| budget | plan |", "keywords": ["release notes", "budget plan"], "says": ["release notes", "budget plan"] },
   { "name": "letters without case, and marks inside words", "text": "請求書 が届いた और हिन्दी", "keywords": ["請求書", "हिन्दी", "ह"], "says": ["請求書", "हिन्दी"] },
   { "name": "letters whose lower case is longer", "text": "İSTANBUL ISTANBUL", "keywords": ["istanbul"], "says": ["istanbul"] },
-  { "name": "nothing but signs", "text": "?! 👍", "keywords": ["invoice"], "says": [] }
+  { "name": "nothing but signs", "text": "?! 👍", "keywords": ["invoice"], "says": [] },
+  { "name": "every form of a Greek letter, and the micro sign", "text": "Η ΟΔΌΣ είναι 5 µm", "keywords": ["οδός", "ΟΔΌΣ", "5 μm"], "says": ["οδός", "ΟΔΌΣ", "5 μm"] },
+  { "name": "letters that only look like one another", "text": "Straße ılık", "keywords": ["strasse", "STRASSE", "ilik", "straße", "STRAẞE"], "says": ["straße", "STRAẞE"] },
+  { "name": "no block of code that opens an item", "text": "1. ```\n   npm install\n   ```\n2. then send the invoice", "keywords": ["npm", "install", "invoice"], "says": ["invoice"] },
+  { "name": "no block of code deep in a list", "text": "10. Run\n    - this\n\n      ```\n      npm install\n\n      release\n      ```\n    - then the invoice", "keywords": ["npm", "release", "invoice", "run this"], "says": ["invoice"] },
+  { "name": "a block of code that ends with its quote", "text": "> ```\n> release\nthe invoice", "keywords": ["release", "invoice"], "says": ["invoice"] },
+  { "name": "no words over the beginning of a quote", "text": "release\n> notes\nof today", "keywords": ["release notes", "notes of today"], "says": ["notes of today"] },
+  { "name": "a line that begins like an item", "text": "The release of\n2026. Notes follow", "keywords": ["of 2026", "2026 notes"], "says": ["of 2026", "2026 notes"] },
+  { "name": "no address behind a sign", "text": "\"www.budget.example\" web:www.invoice.example", "keywords": ["budget", "invoice", "example", "web"], "says": ["web"] },
+  { "name": "letters right behind a link", "text": "[Invoice](https://example.com)s", "keywords": ["invoice", "invoices"], "says": ["invoice"] }
 ]

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -313,17 +312,17 @@ type event struct {
 }
 
 // matches reports whether what happened starts a workflow with this trigger: a message whose text contains one of
-// the keywords, without regard to case (folded) and also inside a word, in the channel or, where the trigger includes
-// them, in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
+// the keywords, without regard to case (validate.Folded) and also inside a word, in the channel or, where the trigger
+// includes them, in a thread; a reaction with the emoji in any skin tone and spelling; anybody joining.
 func matches(t trigger, what event) bool {
 	switch t.kind {
 	case triggerMessagePosted:
 		if what.reply && !t.includeReplies {
 			return false
 		}
-		text := folded(what.text)
+		text := validate.Folded(what.text)
 		return slices.ContainsFunc(t.keywords, func(keyword string) bool {
-			return keyword != "" && strings.Contains(text, folded(keyword))
+			return keyword != "" && strings.Contains(text, validate.Folded(keyword))
 		})
 	case triggerReactionAdded:
 		return t.emoji != "" && what.emoji != "" && validate.EmojiWithoutSkinTone(t.emoji) == validate.EmojiWithoutSkinTone(what.emoji)
@@ -331,19 +330,6 @@ func matches(t trigger, what event) bool {
 		return what.joined
 	}
 	return false
-}
-
-// folded returns a text with every character as the least of those it equals without regard to case, by Unicode's
-// simple case folding: "Σ", "σ" and "ς" become one, and so do "Μ", "μ" and the micro sign "µ". What folds only into
-// several characters stays apart: "ß" does not match "ss" (docs/specification.md 3.25).
-func folded(text string) string {
-	return strings.Map(func(r rune) rune {
-		least := r
-		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
-			least = min(least, other)
-		}
-		return least
-	}, text)
 }
 
 // start is one run a trigger starts: for whom, and the key that keeps a repetition from starting it twice.

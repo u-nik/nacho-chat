@@ -15,7 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 )
 
-// The web client highlights what matched and reads the same file (apps/web/src/lib/keywords.test.ts): what notifies a
+// The web client highlights what matched and reads the same file (apps/web/tests/unit/keywords.test.mjs): what notifies a
 // member is what they see marked.
 func TestWhichKeywordsAMessageSays(t *testing.T) {
 	encoded, err := os.ReadFile("testdata/keywords.json")
@@ -73,6 +73,9 @@ func TestTheLongestMessageIsReadInNoTime(t *testing.T) {
 		"brackets":       strings.Repeat("[", MaxMessageLength/2) + strings.Repeat("](", MaxMessageLength/4),
 		"backticks":      strings.Repeat("` `` ", MaxMessageLength/5),
 		"open addresses": strings.Repeat("a@", MaxMessageLength/2),
+		"nested items":   strings.Repeat("- ", MaxMessageLength/4) + "a" + strings.Repeat("\n", MaxMessageLength/2-2) + "b",
+		"nested quotes":  strings.Repeat(strings.Repeat("> ", 49)+"a\n", MaxMessageLength/100),
+		"tabs":           strings.Repeat("-\t", MaxMessageLength/2),
 	} {
 		start := time.Now()
 		phrases := phrasesIn(text)

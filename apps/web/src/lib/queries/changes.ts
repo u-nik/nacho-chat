@@ -58,6 +58,17 @@ export function reloadAfterFetch(
   );
 }
 
+// What the server holds has changed, perhaps on another device: whoever shows the query reloads it. A fetch in flight may
+// answer with what was there before: the reload then follows it, also after a first one, which a reload of its own would
+// only join.
+export function reloadChanged(queryClient: QueryClient, queryKey: QueryKey): void {
+  if (queryClient.getQueryState(queryKey)?.fetchStatus === "idle") {
+    void queryClient.invalidateQueries({ queryKey, exact: true });
+  } else {
+    reloadAfterFetch(queryClient, queryKey);
+  }
+}
+
 // A query that nobody shows and nothing is fetching goes, instead of being shown as it was the next time.
 function dropUnlessShown(queryClient: QueryClient, queryKey: QueryKey): void {
   const query = queryClient.getQueryCache().find({ queryKey, exact: true });

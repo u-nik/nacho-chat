@@ -2,7 +2,14 @@ import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
 import { botKeys } from "@/lib/queries/bots";
-import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
+import {
+  fetchSettled,
+  isObserved,
+  reloadAfterFetch,
+  reloadChanged,
+  reloadLaterUnder,
+  reloadShownOrDrop,
+} from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
@@ -458,7 +465,7 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "keywords.changed":
       if (isMemberOf(queryClient, event.spaceId)) {
-        void queryClient.invalidateQueries({ queryKey: keywordKeys.list(event.spaceId), exact: true });
+        reloadChanged(queryClient, keywordKeys.list(event.spaceId));
       }
       return;
     case "workflows.changed":

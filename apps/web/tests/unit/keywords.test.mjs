@@ -9,7 +9,7 @@ import { keywordPlaces, keywordSet, keywordsAsText, readKeywords, wordRows } fro
 import { breakLines, keywordMarker, linkTarget, MARKDOWN_ELEMENTS, markMentions } from "../../src/lib/markdown.ts";
 import { SYNTAX_PLUGINS } from "../../src/lib/markdown-syntax.ts";
 
-// What a message says, as the server's tests have it (TestPhrases in keywords_test.go): both read the same.
+// What a message says, as the server's tests have it (TestWhichKeywordsAMessageSays in keywords_test.go): both read the same.
 const cases = JSON.parse(
   readFileSync(new URL("../../../server/internal/chat/testdata/keywords.json", import.meta.url), "utf8"),
 );

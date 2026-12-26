@@ -493,3 +493,16 @@ func IdempotencyKey(key string) bool {
 	}
 	return true
 }
+
+// Folded returns a text with every character as the least of those it equals without regard to case, by Unicode's
+// simple case folding: "Σ", "σ" and "ς" become one, and so do "Μ", "μ" and the micro sign "µ". What folds only into
+// several characters stays apart: "ß" does not match "ss" (docs/specification.md 3.14, 3.25).
+func Folded(text string) string {
+	return strings.Map(func(r rune) rune {
+		least := r
+		for other := unicode.SimpleFold(r); other != r; other = unicode.SimpleFold(other) {
+			least = min(least, other)
+		}
+		return least
+	}, text)
+}

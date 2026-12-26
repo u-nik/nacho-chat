@@ -17,7 +17,8 @@ export interface ThreadView {
   root: Message;
   following: boolean;
   lastReadSeq: number;
-  // For whoever does not follow: the latest reply that notified them through a group and that they have not read.
+  // For whoever does not follow: the latest reply that notified them through a group or a keyword and that they have not
+  // read.
   noticeSeq: number | null;
   replies: Message[];
   // The replies with what is above them, at the end what has not been sent yet.

@@ -303,6 +303,52 @@ func TestAnEditTakesBackWhatOnlyAWordGave(t *testing.T) {
 	}
 }
 
+// An edit touches only what it changes: the words still in the text keep what they gave, whatever the list holds by now.
+func TestAnEditLeavesWhatAWordStillGives(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob).Id
+	general := d.MainChannel(t, ada, acme)
+	version := func(message uuid.UUID) int {
+		return d.Count(t, "select xmin::text::int from notifications where message_id = $1", message)
+	}
+	listen(t, d, bob, acme, "Invoice", "budget")
+
+	said := says(t, d, ada, acme, general.Id, "the invoce, sorry: invoice")
+	before := version(said.Id)
+	listen(t, d, bob, acme, "budget")
+	edits(t, d, ada, acme, said, "the invoice")
+	hears(t, d, "an edit after the word was given up", bob, reasons{said.Id: openapi.NotificationKindKeyword})
+	titled(t, d, "an edit after the word was given up", bob, acme, said.Id, "en", "Ada in #general (Acme): Invoice")
+	if after := version(said.Id); after != before {
+		t.Error("an edit that leaves the word wrote the notification again")
+	}
+	// Also a word that comes earlier in the text now changes nothing about it.
+	edits(t, d, ada, acme, said, "budget and invoice")
+	titled(t, d, "an edit that adds another word", bob, acme, said.Id, "en", "Ada in #general (Acme): Invoice")
+	edits(t, d, ada, acme, said, "nothing")
+	hears(t, d, "an edit without the word given up", bob, reasons{})
+
+	// Whoever the edit names has a mention from then on, and is not told a second time.
+	named := says(t, d, ada, acme, general.Id, "the budget")
+	hears(t, d, "a word", bob, reasons{named.Id: openapi.NotificationKindKeyword})
+	edits(t, d, ada, acme, named, mention(bobMember)+" the budget")
+	hears(t, d, "a word and a mention put in", bob, reasons{named.Id: openapi.NotificationKindMention})
+	titled(t, d, "a word and a mention put in", bob, acme, named.Id, "en", "Ada in #general (Acme)")
+	edits(t, d, ada, acme, named, "nothing")
+
+	// @here did not reach bob, who is not connected, and neither does @channel once an edit adds it: with the word goes
+	// the notification.
+	for before, after := range map[string]string{"<@here> the budget": "<@here> nothing", "the budget": "<@channel> nothing"} {
+		addressed := says(t, d, ada, acme, general.Id, before)
+		hears(t, d, before, bob, reasons{addressed.Id: openapi.NotificationKindKeyword})
+		edits(t, d, ada, acme, addressed, after)
+		hears(t, d, after, bob, reasons{})
+	}
+}
+
 func TestAWordReachesOnlyWhoBelongsThere(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)

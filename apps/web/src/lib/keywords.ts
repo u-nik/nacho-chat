@@ -20,9 +20,22 @@ export interface SpokenWord {
   end: number;
 }
 
-// Composed, and in lower case letter by letter, as the server can do it as well: "İ" is an "i" and nothing more.
+// Composed, and without regard to case letter by letter, as the server does it: "Σ", "σ" and "ς" are one letter, "İ" is
+// an "i" and nothing more, and "ß" stays apart from "ss".
 function compared(word: string): string {
-  return [...word.normalize("NFC")].map((letter) => [...letter.toLowerCase()][0] ?? letter).join("");
+  return [...word.normalize("NFC")].map(folded).join("");
+}
+
+// The way over the upper case finds the letters that share one ("ς" and "σ"). Of all letters, only "ı" would end as
+// another one, the "i", because both have the upper case "I".
+function folded(letter: string): string {
+  if (letter === "ı") {
+    return letter;
+  }
+  const lower = [...letter.toLowerCase()][0] ?? letter;
+  const upper = lower.toUpperCase();
+  const again = upper.toLowerCase();
+  return [...upper].length === 1 && [...again].length === 1 ? again : lower;
 }
 
 function wordsBetween(text: string, start: number, end: number): SpokenWord[] {

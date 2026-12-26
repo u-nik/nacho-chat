@@ -1076,10 +1076,15 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 // the text no longer says; whom it names anew is notified by a job after the commit. <@channel>, <@here> and words
 // added by an edit notify nobody.
 func (s *Service) renotify(ctx context.Context, scope *tenant.Scope, message dbgen.Message, before, after mentioned) error {
-	err := scope.Queries.SettleNotificationsAfterEdit(ctx, dbgen.SettleNotificationsAfterEditParams{
+	phrases := phrasesIn(message.Body)
+	gone, err := noLongerSaid(ctx, scope, message, phrases)
+	if err != nil {
+		return err
+	}
+	err = scope.Queries.SettleNotificationsAfterEdit(ctx, dbgen.SettleNotificationsAfterEditParams{
 		SpaceID: message.SpaceID, MessageID: message.ID, Everyone: after.everyone,
 		// The arrays go to the query: an empty one must not be null.
-		NamedIds: append([]uuid.UUID{}, after.members...), Phrases: phrasesIn(message.Body),
+		NamedIds: append([]uuid.UUID{}, after.members...), Phrases: phrases, Gone: gone,
 		MentionsDropped: len(without(before.members, after.members)) > 0 || (before.everyone && !after.everyone),
 	})
 	if err != nil {

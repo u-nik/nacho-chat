@@ -6,8 +6,8 @@ import (
 	"strings"
 )
 
-// Gap stands in what Text returns for what it left out, and between the items of a list: what is on its two sides does
-// not belong together. PostgreSQL stores no text with this character, so no message has one of its own.
+// Gap stands in what Text returns for what it left out: what is on its two sides does not belong together. PostgreSQL
+// stores no text with this character, so no message has one of its own.
 const Gap = "\x00"
 
 var (
@@ -18,8 +18,6 @@ var (
 	// the link, and the parenthesis at its end.
 	wholeTarget = regexp.MustCompile(`\]\(\s*(?:<[^<>\n]*>|[^\s()<>]*(?:\([^\s()<>]*\)[^\s()<>]*)*)` +
 		`(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)`)
-	// listMarker opens an item of a list, also of one inside another.
-	listMarker = regexp.MustCompile(`(?m)^[ \t]*(?:[-+*]|\d{1,9}[.)])(?:[ \t]|$)`)
 	// reference is a character reference: a rich-text composer writes some characters that way.
 	reference = regexp.MustCompile(`&(?:#[0-9]{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});`)
 )
@@ -36,7 +34,6 @@ func Text(text string) []string {
 		block = withoutTargets(block)
 		block = withoutLiterals(block)
 		block = mailAddress.ReplaceAllString(block, Gap)
-		block = listMarker.ReplaceAllString(block, Gap)
 		blocks[i] = reference.ReplaceAllStringFunc(block, referred)
 	}
 	return blocks
@@ -51,7 +48,8 @@ func referred(reference string) string {
 	return reference
 }
 
-// withoutTargets takes the targets out of links with markup and leaves their text, which reads on after the link.
+// withoutTargets takes the targets out of links with markup and leaves their text, which reads on after the link: the
+// bracket that closes it stays, for a word ends there.
 func withoutTargets(paragraph string) string {
 	var kept strings.Builder
 	end := 0
@@ -60,7 +58,7 @@ func withoutTargets(paragraph string) string {
 		if !strings.Contains(paragraph[end:match[0]], "[") || strings.HasSuffix(paragraph[:match[0]], `\`) {
 			continue
 		}
-		kept.WriteString(paragraph[end:match[0]])
+		kept.WriteString(paragraph[end : match[0]+1])
 		end = match[1]
 	}
 	kept.WriteString(paragraph[end:])
@@ -72,7 +70,7 @@ func withoutLiterals(paragraph string) string {
 	var kept strings.Builder
 	end := 0
 	for _, match := range literal.FindAllStringIndex(paragraph, -1) {
-		if match[0] > 0 && !mayPrecede(paragraph[match[0]-1], paragraph[match[0]]) {
+		if !startsLink(paragraph[:match[0]], paragraph[match[0]]) {
 			continue
 		}
 		kept.WriteString(paragraph[end:match[0]])
