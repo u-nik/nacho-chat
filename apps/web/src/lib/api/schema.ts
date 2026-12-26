@@ -3075,7 +3075,8 @@ export interface paths {
          *     (`conversation_archived`). The mentions of the new text apply with the same rules as when sending
          *     (`forbidden` for `<@channel>` and `<@here>` without the right). Whoever the edit names anew is
          *     notified if the message is unread for them; whoever it no longer names loses the notification that
-         *     only the mention gave them.
+         *     only the mention gave them. So does whoever was notified because of a keyword the text no longer says; a
+         *     keyword that the edit adds notifies nobody.
          */
         patch: operations["updateMessage"];
         trace?: never;
@@ -4424,9 +4425,9 @@ export interface paths {
         /**
          * What concerned the member in the last 30 days
          * @description In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
-         *     reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
-         *     everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
-         *     reaction. The reminders of saved messages are not in it.
+         *     reply in a thread they follow, a direct message, a message that says one of their keywords, a message in a
+         *     conversation in which they want to hear everything) and the messages of theirs that others reacted to, one entry
+         *     per message with the time of the latest reaction. The reminders of saved messages are not in it.
          *     Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
          *     or muted. Nobody is notified about a reaction; it appears here alone.
          *     A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears

@@ -68,7 +68,8 @@ func TestThePhrasesOfAMessage(t *testing.T) {
 
 // The job reads the longest message there may be in every run, and an edit within the lock of the message. The slowest of
 // these takes about 50 ms. The limit is a hundred times that and holds for the fastest of three attempts, so that a busy
-// machine or the race detector does not exceed it, while a text read in time that grows with its square still does.
+// machine or the race detector does not exceed it. It finds a text that takes seconds, not one that has become a few
+// times slower.
 func TestTheLongestMessageIsReadInNoTime(t *testing.T) {
 	const limit, attempts = 5 * time.Second, 3
 	for name, text := range map[string]string{

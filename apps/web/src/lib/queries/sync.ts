@@ -279,8 +279,9 @@ function applySaved(queryClient: QueryClient, spaceId: string, message: Message)
   }
 }
 
-// A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, or an edit or
-// deletion that took something from it. Neither comes with a notification.
+// A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, an edit or
+// deletion that took something from it, or an edit that names somebody whom a keyword had notified, which makes their
+// notification a mention. None of these comes with a notification.
 function applyActivity(
   queryClient: QueryClient,
   spaceId: string,
@@ -293,7 +294,10 @@ function applyActivity(
   const reactedByOther = change !== undefined && change.memberId !== ownMemberId && message.author.id === ownMemberId;
   const altered = wasAltered(message, before, change !== undefined);
   if (reactedByOther || altered) {
-    reloadActivitySoon(queryClient, spaceId, { mentions: altered && mentionsMayBeGone(queryClient, spaceId) });
+    const named = message.mentions.some((member) => member.id === ownMemberId);
+    reloadActivitySoon(queryClient, spaceId, {
+      mentions: altered && (named || mentionsMayBeGone(queryClient, spaceId)),
+    });
   }
 }
 
@@ -344,7 +348,7 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
 }
 
 // The person no longer follows the thread; the response to that carries nothing. What notified them there through a
-// group goes with following (the server marks it read).
+// group or a keyword goes with following (the server marks it read).
 export function dropThreadFollow(
   queryClient: QueryClient,
   spaceId: string,

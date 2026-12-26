@@ -28,7 +28,7 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 
 | Stufe | Wirkung |
 | --- | --- |
-| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, melden sich trotzdem. |
+| **Allen Nachrichten** | Jede neue Nachricht meldet sich, außer Antworten in Threads, denen du nicht folgst. Antworten, die auch an den Channel gingen, dich erwähnen oder eines deiner Schlüsselwörter enthalten, melden sich trotzdem. |
 | **Nur Erwähnungen** | Nur Erwähnungen, deine Schlüsselwörter und Antworten in Threads, denen du folgst. |
 | **Nichts (stumm)** | Gar keine Benachrichtigung, auch nicht bei Erwähnungen und Schlüsselwörtern. Nur eine Erinnerung, die du selbst gesetzt hast, kommt trotzdem. Die Unterhaltung zählt nicht als ungelesen; Erwähnungen zeigen weiter eine Zahl mit einem @. |
 
@@ -44,7 +44,7 @@ Du kannst dich benachrichtigen lassen, sobald eine Nachricht ein Wort enthält, 
 
 ![Die Seite mit dem Feld für Schlüsselwörter und drei Schlüsselwörtern darin](../../../../assets/screenshots/de/account/keywords.webp)
 
-Von da an wirst du über jede neue Nachricht mit einem davon benachrichtigt, in allen Unterhaltungen dieses Space, denen du angehörst, außer du hast sie stumm gestellt. Das gilt auch für Nachrichten von Bots und Webhooks und für Antworten in Threads, denen du nicht folgst. Die Benachrichtigung nennt das Wort, und in der Nachricht hebt Nacho es hervor.
+Von da an wirst du über jede neue Nachricht mit einem davon benachrichtigt, in allen Unterhaltungen dieses Space, denen du angehörst, außer du hast sie stumm gestellt. Das gilt auch für Nachrichten von Bots und Webhooks und für Antworten in Threads, denen du nicht folgst. Ist das Wort der Grund der Benachrichtigung, nennt sie es. In der Nachricht hebt Nacho es außerdem hervor.
 
 ![Eine Nachricht, in der das Wort „Rechnung“ hervorgehoben ist](../../../../assets/screenshots/de/account/keyword-match.webp)
 

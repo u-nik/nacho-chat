@@ -6,6 +6,7 @@ import {
   type Message,
   messageAt,
   openConversation,
+  ownMemberId,
   postMessages,
   postReplies,
   spaceWithTwo,
@@ -128,6 +129,27 @@ test("the activity says that a message has a keyword, and leads to it", async ({
   await bensPage.getByTestId("nav-activity").click();
   await expect(entryOf(reply)).toHaveAttribute("data-unread", "false");
   await expect(entryOf(root)).toHaveAttribute("data-unread", "false");
+});
+
+test("an edit that names whom a keyword had notified makes a mention of it, and the counter says so", async ({
+  page,
+  newSession,
+}) => {
+  const { anna, space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await saveKeywords(bensPage, ["Budget"]);
+  await bensPage.getByTestId("nav-activity").click();
+  const [root] = await postMessages(page, main, ["Wer schaut sich das an?"]);
+  const [reply] = await postReplies(page, main, root as Message, ["Erst das Budget klären"]);
+  const entry = bensPage.locator(`[data-testid="activity-entry"][data-message-id="${reply?.id}"]`);
+  await expect(entry).toHaveAttribute("data-kind", "keyword");
+  await expect(bensPage.getByTestId("nav-activity")).toHaveAttribute("data-unread", "0");
+
+  // The notification stays the one there is, so no other announces the mention.
+  const path = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${reply?.id}`;
+  await call(page, "PATCH", path, { body: `<@${await ownMemberId(bensPage, space)}> erst das Budget klären` });
+  await expect(entry).toHaveAttribute("data-kind", "mention");
+  await expect(entry.getByTestId("activity-what")).toHaveText(`${anna.name} hat dich in einem Thread erwähnt`);
+  await expect(bensPage.getByTestId("nav-activity")).toHaveAttribute("data-unread", "1");
 });
 
 test("an entry that breaks a rule says which one, and nothing is saved until it is gone", async ({

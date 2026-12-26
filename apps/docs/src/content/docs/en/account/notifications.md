@@ -28,7 +28,7 @@ Click the bell in the header of the conversation.
 
 | Level | Effect |
 | --- | --- |
-| **All messages** | Every new message notifies you, except replies in threads you do not follow. Replies that were also sent to the channel do. |
+| **All messages** | Every new message notifies you, except replies in threads you do not follow. Replies that were also sent to the channel, mention you or contain one of your keywords do. |
 | **Mentions only** | Only mentions, your keywords, and replies in threads you follow. |
 | **Nothing (muted)** | No notifications at all, not even for mentions and keywords. Only a reminder you have set yourself still comes. The conversation does not count as unread; mentions still show a number with an @. |
 
@@ -44,7 +44,7 @@ Whatever a message is about, you can be notified when it contains a word that ma
 
 ![The page with the field for keywords and three keywords in it](../../../../assets/screenshots/en/account/keywords.webp)
 
-From then on you are notified about every new message with one of them, in all conversations of this space you belong to, unless you have muted them. This includes messages from bots and webhooks, and replies in threads you do not follow. The notification names the word, and Nacho highlights it in the message.
+From then on you are notified about every new message with one of them, in all conversations of this space you belong to, unless you have muted them. This includes messages from bots and webhooks, and replies in threads you do not follow. If the word is the reason for the notification, the notification names it. Nacho also highlights it in the message.
 
 ![A message in which the word “invoice” is highlighted](../../../../assets/screenshots/en/account/keyword-match.webp)
 
