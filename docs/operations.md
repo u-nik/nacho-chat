@@ -1955,8 +1955,8 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079` and `00081`) are written so
-that every statement can run again: what went through before the failure stays. If a release has several migrations,
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079`, `00081` and
+`00085`) are written so that every statement can run again: what went through before the failure stays. If a release has several migrations,
 those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 

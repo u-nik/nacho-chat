@@ -414,7 +414,7 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066, 00069, 00072, 00079 and 00081 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069, 00072, 00079, 00081 and 00085 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()

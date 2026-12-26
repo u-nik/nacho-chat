@@ -315,6 +315,45 @@ func TestWhoeverBelongedToTheSpaceIsNotOfferedIt(t *testing.T) {
 	}
 }
 
+// That holds for the account, not for the person behind it: a deleted one leaves nothing behind that a new one with the
+// same address could be known by (docs/specification.md 3.1). An address confirmed once counts from then on.
+func TestANewAccountOfSomebodyShutOutIsOfferedTheSpace(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := at(t, d, "ada", "ada@owner.example")
+	acme := d.Space(t, ada, "acme")
+	prove(t, d, ada, acme, "example.com")
+	deactivated, removed := d.Person(t, "dan"), d.Person(t, "rea")
+	danMember, reaMember := comesIn(t, d, deactivated, acme), comesIn(t, d, removed, acme)
+	off := openapi.MemberUpdateStatusDeactivated
+	if _, err := d.Spaces.UpdateMember(t.Context(), ada.Actor, acme.Id, danMember.Id, openapi.MemberUpdate{Status: &off}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Spaces.RemoveMember(t.Context(), ada.Actor, acme.Id, reaMember.Id, false); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, old := range map[string]*apptest.Person{"dan": deactivated, "rea": removed} {
+		staysOut(t, d, name, old, acme)
+		if err := d.Spaces.DeleteAccount(t.Context(), old.AccountID, name+"@example.com"); err != nil {
+			t.Fatal(err)
+		}
+		deletion := spaces.NewAccountDeleteWorker(d.Tenants, d.Spaces, d.Deps.Store)
+		if err := deletion.Work(t.Context(), &river.Job[spaces.AccountDeleteArgs]{Args: spaces.AccountDeleteArgs{AccountID: old.AccountID}}); err != nil {
+			t.Fatalf("delete the account of %s: %v", name, err)
+		}
+		again := d.Person(t, name)
+		if again.AccountID == old.AccountID {
+			t.Fatalf("%s still has the old account", name)
+		}
+		d.SQL(t, "update accounts set email_confirmed_at = now() - interval '2 years' where id = $1", again.AccountID)
+		wantOffered(t, d, "with a new account", again, "Acme")
+		if back := comesIn(t, d, again, acme); back.Id == danMember.Id || back.Id == reaMember.Id {
+			t.Errorf("%s got the old membership back", name)
+		}
+	}
+}
+
 // The record of a proven domain is looked for every day. Missing for seven days, it lets nobody in any more and every
 // owner hears of it; whoever came through it stays. A question without an answer counts for nothing.
 func TestADomainLapsesOnceItsRecordHasBeenMissingForSevenDays(t *testing.T) {

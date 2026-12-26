@@ -36,7 +36,7 @@ Alle kommen als Mitglieder in die Standard-Channels, wie über einen Einladungsl
 - Alle anderen. Sie erfahren nicht, dass es den Space gibt.
 
 :::caution
-Wenn du jemanden deaktivierst oder entfernst, endet der Zugang, aber die Person ist nicht für immer ausgeschlossen. Löscht sie ihren Account und registriert sich mit derselben Adresse neu, ist sie für Nacho eine neue Person und bekommt den Space wieder angeboten. Das geht, solange sie unter der Domain E-Mails empfängt: Verlässt jemand eure Firma, lass auch das Postfach schließen.
+Wenn du jemanden deaktivierst oder entfernst, endet der Zugang, aber die Person ist nicht für immer ausgeschlossen. Mit einem neuen Account unter der Domain, etwa nachdem sie den alten gelöscht hat, gilt sie als neue Person und bekommt den Space wieder angeboten. Lass deshalb zuerst ihr Postfach schließen und entferne sie danach: Dann kann sie dort keine Adresse mehr bestätigen. Wer das schon vorher getan hat und noch nicht beigetreten ist, bekommt den Space angeboten, bis du die Domain entfernst.
 :::
 
 Domains öffentlicher Mail-Anbieter, etwa `gmail.com`, lassen sich nicht hinzufügen: Dort bekommt jeder eine Adresse.

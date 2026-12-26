@@ -36,7 +36,7 @@ They arrive as members in the default channels, as through an invitation link.
 - Everybody else. They do not learn that the space exists.
 
 :::caution
-Deactivating or removing somebody ends their access, but does not keep them out for good. If they delete their account and register again with the same address, Nacho treats them as a new person and offers them the space again. This works for as long as they receive mail at an address under the domain: when somebody leaves your company, have their mailbox closed as well.
+Deactivating or removing somebody ends their access, but does not keep them out for good. With a new account under the domain, for example after deleting the old one, they count as a new person and are offered the space again. So have their mailbox closed first, and remove them afterwards: then they can no longer confirm an address there. Whoever did so earlier and has not joined yet is offered the space until you remove the domain.
 :::
 
 Domains of public mail providers, such as `gmail.com`, cannot be added: anybody can get an address there.
