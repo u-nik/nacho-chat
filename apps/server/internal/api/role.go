@@ -83,6 +83,8 @@ type Dependencies struct {
 	// Outbound is needed also where OutboundIntegrations is off: it checks addresses when they are saved, and reads the
 	// documents of connected applications.
 	Outbound Outbound
+	// DNS looks up the records that prove the domains of a space.
+	DNS spaces.DomainProof
 	// Limits brakes frequent actions.
 	Limits CountedLimits
 	// Metrics takes what the parts of the role count.
@@ -150,6 +152,7 @@ func (d Dependencies) check() error {
 		{"Passwords", d.Passwords != nil},
 		{"Push", d.Push != nil},
 		{"Outbound", d.Outbound != nil},
+		{"DNS", d.DNS != nil},
 		{"Limits", d.Limits != nil},
 		{"Metrics", d.Metrics != nil},
 		{"CallPeople", d.Calls == nil || d.CallPeople > 0},
@@ -200,7 +203,7 @@ type Services struct {
 
 // NewServices puts the domain packages together, for New and for the integration tests of these packages, which run them
 // without HTTP (internal/apptest). It does not check deps, as New does, and leaves alone what only HTTP needs: WebDir,
-// Passwords, Limits.
+// Passwords.
 func NewServices(deps Dependencies) (*Services, error) {
 	jobs, err := worker.NewInserter(deps.Pool)
 	if err != nil {
@@ -219,6 +222,9 @@ func NewServices(deps Dependencies) (*Services, error) {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	spaceService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	// An owner has the record of a domain looked up at once; worker looks for those of the proven ones every day
+	// (docs/specification.md 3.34).
+	spaceService.Domains(deps.DNS, deps.Limits)
 	// The custom commands of a Space call its systems from api, in the request (docs/specification.md 3.10). The
 	// guard checks their addresses also where the installation switched the calls off.
 	deps.Metrics.MustRegister(deps.Outbound)

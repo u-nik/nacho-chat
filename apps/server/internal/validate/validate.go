@@ -10,6 +10,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"golang.org/x/net/idna"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 )
 
@@ -492,4 +494,39 @@ func IdempotencyKey(key string) bool {
 		}
 	}
 	return true
+}
+
+// domains reads a domain as a browser and a mail server do: letters in lower case, and those outside ASCII in Punycode.
+var domains = idna.New(
+	idna.MapForLookup(), idna.BidiRule(), idna.Transitional(false), idna.StrictDomainName(true), idna.VerifyDNSLength(true),
+)
+
+// Domain checks a domain with at least two labels, such as example.com, and returns it the way the DNS knows it, in lower
+// case and Punycode, and the way people read it. maxLength bounds the former. An IP address is none, and neither is an
+// address of a page or of a person.
+func (f *Fields) Domain(field, value string, maxLength int) (domain, display string) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		f.Add(field, apierror.FieldRequired)
+		return "", ""
+	}
+	domain, err := domains.ToASCII(value)
+	if err != nil || !validDomain(domain) {
+		f.Add(field, apierror.FieldInvalid)
+		return "", ""
+	}
+	if len(domain) > maxLength {
+		f.Add(field, apierror.FieldTooLong)
+		return "", ""
+	}
+	// No top-level domain is a number; what ends in one is an IP address.
+	if top := domain[strings.LastIndexByte(domain, '.')+1:]; strings.Trim(top, "0123456789") == "" {
+		f.Add(field, apierror.FieldInvalid)
+		return "", ""
+	}
+	if display, err = domains.ToUnicode(domain); err != nil {
+		f.Add(field, apierror.FieldInvalid)
+		return "", ""
+	}
+	return domain, display
 }

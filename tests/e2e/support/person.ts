@@ -7,8 +7,8 @@ export interface Person {
   name: string;
 }
 
-/** A person who does not exist yet. */
-export function newPerson(): Person {
+/** A person who does not exist yet, with an address under the domain. */
+export function newPerson(domain = "example.com"): Person {
   const id = unique();
-  return { email: `e2e-${id}@example.com`, password: `nacho-e2e-${id}`, name: `E2E ${id}` };
+  return { email: `e2e-${id}@${domain}`, password: `nacho-e2e-${id}`, name: `E2E ${id}` };
 }

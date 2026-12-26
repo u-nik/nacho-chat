@@ -153,6 +153,23 @@ func (s *Server) GetAccountInvitationIcon(ctx context.Context, request openapi.G
 	}, nil
 }
 
+func (s *Server) GetJoinableSpaceIcon(ctx context.Context, request openapi.GetJoinableSpaceIconRequestObject) (openapi.GetJoinableSpaceIconResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	picture, err := s.spaces.JoinableSpaceIcon(ctx, who, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.GetJoinableSpaceIcon200ImageResponse{
+		Body:          bytes.NewReader(picture.Data),
+		ContentType:   picture.ContentType,
+		ContentLength: int64(len(picture.Data)),
+		Headers:       openapi.GetJoinableSpaceIcon200ResponseHeaders{CacheControl: picture.CacheControl(request.Params.V)},
+	}, nil
+}
+
 func (s *Server) PutSpaceIcon(ctx context.Context, request openapi.PutSpaceIconRequestObject) (openapi.PutSpaceIconResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

@@ -141,6 +141,11 @@ func (p *Public) Space(slug string) string {
 	return p.Absolute(spacePrefix + url.PathEscape(slug))
 }
 
+// SpaceSettings is the address of the settings of a space.
+func (p *Public) SpaceSettings(slug string) string {
+	return p.Space(slug) + "/settings"
+}
+
 // Integrations is the address of the administration of a space's bots, where its event subscriptions are.
 func (p *Public) Integrations(slug string) string {
 	return p.Space(slug) + "/integrations"
@@ -230,6 +235,11 @@ func InvitationIcon(token, picture string) string {
 
 func AccountInvitationIcon(invitationID, picture string) string {
 	return "/api/v1/account/invitations/" + url.PathEscape(invitationID) + "/icon?v=" + url.QueryEscape(picture)
+}
+
+// JoinableSpaceIcon is where somebody asks for the icon of a space that the domain of their address opens to them.
+func JoinableSpaceIcon(spaceID, picture string) string {
+	return "/api/v1/account/joinable-spaces/" + url.PathEscape(spaceID) + "/icon?v=" + url.QueryEscape(picture)
 }
 
 // PolicyReportsPath is where browsers report what the content security policy of a document blocked

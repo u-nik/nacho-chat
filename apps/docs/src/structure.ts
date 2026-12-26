@@ -47,6 +47,7 @@ export const SECTIONS: Section[] = [
     pages: [
       "space/members-and-roles",
       "space/invitations",
+      "space/domains",
       "space/guests",
       "space/groups",
       "space/settings",

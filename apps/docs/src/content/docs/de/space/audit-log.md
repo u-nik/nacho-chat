@@ -22,8 +22,9 @@ Das Audit-Protokoll hält Änderungen am Space fest: wer was getan hat und wann.
 | Thema | Beispiele |
 | --- | --- |
 | Space | Einstellungen geändert, exportiert, gelöscht, wiederhergestellt |
-| Mitglieder | beigetreten, Rolle geändert, deaktiviert, entfernt, gegangen |
+| Mitglieder | beigetreten (mit einer Einladung per E-Mail, einem Link oder über eine Domain), Rolle geändert, deaktiviert, entfernt, gegangen |
 | Einladungen | gesendet, erneut gesendet, zurückgezogen |
+| [Domains](./domains.md) | hinzugefügt, nachgewiesen, abgelaufen, entfernt |
 | Channels | angelegt, archiviert, gelöscht, geteilt; Personen hinzugefügt und entfernt |
 | Nachrichten und Dateien | Nachrichten anderer gelöscht, Dateien blockiert |
 | Gruppen und Emoji | angelegt, geändert, entfernt |

@@ -7,6 +7,7 @@ export type EmojiSkinTone = Schema<"EmojiSkinTone">;
 // Light or dark for the account; `system` follows the browser.
 export type ColorScheme = Schema<"ColorScheme">;
 export type AccountInvitation = Schema<"AccountInvitation">;
+export type JoinableSpace = Schema<"JoinableSpace">;
 export type AccountDeletionCheck = Schema<"AccountDeletionCheck">;
 // The sign-in of the account where Nacho signs people in itself: password, one-time codes, linked providers.
 export type AccountSecurity = Schema<"AccountSecurity">;

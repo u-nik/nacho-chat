@@ -65,7 +65,9 @@ type Service struct {
 	commands commandSettings
 	// subscriptions are what the installation decides about event subscriptions (EventSubscriptions).
 	subscriptions subscriptionSettings
-	now           func() time.Time
+	// domains is how the domains of a space are proven (Domains).
+	domains domainSettings
+	now     func() time.Time
 }
 
 func NewService(tenants *tenant.Tenants, jobs Jobs, box *secret.Box, public *urls.Public, channels *chat.Service, settings installation.Settings) *Service {

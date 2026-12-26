@@ -107,6 +107,7 @@ func newWorld(t *testing.T) *world {
 		// The minute of the calls of web request steps of workflows.
 		exec("insert into workflow_request_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
 		exec("insert into event_delivery_budgets (space_id, window_start, used) values ($1, now(), 1)", spaceID)
+		exec("insert into space_domains (space_id, id, domain, display, value) values ($1, $2, 'example.com', 'example.com', 'proof')", spaceID, id(t))
 		return spaceID
 	}
 	member := func(spaceID, accountID uuid.UUID, role, status string) uuid.UUID {

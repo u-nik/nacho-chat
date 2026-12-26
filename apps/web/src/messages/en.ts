@@ -389,6 +389,7 @@ export const en: Messages = {
     command_name_taken: "There is already a command with this name.",
     conversation_archived: "This channel is archived. Nothing changes here any more.",
     action_closed: "These buttons take no choice any more: somebody chose already, or they expired or closed.",
+    domain_taken: "This space already has this domain.",
     default_channel: "This is not possible while the channel is a default channel.",
     file_not_released: "This file has not been released yet.",
     forbidden: "You do not have permission to do this.",
@@ -522,9 +523,9 @@ export const en: Messages = {
   start: {
     pageTitle: "Start",
     title: (name) => `Welcome, ${name}`,
-    text: "You are not in a space yet. Create one or accept an invitation.",
+    text: "You are not in a space yet. Create one, or join one that invites you or is open to your email address.",
     textWithoutCreating:
-      "You are not in a space yet. On this installation, only its platform admins create spaces. Accept an invitation to join one.",
+      "You are not in a space yet. On this installation, only its platform admins create spaces. You can join one that invites you or is open to your email address.",
     create: "Create a space",
     invitations: "Open invitations",
   },
@@ -1966,6 +1967,74 @@ export const en: Messages = {
       text: "Add and remove the emoji of this space. Whether members may add emoji you set among the permissions above.",
       open: "Manage emoji",
     },
+    domains: {
+      title: "Domains",
+      text: "Everybody with a confirmed email address under one of these domains can join this space as a member, without an invitation. Only owners see and change this.",
+      list: "Domains of this space",
+      standing: { pending: "Not proven", proven: "Proven", missing: "Record missing", lapsed: "Lapsed" },
+      explain: {
+        pending:
+          "Add this record to the DNS of the domain to prove that it is yours, then check it. Until then the domain lets nobody in.",
+        proven: "Leave the record in the DNS: Nacho looks for it every day.",
+        unchecked: (since) =>
+          `Leave the record in the DNS. Nacho last found it on ${since} and has not been able to check it since. The domain still lets people in.`,
+        missing: (since, lapses) =>
+          `The record has been missing since ${since}. If it is not back by ${lapses}, the domain no longer lets anybody in.`,
+        lapsed: (count) =>
+          `The record was missing for ${days(count)}, so the domain no longer lets anybody in. Whoever joined stays a member. Add the record again, then check it.`,
+      },
+      record: {
+        type: "Type",
+        name: "Name",
+        value: "Value",
+        copyName: "Copy name",
+        copyValue: "Copy value",
+        nameCopied: "Name copied",
+        valueCopied: "Value copied",
+        copyFailed: "Copying did not work. Select the text and copy it yourself.",
+      },
+      check: "Check",
+      checking: "Checking …",
+      checkDomain: (domain) => `Check ${domain}`,
+      checkFailed: "The domain was not checked",
+      found: (domain) => `The record of ${domain} is there`,
+      remarks: {
+        missing: "The record was not found. It can take a few hours until a new record is visible everywhere.",
+        no_answer: "The DNS gave no answer. Please try again later.",
+      },
+      add: {
+        open: "Add domain",
+        title: "Add a domain",
+        description: (max) =>
+          `You then get a record for its DNS that proves that the domain is yours. A space has at most ${max} domains.`,
+        domain: "Domain",
+        domainHint: "What comes after the @ in the addresses. Subdomains are not included.",
+        domainPlaceholder: "example.com",
+        problems: {
+          required: "Please enter a domain.",
+          too_short: "This is not a domain.",
+          too_long: "This domain is too long.",
+          invalid: "Please enter a domain such as example.com.",
+          reserved: "This domain is reserved.",
+          not_allowed: "Anybody can get an address under this domain, so it cannot open a space.",
+          taken: "This space already has this domain.",
+        },
+        limitReached: (max) => `This space already has ${max} domains.`,
+        submit: "Add",
+        submitting: "Adding …",
+      },
+      remove: {
+        open: "Remove",
+        domain: (domain) => `Remove ${domain}`,
+        failed: "The domain was not removed",
+        done: (domain) => `${domain} is removed`,
+        confirm: {
+          title: (domain) => `Remove ${domain}?`,
+          text: "Nobody can join through this domain any more. Whoever joined stays a member. If you add it again later, you prove it again with a new record.",
+          confirm: "Remove domain",
+        },
+      },
+    },
     auditLog: {
       title: "Audit log",
       text: "Who changed members, roles, invitations, channels and settings, and when. Reading the log is not recorded in it.",
@@ -2022,6 +2091,7 @@ export const en: Messages = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Connected applications",
+        domains: "Domains",
       },
       wholeGroup: {
         space: "Everything about the space",
@@ -2034,6 +2104,7 @@ export const en: Messages = {
         workflows: "Everything about workflows",
         emoji: "Everything about emoji",
         applications: "Everything about connected applications",
+        domains: "Everything about domains",
       },
       actions: {
         "space.created": "Space created",
@@ -2097,6 +2168,10 @@ export const en: Messages = {
         "emoji.removed": "Emoji removed",
         "connection.created": "Application connected",
         "connection.ended": "Connection of an application ended",
+        "domain.added": "Domain added",
+        "domain.proven": "Domain proven",
+        "domain.lapsed": "Domain lapsed",
+        "domain.removed": "Domain removed",
       },
       actor: {
         label: "Done by",
@@ -2159,7 +2234,17 @@ export const en: Messages = {
       "space.deleted": ({ actor }) => `${actor} deleted the space`,
       "space.restored": ({ actor }) => `${actor} restored the space`,
       "space.exported": ({ actor }) => `${actor} exported the space`,
-      "member.joined": ({ target }) => `${target} joined the space`,
+      "member.joined": ({ target, kind, domain }) => {
+        if (domain !== "") {
+          return `${target} joined the space through the domain ${domain}`;
+        }
+        if (kind === "link") {
+          return `${target} joined the space through an invitation link`;
+        }
+        return kind === "email"
+          ? `${target} joined the space through an invitation by email`
+          : `${target} joined the space`;
+      },
       "member.role_changed": ({ actor, target, from, to }) => `${actor} changed ${target}’s role from ${from} to ${to}`,
       "member.deactivated": ({ actor, target }) => `${actor} deactivated ${target}`,
       "member.reactivated": ({ actor, target }) => `${actor} reactivated ${target}`,
@@ -2290,6 +2375,10 @@ export const en: Messages = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "domain.added": ({ actor, domain }) => `${actor} added the domain ${domain}`,
+      "domain.proven": ({ actor, domain }) => `${actor} proved the domain ${domain}`,
+      "domain.lapsed": ({ domain }) => `The domain ${domain} lapsed because its record was missing from the DNS`,
+      "domain.removed": ({ actor, domain }) => `${actor} removed the domain ${domain}`,
     },
     unknown: (actor, code) => `${actor}: ${code}`,
   },
@@ -3780,8 +3869,10 @@ export const en: Messages = {
   },
   accountInvitations: {
     title: "Open invitations",
-    description: "Invitations sent to your email address.",
+    description: "Invitations sent to your email address, and spaces you can join with it.",
     empty: "There is no invitation for you at the moment.",
+    throughDomain: "Open to your email address",
+    notOffered: "This space is no longer open to your email address.",
     invitedBy: (name) => `Invited by ${name}`,
     asGuest: "As a guest",
     expires: (date) => `Valid until ${date}`,

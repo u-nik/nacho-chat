@@ -1,102 +1,144 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
-import { SpaceIcon } from "@/components/space/space-icon";
 import { Button } from "@/components/ui/button";
 import { LIMITS } from "@/constants/limits";
 import { formatDate } from "@/lib/format";
 import { accountQueries } from "@/lib/queries/account";
 import { useLocale, useMessages } from "@/messages";
+import { SpaceOfferRow } from "./space-offer-row";
 import { useAcceptAccountInvitation } from "./use-accept-account-invitation";
+import { useJoinSpace } from "./use-join-space";
 
 interface AccountInvitationListProps {
   // After joining, for example to close the surrounding dialog.
   onAccepted?: () => void;
 }
 
-// Open invitations to the person's own address, across all pages, each with "Join".
+// What the person can join, each with "Join": the Spaces with an open invitation to their address, then those that the
+// domain of the address opens to them (3.34). Both lists come page by page and load more together.
 export function AccountInvitationList({ onAccepted }: AccountInvitationListProps) {
   const messages = useMessages();
   const locale = useLocale();
-  const query = useInfiniteQuery(accountQueries.invitations());
+  const invitationsQuery = useInfiniteQuery(accountQueries.invitations());
+  const offersQuery = useInfiniteQuery(accountQueries.joinableSpaces());
   const acceptance = useAcceptAccountInvitation(onAccepted);
+  const joining = useJoinSpace(onAccepted);
   const texts = messages.accountInvitations;
+  const queries = [invitationsQuery, offersQuery];
 
-  if (query.isPending) {
+  // Both or none: a list that comes later must not push the other's "Join" away from under the pointer. Only at first:
+  // whoever asks again for one that failed keeps the other in view.
+  if (queries.some((query) => query.isPending && query.errorUpdateCount === 0)) {
     return (
       <p role="status" className="text-caption text-muted">
         {messages.loading}
       </p>
     );
   }
-  if (query.data === undefined) {
-    return <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />;
-  }
-  const invitations = query.data.pages.flatMap((page) => page.items);
+  // One of the two that cannot be loaded does not hide the other: whoever has an invitation can still accept it.
+  const missing = queries.filter((query) => query.data === undefined);
+  const outdated = queries.find((query) => query.data !== undefined && query.isError);
+  const invitations = invitationsQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const offers = offersQuery.data?.pages.flatMap((page) => page.items) ?? [];
+  const busy = acceptance.busy || joining.busy;
+  const loadingMore = queries.some((query) => query.isFetchingNextPage);
+  const limitReached = messages.invitation.problems.limit.text(LIMITS.spacesPerAccount);
   return (
     <div className="flex flex-col gap-3" data-testid="account-invitations">
-      {query.isError && <ErrorNote error={query.error} />}
+      {outdated !== undefined && <ErrorNote error={outdated.error} testId="account-invitations-error" />}
       {acceptance.error !== null && (
         <ErrorNote
           error={acceptance.error}
           testId="account-invitation-error"
-          overrides={{ limit_reached: messages.invitation.problems.limit.text(LIMITS.spacesPerAccount) }}
+          overrides={{ limit_reached: limitReached }}
         />
       )}
-      {invitations.length === 0 ? (
-        <p className="text-caption text-muted" data-testid="account-invitations-empty">
-          {texts.empty}
-        </p>
+      {joining.error !== null && (
+        <ErrorNote
+          error={joining.error}
+          testId="joinable-space-error"
+          overrides={{ limit_reached: limitReached, not_found: texts.notOffered }}
+        />
+      )}
+      {invitations.length === 0 && offers.length === 0 ? (
+        // With one of the lists missing, nobody knows whether there is nothing.
+        missing.length === 0 && (
+          <p className="text-caption text-muted" data-testid="account-invitations-empty">
+            {texts.empty}
+          </p>
+        )
       ) : (
         <ul className="flex flex-col divide-y divide-border rounded-control border border-border">
           {invitations.map((invitation) => (
-            <li
+            <SpaceOfferRow
               key={invitation.id}
-              className="flex items-center gap-3 p-3"
-              data-testid="account-invitation"
-              data-space-name={invitation.space.name}
-              data-role={invitation.role}
+              space={invitation.space}
+              busy={busy}
+              joining={acceptance.busy && acceptance.invitationId === invitation.id}
+              onJoin={() => {
+                joining.reset();
+                acceptance.accept(invitation);
+              }}
+              testId="account-invitation"
+              role={invitation.role}
             >
-              <SpaceIcon
-                id={null}
-                name={invitation.space.name}
-                icon={invitation.space.icon}
-                src={invitation.space.iconUrl}
-              />
-              <div className="flex min-w-0 flex-1 flex-col">
-                <p className="truncate text-label">{invitation.space.name}</p>
-                <p className="truncate text-caption text-muted">
-                  {texts.invitedBy(invitation.invitedBy)} · {texts.expires(formatDate(locale, invitation.expiresAt))}
+              <p className="truncate text-caption text-muted">
+                {texts.invitedBy(invitation.invitedBy)} · {texts.expires(formatDate(locale, invitation.expiresAt))}
+              </p>
+              {invitation.role === "guest" && (
+                <p className="truncate text-caption text-muted" data-testid="account-invitation-guest">
+                  {texts.asGuest}
                 </p>
-                {invitation.role === "guest" && (
-                  <p className="truncate text-caption text-muted" data-testid="account-invitation-guest">
-                    {texts.asGuest}
-                  </p>
-                )}
-              </div>
-              <Button
-                size="sm"
-                aria-label={texts.acceptSpace(invitation.space.name)}
-                disabled={acceptance.busy}
-                aria-busy={acceptance.busy && acceptance.invitationId === invitation.id}
-                onClick={() => acceptance.accept(invitation)}
-                data-testid="account-invitation-accept"
-              >
-                {texts.accept}
-              </Button>
-            </li>
+              )}
+            </SpaceOfferRow>
+          ))}
+          {offers.map((offer) => (
+            <SpaceOfferRow
+              key={offer.id}
+              space={offer.space}
+              busy={busy}
+              joining={joining.busy && joining.spaceId === offer.id}
+              onJoin={() => {
+                acceptance.reset();
+                joining.join(offer);
+              }}
+              testId="joinable-space"
+            >
+              <p className="text-caption text-muted">{texts.throughDomain}</p>
+            </SpaceOfferRow>
           ))}
         </ul>
       )}
-      {query.hasNextPage && (
+      {missing.some((query) => query.isPending) ? (
+        <p role="status" className="text-caption text-muted">
+          {messages.loading}
+        </p>
+      ) : (
+        missing.length > 0 && (
+          <ErrorPanel
+            error={missing[0]?.error}
+            onRetry={() => {
+              for (const query of missing) {
+                void query.refetch();
+              }
+            }}
+          />
+        )
+      )}
+      {queries.some((query) => query.hasNextPage) && (
         <div>
           <Button
             variant="secondary"
             size="sm"
-            disabled={query.isFetchingNextPage}
-            onClick={() => void query.fetchNextPage()}
+            disabled={loadingMore}
+            onClick={() => {
+              for (const query of queries.filter((candidate) => candidate.hasNextPage)) {
+                void query.fetchNextPage();
+              }
+            }}
           >
-            {query.isFetchingNextPage ? messages.common.loadingMore : messages.common.loadMore}
+            {loadingMore ? messages.common.loadingMore : messages.common.loadMore}
           </Button>
         </div>
       )}

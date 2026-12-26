@@ -91,6 +91,23 @@ func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 		}
 	}
 
+	// A domain that has lapsed: nobody did it, so the notice names nobody and leads to the settings.
+	lapsed := ownerNoticeData{Space: "Acme", Domain: "example.com", Link: "https://nacho.example/s/acme/settings"}
+	for language, want := range map[string]string{
+		locale.German:  "Seit 7 Tagen fehlt im DNS der Eintrag, der die Domain example.com für den Space „Acme“ nachweist.",
+		locale.English: "For 7 days, the record in the DNS that proves the domain example.com for the space “Acme” has been missing.",
+	} {
+		message, known := ownerNoticeMail(language, "owner@example.com", NoticeDomainLapsed, lapsed)
+		if !known || !strings.Contains(message.Subject, "example.com") || !strings.Contains(message.Subject, "Acme") {
+			t.Errorf("lapsed domain in %s: known %t, subject %q", language, known, message.Subject)
+		}
+		for _, part := range []string{want, lapsed.Link} {
+			if !strings.Contains(message.Body, part) {
+				t.Errorf("lapsed domain in %s lacks %q:\n%s", language, part, message.Body)
+			}
+		}
+	}
+
 	// Stepping down names one person, not two.
 	self := data
 	self.Self, self.Subject = true, "Ada"

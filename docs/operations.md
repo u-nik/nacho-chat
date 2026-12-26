@@ -889,6 +889,23 @@ with the guard when a workflow is saved. The chart needs nothing of its own: `wo
   calls, usually because many systems answer slowly; more pods help.
 - The log names the host and the status of a call, never its path, its query, its data or its answer.
 
+## Domains of a Space
+
+Owners can let everybody with a confirmed address under their domain join a Space without an invitation, once a TXT
+record at `_nacho-verification.<domain>` proves that the domain is theirs (specification 3.34). `api` looks the record
+up when an owner chooses "Check", `worker` once a day for every proven domain. There is nothing to configure and no
+switch; `registration.mode` and `registration.domains` keep deciding who gets an account at all.
+
+- The pods ask the name servers of the cluster, so these have to resolve public names. Where the company network answers
+  for a domain itself (split DNS), the record belongs there: that is the answer the pods get.
+- A lookup that fails changes nothing and is made again an hour later. `worker` then writes "records of domains not
+  looked up" with their number and the IDs of up to ten of them, `api` "record of domain not looked up" with the Space
+  and the ID of the domain; neither names the domain. As long as no answer comes, the domain keeps letting people in:
+  look into IDs that come up for days (table `space_domains`). Once the record was last found more than two days ago,
+  the owners see since when. A name server that answers that a record does not exist although it does is something else:
+  after seven days the domains lapse, and the owners get an email. They prove them again with "Check".
+- The lookups go out on port 53 to the name servers of the cluster only, and never to an address a domain names.
+
 ## Connected applications
 
 People let an application they already use, such as an AI assistant, work in Nacho as them, over the Model Context
@@ -1678,6 +1695,15 @@ workflow, and the log names its ID and the kind ("workflow holds what this versi
 rising after a rollout, a pod of the release before is still running, or the installation went back a release: roll
 forward again, or have whoever manages the workflow remove it. Calls from outside to the address of such a workflow get
 `503` and count for the alert `NachoServerErrors`.
+
+The release that lets people join a Space through the domain of their address (issue #270; specification 3.34) needs no
+change of the values. Its migration `00085` builds an index and reads `accounts` once for it, which waits and gives way
+as that of `00069` does. The pods look records up through the name servers of the cluster, so these have to resolve
+public names: Domains of a Space, above. During the rollout, "Domains" in the settings of a Space can show an error with
+"Try again", and a `worker` of the release before lets the new job `space_domain_check` fail as unknown; the next one
+comes ten minutes later. If you go back to that release, no domain lets anybody in and none is checked; whoever has
+joined stays a member. After the next upgrade, a record that was missing before counts as missing all that time
+(specification, section 9).
 
 From the release on that names the chart's images by digest (specification 7.6, v0.93), a mirror under `imageRegistry` has
 to hold them under the same digests; Existing clusters, above, says how, and what to set for one that does not. Check it

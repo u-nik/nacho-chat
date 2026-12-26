@@ -746,6 +746,20 @@ type Space struct {
 	PurgeStartedAt           *time.Time
 }
 
+type SpaceDomain struct {
+	SpaceID      uuid.UUID
+	ID           uuid.UUID
+	Domain       string
+	Display      string
+	Value        string
+	State        string
+	ProvenAt     *time.Time
+	LastSeenAt   *time.Time
+	MissingSince *time.Time
+	NextCheckAt  *time.Time
+	CreatedAt    time.Time
+}
+
 type SpaceIcon struct {
 	SpaceID   uuid.UUID
 	ID        uuid.UUID

@@ -29,7 +29,7 @@ Owners and admins may do all of this anyway. The switches decide whether members
 | Switch | At first | What it allows |
 | --- | --- | --- |
 | **Members may invite** | off | Invite new members by email and with a link, and see open invitations. Guests can still be invited only by owners and admins. |
-| **Allow invitation links** | on | When off, links can neither be created nor used; only invitations by email work. |
+| **Allow invitation links** | on | When off, links can neither be created nor used. Invitations by email and the [domains of the space](./domains.md) still work. |
 | **Members may create channels** | on | Create public and private channels. |
 | **Members may use @channel and @here** | on | Address a whole channel or a group with more than 50 people. |
 | **Members may create groups** | off | Create groups and manage their own. |
@@ -57,6 +57,7 @@ The section is missing if the installation has switched off connected applicatio
 
 ## For owners only
 
+- **Domains**: [let everybody with an address of your company join](./domains.md).
 - **Audit log**: [who changed what](./audit-log.md).
 - **Export**: [download the space](./export-and-deletion.md#export-a-space).
 - **Danger zone**: [delete the space](./export-and-deletion.md#delete-a-space).

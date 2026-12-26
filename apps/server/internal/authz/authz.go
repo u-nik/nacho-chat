@@ -93,6 +93,9 @@ const (
 	// OpenToApps opens the space to connected applications or closes it (docs/specification.md 3.30). What everybody
 	// writes then goes to providers that members choose, and the space answers for it: owners only.
 	OpenToApps
+	// ManageDomains names the domains whose addresses may join the space, and proves them (docs/specification.md 3.34).
+	// Whoever does lets in people nobody has invited: owners only.
+	ManageDomains
 )
 
 func (m Member) manages() bool {
@@ -104,7 +107,7 @@ func (m Member) Can(action Action, settings Settings) bool {
 	switch action {
 	case UpdateSpace:
 		return m.manages()
-	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps:
+	case DeleteSpace, ExportSpace, ReadAuditLog, CleanUpPrivateChannels, OpenToApps, ManageDomains:
 		return m.Role == RoleOwner
 	case Invite:
 		return m.manages() || (m.Role == RoleMember && settings.MembersMayInvite)

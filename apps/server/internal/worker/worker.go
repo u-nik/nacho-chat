@@ -142,6 +142,8 @@ type Dependencies struct {
 	// Sandbox makes the previews of the images whose header does not bound what decoding takes, in a
 	// process of its own; nil, and such an image stays without a preview.
 	Sandbox chat.Sandbox
+	// DNS looks up the records that prove the domains of the spaces.
+	DNS spaces.DomainProof
 	// Installation says who may register, which the e-mail of an invitation tells.
 	Installation installation.Settings
 	// Previews calls the pages of links for their previews; nil where the installation has switched link
@@ -300,6 +302,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(spaces.InvitationCleanupInterval, spaces.InvitationCleanupArgs{}),
 		periodic(spaces.EmojiCleanupInterval, spaces.EmojiCleanupArgs{}),
 		periodic(spaces.GuestExpiryInterval, spaces.GuestExpiryArgs{}),
+		periodic(spaces.DomainCheckInterval, spaces.DomainCheckArgs{}),
 		periodic(spaces.CommandResponseCleanupInterval, spaces.CommandResponseCleanupArgs{}),
 		periodic(spaces.DeletionRedoInterval, spaces.DeletionRedoArgs{}),
 		periodic(chat.FileCleanupInterval, chat.FileCleanupArgs{}),
@@ -347,6 +350,7 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		chatService.UseMedia(deps.Calls, deps.CallPeople)
 	}
 	spacesService := spaces.NewService(tenants, jobs, deps.Box, deps.Public, chatService, deps.Installation)
+	spacesService.Domains(deps.DNS, nil)
 	// What a job changes in a conversation, such as a scheduled message that goes out or a step of a workflow,
 	// reaches the bots that subscribed to it, as what api changes does (docs/specification.md 3.26).
 	spacesService.EventSubscriptions(deps.Integrations, deps.Integrations != nil)
@@ -401,6 +405,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 		return nil, err
 	}
 	if err := add(set, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
+		return nil, err
+	}
+	if err := add(set, spaces.NewDomainCheckWorker(spacesService)); err != nil {
 		return nil, err
 	}
 	if err := add(set, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {

@@ -32,6 +32,14 @@ Gib statt der sechs Ziffern einen deiner Wiederherstellungscodes ein. Fragt Nach
 
 Sie ist abgelaufen, wurde zurückgezogen oder ist aufgebraucht. Bitte die Person, die dich eingeladen hat, um eine neue. „Du brauchst eine neue Einladung“ heißt, dass du schon einmal im Space warst: Eine Einladung aus der Zeit davor lässt dich nicht wieder hinein. Ging die Einladung an eine andere Adresse, melde dich mit dem Account dieser Adresse an.
 
+### Ich sehe den Space meiner Firma nicht
+
+Ein Space, der den Adressen deiner Firma offen steht, steht unter **Offene Einladungen** in der Space-Leiste. Wenn nicht:
+
+1. Sieh nach, ob dein Account die [Adresse deiner Firma](../account/security.md#die-e-mail-adresse-ändern) hat. Eine Adresse unter einer Subdomain ist eine andere.
+2. Warst du schon einmal in dem Space, brauchst du eine neue Einladung.
+3. Frag sonst die Owner des Space: Vielleicht ist die Domain nicht [nachgewiesen](../space/domains.md) oder abgelaufen.
+
 ## Benachrichtigungen
 
 ### Ich bekomme keine Benachrichtigungen

@@ -69,6 +69,7 @@ var Order = Rules{
 
 		{Table: "spaces"},
 		{Table: "space_icons", Under: "spaces", By: "space_id"},
+		{Table: "space_domains", Under: "spaces", By: "space_id"},
 		{Table: "user_groups", Under: "spaces", By: "space_id"},
 		{Table: "user_group_members", Under: "spaces", By: "space_id"},
 

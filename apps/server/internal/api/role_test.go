@@ -18,6 +18,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api"
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
+	"github.com/u-nik/nacho-chat/apps/server/internal/dnsproof"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
 	"github.com/u-nik/nacho-chat/apps/server/internal/media"
 	"github.com/u-nik/nacho-chat/apps/server/internal/outbound"
@@ -69,6 +70,7 @@ func required(t *testing.T) api.Dependencies {
 		Passwords: passwords,
 		Push:      pusher,
 		Outbound:  outbound.New(outbound.Config{}),
+		DNS:       dnsproof.New(),
 		Limits:    ratelimit.NewSet(ratelimit.Defaults(), nil),
 		Metrics:   prometheus.NewRegistry(),
 	}
@@ -92,7 +94,7 @@ func TestAPIIsNotPutTogetherWithoutWhatItNeeds(t *testing.T) {
 		}
 	}
 	_, err := api.New(api.Dependencies{})
-	if err == nil || !strings.HasSuffix(err.Error(), "without Pool, Bus, Store, Box, Public, WebDir, Installation, Passwords, Push, Outbound, Limits, Metrics") {
+	if err == nil || !strings.HasSuffix(err.Error(), "without Pool, Bus, Store, Box, Public, WebDir, Installation, Passwords, Push, Outbound, DNS, Limits, Metrics") {
 		t.Errorf("api without anything: %v", err)
 	}
 }

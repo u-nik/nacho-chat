@@ -123,6 +123,8 @@ const (
 	NoticeOwnerReactivated = "owner_reactivated"
 	NoticeSpaceDeleted     = "space_deleted"
 	NoticeSpaceRestored    = "space_restored"
+	// NoticeDomainLapsed comes from no member: the record of a domain has been missing for too long (3.34).
+	NoticeDomainLapsed = "domain_lapsed"
 )
 
 // maxNoticeRecipients bounds how many owners one change writes to (ListOwnerAccounts).
@@ -136,8 +138,10 @@ type OwnerNoticeArgs struct {
 	Recipient uuid.UUID `json:"recipient"`
 	Notice    string    `json:"notice"`
 	// Actor is the member who made the change, Subject the member it is about (uuid.Nil if the space itself).
-	Actor    uuid.UUID `json:"actor"`
-	Subject  uuid.UUID `json:"subject"`
+	Actor   uuid.UUID `json:"actor"`
+	Subject uuid.UUID `json:"subject"`
+	// Domain is the domain of the space it is about; uuid.Nil for every other notice.
+	Domain   uuid.UUID `json:"domain,omitzero"`
 	Language string    `json:"language"`
 }
 
@@ -150,12 +154,19 @@ func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice 
 	if err != nil {
 		return err
 	}
+	return s.queueOwnerNotices(ctx, scope, OwnerNoticeArgs{Notice: notice, Actor: scope.Member.ID, Subject: subject, Language: language}, also)
+}
+
+// queueOwnerNotices queues notice for every owner of the space, as of this transaction, and for also if given. Without
+// a language in it, whoever has not chosen one gets the notice in the one of last resort: worker acted, and no browser
+// could say.
+func (s *Service) queueOwnerNotices(ctx context.Context, scope *tenant.Scope, notice OwnerNoticeArgs, also *uuid.UUID) error {
 	owners, err := scope.Queries.ListOwnerAccounts(ctx, scope.Space.ID)
 	if err != nil {
 		return fmt.Errorf("list owners: %w", err)
 	}
 	if len(owners) == maxNoticeRecipients {
-		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice)
+		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice.Notice)
 	}
 	recipients := make([]uuid.UUID, 0, len(owners)+1)
 	seen := map[uuid.UUID]bool{}
@@ -167,14 +178,8 @@ func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice 
 		recipients = append(recipients, *also)
 	}
 	for _, recipient := range recipients {
-		_, err := s.jobs.InsertTx(ctx, scope.Tx, OwnerNoticeArgs{
-			SpaceID:   scope.Space.ID,
-			Recipient: recipient,
-			Notice:    notice,
-			Actor:     scope.Member.ID,
-			Subject:   subject,
-			Language:  language,
-		}, nil)
+		notice.SpaceID, notice.Recipient = scope.Space.ID, recipient
+		_, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil)
 		if err != nil {
 			return fmt.Errorf("queue notice to owner: %w", err)
 		}
@@ -235,14 +240,26 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 		if args.Notice == NoticeSpaceDeleted && scope.Space.PurgeAt == nil {
 			return nil
 		}
-		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, ownerNoticeData{
+		data := ownerNoticeData{
 			Space:   scope.Space.Name,
 			Actor:   actor,
 			Subject: subject,
 			Self:    args.Actor == args.Subject,
 			Link:    w.public.Space(scope.Space.Slug),
 			PurgeAt: scope.Space.PurgeAt,
-		})
+		}
+		if args.Notice == NoticeDomainLapsed {
+			domain, err := scope.Queries.GetSpaceDomain(ctx, dbgen.GetSpaceDomainParams{SpaceID: args.SpaceID, ID: args.Domain})
+			if errors.Is(err, pgx.ErrNoRows) || err == nil && domain.State != domainLapsed || scope.Space.DeletedAt != nil {
+				// An owner removed the domain or proved it again before the notice went out, or the space is deleted.
+				return nil
+			}
+			if err != nil {
+				return fmt.Errorf("load domain: %w", err)
+			}
+			data.Domain, data.Link = domain.Display, w.public.SpaceSettings(scope.Space.Slug)
+		}
+		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, data)
 		if !known {
 			// A notice of a newer release, queued while both run side by side. It stays in the queue for a
 			// worker that knows it.

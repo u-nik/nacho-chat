@@ -24,6 +24,10 @@ func deletionRoute(spaceID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/deletion"
 }
 
+func domainRoute(spaceID, domainID uuid.UUID) string {
+	return spaceRoute(spaceID) + "/domains/" + domainID.String()
+}
+
 func invitationRoute(spaceID, invitationID uuid.UUID) string {
 	return spaceRoute(spaceID) + "/invitations/" + invitationID.String()
 }

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SpaceDomains } from "@/components/domains/space-domains";
 import { Area } from "@/components/layout/area";
 import { ContentPage } from "@/components/layout/content-page";
 import { Notice } from "@/components/layout/notice";
@@ -10,7 +11,13 @@ import { SpaceSettingsForm } from "@/components/settings/space-settings-form";
 import { SpaceStorage } from "@/components/settings/space-storage";
 import { SpaceUsage } from "@/components/settings/space-usage";
 import { useSpace } from "@/components/space/use-active-space";
-import { canDeleteSpace, canEditSpaceSettings, canExportSpace, canReadAuditLog } from "@/lib/permissions";
+import {
+  canDeleteSpace,
+  canEditSpaceSettings,
+  canExportSpace,
+  canManageDomains,
+  canReadAuditLog,
+} from "@/lib/permissions";
 import { loadSpaceBySlug, spaceQueries } from "@/lib/queries/spaces";
 import { useMessages } from "@/messages";
 
@@ -52,6 +59,7 @@ function Settings() {
             </div>
           </Area>
           <SpaceEmoji slug={space.slug} />
+          {canManageDomains(role) && <SpaceDomains spaceId={space.id} />}
           {canReadAuditLog(role) && <SpaceAuditLog slug={space.slug} />}
           {canExportSpace(role) && <SpaceExport spaceId={space.id} />}
           {canDeleteSpace(role) && <DangerZone space={space} />}

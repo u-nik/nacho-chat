@@ -22,8 +22,9 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 | Subject | Examples |
 | --- | --- |
 | Space | settings changed, exported, deleted, restored |
-| Members | joined, role changed, deactivated, removed, left |
+| Members | joined (with an invitation by email, a link or through a domain), role changed, deactivated, removed, left |
 | Invitations | sent, sent again, revoked |
+| [Domains](./domains.md) | added, proven, lapsed, removed |
 | Channels | created, archived, deleted, shared; people added and removed |
 | Messages and files | messages of others deleted, files blocked |
 | Groups and emoji | created, changed, removed |

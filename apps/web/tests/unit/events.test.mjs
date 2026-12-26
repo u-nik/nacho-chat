@@ -518,6 +518,7 @@ test("events of a Space name it", () => {
     "groups.changed",
     "commands.changed",
     "emoji.changed",
+    "domains.changed",
   ]) {
     assert.deepEqual(parse({ type, spaceId: "s1", mehr: true }), { type, spaceId: "s1" });
     assert.equal(parse({ type }), null);

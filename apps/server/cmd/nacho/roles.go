@@ -22,6 +22,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
 	"github.com/u-nik/nacho-chat/apps/server/internal/config"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
+	"github.com/u-nik/nacho-chat/apps/server/internal/dnsproof"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
@@ -243,6 +244,7 @@ func apiDependencies(cfg config.API, pool *pgxpool.Pool, bus *nats.Conn, metrics
 		Passwords:             passwords,
 		Push:                  pusher,
 		Outbound:              outboundClient(cfg.Outbound, cfg.PublicURL, cfg.ObjectStore.PublicURL),
+		DNS:                   dnsproof.New(),
 		Limits:                ratelimit.NewSet(ratelimit.Defaults().Scaled(cfg.RateLimitFactor), nil),
 		Metrics:               metrics,
 		AppName:               cfg.AppName,
@@ -444,6 +446,7 @@ func runWorker(ctx context.Context) error {
 		Push:         pusher,
 		Scanner:      scanner,
 		Sandbox:      thumbnails,
+		DNS:          dnsproof.New(),
 		Installation: cfg.Installation,
 		Previews:     previews,
 		Integrations: integrations,

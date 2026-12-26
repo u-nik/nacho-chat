@@ -117,6 +117,8 @@ export const LIMITS = {
   branchesPerStep: 5,
   branchNameLength: 40,
   branchLevels: 2,
+  domainsPerSpace: 10,
+  domainGraceDays: 7,
 } as const;
 
 // The contract counts lengths in characters (code points); a character takes up to two units in the composer.
@@ -127,6 +129,8 @@ export const SLUG_MAX_LENGTH = 63;
 export const ICON_MAX_LENGTH = 16;
 export const ICON_INPUT_MAX_LENGTH = ICON_MAX_LENGTH * 2;
 export const EMAIL_MAX_LENGTH = 255;
+export const DOMAIN_MAX_LENGTH = 253;
+export const DOMAIN_INPUT_MAX_LENGTH = DOMAIN_MAX_LENGTH * 2;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
