@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.45.0](https://github.com/u-nik/nacho-chat/compare/v0.44.0...v0.45.0) (2026-12-26)
+
+
+### Features
+
+* forward a message to another conversation ([#278](https://github.com/u-nik/nacho-chat/issues/278)) ([8ca79c1](https://github.com/u-nik/nacho-chat/commit/8ca79c14bcdd1fdedb58a48744c998b87b05c60c))
+* give every person a chat with themselves in every Space ([#254](https://github.com/u-nik/nacho-chat/issues/254)) ([4d49e20](https://github.com/u-nik/nacho-chat/commit/4d49e2007ab0d99e615cbdaa282b094d31416c50))
+* links below a conversation's header, and a list of all its files ([#287](https://github.com/u-nik/nacho-chat/issues/287)) ([b6add12](https://github.com/u-nik/nacho-chat/commit/b6add126d16621311b2a9ed9fd574d63b72d28f2))
+* list mentions, replies and reactions in one place, the activity ([#286](https://github.com/u-nik/nacho-chat/issues/286)) ([07475fe](https://github.com/u-nik/nacho-chat/commit/07475fe8156b85b21ecf80c5d2bb4fa3e240bf40))
+* pause notifications, and set working hours ([#275](https://github.com/u-nik/nacho-chat/issues/275)) ([6d33e92](https://github.com/u-nik/nacho-chat/commit/6d33e9268f7a98c38eeb17fbdc14f88a239ad551))
+* report errors of the web client without content, count them and alert ([#206](https://github.com/u-nik/nacho-chat/issues/206)) ([#243](https://github.com/u-nik/nacho-chat/issues/243)) ([884adf0](https://github.com/u-nik/nacho-chat/commit/884adf061617634ae464c55f2db0a1d3e5d5d53a))
+* save a message for later, with a reminder ([#274](https://github.com/u-nik/nacho-chat/issues/274)) ([58a3030](https://github.com/u-nik/nacho-chat/commit/58a30303e4d400b6b22f4a80aa4fedbfd70cbbb8))
+* send a reply in a thread to the channel as well ([#273](https://github.com/u-nik/nacho-chat/issues/273)) ([263cbe7](https://github.com/u-nik/nacho-chat/commit/263cbe7b39eea3f3793331c9cbc15f9f585d0459))
+* use the website's pixel nacho as the app's icon ([#250](https://github.com/u-nik/nacho-chat/issues/250)) ([9b5f966](https://github.com/u-nik/nacho-chat/commit/9b5f966ec64552e90f483ad7c93f6d282d42dbac))
+* **web:** a tap on a message without replies opens its thread ([#251](https://github.com/u-nik/nacho-chat/issues/251)) ([ce42d67](https://github.com/u-nik/nacho-chat/commit/ce42d67c6e0440676e2b88659624a7c72ff98305))
+* **web:** edit one's last message with the arrow key ([#279](https://github.com/u-nik/nacho-chat/issues/279)) ([4282bc2](https://github.com/u-nik/nacho-chat/commit/4282bc2a0e0342557e48a76a7ecd97b4a11f8389))
+* **web:** keep the composer one line high until someone writes, hold Send to send later ([#252](https://github.com/u-nik/nacho-chat/issues/252)) ([991bc4f](https://github.com/u-nik/nacho-chat/commit/991bc4f415d9081ac73edd332ce9d57a0f2c4cc8))
+* **web:** show messages of up to three emoji large ([#247](https://github.com/u-nik/nacho-chat/issues/247)) ([b005c09](https://github.com/u-nik/nacho-chat/commit/b005c09ecd0eaced375c095f354ab24b4b6be722))
+
+
+### Bug Fixes
+
+* a lowered limit makes no stored workflow unreadable ([#208](https://github.com/u-nik/nacho-chat/issues/208)) ([#245](https://github.com/u-nik/nacho-chat/issues/245)) ([79ce751](https://github.com/u-nik/nacho-chat/commit/79ce75125a0d418b48634a2d967b6b11779ffc9d))
+* a search uses the index of the words under row-level security ([#204](https://github.com/u-nik/nacho-chat/issues/204)) ([#226](https://github.com/u-nik/nacho-chat/issues/226)) ([e5e0426](https://github.com/u-nik/nacho-chat/commit/e5e04264df15137d461202620a2e706991eaa6f8))
+* remove every deleted Space in a job of its own, in batches, with an alert when overdue ([#205](https://github.com/u-nik/nacho-chat/issues/205)) ([#240](https://github.com/u-nik/nacho-chat/issues/240)) ([d5187e6](https://github.com/u-nik/nacho-chat/commit/d5187e6fccaf36619fce2f46c994d7de0ad4f1d7))
+* **web:** show the connection only while it is missing ([#246](https://github.com/u-nik/nacho-chat/issues/246)) ([efee607](https://github.com/u-nik/nacho-chat/commit/efee6073fd53d0011e0c7a4d6336686dda329de4))
+
+
+### Documentation
+
+* user documentation in English and German, published to GitHub Pages ([#190](https://github.com/u-nik/nacho-chat/issues/190)) ([a796ace](https://github.com/u-nik/nacho-chat/commit/a796ace4c7d45a689cce5798bfb4ec1f23c5c8d6))
+
 ## [0.44.0](https://github.com/u-nik/nacho-chat/compare/v0.43.0...v0.44.0) (2026-12-24)
 
 
