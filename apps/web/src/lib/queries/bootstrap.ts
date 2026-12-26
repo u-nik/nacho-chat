@@ -73,12 +73,14 @@ function reload(queryClient: QueryClient, queryKey: QueryKey): void {
 }
 
 // What startup brought is already somewhat old by the first hello of the realtime connection, and nobody heard what
-// happened in between. The same call fetches Spaces, counters and the conversations of the shown Space once more; a
-// part that knows something newer by then reloads itself rather than being overwritten. `slug` is the short name in the
+// happened in between. The same call fetches the account (a pause of the notifications), Spaces, counters and the
+// conversations of the shown Space once more; a part that knows something newer by then reloads itself rather than being
+// overwritten. `slug` is the short name in the
 // address; null if it shows no Space.
 export async function reloadStart(queryClient: QueryClient, slug: string | null): Promise<void> {
   // Without an account, startup is still in progress: it answers after the hello and needs no catching up.
-  if (queryClient.getQueryData(accountQueries.current().queryKey) === undefined) {
+  const accountKey = accountQueries.current().queryKey;
+  if (queryClient.getQueryData(accountKey) === undefined) {
     return;
   }
   const spacesKey = spaceQueries.list().queryKey;
@@ -113,6 +115,11 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
   const sentAt = Date.now();
   try {
     const start = await queryClient.fetchQuery(bootstrapQueries.start(shown?.id ?? null));
+    if (changedSince(queryClient, accountKey, sentAt)) {
+      reload(queryClient, accountKey);
+    } else {
+      queryClient.setQueryData(accountKey, start.account);
+    }
     if (changedSince(queryClient, unreadKey, sentAt)) {
       reload(queryClient, unreadKey);
     } else {
@@ -139,6 +146,7 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
     }
   } catch {
     // Each part reloads on its own route and shows the error there if that fails too.
+    reload(queryClient, accountKey);
     reload(queryClient, unreadKey);
     reload(queryClient, spacesKey);
     if (listKey !== null) {

@@ -31,6 +31,7 @@ function message(overrides = {}) {
     pinned: null,
     actions: null,
     call: null,
+    forwarded: null,
     ...overrides,
   };
 }
@@ -92,7 +93,7 @@ test("a deleted message arrives with empty text and a timestamp, a deleted accou
   assert.deepEqual(event?.message, deleted);
 });
 
-test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons, emoji of the space and calls may be missing: an older server does not send it", () => {
+test("what came with threads, reactions, mentions, groups, files, pins, link previews, labels, buttons, emoji of the space, calls and forwarding may be missing: an older server does not send it", () => {
   const {
     kind,
     mentions,
@@ -442,8 +443,8 @@ test("presence names the status of members of a Space; an unknown status is drop
     spaceId: "s1",
     members: [
       { memberId: "m1", status: "online", seit: "eben" },
-      { memberId: "m2", status: "away" },
-      { memberId: "m3", status: "offline" },
+      { memberId: "m2", status: "away", notificationsPaused: true, pausedUntil: "2030-03-05T12:00:00Z" },
+      { memberId: "m3", status: "offline", notificationsPaused: "yes" },
       { memberId: "m4", status: "busy" },
       { memberId: "", status: "online" },
       null,
@@ -454,13 +455,19 @@ test("presence names the status of members of a Space; an unknown status is drop
     spaceId: "s1",
     members: [
       { memberId: "m1", status: "online" },
-      { memberId: "m2", status: "away" },
+      { memberId: "m2", status: "away", notificationsPaused: true },
       { memberId: "m3", status: "offline" },
     ],
   });
   assert.deepEqual(parse({ ...event, members: [] }), { type: "presence", spaceId: "s1", members: [] });
   assert.equal(parse({ ...event, members: "alle" }), null);
   assert.equal(parse({ ...event, spaceId: undefined }), null);
+});
+
+test("quiet.changed carries nothing: the account loads again", () => {
+  assert.deepEqual(parse({ type: "quiet.changed", pausedUntil: "2030-03-05T12:00:00Z" }), {
+    type: "quiet.changed",
+  });
 });
 
 test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {
@@ -760,4 +767,61 @@ test("a reply that was also sent to the conversation keeps its place there and w
   // A kind of a later release shows as text.
   assert.equal(read({ ...place, root: { ...root, kind: "call" } })?.root.kind, "call");
   assert.equal(read({ ...place, root: { ...root, kind: "poll" } })?.root.kind, "text");
+});
+
+test("what a message forwards arrives complete, and leaves open where the original stands", () => {
+  const ada = { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false };
+  const file = {
+    id: "f1",
+    name: "plan.pdf",
+    size: 3,
+    mediaType: "application/pdf",
+    status: "uploading",
+    unscanned: false,
+    url: null,
+    image: null,
+    thumbnail: null,
+    createdAt: "2030-03-05T12:00:00Z",
+  };
+  const forwarded = {
+    author: ada,
+    authorName: "Ada",
+    kind: "text",
+    body: "Der Plan <@m1> <:e1>",
+    mentions: [ada],
+    groupMentions: [],
+    customEmoji: [{ id: "e1", name: "nacho", imageUrl: "/emoji/e1" }],
+    attachments: [file],
+    withheld: [{ name: "neu.zip", reason: "scanning" }],
+    createdAt: "2030-03-04T09:00:00Z",
+    label: { name: "CI", emoji: "🚀" },
+    via: "Assistant",
+    place: "channel",
+    originalDeleted: false,
+  };
+  const read = (value) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ body: "", forwarded: value }),
+    })?.message.forwarded;
+  // The event says null for everybody; a response would mean by it that the person cannot read the original.
+  assert.deepEqual(read({ ...forwarded, origin: null, extra: 1 }), forwarded);
+  assert.equal("origin" in read({ ...forwarded, origin: null }), false);
+
+  // Somebody of another Space has a name and no profile; a deleted original has lost its place.
+  const foreign = { ...forwarded, author: null, place: "other_space" };
+  assert.deepEqual(read({ ...foreign, origin: null }), foreign);
+  const deleted = { ...forwarded, body: "", attachments: [], withheld: [], place: null, originalDeleted: true };
+  assert.deepEqual(read({ ...deleted, origin: null }), deleted);
+
+  // What a later release adds: a place counts as none, a reason as lost.
+  assert.equal(read({ ...forwarded, place: "moon" }).place, null);
+  assert.deepEqual(read({ ...forwarded, withheld: [{ name: "a", reason: "new" }, { name: 1 }, null] }).withheld, [
+    { name: "a", reason: "lost" },
+  ]);
+  assert.equal(read(undefined), null);
+  assert.equal(read({ ...forwarded, body: null }), null);
+  assert.equal(read({ ...forwarded, createdAt: 1 }), null);
 });

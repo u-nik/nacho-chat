@@ -44,6 +44,7 @@ It finds your conversations, other public channels, people in the space (which o
 | Crossed-out bell | You muted the conversation. It does not count as unread. |
 | Box | The channel is archived: readable, but closed for new messages. |
 | Green dot on a picture | The person is online. |
+| Pause sign next to a name or status | The person has [paused their notifications](../account/notifications.md#pause-notifications) or is outside their working hours. |
 | Line with **New** in the history | Everything below it arrived since your last visit. |
 
 ## Your status

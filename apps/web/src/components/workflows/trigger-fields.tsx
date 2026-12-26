@@ -3,24 +3,15 @@ import { useEffect, useId, useRef, useState } from "react";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
 import { FormField } from "@/components/form/form-field";
 import { SettingSwitch } from "@/components/form/setting-switch";
+import { WeekdayField } from "@/components/form/weekday-field";
 import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Switch } from "@/components/ui/switch";
 import { LIMITS, TRIGGER_KEYWORD_INPUT_MAX_LENGTH, TRIGGER_VARIABLE_KEY_INPUT_MAX_LENGTH } from "@/constants/limits";
-import { LAST_DAY_OF_MONTH, SCHEDULE_REPEATS, TRIGGER_VARIABLE_TYPES, WEEKDAYS } from "@/constants/workflows";
+import { LAST_DAY_OF_MONTH, SCHEDULE_REPEATS, TRIGGER_VARIABLE_TYPES } from "@/constants/workflows";
 import type { FieldErrorCode } from "@/lib/api/errors";
-import {
-  dateRefusal,
-  type FieldProblem,
-  newTriggerVariable,
-  problemAt,
-  todayIn,
-  withRepeat,
-  withWeekday,
-} from "@/lib/workflows";
+import { dateRefusal, type FieldProblem, newTriggerVariable, problemAt, todayIn, withRepeat } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { WorkflowTrigger } from "@/types";
 
@@ -490,8 +481,6 @@ function ScheduleFields({
 }) {
   const messages = useMessages();
   const texts = messages.workflows.editor.trigger;
-  const weekdaysLegend = useId();
-  const weekdaysError = useId();
   const repeatError = problemAt(problems, "trigger.repeat");
   const timeError = problemAt(problems, "trigger.time");
   const dateError = problemAt(problems, "trigger.date");
@@ -555,44 +544,20 @@ function ScheduleFields({
         </FormField>
       )}
       {trigger.repeat === "weekly" && (
-        <fieldset
-          aria-labelledby={weekdaysLegend}
-          aria-describedby={weekdaysCode === null ? undefined : weekdaysError}
-          className="flex min-w-0 flex-col gap-2"
-          data-testid="trigger-weekdays"
-        >
-          <p id={weekdaysLegend} className="text-label">
-            {texts.weekdays}
-          </p>
-          {/* On a touch screen each row is a touch target high, so that the areas of two wrapped rows do not overlap. */}
-          <ul className="flex flex-wrap gap-x-6 gap-y-2">
-            {WEEKDAYS.map((day) => (
-              <li key={day} className="flex items-center gap-2 pointer-coarse:min-h-touch">
-                <Checkbox
-                  id={`${weekdaysLegend}-${day}`}
-                  checked={weekdays.includes(day)}
-                  onCheckedChange={(checked) =>
-                    onChange({ ...trigger, weekdays: withWeekday(weekdays, day, checked === true) })
-                  }
-                  data-testid="trigger-weekday"
-                  data-day={day}
-                />
-                <Label htmlFor={`${weekdaysLegend}-${day}`}>{texts.weekday[day]}</Label>
-              </li>
-            ))}
-          </ul>
-          {weekdaysCode !== null && (
-            <p
-              id={weekdaysError}
-              role="alert"
-              className="text-caption text-danger"
-              data-testid="trigger-weekdays-error"
-              data-code={weekdaysCode}
-            >
-              {weekdaysCode === "required" ? texts.weekdaysRequired : messages.fieldErrors[weekdaysCode]}
-            </p>
-          )}
-        </fieldset>
+        <WeekdayField
+          label={texts.weekdays}
+          weekdays={weekdays}
+          onChange={(next) => onChange({ ...trigger, weekdays: next })}
+          error={
+            weekdaysCode === null
+              ? null
+              : weekdaysCode === "required"
+                ? texts.weekdaysRequired
+                : messages.fieldErrors[weekdaysCode]
+          }
+          errorCode={weekdaysCode}
+          testId="trigger-weekday"
+        />
       )}
       {trigger.repeat === "monthly" && (
         <FormField

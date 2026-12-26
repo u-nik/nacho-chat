@@ -18,7 +18,6 @@ import (
 	"fmt"
 	"maps"
 	"reflect"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +41,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 	"github.com/u-nik/nacho-chat/apps/server/internal/validate"
+	"github.com/u-nik/nacho-chat/apps/server/internal/wallclock"
 )
 
 // Limits of workflows. Clients read them from x-limits of openapi/openapi.yaml; a test keeps both in step. The
@@ -58,9 +58,6 @@ const (
 	MaxUnfinishedRunsPerWorkflow = 1000
 	MaxUnfinishedRunsPerSpace    = 5000
 
-	// maxTimeZoneLength bounds the name of a time zone; the longest of the zone database has 32 characters.
-	maxTimeZoneLength = 64
-
 	// MaxRecordBytes bounds a workflow as its editor saves it, the whole record as JSON: a save carries no more in the
 	// body of a request (64 KiB, internal/api). A creation may carry more, a file of up to MaxFileBytes, and makes no
 	// workflow its editor could not save.
@@ -75,10 +72,6 @@ const (
 
 	reasonFailing = string(openapi.WorkflowInactiveReasonFailing)
 )
-
-// zoneName is how the name of a time zone is spelled: UTC, or Area/Location with parts that start with a capital
-// letter or a digit, such as Europe/Berlin, America/Argentina/Buenos_Aires or Etc/GMT+5.
-var zoneName = regexp.MustCompile(`^(UTC|[A-Z][A-Za-z_+-]*(/[A-Z0-9][A-Za-z0-9_+-]*)+)$`)
 
 // Jobs is the part of the job client the service needs.
 type Jobs interface {
@@ -412,11 +405,7 @@ func readFormAt(fields *validate.Fields, at func(field string) string, name, des
 	if read.timeZone == "" {
 		read.timeZone = time.UTC.String()
 	}
-	// An IANA name as browsers take it, Area/Location, and one the zone database knows. Not "Local", the zone of the
-	// server, nor what only a file of the database is called ("posixrules", "Factory").
-	if !zoneName.MatchString(read.timeZone) || len(read.timeZone) > maxTimeZoneLength {
-		fields.Add(at("timeZone"), apierror.FieldInvalid)
-	} else if _, err := time.LoadLocation(read.timeZone); err != nil {
+	if _, ok := wallclock.Zone(read.timeZone); !ok {
 		fields.Add(at("timeZone"), apierror.FieldInvalid)
 	}
 	return read

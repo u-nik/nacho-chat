@@ -910,6 +910,27 @@ func (e FormFieldType) Valid() bool {
 	}
 }
 
+// Defines values for ForwardPlace.
+const (
+	ForwardPlaceChannel    ForwardPlace = "channel"
+	ForwardPlaceOtherSpace ForwardPlace = "other_space"
+	ForwardPlacePrivate    ForwardPlace = "private"
+)
+
+// Valid indicates whether the value is a known member of the ForwardPlace enum.
+func (e ForwardPlace) Valid() bool {
+	switch e {
+	case ForwardPlaceChannel:
+		return true
+	case ForwardPlaceOtherSpace:
+		return true
+	case ForwardPlacePrivate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for HelloEventType.
 const (
 	Hello HelloEventType = "hello"
@@ -1282,6 +1303,33 @@ func (e PasskeyDescriptorType) Valid() bool {
 	}
 }
 
+// Defines values for PauseChoice.
+const (
+	PauseHalfHour PauseChoice = "thirty_minutes"
+	PauseHour     PauseChoice = "one_hour"
+	PauseMonday   PauseChoice = "monday"
+	PauseTomorrow PauseChoice = "tomorrow"
+	PauseTwoHours PauseChoice = "two_hours"
+)
+
+// Valid indicates whether the value is a known member of the PauseChoice enum.
+func (e PauseChoice) Valid() bool {
+	switch e {
+	case PauseHalfHour:
+		return true
+	case PauseHour:
+		return true
+	case PauseMonday:
+		return true
+	case PauseTomorrow:
+		return true
+	case PauseTwoHours:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PresenceEventType.
 const (
 	Presence PresenceEventType = "presence"
@@ -1327,6 +1375,39 @@ const (
 func (e PresenceWatchSignalType) Valid() bool {
 	switch e {
 	case PresenceWatch:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QuietChangedEventType.
+const (
+	QuietChanged QuietChangedEventType = "quiet.changed"
+)
+
+// Valid indicates whether the value is a known member of the QuietChangedEventType enum.
+func (e QuietChangedEventType) Valid() bool {
+	switch e {
+	case QuietChanged:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for QuietReason.
+const (
+	QuietReasonPaused       QuietReason = "paused"
+	QuietReasonWorkingHours QuietReason = "working_hours"
+)
+
+// Valid indicates whether the value is a known member of the QuietReason enum.
+func (e QuietReason) Valid() bool {
+	switch e {
+	case QuietReasonPaused:
+		return true
+	case QuietReasonWorkingHours:
 		return true
 	default:
 		return false
@@ -1711,6 +1792,27 @@ func (e Weekday) Valid() bool {
 	case Tuesday:
 		return true
 	case Wednesday:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for WithheldFileReason.
+const (
+	WithheldBlocked  WithheldFileReason = "blocked"
+	WithheldLost     WithheldFileReason = "lost"
+	WithheldScanning WithheldFileReason = "scanning"
+)
+
+// Valid indicates whether the value is a known member of the WithheldFileReason enum.
+func (e WithheldFileReason) Valid() bool {
+	switch e {
+	case WithheldBlocked:
+		return true
+	case WithheldLost:
+		return true
+	case WithheldScanning:
 		return true
 	default:
 		return false
@@ -2365,6 +2467,29 @@ type Account struct {
 
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
+
+	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
+	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// QuietTime Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+	// ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+	// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+	QuietTime *QuietTime `json:"quietTime,omitempty"`
+
+	// TimeZone The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
+	// the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
+	// fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
+	// working hours.
+	TimeZone *string `json:"timeZone"`
+
+	// TimeZoneChosen Whether the person has chosen the time zone. While they have not, the client keeps it at the one of the
+	// browser (`AccountUpdate.timeZoneChosen`).
+	TimeZoneChosen *bool `json:"timeZoneChosen,omitempty"`
+
+	// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+	// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+	// with Monday to Friday, 09:00 to 17:00, as the start.
+	WorkingHours *WorkingHours `json:"workingHours,omitempty"`
 }
 
 // AccountDeletionCheck defines model for AccountDeletionCheck.
@@ -2508,6 +2633,27 @@ type AccountUpdate struct {
 	Locale        *Locale                     `json:"locale,omitempty"`
 	Name          *string                     `json:"name,omitempty"`
 	Notifications *NotificationChannelsUpdate `json:"notifications,omitempty"`
+
+	// NotifyAnyway `true` outside the working hours: notify until the next ones begin. `false` takes it back. Changes nothing
+	// within the working hours and without any.
+	NotifyAnyway *bool `json:"notifyAnyway,omitempty"`
+
+	// PauseFor A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+	// the clocks of the time zone of the account (UTC while it has none).
+	PauseFor *PauseChoice `json:"pauseFor,omitempty"`
+
+	// PausedUntil Pauses the notifications until this moment, in the future and at most `notificationPauseMaxDays` days ahead;
+	// `null` ends the pause. Not together with `pauseFor`.
+	PausedUntil MomentUpdate `json:"pausedUntil,omitempty"`
+
+	// TimeZone The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
+	// otherwise.
+	TimeZone *string `json:"timeZone,omitempty"`
+
+	// TimeZoneChosen `false` with `timeZone`: the browser named the zone, not the person. The account takes it only while its
+	// person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
+	TimeZoneChosen *bool               `json:"timeZoneChosen,omitempty"`
+	WorkingHours   *WorkingHoursUpdate `json:"workingHours,omitempty"`
 }
 
 // ActivityEntry defines model for ActivityEntry.
@@ -3055,6 +3201,10 @@ type Command struct {
 	// Bot For a custom command, the bot it answers as.
 	Bot *MemberRef `json:"bot,omitempty"`
 
+	// Choices What the client offers as arguments once the name is there (for example for `/pause`); a command may take
+	// others as well. Missing for a command that has none to offer.
+	Choices *[]CommandChoice `json:"choices,omitempty"`
+
 	// Description What the command does, in the language of the account.
 	Description string `json:"description"`
 
@@ -3077,6 +3227,15 @@ type Command struct {
 // CommandSource Where the command comes from: Nacho itself, or the Space, which defined it to call one of its systems
 // (`bot` then names the bot it answers as). A server of the previous release does not send it.
 type CommandSource string
+
+// CommandChoice defines model for CommandChoice.
+type CommandChoice struct {
+	// Label What it means, in the language of the account.
+	Label string `json:"label"`
+
+	// Value The argument as it goes behind the name, in the language of the account.
+	Value string `json:"value"`
+}
 
 // CommandList defines model for CommandList.
 type CommandList struct {
@@ -3300,6 +3459,23 @@ type ConversationMembership struct {
 
 	// UnreadCount Messages after the read state. Replies in threads count only if they were also sent to the conversation.
 	UnreadCount int64 `json:"unreadCount"`
+}
+
+// ConversationMessageCreate defines model for ConversationMessageCreate.
+type ConversationMessageCreate struct {
+	// Attachments Files that the sending member uploaded and confirmed for this conversation and that are not yet
+	// attached to any message, each one once. Anything else is `invalid_request` on the field
+	// `attachments`.
+	Attachments *[]openapi_types.UUID `json:"attachments,omitempty"`
+
+	// Body May be empty if the message carries files.
+	Body     string             `json:"body"`
+	ClientId openapi_types.UUID `json:"clientId"`
+
+	// Forward The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+	// own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+	// without one, what it forwards.
+	Forward *ForwardCreate `json:"forward,omitempty"`
 }
 
 // ConversationPlace The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
@@ -3905,6 +4081,28 @@ type ExportedAccount struct {
 
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
+
+	// NotifyAnywayUntil Until when the person last wanted to be notified although it was outside their working hours; `null` if
+	// never.
+	NotifyAnywayUntil *time.Time `json:"notifyAnywayUntil"`
+
+	// PausedUntil When the last pause of the notifications ends or ended by itself; `null` without one.
+	PausedUntil *time.Time `json:"pausedUntil"`
+
+	// QuietTimeEndedAt When a pause or the time outside the working hours last ended early, or had ended when the person changed
+	// their working hours or time zone; `null` if never.
+	QuietTimeEndedAt *time.Time `json:"quietTimeEndedAt"`
+
+	// TimeZone The time zone of the account; `null` if none was ever set.
+	TimeZone *string `json:"timeZone"`
+
+	// TimeZoneChosen Whether the person chose the time zone; otherwise it follows their browser.
+	TimeZoneChosen bool `json:"timeZoneChosen"`
+
+	// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+	// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+	// with Monday to Friday, 09:00 to 17:00, as the start.
+	WorkingHours WorkingHours `json:"workingHours"`
 }
 
 // ExportedActions defines model for ExportedActions.
@@ -4051,7 +4249,8 @@ type ExportedFile struct {
 	Name        string             `json:"name"`
 	Size        int64              `json:"size"`
 
-	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// Status `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+	// `scanning`: uploaded, being scanned.
 	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 	// anyone.
 	Status     FileStatus         `json:"status"`
@@ -4077,6 +4276,42 @@ type ExportedFormAnswers struct {
 	Title        string             `json:"title"`
 	WorkflowId   openapi_types.UUID `json:"workflowId"`
 	WorkflowName string             `json:"workflowName"`
+}
+
+// ExportedForward defines model for ExportedForward.
+type ExportedForward struct {
+	// AuthorId Member ID of who wrote the original; `null` for somebody of another Space. In the export of an account
+	// (`getAccountExport`), `null` for everybody but the person.
+	AuthorId *openapi_types.UUID `json:"authorId"`
+
+	// AuthorName The name of somebody of another Space; `null` for a member of this one, and in the export of an account.
+	AuthorName *string `json:"authorName"`
+
+	// Body Empty once the original is deleted, and in the export of an account if somebody else wrote it.
+	Body string `json:"body"`
+
+	// ConversationId Where the original stands, only if the export contains that conversation, and in the export of an account
+	// only if the person belongs to it; `null` otherwise, and once the original is deleted.
+	ConversationId *openapi_types.UUID `json:"conversationId"`
+
+	// CreatedAt When the original was written.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
+	Kind MessageKind `json:"kind"`
+
+	// MessageId The original, as with `conversationId`.
+	MessageId       *openapi_types.UUID `json:"messageId"`
+	OriginalDeleted bool                `json:"originalDeleted"`
+
+	// Via The connected application the original came through; `null` without one, and where `body` is left out.
+	Via *string `json:"via"`
+
+	// Withheld Empty where `body` is left out.
+	Withheld []WithheldFile `json:"withheld"`
 }
 
 // ExportedKnownBrowser A browser the account is known in, since the last sign-in with the password there or the setting of one: wrong
@@ -4155,11 +4390,15 @@ type ExportedMessage struct {
 
 	// ConversationSeq For a reply that was also sent to the conversation, the position in its history; `null` for every other
 	// message. Missing in a file of a pod of an earlier release.
-	ConversationSeq *int64             `json:"conversationSeq"`
-	CreatedAt       time.Time          `json:"createdAt"`
-	EditedAt        *time.Time         `json:"editedAt"`
-	Files           []ExportedFile     `json:"files"`
-	Id              openapi_types.UUID `json:"id"`
+	ConversationSeq *int64         `json:"conversationSeq"`
+	CreatedAt       time.Time      `json:"createdAt"`
+	EditedAt        *time.Time     `json:"editedAt"`
+	Files           []ExportedFile `json:"files"`
+
+	// Forwarded For a message that forwards another one, the copy of that message; `body` is then the comment and `files` are
+	// the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
+	Forwarded *ExportedForward   `json:"forwarded"`
+	Id        openapi_types.UUID `json:"id"`
 
 	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
 	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
@@ -4412,7 +4651,8 @@ type File struct {
 	// Size Size in bytes.
 	Size int64 `json:"size"`
 
-	// Status `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+	// Status `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+	// `scanning`: uploaded, being scanned.
 	// `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 	// anyone.
 	Status FileStatus `json:"status"`
@@ -4450,7 +4690,8 @@ type FileCreate struct {
 	Size int64 `json:"size"`
 }
 
-// FileStatus `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+// FileStatus `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+// `scanning`: uploaded, being scanned.
 // `released`: cleared and available. `blocked`: the scan found something; the file is not available to
 // anyone.
 type FileStatus string
@@ -4538,6 +4779,83 @@ type FormSubmissionCreate struct {
 	// for `member` the ID of the member and for `channel` the ID of the channel. A field that is not required may
 	// be missing or empty. A key the form does not have, or more answers than it has fields, is `invalid`.
 	Answers FormAnswers `json:"answers"`
+}
+
+// ForwardCreate The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+// own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+// without one, what it forwards.
+type ForwardCreate struct {
+	// MessageId A message or reply of the same Space.
+	MessageId openapi_types.UUID `json:"messageId"`
+}
+
+// ForwardOrigin defines model for ForwardOrigin.
+type ForwardOrigin struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	MessageId      openapi_types.UUID `json:"messageId"`
+
+	// Permalink As `Message.permalink` of the original.
+	Permalink string `json:"permalink"`
+}
+
+// ForwardPlace `channel`: a public channel. `private`: a private channel or a direct message. `other_space`: another Space, with
+// which the channel is shared.
+type ForwardPlace string
+
+// ForwardedMessage The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
+// original is deleted, by itself or with its channel, the copy loses its text and files; who wrote it and when
+// stays. Then `revision` of the message that carries it increases, and the conversation hears `message.updated`.
+type ForwardedMessage struct {
+	// Attachments The files of the copy; `Message.attachments` does not list them. They are files of their own: a file is
+	// `uploading` until the server has copied its content, which concerns nobody but the server.
+	Attachments []File `json:"attachments"`
+
+	// Author Who wrote the original; `null` for somebody of another Space (`place` is `other_space`).
+	Author *MemberRef `json:"author"`
+
+	// AuthorName The name of the author; empty once the account is deleted.
+	AuthorName string `json:"authorName"`
+
+	// Body As `Message.body`. Whom it mentions was not notified by the forwarded message.
+	Body string `json:"body"`
+
+	// CreatedAt When the original was written.
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CustomEmoji The emoji of the Space behind the tokens in the text, as `Message.customEmoji`.
+	CustomEmoji []CustomEmojiRef `json:"customEmoji"`
+
+	// GroupMentions As `Message.groupMentions`.
+	GroupMentions []GroupRef `json:"groupMentions"`
+
+	// Kind `action` is a message in the form of `/me`: the text stands as an action after the name. `call` is the entry of
+	// a call in the history (`Message.call`), without text; the server writes it when the call starts, in the name of
+	// who started it, and changes it when the call ends. A client of an earlier release shows it as a message without
+	// text.
+	Kind MessageKind `json:"kind"`
+
+	// Label As `Message.label`, of the original; `null` once it is deleted.
+	Label *MessageLabel `json:"label"`
+
+	// Mentions As `Message.mentions`.
+	Mentions []MemberRef `json:"mentions"`
+
+	// Origin Where the original stands, only for who can read it there: `null` for everybody else, and once it is
+	// deleted. An event goes to the whole conversation and says nothing about it, whoever hears it: it carries
+	// `null` as well, and who then reads the message (`getMessage`) learns it.
+	Origin          *ForwardOrigin `json:"origin"`
+	OriginalDeleted bool           `json:"originalDeleted"`
+
+	// Place In what kind of place the original stands; `null` once it is deleted.
+	Place *ForwardPlace `json:"place"`
+
+	// Via As `Message.via`, of the original as it was when it was forwarded: a model may have written the text. `null`
+	// once it is deleted.
+	Via *string `json:"via"`
+
+	// Withheld The files of the original that the copy does not have, by name: they were not cleared when the message was
+	// forwarded.
+	Withheld []WithheldFile `json:"withheld"`
 }
 
 // Group defines model for Group.
@@ -4989,6 +5307,11 @@ type MemberList struct {
 type MemberPresence struct {
 	MemberId openapi_types.UUID `json:"memberId"`
 
+	// NotificationsPaused Whether the notifications of the member are paused, by hand or outside their working hours: never which of
+	// the two, nor until when. Missing if the server does not know it yet, or a pod of an earlier release sent it;
+	// a client then keeps what it knows.
+	NotificationsPaused *bool `json:"notificationsPaused,omitempty"`
+
 	// Status `online`: connected and active in the last ten minutes. `away`: connected, but without activity for
 	// ten minutes or manually away. `offline`: not connected.
 	Status PresenceStatus `json:"status"`
@@ -5119,6 +5442,11 @@ type Message struct {
 	CustomEmoji *[]CustomEmojiRef `json:"customEmoji,omitempty"`
 	DeletedAt   *time.Time        `json:"deletedAt"`
 	EditedAt    *time.Time        `json:"editedAt"`
+
+	// Forwarded For a message that forwards another one, the copy of that message; `body` is then the comment of whoever
+	// forwards, and may be empty. `null` for every other message and for a deleted one. Missing in the answers
+	// and events of a pod of an earlier release.
+	Forwarded *ForwardedMessage `json:"forwarded"`
 
 	// GroupMentions The groups of the Space mentioned in the text, with their current handle, at most
 	// `groupMentionsPerMessage`. The token of a group that does not exist (any more) stays text.
@@ -5326,7 +5654,7 @@ type MessagePin struct {
 
 // MessageUpdate defines model for MessageUpdate.
 type MessageUpdate struct {
-	// Body May be empty if the message carries files.
+	// Body May be empty if the message carries files or forwards another one; it is the comment then.
 	Body string `json:"body"`
 }
 
@@ -5647,6 +5975,10 @@ type PasswordState struct {
 	ChangedAt time.Time `json:"changedAt"`
 }
 
+// PauseChoice A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+// the clocks of the time zone of the account (UTC while it has none).
+type PauseChoice string
+
 // PinChange The pin that triggered a `message.updated`: the message was pinned or unpinned, also by being deleted.
 // Who pinned it is in the message (`pinned`); from this, a client learns how many pins its conversation
 // has now.
@@ -5669,7 +6001,8 @@ type PinList struct {
 }
 
 // PresenceEvent The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
-// the server knows something about, afterwards, on every change, the one member whose status changed. A
+// the server knows something about, afterwards, on every change, the members whose status changed, or whose
+// notifications are paused or no longer (`notificationsPaused`). A
 // response says nothing about whoever is missing from it: that does not make them offline. Transient:
 // there is nothing to load for it. Goes only to connections that reported these members and belong to
 // the Space.
@@ -5742,6 +6075,45 @@ type PushSubscription struct {
 // PushSubscriptionUpdate defines model for PushSubscriptionUpdate.
 type PushSubscriptionUpdate struct {
 	Endpoint string `json:"endpoint"`
+}
+
+// QuietChangedEvent The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
+// loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
+// only to this account. The client also loads it when a quiet time begins or ends by itself
+// (`QuietTime`): no event says that.
+type QuietChangedEvent struct {
+	Type QuietChangedEventType `json:"type"`
+}
+
+// QuietChangedEventType defines model for QuietChangedEvent.Type.
+type QuietChangedEventType string
+
+// QuietReason Why an account is quiet: its person has paused the notifications, or it is outside their working hours. A pause
+// comes first where both apply.
+type QuietReason string
+
+// QuietTime Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+// ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+// that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+type QuietTime struct {
+	// BeginsAt When the account becomes quiet by itself, at the end of the working hours; `null` while it is quiet and if
+	// nothing is ahead.
+	BeginsAt *time.Time `json:"beginsAt"`
+
+	// EndedAt When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
+	// shown for what came before; the reminder of a saved message that fell due meanwhile comes after it.
+	EndedAt *time.Time `json:"endedAt"`
+
+	// NotifyAnyway It is outside the working hours, and the person wants to be notified anyway until the next ones begin
+	// (`AccountUpdate.notifyAnyway`).
+	NotifyAnyway bool `json:"notifyAnyway"`
+
+	// Reason `null` if the account is not quiet.
+	Reason *QuietReason `json:"reason"`
+
+	// Until When the account stops being quiet if nothing is changed; `null` if it is not quiet. A pause that ends outside
+	// the working hours counts until they begin.
+	Until *time.Time `json:"until"`
 }
 
 // Reaction defines model for Reaction.
@@ -6677,6 +7049,19 @@ type Version struct {
 
 // Weekday defines model for Weekday.
 type Weekday string
+
+// WithheldFile defines model for WithheldFile.
+type WithheldFile struct {
+	Name string `json:"name"`
+
+	// Reason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+	// not copy the content. A client takes a value it does not know for `lost`.
+	Reason WithheldFileReason `json:"reason"`
+}
+
+// WithheldFileReason `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+// not copy the content. A client takes a value it does not know for `lost`.
+type WithheldFileReason string
 
 // Workflow A trigger and steps that a Space sets up without code and switches on in the channels where they should
 // run (specification 3.25).
@@ -7737,6 +8122,32 @@ type WorkflowsChangedEvent struct {
 // WorkflowsChangedEventType defines model for WorkflowsChangedEvent.Type.
 type WorkflowsChangedEventType string
 
+// WorkingHours One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+// notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+// with Monday to Friday, 09:00 to 17:00, as the start.
+type WorkingHours struct {
+	Enabled bool `json:"enabled"`
+
+	// From When the span begins, as `HH:MM`.
+	From string `json:"from"`
+
+	// To When it ends. An end that is not later than the beginning lies on the next day: the span goes over midnight
+	// and belongs to the day on which it begins; the same time twice is a whole day.
+	To string `json:"to"`
+
+	// Weekdays The days on which the span begins, at least one, each once and Monday first.
+	Weekdays []Weekday `json:"weekdays"`
+}
+
+// WorkingHoursUpdate defines model for WorkingHoursUpdate.
+type WorkingHoursUpdate struct {
+	// Enabled Switching them on needs a time zone, that of the account or one in the same request.
+	Enabled  *bool      `json:"enabled,omitempty"`
+	From     *string    `json:"from,omitempty"`
+	To       *string    `json:"to,omitempty"`
+	Weekdays *[]Weekday `json:"weekdays,omitempty"`
+}
+
 // BotId defines model for BotId.
 type BotId = openapi_types.UUID
 
@@ -8437,7 +8848,7 @@ type CreateFileJSONRequestBody = FileCreate
 type AddConversationMembersJSONRequestBody = ConversationMembersAddition
 
 // CreateMessageJSONRequestBody defines body for CreateMessage for application/json ContentType.
-type CreateMessageJSONRequestBody = MessageCreate
+type CreateMessageJSONRequestBody = ConversationMessageCreate
 
 // UpdateMessageJSONRequestBody defines body for UpdateMessage for application/json ContentType.
 type UpdateMessageJSONRequestBody = MessageUpdate

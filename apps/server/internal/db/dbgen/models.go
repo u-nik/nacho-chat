@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 type Account struct {
@@ -28,6 +29,9 @@ type Account struct {
 	NotifySound      bool
 	ColorScheme      string
 	EmailConfirmedAt time.Time
+	TimeZone         string
+	TimeZoneChosen   bool
+	Quiet            quiet.Rules
 }
 
 type AccountAvatar struct {
@@ -584,6 +588,24 @@ type MessageCopy struct {
 	OriginalID     uuid.UUID
 	MessageID      *uuid.UUID
 	PeerSpaceID    uuid.UUID
+}
+
+type MessageForward struct {
+	SpaceID                uuid.UUID
+	MessageID              uuid.UUID
+	OriginalID             *uuid.UUID
+	OriginalConversationID *uuid.UUID
+	AuthorID               *uuid.UUID
+	AuthorName             *string
+	AuthorAccountID        *uuid.UUID
+	Kind                   string
+	Body                   string
+	SaidAt                 time.Time
+	LabelName              *string
+	LabelEmoji             *string
+	Via                    *string
+	Withheld               []byte
+	ClearedAt              *time.Time
 }
 
 type MessageSearch struct {

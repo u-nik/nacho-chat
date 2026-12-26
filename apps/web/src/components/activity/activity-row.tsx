@@ -9,6 +9,7 @@ import { ViaMark } from "@/components/message/via-mark";
 import { Badge } from "@/components/ui/badge";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatDateTime, formatRecent } from "@/lib/format";
+import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { decodeMentions } from "@/lib/mentions";
 import { useLocale, useMessages } from "@/messages";
@@ -101,7 +102,7 @@ export function ActivityRow({
           </span>
           {text !== null && (
             <span className="text-muted wrap-anywhere" data-testid="activity-text">
-              <EmojiText text={text} customEmoji={message.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+              <EmojiText text={text} customEmoji={said(message).customEmoji} limit={THREAD_SUMMARY_LENGTH} />
             </span>
           )}
           <span className="flex min-w-0 items-center gap-2 text-caption text-muted">
@@ -123,19 +124,21 @@ export function ActivityRow({
   );
 }
 
-// What the message says. Without text it carries files, or it is the entry of a call, which "started a call" says already.
+// What the message says, or what it forwards if it has no comment. Without text it carries files, or it is the entry of a
+// call, which "started a call" says already.
 function textOf(
   { message, reactions }: ActivityEntry,
   messages: ReturnType<typeof useMessages>,
   channelName: ActivityRowProps["channelName"],
 ): string | null {
-  if (message.body !== "") {
-    return decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions).text;
+  const shown = said(message);
+  if (shown.body !== "") {
+    return decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
   }
   if (message.kind === "call") {
     return reactions === null ? null : messages.call.entry;
   }
-  return messages.files.count(message.attachments.length);
+  return withoutText(shown.attachments.length, messages);
 }
 
 // The server names three of those who reacted; if there are more, two and how many others.

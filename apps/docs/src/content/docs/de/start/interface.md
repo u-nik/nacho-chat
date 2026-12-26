@@ -44,6 +44,7 @@ Er findet deine Unterhaltungen, andere öffentliche Channels, Personen im Space 
 | Durchgestrichene Glocke | Du hast die Unterhaltung stummgeschaltet. Sie zählt nicht als ungelesen. |
 | Kiste | Der Channel ist archiviert: lesbar, aber ohne neue Nachrichten. |
 | Grüner Punkt am Bild | Die Person ist online. |
+| Pausezeichen neben Name oder Status | Die Person hat ihre [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) oder ist außerhalb ihrer Arbeitszeit. |
 | Linie mit **Neu** im Verlauf | Alles darunter kam seit deinem letzten Besuch dazu. |
 
 ## Dein Status

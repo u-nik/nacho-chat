@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const addNotifications = `-- name: AddNotifications :many
@@ -452,7 +453,7 @@ func (q *Queries) GetNotification(ctx context.Context, arg GetNotificationParams
 }
 
 const getNotificationRecipient = `-- name: GetNotificationRecipient :one
-select a.id, a.email, a.locale, a.notify_email
+select a.id, a.email, a.locale, a.notify_email, a.quiet, a.time_zone
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = $1
@@ -471,9 +472,12 @@ type GetNotificationRecipientRow struct {
 	Email       string
 	Locale      string
 	NotifyEmail bool
+	Quiet       quiet.Rules
+	TimeZone    string
 }
 
-// Where the email about unread messages would go, and whether the account wants it. An account that is
+// Where the email about unread messages would go, whether the account wants it, and by which rules it is quiet
+// (internal/quiet). An account that is
 // being deleted gets none any more.
 func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificationRecipientParams) (GetNotificationRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getNotificationRecipient, arg.SpaceID, arg.MemberID)
@@ -483,6 +487,8 @@ func (q *Queries) GetNotificationRecipient(ctx context.Context, arg GetNotificat
 		&i.Email,
 		&i.Locale,
 		&i.NotifyEmail,
+		&i.Quiet,
+		&i.TimeZone,
 	)
 	return i, err
 }
@@ -566,7 +572,7 @@ func (q *Queries) HoldMessage(ctx context.Context, arg HoldMessageParams) (HoldM
 }
 
 const listNotificationCandidates = `-- name: ListNotificationCandidates :many
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = $1 and x.member_id = cm.member_id) as named,
@@ -608,6 +614,8 @@ type ListNotificationCandidatesRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	Quiet       quiet.Rules
+	TimeZone    string
 	LastReadSeq int64
 	Level       string
 	Named       bool
@@ -642,6 +650,8 @@ func (q *Queries) ListNotificationCandidates(ctx context.Context, arg ListNotifi
 			&i.AccountID,
 			&i.NotifyPush,
 			&i.NotifyEmail,
+			&i.Quiet,
+			&i.TimeZone,
 			&i.LastReadSeq,
 			&i.Level,
 			&i.Named,
@@ -798,7 +808,7 @@ func (q *Queries) ListOwnNotifications(ctx context.Context, arg ListOwnNotificat
 }
 
 const listPushSubscriptions = `-- name: ListPushSubscriptions :many
-select p.session_id, p.endpoint
+select p.session_id, p.endpoint, a.quiet, a.time_zone
 from push_subscriptions p
 join accounts a on a.id = p.account_id
 join sessions s on s.id = p.session_id
@@ -817,10 +827,12 @@ type ListPushSubscriptionsParams struct {
 type ListPushSubscriptionsRow struct {
 	SessionID uuid.UUID
 	Endpoint  string
+	Quiet     quiet.Rules
+	TimeZone  string
 }
 
 // Where a push for the account goes; nothing if the account has turned this delivery channel off, and nothing
-// to a session that has expired.
+// to a session that has expired. Each row carries the rules by which the account is quiet (internal/quiet).
 func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscriptionsParams) ([]ListPushSubscriptionsRow, error) {
 	rows, err := q.db.Query(ctx, listPushSubscriptions, arg.AccountID, arg.MaxRows)
 	if err != nil {
@@ -830,7 +842,12 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 	var items []ListPushSubscriptionsRow
 	for rows.Next() {
 		var i ListPushSubscriptionsRow
-		if err := rows.Scan(&i.SessionID, &i.Endpoint); err != nil {
+		if err := rows.Scan(
+			&i.SessionID,
+			&i.Endpoint,
+			&i.Quiet,
+			&i.TimeZone,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -842,7 +859,7 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 }
 
 const listThreadNotificationCandidates = `-- name: ListThreadNotificationCandidates :many
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        coalesce((select ts.last_read_seq from thread_subscriptions ts
                  where ts.space_id = cm.space_id and ts.root_id = $1 and ts.member_id = cm.member_id),
                 0)::bigint as last_read_seq,
@@ -891,6 +908,8 @@ type ListThreadNotificationCandidatesRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	Quiet       quiet.Rules
+	TimeZone    string
 	LastReadSeq int64
 	Named       bool
 	Follows     bool
@@ -925,6 +944,8 @@ func (q *Queries) ListThreadNotificationCandidates(ctx context.Context, arg List
 			&i.AccountID,
 			&i.NotifyPush,
 			&i.NotifyEmail,
+			&i.Quiet,
+			&i.TimeZone,
 			&i.LastReadSeq,
 			&i.Named,
 			&i.Follows,

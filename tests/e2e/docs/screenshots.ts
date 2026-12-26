@@ -250,6 +250,30 @@ picture("messages/saved", async (stage) => {
   return undefined;
 });
 
+picture("messages/forward", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  const { demo, content } = stage;
+  await openChannel(page, stage, demo.direct, PEOPLE.clara);
+  await openMessageMenu(page, messageOf(page, content.direct[0] as string));
+  await page.getByTestId("message-forward").click();
+  const dialog = page.getByTestId("forward-dialog");
+  await dialog.getByTestId("forward-search").fill(demo.channels.design.name);
+  await dialog.locator(`[data-testid="forward-target"][data-name="${demo.channels.design.name}"]`).click();
+  await dialog.getByTestId("forward-comment").click();
+  await page.keyboard.type(content.forward.question);
+  await expect(dialog.getByTestId("forward-warning")).toBeVisible();
+  return { page, parts: [dialog] };
+});
+
+picture("messages/forwarded", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openChannel(page, stage, stage.demo.channels.design);
+  const message = messageOf(page, stage.content.forward.picture);
+  await message.scrollIntoViewIfNeeded();
+  await expect(message.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
+  return { page, parts: [message], padding: 0 };
+});
+
 picture("messages/schedule", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.social);
@@ -396,6 +420,39 @@ picture("account/notifications", async ({ as }) => {
   const section = page.getByTestId("profile-notifications");
   await expect(section).toBeVisible();
   await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
+});
+
+picture("account/pause", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.website);
+  await page.getByTestId("account-menu").click();
+  await page.getByTestId("quiet-pause").click();
+  await expect(page.getByTestId("quiet-choices")).toBeVisible();
+  const parts = ["account-menu", "account-menu-content", "quiet-choices"].map((testId) => page.getByTestId(testId));
+  return { parts };
+});
+
+picture("account/working-hours", async ({ as }) => {
+  const page = await as("clara", TALL);
+  // The pictures are taken in whichever zone has working hours right now; the profile shows one people know.
+  await page.addInitScript(() => {
+    const options = Intl.DateTimeFormat.prototype.resolvedOptions;
+    const own = options.call(new Intl.DateTimeFormat()).timeZone;
+    Intl.DateTimeFormat.prototype.resolvedOptions = function resolvedOptions() {
+      const given = options.call(this);
+      return given.timeZone === own ? { ...given, timeZone: "Europe/Berlin" } : given;
+    };
+  });
+  await page.goto("/account");
+  const section = page.getByTestId("profile-hours");
+  await expect(section).toBeVisible();
+  await expect(section.getByTestId("profile-time-zone").locator("option:checked")).toContainText("Europe/Berlin");
+  // Switched on in the form only, and never saved.
+  await section.getByTestId("profile-hours-enabled").click();
+  await expect(section.getByTestId("profile-hours-weekdays")).toBeVisible();
+  // In the middle: at the edge of the window, the picture would end with the section.
+  await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
 });
 
