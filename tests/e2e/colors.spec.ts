@@ -160,6 +160,27 @@ test("a preset colors its Space only, also after reloading", async ({ page }) =>
   await expect(page.getByTestId("display-name-dialog")).toBeHidden();
 });
 
+test("in a narrow window, closing the colors leads focus to the button of the drawer they were opened from", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  await createSpace(page);
+  await page.setViewportSize({ width: 390, height: 800 });
+  const button = page.getByTestId("navigation-open").filter({ visible: true });
+  // From the channel, and once more from the member list, where the dialog has nothing left to load.
+  for (let round = 0; round < 2; round += 1) {
+    await button.click();
+    await expect(page.getByTestId("navigation-drawer")).toBeVisible();
+    await openSpaceMenu(page);
+    await page.getByTestId("space-colors-link").click();
+    await expect(tile(page, "nacho")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("display-name-dialog")).toBeHidden();
+    await expect(button).toBeFocused();
+    await expectLayersClosed(page);
+  }
+});
+
 test("another browser of the same account takes new colors without reloading", async ({ page, newSession, guard }) => {
   const person = newPerson();
   await signUp(page, person);
@@ -300,15 +321,16 @@ test("leaving the signed-in pages takes the colors away, and the way to them say
 }) => {
   const person = newPerson();
   await signUp(page, person);
-  await createSpace(page);
 
-  // The header's way to the colors needs the person's own member: if it does not load, the list says so.
+  // The header's way to the colors needs the person's own member: if it does not load, the list says so. The sidebar
+  // asks for it as well, for the status, and shows none without it.
   const own = /^\/api\/v1\/spaces\/[^/]+\/members\/[^/]+$/;
   guard.allowStatus(403, own);
   await page.route(
     (url) => own.test(url.pathname),
     (route) => (route.request().method() === "GET" ? route.fulfill(apiError(403, "forbidden")) : route.fallback()),
   );
+  await createSpace(page);
   await openSpaceMenu(page);
   await page.getByTestId("space-colors-link").click();
   await expect(page.getByTestId("own-member-error")).toBeVisible();
