@@ -1,5 +1,13 @@
 import type { Locator, Page, Route } from "@playwright/test";
-import { apiError, cancelAlert, confirmAlert, createSpace, expectLayersClosed, signUp } from "./support/app.ts";
+import {
+  apiError,
+  cancelAlert,
+  chooseInSubmenu,
+  confirmAlert,
+  createSpace,
+  expectLayersClosed,
+  signUp,
+} from "./support/app.ts";
 import {
   conversationLink,
   createChannel,
@@ -49,19 +57,6 @@ async function openMoveToGroup(page: Page): Promise<Locator> {
 }
 
 /**
- * Chooses an entry of "Move to group". The pointer crosses over to it as a hand moves it: one that jumps there in a
- * single step leaves the menu's entry without moving towards the submenu, and the submenu closes.
- */
-async function choose(page: Page, entry: Locator): Promise<void> {
-  const box = await entry.boundingBox();
-  if (box === null) {
-    throw new Error("the entry of the submenu is not shown");
-  }
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 10 });
-  await entry.click();
-}
-
-/**
  * Moves the open channel into a group through its menu and waits until the server has it: the sidebar shows it at once,
  * and a reload before the answer would cut the request off.
  */
@@ -72,7 +67,7 @@ async function moveToGroup(page: Page, name: string): Promise<void> {
       response.request().method() === "PUT" &&
       /\/channel-groups\/[^/]+\/channels\/[^/]+$/.test(new URL(response.url()).pathname),
   );
-  await choose(
+  await chooseInSubmenu(
     page,
     content.locator(`[data-testid="conversation-menu-group-item"][data-name=${JSON.stringify(name)}]`),
   );
@@ -120,7 +115,7 @@ test("a person sorts channels into groups through the menu: every tab follows, a
   await expectConversation(tab, "team");
   await expect(names(group(tab, "🚀 Release"))).toHaveText(["release"]);
   const menu = await openMoveToGroup(tab);
-  await choose(tab, menu.getByTestId("conversation-menu-new-group"));
+  await chooseInSubmenu(tab, menu.getByTestId("conversation-menu-new-group"));
   const dialog = tab.getByTestId("channel-group-dialog");
   await dialog.getByTestId("channel-group-name-input").fill("☕ Team");
   // With a name typed, closing asks first.
@@ -165,7 +160,7 @@ test("a person sorts channels into groups through the menu: every tab follows, a
   // "Remove from group" takes a channel back to "Channels".
   await openConversation(page, "team");
   const ungroup = await openMoveToGroup(page);
-  await choose(page, ungroup.getByTestId("conversation-menu-ungroup"));
+  await chooseInSubmenu(page, ungroup.getByTestId("conversation-menu-ungroup"));
   await expect(names(channels)).toContainText(["team"]);
   await expect(group(page, "☕ Team").getByTestId("channel-group-empty")).toBeVisible();
   await expect(group(tab, "☕ Team").getByTestId("channel-group-empty")).toBeVisible();

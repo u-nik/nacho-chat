@@ -146,14 +146,15 @@ func TestTheOwnConversationGoesWithTheAccount(t *testing.T) {
 	notes, left := own(t, d, bob, acme, bobMember), own(t, d, bob, zeta, former)
 	kept := own(t, d, ada, acme, acme.Membership.MemberId)
 	d.Say(t, ada, acme, kept.Id, "a note of Ada")
-	d.Say(t, bob, acme, notes.Id, "buy cheese")
+	cheese := d.Say(t, bob, acme, notes.Id, "buy cheese")
 	d.Say(t, bob, zeta, left.Id, "buy bread")
 	direct, _, err := open(t, d, bob.Principal(), acme, acme.Membership.MemberId)
 	if err != nil {
 		t.Fatal(err)
 	}
 	d.Say(t, bob, acme, direct.Id, "hello Ada")
-	// What hangs on the conversation goes with it: a call that still runs there, and what was to be sent later.
+	// What hangs on the conversation goes with it: a call that still runs there, what was to be sent later, and what Bob
+	// wanted to be reminded of.
 	if _, _, err := d.Chat.StartCall(t.Context(), bob.Principal(), acme.Id, notes.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -163,6 +164,7 @@ func TestTheOwnConversationGoesWithTheAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	save(t, d, bob, acme, cheese.Id, time.Now().Add(time.Hour))
 	if err := d.Spaces.RemoveMember(t.Context(), ada.Actor, zeta.Id, former, false); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +181,9 @@ func TestTheOwnConversationGoesWithTheAccount(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	if entries := d.Count(t, "select count(*) from saved_messages where conversation_id = $1", notes.Id); entries != 0 || reminders(t, d) != 0 {
+		t.Errorf("%d saved messages and %d reminders are left of the conversation, want none", entries, reminders(t, d))
 	}
 	deletion := spaces.NewAccountDeleteWorker(d.Tenants, d.Spaces, d.Deps.Store)
 	if err := deletion.Work(t.Context(), &river.Job[spaces.AccountDeleteArgs]{Args: spaces.AccountDeleteArgs{AccountID: bob.AccountID}}); err != nil {

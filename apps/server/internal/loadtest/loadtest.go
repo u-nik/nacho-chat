@@ -238,7 +238,7 @@ func Run(ctx context.Context, cfg Config) (Report, error) {
 		var message openapi.Message
 		elapsed, err := client.call(ctx, p, http.MethodPost,
 			path.Join("/api/v1/spaces", space.Id.String(), "conversations", channel.String(), "messages"),
-			openapi.MessageCreate{ClientId: clientID, Body: prefix + clientID.String()}, &message)
+			openapi.ConversationMessageCreate{ClientId: clientID, Body: prefix + clientID.String()}, &message)
 		if err != nil {
 			sent.Delete(clientID)
 			sendFailures.Add(1)

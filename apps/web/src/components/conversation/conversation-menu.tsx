@@ -11,11 +11,12 @@ import {
   Workflow,
   X,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ChannelMembersDialog } from "@/components/channel/channel-members-dialog";
 import { ChannelSettingsDialog } from "@/components/channel/channel-settings-dialog";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { FormDialog } from "@/components/form/form-dialog";
+import { CreateLinkDialog } from "@/components/links/create-link-dialog";
 import { ChannelGroupForm } from "@/components/sidebar/channel-group-form";
 import { useChannelGroups } from "@/components/sidebar/use-channel-groups";
 import { buttonVariants } from "@/components/ui/button";
@@ -41,21 +42,27 @@ import { webhookRights } from "@/lib/webhooks";
 import { channelWorkflowRights } from "@/lib/workflows";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { type ColumnControl, useColumnButton } from "./column-control";
+import { MemberMenuItems } from "./member-menu-items";
 
 interface ConversationMenuProps {
   space: Space;
   conversation: Conversation;
   menu: ChannelMenu;
   actions: ChannelActions;
+  // Set in a narrow window, where the header has no button for the files.
+  files: ColumnControl | null;
 }
 
 // The menu in a channel's header; it shows only what `channelMenu` allows this person on this channel. Whatever the
 // server refuses in principle appears as a sentence instead of an entry.
-export function ConversationMenu({ space, conversation, menu, actions }: ConversationMenuProps) {
+export function ConversationMenu({ space, conversation, menu, actions, files }: ConversationMenuProps) {
   const messages = useMessages();
   const texts = messages.channel.menu;
-  const [dialog, setDialog] = useState<"settings" | "members" | "webhooks" | "workflows" | "group" | null>(null);
-  const trigger = useRef<HTMLButtonElement>(null);
+  const [dialog, setDialog] = useState<"settings" | "members" | "webhooks" | "workflows" | "group" | "link" | null>(
+    null,
+  );
+  const trigger = useColumnButton(files);
   // "Move to group" is the way that always works, also without dragging (3.24): for a channel the person is in, once
   // their groups are there.
   const { groups, create, place, release } = useChannelGroups(space);
@@ -97,6 +104,14 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
             <Users aria-hidden="true" />
             {texts.members}
           </DropdownMenuItem>
+          {conversation.membership !== null && (
+            <MemberMenuItems
+              space={space}
+              conversation={conversation}
+              files={files}
+              onAddLink={() => setDialog("link")}
+            />
+          )}
           {webhooks && (
             <DropdownMenuItem onSelect={() => setDialog("webhooks")} data-testid="conversation-menu-webhooks">
               <Webhook aria-hidden="true" />
@@ -203,6 +218,13 @@ export function ConversationMenu({ space, conversation, menu, actions }: Convers
         conversation={conversation}
         open={dialog === "members"}
         onOpenChange={close}
+      />
+      <CreateLinkDialog
+        spaceId={space.id}
+        conversationId={conversation.id}
+        open={dialog === "link"}
+        onOpenChange={close}
+        fallbackFocus={() => trigger.current}
       />
       {grouping !== null && (
         <FormDialog

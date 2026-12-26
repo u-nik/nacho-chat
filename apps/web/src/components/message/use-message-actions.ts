@@ -1,10 +1,12 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { type SavedActions, useSavedActions } from "@/components/saved/use-saved-actions";
 import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import { said } from "@/lib/forwarding";
 import { previewPosition } from "@/lib/link-previews";
 import { memberLabel } from "@/lib/members";
 import { copiedMentions, type MentionPick, type MentionRange, type Trigger } from "@/lib/mentions";
@@ -50,11 +52,13 @@ const PREVIEW_PATH = `${MESSAGE_PATH}/previews/{position}` as const;
 export interface MessageActionHandlers {
   copyLink: (message: Message) => void;
   // The text with names instead of IDs, as in the editing field: on a touch screen, a long press opens the menu instead
-  // of selecting.
+  // of selecting. A message without a comment gives the text it forwards.
   copyText: (message: Message) => void;
   // Null in the thread: there the read state only moves forward.
   markUnread: ((message: Message) => void) | null;
-  startEdit: (message: Message) => void;
+  // `returnFocus`: the edit begins in the composer, which takes the focus back when it ends (EditLast). An edit that is
+  // open already keeps what was typed; its field takes the focus again.
+  startEdit: (message: Message, returnFocus?: () => boolean) => void;
   // Whether this message's field should take focus: once per edit that is started.
   takeEditFocus: (message: Message) => boolean;
   // `caret` is where the caret is after the change; the rich-text field reports where its names are instead.
@@ -71,6 +75,9 @@ export interface MessageActionHandlers {
   // `body` is the text as the server would store it.
   saveEdit: (message: Message, body: string) => void;
   cancelEdit: () => void;
+  // The edit of this message is over: the composer it began in has the focus again. false: it did not begin there, or
+  // the composer is gone.
+  returnEditFocus: (message: Message) => boolean;
   remove: (message: Message) => void;
   // Takes one file off a sent message; the message keeps everything else.
   removeFile: (message: Message, file: FileAttachment) => void;
@@ -79,26 +86,41 @@ export interface MessageActionHandlers {
   showReactions: (message: Message) => void;
   // Opens the form the button of the message stands for.
   openForm: (message: Message) => void;
+  // Opens the dialog that forwards the message.
+  forward: (message: Message) => void;
   // Pins the message for everyone in the conversation or takes the pin off.
   togglePin: (message: Message) => void;
+  // What the person saves for themselves alone, and "Remind me" at a time of their own, in its dialog.
+  saved: SavedActions & { pickTime: (messageId: string) => void };
   // Removes the preview of a link of one's own message, after asking; done follows once it is gone.
   removePreview: (message: Message, preview: LinkPreview, done: () => void) => void;
   // Opens the message's thread; null where it already sits in its thread.
   openThread: ((message: Message) => void) | null;
 }
 
-// The form of a message in its dialog. It stays while the dialog closes; every opening reads the form anew.
-interface FormOpening {
+// A message in a dialog of its own: its form, or the one that forwards it. It stays while the dialog closes; every
+// opening starts anew.
+interface DialogOpening {
   message: Message;
   open: boolean;
   // Counts the openings: a new one is a new dialog with empty fields.
   opening: number;
 }
 
+function opened(current: DialogOpening | null, message: Message): DialogOpening {
+  return { message, open: true, opening: (current?.opening ?? 0) + 1 };
+}
+
+function closed(current: DialogOpening | null): DialogOpening | null {
+  return current === null ? null : { ...current, open: false };
+}
+
 interface MessageActions {
   handlers: MessageActionHandlers;
   // The message being edited in place right now, and what is in its field.
   edit: MessageEdit | null;
+  // Counts how often the field of the open edit was asked to take the focus again.
+  editTurn: number;
   // The text of the open edit as the server would store it: with IDs instead of names.
   editBody: string | null;
   // The message whose change is on its way to the server right now.
@@ -111,8 +133,19 @@ interface MessageActions {
   reactionsEmoji: readonly CustomEmojiRef[];
   closeReactions: () => void;
   // The message whose form is open in its dialog, or was last; null before any was opened.
-  form: FormOpening | null;
+  form: DialogOpening | null;
   closeForm: () => void;
+  // The same for the message that is to be forwarded.
+  forward: DialogOpening | null;
+  closeForward: () => void;
+  // The message whose reminder is picked in its dialog, or was last; null before any was.
+  reminder: ReminderOpening | null;
+  setReminderOpen: (open: boolean) => void;
+}
+
+interface ReminderOpening {
+  messageId: string;
+  open: boolean;
 }
 
 interface ActionOptions {
@@ -144,12 +177,18 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   // The emoji the Space has now: an edit shows theirs as `:name:` and turns the name back on saving.
   const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items;
   const [edit, setEdit] = useState<MessageEdit | null>(null);
+  const [editTurn, setEditTurn] = useState(0);
   const [reactionsOf, setReactionsOf] = useState<{ id: string; emoji: readonly CustomEmojiRef[] } | null>(null);
-  const [form, setForm] = useState<FormOpening | null>(null);
+  const [form, setForm] = useState<DialogOpening | null>(null);
+  const [forward, setForward] = useState<DialogOpening | null>(null);
+  const [reminder, setReminder] = useState<ReminderOpening | null>(null);
+  const saved = useSavedActions(spaceId);
   // Which edit is open and which one has not taken focus yet: for responses that arrive later, and for the field when
   // it appears.
   const openId = useRef<string | null>(null);
   const unfocusedId = useRef<string | null>(null);
+  // The edit that began in the composer, and the way back there.
+  const editOrigin = useRef<{ messageId: string; returnFocus: () => boolean } | null>(null);
   // The removals on their way, by file: the response carries nothing, and an error names no message.
   const removals = useRef(new Map<string, { message: Message; file: FileAttachment }>());
   useEffect(() => {
@@ -170,7 +209,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   const {
     mutate: update,
     isPending: saving,
-    variables: saved,
+    variables: updated,
     error: saveError,
     reset: resetEdit,
   } = $api.useMutation("patch", MESSAGE_PATH, {
@@ -190,7 +229,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       reload(path);
     },
   });
-  const savedId = saved?.params.path.messageId ?? null;
+  const savedId = updated?.params.path.messageId ?? null;
 
   const { mutate: erase } = $api.useMutation("delete", MESSAGE_PATH, {
     meta: { errorToast: messages.message.deleteFailed },
@@ -349,16 +388,21 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           return;
         }
         const { text } = startedEdit(
-          withKnownNames(message, known),
+          withKnownNames({ ...message, ...said(message) }, known),
           (id) => cachedChannelName(queryClient, spaceId, id),
           customEmoji,
         );
         clipboard.writeText(text).then(() => toast.success(texts.textCopied, { testId: "toast-text-copied" }), refused);
       },
       markUnread,
-      startEdit: (message) => {
-        resetEdit();
+      startEdit: (message, returnFocus) => {
         unfocusedId.current = message.id;
+        editOrigin.current = returnFocus === undefined ? null : { messageId: message.id, returnFocus };
+        if (openId.current === message.id) {
+          setEditTurn((turn) => turn + 1);
+          return;
+        }
+        resetEdit();
         setEdit(
           startedEdit(withKnownNames(message, known), (id) => cachedChannelName(queryClient, spaceId, id), customEmoji),
         );
@@ -391,6 +435,14 @@ export function useMessageActions(options: ActionOptions): MessageActions {
       cancelEdit: () => {
         resetEdit();
         setEdit(null);
+      },
+      returnEditFocus: (message) => {
+        const origin = editOrigin.current;
+        if (origin?.messageId !== message.id) {
+          return false;
+        }
+        editOrigin.current = null;
+        return origin.returnFocus();
       },
       remove: async (message) => {
         const confirmed = await alert({
@@ -442,7 +494,8 @@ export function useMessageActions(options: ActionOptions): MessageActions {
         }
       },
       showReactions: (message) => setReactionsOf({ id: message.id, emoji: message.customEmoji ?? [] }),
-      openForm: (message) => setForm((current) => ({ message, open: true, opening: (current?.opening ?? 0) + 1 })),
+      openForm: (message) => setForm((current) => opened(current, message)),
+      forward: (message) => setForward((current) => opened(current, message)),
       togglePin: (message) => {
         if (pinOf(message) === null) {
           pin(target(message));
@@ -450,6 +503,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
           unpin(target(message));
         }
       },
+      saved: { ...saved, pickTime: (messageId) => setReminder({ messageId, open: true }) },
       removePreview: async (message, preview, done) => {
         const confirmed = await alert({
           title: messages.linkPreviews.confirmRemove.title,
@@ -489,6 +543,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     pin,
     unpin,
     dropPreview,
+    saved,
     resetEdit,
     threadRootId,
     customEmoji,
@@ -502,6 +557,7 @@ export function useMessageActions(options: ActionOptions): MessageActions {
   return {
     handlers,
     edit,
+    editTurn,
     editBody,
     savingId: saving ? savedId : null,
     editError: edit !== null && edit.messageId === savedId ? saveError : null,
@@ -509,6 +565,10 @@ export function useMessageActions(options: ActionOptions): MessageActions {
     reactionsEmoji: reactionsOf?.emoji ?? [],
     closeReactions: () => setReactionsOf(null),
     form,
-    closeForm: () => setForm((current) => (current === null ? null : { ...current, open: false })),
+    closeForm: () => setForm(closed),
+    forward,
+    closeForward: () => setForward(closed),
+    reminder,
+    setReminderOpen: (open) => setReminder((current) => (current === null ? null : { ...current, open })),
   };
 }

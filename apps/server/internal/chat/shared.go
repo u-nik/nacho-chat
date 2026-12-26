@@ -844,7 +844,7 @@ func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbg
 		return fmt.Errorf("lock shared channel: %w", err)
 	}
 	if standIn != uuid.Nil {
-		if err := forgetChannel(ctx, queries, spaceID, conversation.ID, standIn); err != nil {
+		if err := s.forgetChannel(ctx, tx, queries, outbox, spaceID, conversation.ID, standIn); err != nil {
 			return err
 		}
 		removed, err := queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{SpaceID: spaceID, ConversationID: conversation.ID, MemberID: standIn})
@@ -879,7 +879,8 @@ func (s *Service) takeStandInsPlace(ctx context.Context, tx pgx.Tx, queries *dbg
 }
 
 // ForgetAccount has every space that holds a stand-in of an account that is being deleted forget it (docs/specification.md
-// 3.1, 3.27): it shows no name and no picture any more, and the account's ID goes. It looks for the stand-ins themselves,
+// 3.1, 3.27): it shows no name and no picture any more, and the account's ID goes. So does its name in what a shared
+// channel brought there of it as a forwarded message (3.32). It looks for the stand-ins themselves,
 // across spaces, not for the links of the spaces the account was a member of: those may be gone with a copy or a space
 // that was removed meanwhile. A copy that read the person before the deletion began does not name them after it
 // either (markGone). queries belong to a transaction without a space (tenant.Unbound).

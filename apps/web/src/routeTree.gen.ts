@@ -30,6 +30,7 @@ import { Route as AppChannelInvitationsTokenRouteImport } from './routes/_app/ch
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugActivityRouteImport } from './routes/_app/s/$slug/activity'
 import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugEmojiRouteImport } from './routes/_app/s/$slug/emoji'
@@ -37,6 +38,7 @@ import { Route as AppSSlugGroupsRouteImport } from './routes/_app/s/$slug/groups
 import { Route as AppSSlugIntegrationsRouteImport } from './routes/_app/s/$slug/integrations'
 import { Route as AppSSlugInvitationsRouteImport } from './routes/_app/s/$slug/invitations'
 import { Route as AppSSlugMembersRouteImport } from './routes/_app/s/$slug/members'
+import { Route as AppSSlugSavedRouteImport } from './routes/_app/s/$slug/saved'
 import { Route as AppSSlugScheduledRouteImport } from './routes/_app/s/$slug/scheduled'
 import { Route as AppSSlugSearchRouteImport } from './routes/_app/s/$slug/search'
 import { Route as AppSSlugSettingsRouteImport } from './routes/_app/s/$slug/settings'
@@ -153,6 +155,11 @@ const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugActivityRoute = AppSSlugActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugAuditLogRoute = AppSSlugAuditLogRouteImport.update({
   id: '/audit-log',
   path: '/audit-log',
@@ -186,6 +193,11 @@ const AppSSlugInvitationsRoute = AppSSlugInvitationsRouteImport.update({
 const AppSSlugMembersRoute = AppSSlugMembersRouteImport.update({
   id: '/members',
   path: '/members',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
+const AppSSlugSavedRoute = AppSSlugSavedRouteImport.update({
+  id: '/saved',
+  path: '/saved',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
 const AppSSlugScheduledRoute = AppSSlugScheduledRouteImport.update({
@@ -263,6 +275,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -270,6 +283,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -301,6 +315,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -308,6 +323,7 @@ export interface FileRoutesByTo {
   '/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/s/$slug/members': typeof AppSSlugMembersRoute
+  '/s/$slug/saved': typeof AppSSlugSavedRoute
   '/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/s/$slug/search': typeof AppSSlugSearchRoute
   '/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -341,6 +357,7 @@ export interface FileRoutesById {
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/activity': typeof AppSSlugActivityRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -348,6 +365,7 @@ export interface FileRoutesById {
   '/_app/s/$slug/integrations': typeof AppSSlugIntegrationsRoute
   '/_app/s/$slug/invitations': typeof AppSSlugInvitationsRoute
   '/_app/s/$slug/members': typeof AppSSlugMembersRoute
+  '/_app/s/$slug/saved': typeof AppSSlugSavedRoute
   '/_app/s/$slug/scheduled': typeof AppSSlugScheduledRoute
   '/_app/s/$slug/search': typeof AppSSlugSearchRoute
   '/_app/s/$slug/settings': typeof AppSSlugSettingsRoute
@@ -382,6 +400,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
@@ -389,6 +408,7 @@ export interface FileRouteTypes {
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
@@ -420,6 +440,7 @@ export interface FileRouteTypes {
     | '/'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
@@ -427,6 +448,7 @@ export interface FileRouteTypes {
     | '/s/$slug/integrations'
     | '/s/$slug/invitations'
     | '/s/$slug/members'
+    | '/s/$slug/saved'
     | '/s/$slug/scheduled'
     | '/s/$slug/search'
     | '/s/$slug/settings'
@@ -459,6 +481,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug'
     | '/_app/channel-invitations/$token'
     | '/_app/invitations/$token'
+    | '/_app/s/$slug/activity'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
     | '/_app/s/$slug/emoji'
@@ -466,6 +489,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug/integrations'
     | '/_app/s/$slug/invitations'
     | '/_app/s/$slug/members'
+    | '/_app/s/$slug/saved'
     | '/_app/s/$slug/scheduled'
     | '/_app/s/$slug/search'
     | '/_app/s/$slug/settings'
@@ -646,6 +670,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugIndexRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/activity': {
+      id: '/_app/s/$slug/activity'
+      path: '/activity'
+      fullPath: '/s/$slug/activity'
+      preLoaderRoute: typeof AppSSlugActivityRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/audit-log': {
       id: '/_app/s/$slug/audit-log'
       path: '/audit-log'
@@ -693,6 +724,13 @@ declare module '@tanstack/react-router' {
       path: '/members'
       fullPath: '/s/$slug/members'
       preLoaderRoute: typeof AppSSlugMembersRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
+    '/_app/s/$slug/saved': {
+      id: '/_app/s/$slug/saved'
+      path: '/saved'
+      fullPath: '/s/$slug/saved'
+      preLoaderRoute: typeof AppSSlugSavedRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
     '/_app/s/$slug/scheduled': {
@@ -786,6 +824,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
   )
 
 interface AppSSlugRouteRouteChildren {
+  AppSSlugActivityRoute: typeof AppSSlugActivityRoute
   AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugEmojiRoute: typeof AppSSlugEmojiRoute
@@ -793,6 +832,7 @@ interface AppSSlugRouteRouteChildren {
   AppSSlugIntegrationsRoute: typeof AppSSlugIntegrationsRoute
   AppSSlugInvitationsRoute: typeof AppSSlugInvitationsRoute
   AppSSlugMembersRoute: typeof AppSSlugMembersRoute
+  AppSSlugSavedRoute: typeof AppSSlugSavedRoute
   AppSSlugScheduledRoute: typeof AppSSlugScheduledRoute
   AppSSlugSearchRoute: typeof AppSSlugSearchRoute
   AppSSlugSettingsRoute: typeof AppSSlugSettingsRoute
@@ -805,6 +845,7 @@ interface AppSSlugRouteRouteChildren {
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugActivityRoute: AppSSlugActivityRoute,
   AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugEmojiRoute: AppSSlugEmojiRoute,
@@ -812,6 +853,7 @@ const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
   AppSSlugIntegrationsRoute: AppSSlugIntegrationsRoute,
   AppSSlugInvitationsRoute: AppSSlugInvitationsRoute,
   AppSSlugMembersRoute: AppSSlugMembersRoute,
+  AppSSlugSavedRoute: AppSSlugSavedRoute,
   AppSSlugScheduledRoute: AppSSlugScheduledRoute,
   AppSSlugSearchRoute: AppSSlugSearchRoute,
   AppSSlugSettingsRoute: AppSSlugSettingsRoute,

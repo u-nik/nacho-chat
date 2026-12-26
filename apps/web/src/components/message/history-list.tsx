@@ -1,17 +1,21 @@
 import { useSearch } from "@tanstack/react-router";
 import { ArrowDown, LoaderCircle } from "lucide-react";
-import { useEffect, useEffectEvent, useRef } from "react";
+import { type Ref, useEffect, useEffectEvent, useImperativeHandle, useRef } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { useSendMessage } from "@/components/composer/use-send-message";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
+import { ForwardDialog } from "@/components/forward/forward-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
+import { ReminderDialog } from "@/components/saved/reminder-dialog";
+import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
+import type { EditLast } from "@/lib/composer";
 import { isChannel, isOwnChat, unreadBadge } from "@/lib/conversations";
-import { lastAuthor } from "@/lib/messages";
+import { lastAuthor, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
@@ -38,12 +42,13 @@ interface HistoryListProps {
   // The message at which a permalink opens the history.
   anchorId: string | null;
   onOpenThread: (message: Message) => void;
+  editLast: Ref<EditLast>;
 }
 
 // A conversation's messages. Only the rows around the visible range are in the document; date, "New" divider and the
 // start of the conversation belong to the row of the message they stand before, so that loading more at the top does
 // not shift the reading position.
-export function HistoryList({ space, conversation, anchorId, onOpenThread }: HistoryListProps) {
+export function HistoryList({ space, conversation, anchorId, onOpenThread, editLast }: HistoryListProps) {
   const messages = useMessages();
   const texts = messages.history;
   const account = useSignedInAccount();
@@ -85,9 +90,22 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
     // With the message its menu is gone too: focus stays in the history instead of falling into nothing.
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
   });
+  // Only among what is loaded up to the end of the conversation: the key loads nothing.
+  useImperativeHandle(editLast, () => (returnFocus) => {
+    const actor = { memberId: ownMemberId, role: space.membership.role };
+    const message = history.atEnd ? messageToEdit(history.rows, actor, actions.edit?.messageId ?? null) : null;
+    if (message === null) {
+      return false;
+    }
+    actions.handlers.startEdit(message, returnFocus);
+    // Out of view, the row is not in the document; once it is, the field keeps itself in view.
+    virtualizer.scrollToIndex(history.rows.findIndex((row) => row.kind === "message" && row.message.id === message.id));
+    return true;
+  });
   const outgoing = useSendMessage(space.id, conversation.id);
   const announcement = useAnnouncement(history.messages, ownMemberId, history.atEnd);
   const unreadReplies = useUnreadReplies(space.id, conversation.id);
+  const savedMarks = useSavedMarks(space.id);
   const creator = useCreator(space.id, conversation, history.rows.length > 0);
   // With the notice about the marks its "Try again" goes: the history takes the focus it had.
   const marksRetry = useFocusHandover(unreadReplies.error !== null, scrollerRef);
@@ -183,9 +201,11 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
                         anchor={row.message.id === anchorId}
                         highlighted={row.message.id === anchorId && scroll.highlighted}
                         unreadReplies={unreadReplies.counts.get(row.message.id) ?? 0}
+                        saved={savedMarks.get(row.message.id) ?? null}
                         editText={actions.edit?.messageId === row.message.id ? actions.edit.text : null}
                         editMentions={actions.edit?.messageId === row.message.id ? actions.edit.mentions : null}
                         editBody={actions.edit?.messageId === row.message.id ? actions.editBody : null}
+                        editTurn={actions.edit?.messageId === row.message.id ? actions.editTurn : 0}
                         saving={actions.savingId === row.message.id}
                         editError={actions.edit?.messageId === row.message.id ? actions.editError : null}
                         handlers={actions.handlers}
@@ -301,6 +321,28 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread }: His
           open={actions.form.open}
           onClose={actions.closeForm}
           list={() => scrollerRef.current}
+        />
+      )}
+      {actions.forward !== null && (
+        <ForwardDialog
+          key={`forward-${actions.forward.opening}`}
+          space={space}
+          conversation={conversation}
+          message={
+            history.messages.find((entry) => entry.id === actions.forward?.message.id) ?? actions.forward.message
+          }
+          open={actions.forward.open}
+          onClose={actions.closeForward}
+          list={() => scrollerRef.current}
+        />
+      )}
+      {actions.reminder !== null && (
+        <ReminderDialog
+          spaceId={space.id}
+          messageId={actions.reminder.messageId}
+          open={actions.reminder.open}
+          onOpenChange={actions.setReminderOpen}
+          fallbackFocus={() => scrollerRef.current}
         />
       )}
     </section>

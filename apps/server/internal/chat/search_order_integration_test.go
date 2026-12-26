@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
@@ -459,4 +461,84 @@ func TestAMessageHasALinkWhenItsTextHasOneForAPreview(t *testing.T) {
 			t.Errorf("after the edit to %q ada finds %q with a link, want %d", tc.text, textsOf(got), tc.want)
 		}
 	}
+}
+
+// The link of what a message forwards is one of the message (docs/specification.md 3.12, 3.32), like the words of it. It is
+// gone from the search with the original, before the job that clears the copy has come by, and the job leaves the message
+// the links it has itself.
+func TestTheLinkOfAForwardedMessageGoesWithIt(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general, doomed := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "doomed")
+	original := d.Say(t, ada, acme, doomed.Id, "the harvest, see https://example.com/barn")
+	theirs := forward(t, d, ada, acme, general.Id, original.Id, "remember")
+	own := forward(t, d, ada, acme, general.Id, original.Id, "remember https://example.com/market")
+	plain := forward(t, d, ada, acme, general.Id, d.Say(t, ada, acme, doomed.Id, "no link").Id, "remember")
+
+	finds := func(when, query string, withLink bool, want ...string) {
+		t.Helper()
+		if got := hits(t, d, ada, acme, general.Id, query, chat.SearchFilter{HasLink: withLink}); !slices.Equal(got, want) {
+			t.Errorf("%s the search for %q (with a link: %t) finds %q, want %q", when, query, withLink, got, want)
+		}
+	}
+	const remember, harvest = " remember", " harvest"
+	finds("at first", "remember", true, own.Id.String()+remember, theirs.Id.String()+remember)
+	finds("at first", "harvest", true, own.Id.String()+harvest, theirs.Id.String()+harvest)
+	// The comment is written anew; what it stands above still has the link.
+	if _, err := d.Chat.UpdateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, theirs.Id, openapi.MessageUpdate{Body: "remember this"}); err != nil {
+		t.Fatal(err)
+	}
+	finds("after an edit of the comment", "remember", true, own.Id.String()+remember, theirs.Id.String()+remember)
+
+	if err := d.Chat.DeleteConversation(t.Context(), ada.Principal(), acme.Id, doomed.Id); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Count(t, "select count(*) from message_search where has_link and message_id = $1", theirs.Id); n != 1 {
+		t.Fatal("the index has forgotten the link before the job: the test shows nothing otherwise")
+	}
+	finds("before the job", "harvest", false)
+	finds("before the job", "harvest", true)
+	finds("before the job", "remember", true)
+	finds("before the job", "remember", false, plain.Id.String()+remember, own.Id.String()+remember, theirs.Id.String()+remember)
+
+	if err := chat.NewForwardsClearWorker(d.Chat).Work(t.Context(), &river.Job[chat.ForwardsClearArgs]{
+		JobRow: &rivertype.JobRow{}, Args: chat.ForwardsClearArgs{SpaceID: acme.Id, ConversationID: &doomed.Id},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	finds("after the job", "harvest", false)
+	finds("after the job", "remember", true, own.Id.String()+remember)
+	finds("after the job", "remember", false, plain.Id.String()+remember, own.Id.String()+remember, theirs.Id.String()+remember)
+}
+
+// The place of a copy in the ranked list says nothing about the words of an original that is gone: it is that of a
+// message which only says the comment.
+func TestADeletedOriginalDoesNotRankItsCopies(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	general, doomed := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "doomed")
+	loud := forward(t, d, ada, acme, general.Id, d.Say(t, ada, acme, doomed.Id, "budget, budget, budget and budget").Id, "about the budget")
+	said := d.Say(t, ada, acme, general.Id, "about the budget")
+	quiet := forward(t, d, ada, acme, general.Id, d.Say(t, ada, acme, doomed.Id, "the harvest").Id, "about the budget")
+
+	ranks := func(when string, want ...uuid.UUID) {
+		t.Helper()
+		// In pages of one, so that the cursor carries the place of the copy as well.
+		search := searching{who: ada, space: acme, words: "budget", filter: chat.SearchFilter{ConversationID: &general.Id}, sort: openapi.Relevance}
+		if got, _ := search.all(t, d, 1); !slices.Equal(idsOf(got), want) {
+			t.Errorf("%s the search finds %v, want %v", when, idsOf(got), want)
+		}
+	}
+	ranks("at first", loud.Id, quiet.Id, said.Id)
+	if err := d.Chat.DeleteConversation(t.Context(), ada.Principal(), acme.Id, doomed.Id); err != nil {
+		t.Fatal(err)
+	}
+	if n := d.Count(t, "select count(*) from message_forwards where cleared_at is null"); n != 2 {
+		t.Fatalf("%d copies wait for the job, want 2: the test shows nothing otherwise", n)
+	}
+	ranks("without the original", quiet.Id, said.Id, loud.Id)
 }

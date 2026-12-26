@@ -3,7 +3,7 @@ title: Pinned messages
 description: How to keep important messages of a conversation one click away for everybody.
 ---
 
-Pins collect what everybody in a conversation needs again and again: the schedule, the address of a document, a decision.
+Pins collect messages that everybody in a conversation needs again and again: a decision, an instruction, the answer to a common question.
 
 ![The column with the pinned messages next to the conversation](../../../../assets/screenshots/en/messages/pins.webp)
 
@@ -12,6 +12,8 @@ Pins collect what everybody in a conversation needs again and again: the schedul
 Open the menu of the message and choose **Pin**. Replies in a thread can be pinned as well. The message then shows who pinned it.
 
 Pinning sends no notification. If others should know about it, write a message.
+
+To keep a message for you alone, [save it for later](./saved.md). An address you all need fits better in a [link below the header](./links.md).
 
 ## Open the pinned messages
 

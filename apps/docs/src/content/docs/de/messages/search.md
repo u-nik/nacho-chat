@@ -36,7 +36,7 @@ Wähle unter **Reihenfolge**, was zuerst kommt:
 - **Geschrieben von** – nur Nachrichten einer Person.
 - **Von** und **Bis** – ein Zeitraum in Tagen, beide eingeschlossen.
 - **Nur Nachrichten mit Datei** – nur Nachrichten mit Anhang.
-- **Nur Nachrichten mit Link** – nur Nachrichten mit einem Link zu einer anderen Website. Links auf Nachrichten und Channels in Nacho zählen nicht.
+- **Nur Nachrichten mit Link** – nur Nachrichten mit einem Link zu einer anderen Website. Ein Link in einer [weitergeleiteten Nachricht](./forward.md) zählt mit, Links auf Nachrichten und Channels in Nacho nicht.
 - **Nur Antworten in Threads** – nur Antworten, auch solche, die zusätzlich im Channel stehen.
 
 Du kannst alle kombinieren. **Filter zurücksetzen** leert sie und lässt die Reihenfolge stehen. Die Suche steht mit ihren Filtern und ihrer Reihenfolge in der Adresse; du kannst sie als Lesezeichen speichern oder jemandem schicken. Zu sehen bekommt die Person nur, was sie lesen darf.

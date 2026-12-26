@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { Area } from "@/components/layout/area";
 import { LoadingLines } from "@/components/layout/loading-lines";
+import { ActivityLink } from "@/components/sidebar/activity-link";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { SavedLink } from "@/components/sidebar/saved-link";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
 import { SidebarFailure } from "@/components/sidebar/sidebar-failure";
@@ -50,7 +52,9 @@ export function SpaceSidebar({ space }: { space: Space }) {
         <div className="flex flex-col">
           <SwitcherButton />
           <SearchLink space={space} />
+          <ActivityLink space={space} />
           <ThreadsLink space={space} />
+          <SavedLink space={space} />
           <ScheduledLink space={space} />
         </div>
         <Area

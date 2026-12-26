@@ -54,7 +54,8 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 		for _, membership := range memberships {
 			guest := !authz.JoinsDefaultChannels(authz.Role(membership.Role))
 			guestIn[membership.SpaceID] = guest
-			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away, Guest: guest})
+			members = append(members, events.Member{SpaceID: membership.SpaceID, ID: membership.ID, Name: membership.Name, Away: membership.Away, Guest: guest,
+				Quiet: events.Quiet{Rules: membership.Quiet, TimeZone: membership.TimeZone, Version: membership.AccountVersion}})
 		}
 		rows, err := work.Queries.ListOwnConversations(ctx, maxAudienceRows)
 		if err != nil {
@@ -116,6 +117,24 @@ func (a *Audience) Of(ctx context.Context, accountID uuid.UUID) (events.Audience
 		members[i].Contacts = contacts
 	}
 	return events.Audience{Subjects: subjects, Members: members}, nil
+}
+
+// QuietOf returns by which rules the notifications of members of a space are paused, as somebody of the space asks it;
+// whoever has no account, such as a bot, is missing.
+func (a *Audience) QuietOf(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, memberIDs []uuid.UUID) (map[uuid.UUID]events.Quiet, error) {
+	var found map[uuid.UUID]events.Quiet
+	err := a.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		rows, err := scope.Queries.ListQuietRulesOfMembers(ctx, dbgen.ListQuietRulesOfMembersParams{SpaceID: spaceID, MemberIds: memberIDs})
+		if err != nil {
+			return fmt.Errorf("list quiet times of members: %w", err)
+		}
+		found = make(map[uuid.UUID]events.Quiet, len(rows))
+		for _, row := range rows {
+			found[row.ID] = events.Quiet{Rules: row.Quiet, TimeZone: row.TimeZone, Version: row.AccountVersion}
+		}
+		return nil
+	})
+	return found, err
 }
 
 // OfBot returns what the connections of a bot listen to: its space, itself as a member there and every

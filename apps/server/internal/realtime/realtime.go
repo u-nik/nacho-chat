@@ -26,6 +26,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/buildinfo"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/httpx"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
 
@@ -84,6 +85,8 @@ type Tokens interface {
 type Audience interface {
 	Of(ctx context.Context, accountID uuid.UUID) (events.Audience, error)
 	OfBot(ctx context.Context, spaceID, memberID uuid.UUID) (events.Audience, error)
+	// QuietOf says by which rules the notifications of members of a space are paused, as somebody of the space asks it.
+	QuietOf(ctx context.Context, who tenant.Principal, spaceID uuid.UUID, memberIDs []uuid.UUID) (map[uuid.UUID]events.Quiet, error)
 }
 
 // Bus is the part of NATS realtime uses: listening to a subject until told to stop, waiting until the bus
@@ -152,6 +155,8 @@ func NewServer(sessions Sessions, tokens Tokens, audience Audience, bus Bus, sto
 		Help: "Times this pod left the store of presence alone after it failed.",
 	})
 	reg.MustRegister(gauge, slow, refused, subjects, presenceFailures)
+	presence := newPresence(store, bus, presenceFailures)
+	presence.quietOf = audience.QuietOf
 	base, stop := context.WithCancel(context.Background())
 	return &Server{
 		sessions:      sessions,
@@ -159,7 +164,7 @@ func NewServer(sessions Sessions, tokens Tokens, audience Audience, bus Bus, sto
 		audience:      audience,
 		bus:           bus,
 		hub:           hub,
-		presence:      newPresence(store, bus, presenceFailures),
+		presence:      presence,
 		public:        public,
 		gauge:         gauge,
 		slow:          slow,

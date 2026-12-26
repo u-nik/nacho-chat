@@ -17,7 +17,6 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
-	"github.com/u-nik/nacho-chat/apps/server/internal/linkpreview"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/queue"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -77,19 +76,30 @@ const (
 
 // index writes the entries of messages in the search index anew: after one was stored, with its files,
 // and after its text changed. It runs in the transaction of that change, or in one of the jobs that write
-// the index of a space, which holds the messages as they are given. The language is the one the space has at the moment
-// of writing: one read at the start of the transaction may have changed since (docs/specification.md 3.12).
+// the index of a space. The caller holds the messages since a statement before this and gives them as that one read them:
+// the texts they forward are read here, and nobody clears one meanwhile (IndexMessages). The language is the one the
+// space has at the moment of writing: one read at the start of the transaction may have changed since
+// (docs/specification.md 3.12).
 func (s *Service) index(ctx context.Context, scope *tenant.Scope, messages ...dbgen.Message) error {
-	// WithLink is never nil: that would be null, and every entry would say that nobody has looked for links yet.
-	entries := dbgen.IndexMessagesParams{SpaceID: scope.Space.ID, Ids: make([]uuid.UUID, len(messages)), WithLink: []uuid.UUID{}}
-	for i, message := range messages {
-		entries.Ids[i] = message.ID
+	ids := idsOf(messages)
+	texts, err := scope.Queries.ListForwardedTexts(ctx, dbgen.ListForwardedTextsParams{SpaceID: scope.Space.ID, MessageIds: ids})
+	if err != nil {
+		return fmt.Errorf("load forwarded texts: %w", err)
+	}
+	forwarded := make(map[uuid.UUID]string, len(texts))
+	for _, text := range texts {
+		forwarded[text.MessageID] = text.Body
+	}
+	// Never nil: that would be null, and every entry would say that nobody has looked for links yet.
+	withLink := []uuid.UUID{}
+	for _, message := range messages {
 		// Whether a preview is fetched for it, and what becomes of that, is not asked here (3.20).
-		if len(linkpreview.Links(message.Body, s.public.Owns, 1)) > 0 {
-			entries.WithLink = append(entries.WithLink, message.ID)
+		if links, _ := s.linksOf(message.Body, forwarded[message.ID]); len(links) > 0 {
+			withLink = append(withLink, message.ID)
 		}
 	}
-	if err := scope.Queries.IndexMessages(ctx, entries); err != nil {
+	err = scope.Queries.IndexMessages(ctx, dbgen.IndexMessagesParams{SpaceID: scope.Space.ID, Ids: ids, WithLink: withLink})
+	if err != nil {
 		return fmt.Errorf("write search index: %w", err)
 	}
 	return nil
@@ -422,11 +432,12 @@ func (s *Service) SearchLanguageChanged(ctx context.Context, change Change) erro
 // all of them, or only those of which it does not know everything yet. Each batch is a transaction of its own and reads
 // the language the space has then. It returns the last message it wrote and whether it reached the end.
 //
-// The batch locks its messages (LockMessagesToIndex) before it writes their rows in the index, in the order of
-// their ids, without the lock of their conversations. That is the order of who edits or deletes, who
-// holds the conversation, then the message, then its row in the index: whoever comes second waits, and
-// the batch writes what is there after the wait, a deleted message not at all. Nothing here waits for a
-// conversation, and two batches take the messages they share in the same order.
+// The batch locks its messages (LockMessagesToIndex), in the order of their ids, without the lock of their
+// conversations, and writes their rows in the index with the statements after that. That is the order of who edits
+// or deletes, who holds the conversation, then the message, then its row in the index: whoever comes second waits, and
+// the batch writes what is there after the wait: a deleted message not at all, and of a copy that was cleared
+// (clearForwards) only the comment. Nothing here waits for a conversation, and two batches take the messages they share
+// in the same order.
 func (s *Service) indexSpace(ctx context.Context, spaceID, after uuid.UUID, onlyMissing bool, rounds int) (uuid.UUID, bool, error) {
 	for range rounds {
 		var batch []uuid.UUID
@@ -454,7 +465,7 @@ func (s *Service) indexSpace(ctx context.Context, spaceID, after uuid.UUID, only
 			if err := s.index(ctx, scope, messages...); err != nil {
 				return err
 			}
-			if err := scope.Queries.MarkMessagesIndexed(ctx, dbgen.MarkMessagesIndexedParams{SpaceID: spaceID, Ids: batch}); err != nil {
+			if err := scope.Queries.MarkMessagesIndexed(ctx, dbgen.MarkMessagesIndexedParams{SpaceID: spaceID, Ids: idsOf(messages)}); err != nil {
 				return fmt.Errorf("mark messages as indexed: %w", err)
 			}
 			return nil

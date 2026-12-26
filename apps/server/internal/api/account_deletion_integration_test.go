@@ -299,6 +299,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 	if n := a.count(t, "select count(*) from notifications where member_id = $1", miaMember.Id); n == 0 {
 		t.Fatal("Mia has no notification to lose")
 	}
+	into[openapi.ActivityVisit](t, a.call(t, mia, http.MethodPut, spacePath(acme, "/activity/visit"), object{"visitedAt": time.Now()}), http.StatusOK)
 
 	if deleted := a.deleteAccount(t, mia, mia.email); deleted.status != http.StatusNoContent {
 		t.Fatalf("deletion: status %d, body %q", deleted.status, deleted.body)
@@ -328,6 +329,7 @@ func TestADeletedAccountLeavesEverySpaceAndWhatItWroteStays(t *testing.T) {
 		"select count(*) from notifications where member_id = $1":                                                                  a.count(t, "select count(*) from notifications where member_id = $1", miaMember.Id),
 		"select count(*) from invitations where id = $1 and invited_by_name <> ''":                                                 a.count(t, "select count(*) from invitations where id = $1 and invited_by_name <> ''", invitation.Id),
 		"select count(*) from memberships where id = $1 and (account_id is not null or display_name <> '' or status <> 'removed')": a.count(t, "select count(*) from memberships where id = $1 and (account_id is not null or display_name <> '' or status <> 'removed')", miaMember.Id),
+		"select count(*) from memberships where id = $1 and activity_visited_at is not null":                                       a.count(t, "select count(*) from memberships where id = $1 and activity_visited_at is not null", miaMember.Id),
 		"select count(*) from memberships where id = $1 and avatar_id is not null":                                                 a.count(t, "select count(*) from memberships where id = $1 and avatar_id is not null", miaMember.Id),
 		"select count(*) from member_avatars where member_id = $1":                                                                 a.count(t, "select count(*) from member_avatars where member_id = $1", miaMember.Id),
 		"select count(*) from accounts where id = $1":                                                                              a.count(t, "select count(*) from accounts where id = $1", mia.id),

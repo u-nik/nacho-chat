@@ -4,7 +4,7 @@
 
 -- +goose Up
 
--- The entries of the search index that do not know about links yet (00075), for the job that adds it. At first that is
+-- The entries of the search index that do not know about links yet (00087), for the job that adds it. At first that is
 -- every entry there is, so the build reads all of them: concurrently, so that messages are sent meanwhile. Afterwards
 -- the index is empty. A build that breaks off leaves an invalid index behind, which goes first.
 -- +goose StatementBegin

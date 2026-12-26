@@ -17,6 +17,7 @@ import {
   call,
   conversationLink,
   createChannel,
+  history,
   joinChannel,
   type Message,
   mainChannel,
@@ -59,6 +60,26 @@ async function websitePicture(browser: Browser, content: Content): Promise<Buffe
     p { margin: 0 64px; max-width: 36ch; font-size: 26px; }
   </style><nav><div>◭ ${content.space}</div><div><span>Portfolio</span><span>Team</span><span>Blog</span></div></nav>
   <h1>${content.website.pictureTitle}</h1><p>${content.website.pictureText}</p>`);
+  const picture = await page.screenshot();
+  await context.close();
+  return picture;
+}
+
+/** The colors of a campaign side by side, as a file among others. */
+async function colorsPicture(browser: Browser): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: { width: 800, height: 450 } });
+  const page = await context.newPage();
+  await page.setContent(
+    `<style>body { margin: 0; height: 100vh; display: flex } i { flex: 1 }</style>${[
+      "#f7b267",
+      "#f4845f",
+      "#7cb518",
+      "#2a9d8f",
+      "#264653",
+    ]
+      .map((color) => `<i style="background: ${color}"></i>`)
+      .join("")}`,
+  );
   const picture = await page.screenshot();
   await context.close();
   return picture;
@@ -275,6 +296,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
 
   const [morning, plan] = await postMessages(anna, website, [content.website.morning, content.website.plan]);
   await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${website.id}/pins/${plan?.id}`);
+  for (const link of content.website.links) {
+    await call(anna, "POST", `/api/v1/spaces/${spaceId}/conversations/${website.id}/links`, {
+      ...link,
+      url: `https://example.com/${encodeURIComponent(link.title)}`,
+    });
+  }
   await react(clara, website, morning as Message, "🎉");
   await react(deniz, website, morning as Message, "🎉");
   await react(ben, website, morning as Message, "👀");
@@ -296,7 +323,11 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   ]);
   await deniz.getByTestId("composer-input").fill(content.website.picture);
   await deniz.getByTestId("composer-send").click();
-  await expect(deniz.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
+  const shared = history(deniz)
+    .getByTestId("message")
+    .filter({ has: deniz.getByTestId("attachment-image") });
+  await expect(shared).toBeVisible({ timeout: 30_000 });
+  const sharedPicture = (await shared.getAttribute("data-message-id")) as string;
   const [thanks] = await postMessages(anna, website, [content.website.thanks(`<@${members.clara}>`)]);
   await react(clara, website, thanks as Message, "👍");
 
@@ -304,8 +335,44 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(deniz, design, [content.design[1] as string]);
   await react(anna, design, colors as Message, "😍");
   await postMessages(clara, design, [content.website.formatted]);
+  // The picture is copied once it has been checked.
+  await expect(async () => {
+    const { attachments } = await call<{ attachments: { status: string }[] }>(
+      anna,
+      "GET",
+      message(website, sharedPicture),
+    );
+    expect(attachments[0]?.status).toBe("released");
+  }).toPass({ timeout: 30_000 });
+  await call(anna, "POST", `/api/v1/spaces/${spaceId}/conversations/${design.id}/messages`, {
+    clientId: randomUUID(),
+    body: content.forward.picture,
+    forward: { messageId: sharedPicture },
+  });
+  const { designFiles } = content;
+  await openConversation(clara, design.name);
+  await attach(clara, [
+    { name: designFiles.picture, mimeType: "image/png", buffer: await colorsPicture(browser) },
+    { name: designFiles.others[0], mimeType: "application/pdf", buffer: Buffer.alloc(248_000, "%PDF-1.4\n") },
+    { name: designFiles.others[1], mimeType: "application/zip", buffer: Buffer.alloc(1_350_000, "PK") },
+  ]);
+  await clara.getByTestId("composer-input").fill(designFiles.text);
+  await expect(clara.getByTestId("composer-send")).toBeEnabled({ timeout: 30_000 });
+  await clara.getByTestId("composer-send").click();
+  const withFiles = history(clara).getByTestId("message").filter({ hasText: designFiles.text });
+  await expect(withFiles.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
+
+  // What Anna keeps for later: one message with a reminder that has come by the time the picture is taken, one with a
+  // reminder of tomorrow and one without.
+  const save = (message: Message | undefined, remindAt?: Date) =>
+    call(anna, "PUT", `/api/v1/spaces/${spaceId}/saved-messages/${message?.id}`, {
+      ...(remindAt === undefined ? {} : { remindAt: remindAt.toISOString() }),
+    });
+  await save(colors);
+  await save(plan, new Date(Math.ceil(Date.now() / HOURS) * HOURS + 22 * HOURS));
+  await save(question, new Date(Date.now() + 65_000));
 
   const direct = await openDirect(anna, space, [members.clara]);
   await postMessages(anna, direct, [content.direct[0] as string]);
@@ -379,6 +446,9 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
     await expect(section.locator(`[data-testid="conversation-link"][data-name="${channel.name}"]`)).toBeVisible();
     await anna.keyboard.press("Escape");
   }
+
+  // Every picture with the sidebar shows the same counter: the reminder has come before the first one is taken.
+  await expect(anna.getByTestId("nav-saved")).toHaveAttribute("data-due", "1", { timeout: 120_000 });
 
   await Promise.all(
     people.map(async (key) => {

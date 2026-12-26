@@ -723,9 +723,11 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
-         *     conversations are missing. What others wrote is in the
-         *     export of the Space (`getSpaceExport`). What Nacho holds of the sign-in is in it without any secret
+         *     their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet and the messages they saved
+         *     for later. Deleted messages and conversations are missing. What others wrote is in the
+         *     export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
+         *     original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
+         *     files, which are theirs. What Nacho holds of the sign-in is in it without any secret
          *     (`ExportedSignIn`).
          *
          *     The file arrives bit by bit, page by page; whatever changes in the meantime is already in it or not
@@ -932,6 +934,9 @@ export interface paths {
          *     service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
          *     than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
          *     kinds `direct` and `mention`.
+         *     The reminder of a saved message (kind `reminder`) is an entry of its own beside the one the message itself gave:
+         *     it is listed whether or not the message is read and its conversation muted, until the member sets another time,
+         *     takes the reminder away or removes the entry. What it shows comes from `getSavedMessageNotification`.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -1097,7 +1102,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
          *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -3020,6 +3025,13 @@ export interface paths {
          *     on `body`). In a channel, `<@channel>`, `<@here>` and a group with more than `groupMentionFreeMembers`
          *     active members need the permission for `@channel` (`forbidden`); this also applies to replies and
          *     edits.
+         *
+         *     With `forward`, the message carries a copy of another message of the Space next to its text
+         *     (`Message.forwarded`). A message the sender cannot read, or that is deleted, is `not_found`. The entry of a
+         *     call and a message with nothing to show cannot be forwarded (`invalid_request` on `forward`). The files are
+         *     copied and count toward the quota of the Space (`limit_reached`) and toward what it may occupy
+         *     (`storage_occupied`). Only a person who is signed in forwards; a bot and a connected application get
+         *     `forbidden`.
          */
         post: operations["createMessage"];
         delete?: never;
@@ -3397,6 +3409,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The links of a conversation
+         * @description The links below the header of the conversation (specification 3.33), in the order its members gave them. Only
+         *     for members of the conversation; an archived channel keeps its links. At most `linksPerConversation`, so the
+         *     list has no pages.
+         */
+        get: operations["listConversationLinks"];
+        put?: never;
+        /**
+         * Add a link to a conversation
+         * @description Every member of the conversation adds a link; it goes after the others. A conversation has at most
+         *     `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
+         *     title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
+         *     field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
+         *     most `linkUrlLength` characters: any other scheme, `javascript:` among them, is `invalid` on the field `url`.
+         *     `emoji` is one emoji that stands before the title. Nacho calls the address for nothing. Adding a link posts
+         *     nothing and notifies nobody: the conversation hears `conversation-links.changed`.
+         */
+        post: operations["createConversationLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A link of a conversation
+         * @description One of the links, as `listConversationLinks` names it. Only for members of the conversation.
+         */
+        get: operations["getConversationLink"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a link from a conversation
+         * @description Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+         *     as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
+         *     `conversation-links.changed`.
+         */
+        delete: operations["deleteConversationLink"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a link of a conversation
+         * @description Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
+         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
+         *     conversation changes every link, whoever added it; in an archived channel the links stay as they are
+         *     (`conversation_archived`). The conversation hears `conversation-links.changed`.
+         */
+        patch: operations["updateConversationLink"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a link of a conversation
+         * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
+         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+         *     The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
+         *     channel the links stay as they are (`conversation_archived`). The conversation hears
+         *     `conversation-links.changed`.
+         */
+        put: operations["putConversationLinkPosition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls": {
         parameters: {
             query?: never;
@@ -3522,7 +3634,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * All files of a conversation
+         * @description The files on the messages and replies of the conversation, the newest message first and the files of one
+         *     message in the order they were attached. Only what everybody there can fetch: a file is missing until the virus
+         *     scan has cleared it, when it was blocked, and once it or its message is deleted. Only for members of the
+         *     conversation, as its history is. `kind` picks images or everything else, `query` files with this part in their
+         *     name, without regard to case.
+         */
+        get: operations["listConversationFiles"];
         put?: never;
         /**
          * Register a file for a conversation
@@ -3570,7 +3690,8 @@ export interface paths {
          *     its text, its other files, its replies and reactions; its `revision` increases, the search no longer
          *     finds it by the name of the file, and the conversation hears `message.updated`. If somebody other than
          *     the author removes the file, the audit log records it with the name of the file, without the text. A
-         *     blocked file is removed the same way. Not in an archived channel (`conversation_archived`), not on a
+         *     blocked file is removed the same way. Not from a message that forwards another one (`forbidden`): its files
+         *     are a copy of what the original had, and go with the message or the original. Not in an archived channel (`conversation_archived`), not on a
          *     deleted message (`not_found`). A message keeps text or at least one file: the last file of a message
          *     without text stays (`message_would_be_empty`); deleting the message is what is left. The file is
          *     retrievable by nobody from then on; it no longer counts toward the quota, and occupies the storage of the
@@ -4115,6 +4236,125 @@ export interface paths {
         patch: operations["updateScheduledMessage"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/saved-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The messages one has saved
+         * @description What the member has saved for themselves in the Space, the latest entry first (by `savedAt`, then by the ID of
+         *     the message), each with the message as the history shows it. Nobody sees the entries of others, whatever role
+         *     they hold.
+         */
+        get: operations["listSavedMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-message-marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Which messages one has saved
+         * @description All entries of the member in the Space at once, the latest first, without their messages: which messages of the
+         *     history carry the mark, and how many entries are due.
+         */
+        get: operations["listSavedMessageMarks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One of the messages one has saved
+         * @description Only for whoever saved it: for everyone else, and once the entry is gone, it is `not_found`.
+         */
+        get: operations["getSavedMessage"];
+        /**
+         * Save a message for later, or change its reminder
+         * @description Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
+         *     member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
+         *     the member does not belong to are `not_found` alike.
+         *
+         *     `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
+         *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
+         *     channels they have switched on, whether or not they have read the message, also in a muted conversation, and the
+         *     entry counts as due (`due`) until they set another time, take the reminder away with `null` or remove the entry
+         *     (`deleteSavedMessage`). While the notifications of the account are paused, or outside its working hours
+         *     (`Account.quietTime`), the entry becomes due as well, and the member is notified at the end of that time.
+         *
+         *     There is one entry per member and message. Without `remindAt`, saving a message again changes nothing and
+         *     returns the entry as it is. Changing the reminder of an entry that is there needs its `etag`: without it
+         *     `precondition_required`, with an outdated one `precondition_failed`, as for an entry that is gone. A member has
+         *     at most `savedMessagesPerMember` entries per Space; the next one is `limit_reached`. The member hears
+         *     `saved.changed`.
+         */
+        put: operations["putSavedMessage"];
+        post?: never;
+        /**
+         * Remove a message from the saved ones
+         * @description The member is done with it: the entry goes with its reminder. Only whoever saved it; for everyone else, and once
+         *     the entry is gone, it is `not_found`. The member hears `saved.changed`.
+         */
+        delete: operations["deleteSavedMessage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What the notification of a reminder shows
+         * @description As `getNotification`, for the reminder of a saved message: the title says that it is a reminder, who wrote and
+         *     where. Only while that notification applies, until the reminder changes or goes and for 30 days at most, and only
+         *     for whoever saved the message; otherwise `not_found`.
+         */
+        get: operations["getSavedMessageNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/threads": {
         parameters: {
             query?: never;
@@ -4140,6 +4380,85 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What concerned the member in the last 30 days
+         * @description In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
+         *     reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
+         *     everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
+         *     reaction. The reminders of saved messages are not in it.
+         *     Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
+         *     or muted. Nobody is notified about a reaction; it appears here alone.
+         *     A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
+         *     at its new place when the list is read again from the start. If the latest reaction to a message is withdrawn
+         *     between two pages, a later page may list that message again, at the time of the reaction before; a client that
+         *     already has an entry for it keeps that one.
+         */
+        get: operations["listActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/activity/unread": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many mentions in the activity are unread
+         * @description The counter of the activity. It counts what `listActivity` lists with `kind=mention&unread=true`, also mentions in
+         *     replies; `Membership.mentionCount` of a conversation and `UnreadCount.mentionCount` count the messages of the
+         *     conversations instead, also of muted ones.
+         */
+        get: operations["getActivityUnread"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/activity/visit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Say up to where one has seen the activity
+         * @description `visitedAt` is the time (`at`) of the latest entry the member has seen. It applies on all their devices: a reaction
+         *     after it counts as new (`ActivityList.visitedAt`). It never goes back: an earlier one changes nothing, and one in
+         *     the future counts as now. The answer says what applies. It changes no read state.
+         */
+        put: operations["putActivityVisit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/notifications/{messageId}": {
         parameters: {
             query?: never;
@@ -4155,7 +4474,8 @@ export interface paths {
          * @description Title and text in the language of the account, the picture of whoever wrote, the address of the
          *     message and what marking it as read needs. The service worker asks here before it shows a
          *     notification. Only for the member who was notified about the message; for every other member, for a
-         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`.
+         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`. What the reminder
+         *     of a saved message shows comes from `getSavedMessageNotification`.
          */
         get: operations["getNotification"];
         put?: never;
@@ -4580,7 +4900,94 @@ export interface components {
              *     answers of a pod of an earlier release; a client then takes it as `system`.
              */
             colorScheme?: components["schemas"]["ColorScheme"];
+            /**
+             * @description The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
+             *     the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
+             *     fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
+             *     working hours.
+             */
+            timeZone?: string | null;
+            /**
+             * @description Whether the person has chosen the time zone. While they have not, the client keeps it at the one of the
+             *     browser (`AccountUpdate.timeZoneChosen`).
+             */
+            timeZoneChosen?: boolean;
+            workingHours?: components["schemas"]["WorkingHours"];
+            /**
+             * Format: date-time
+             * @description When the pause of the notifications that is running ends; `null` without one.
+             */
+            pausedUntil?: string | null;
+            quietTime?: components["schemas"]["QuietTime"];
         };
+        /**
+         * @description One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+         *     notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+         *     with Monday to Friday, 09:00 to 17:00, as the start.
+         */
+        WorkingHours: {
+            enabled: boolean;
+            /** @description The days on which the span begins, at least one, each once and Monday first. */
+            weekdays: components["schemas"]["Weekday"][];
+            /** @description When the span begins, as `HH:MM`. */
+            from: string;
+            /**
+             * @description When it ends. An end that is not later than the beginning lies on the next day: the span goes over midnight
+             *     and belongs to the day on which it begins; the same time twice is a whole day.
+             */
+            to: string;
+        };
+        WorkingHoursUpdate: {
+            /** @description Switching them on needs a time zone, that of the account or one in the same request. */
+            enabled?: boolean;
+            weekdays?: components["schemas"]["Weekday"][];
+            from?: string;
+            to?: string;
+        };
+        /**
+         * @description Why an account is quiet: its person has paused the notifications, or it is outside their working hours. A pause
+         *     comes first where both apply.
+         * @enum {string}
+         */
+        QuietReason: "paused" | "working_hours";
+        /**
+         * @description Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+         *     ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+         *     that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+         */
+        QuietTime: {
+            /**
+             * Format: date-time
+             * @description When the account stops being quiet if nothing is changed; `null` if it is not quiet. A pause that ends outside
+             *     the working hours counts until they begin.
+             */
+            until: string | null;
+            /** @description `null` if the account is not quiet. */
+            reason: components["schemas"]["QuietReason"] | null;
+            /**
+             * Format: date-time
+             * @description When the account becomes quiet by itself, at the end of the working hours; `null` while it is quiet and if
+             *     nothing is ahead.
+             */
+            beginsAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
+             *     shown for what came before; the reminder of a saved message that fell due meanwhile comes after it.
+             */
+            endedAt: string | null;
+            /**
+             * @description It is outside the working hours, and the person wants to be notified anyway until the next ones begin
+             *     (`AccountUpdate.notifyAnyway`).
+             */
+            notifyAnyway: boolean;
+        };
+        /**
+         * @description A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+         *     the clocks of the time zone of the account (UTC while it has none).
+         * @enum {string}
+         */
+        PauseChoice: "thirty_minutes" | "one_hour" | "two_hours" | "tomorrow" | "monday";
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
             /** @description Notification by the browser while a tab is open but not in the foreground. */
@@ -4650,6 +5057,29 @@ export interface components {
             notifications?: components["schemas"]["NotificationChannelsUpdate"];
             emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
             colorScheme?: components["schemas"]["ColorScheme"];
+            /**
+             * @description The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
+             *     otherwise.
+             */
+            timeZone?: string;
+            /**
+             * @description `false` with `timeZone`: the browser named the zone, not the person. The account takes it only while its
+             *     person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
+             */
+            timeZoneChosen?: boolean;
+            workingHours?: components["schemas"]["WorkingHoursUpdate"];
+            /**
+             * Format: date-time
+             * @description Pauses the notifications until this moment, in the future and at most `notificationPauseMaxDays` days ahead;
+             *     `null` ends the pause. Not together with `pauseFor`.
+             */
+            pausedUntil?: string | null;
+            pauseFor?: components["schemas"]["PauseChoice"];
+            /**
+             * @description `true` outside the working hours: notify until the next ones begin. `false` takes it back. Changes nothing
+             *     within the working hours and without any.
+             */
+            notifyAnyway?: boolean;
         };
         PushConfiguration: {
             /**
@@ -4676,11 +5106,70 @@ export interface components {
         };
         /**
          * @description Why the message concerns the member: a direct message, a message that names the member or addresses
-         *     everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-         *     wants to hear everything.
+         *     everyone, a reply in a thread the member follows, a message in a conversation in which the member
+         *     wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
          * @enum {string}
          */
-        NotificationKind: "direct" | "mention" | "thread" | "message";
+        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
+        /**
+         * @description Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+         *     reacted to a message of the member. A reply that mentions the member is a `mention`.
+         * @enum {string}
+         */
+        ActivityKind: "direct" | "mention" | "thread" | "message" | "reaction";
+        ActivityEntry: {
+            kind: components["schemas"]["ActivityKind"];
+            /**
+             * Format: date-time
+             * @description When the member was notified, or the time of the latest reaction. The list goes by it.
+             */
+            at: string;
+            /**
+             * @description Whether the member has not read the message yet, by the read state of its conversation or its thread. Always
+             *     `false` for a reaction, which has none: whether it is new follows from `ActivityList.visitedAt`.
+             */
+            unread: boolean;
+            /** @description The message that concerns the member, or theirs that others reacted to, as it is now. */
+            message: components["schemas"]["Message"];
+            /** @description For the kind `reaction`, who reacted and how; `null` for every other. */
+            reactions: components["schemas"]["ActivityReactions"] | null;
+        };
+        /**
+         * @description The reactions of others to a message of the member in the last 30 days. Those of the member themselves and earlier
+         *     ones are not in it, unlike in `Message.reactions`.
+         */
+        ActivityReactions: {
+            /** @description The different emoji, in the order in which they first came; at most `reactionsPerMessage`. */
+            emoji: string[];
+            /** @description Who reacted, whoever did so last first; at most 3. */
+            members: components["schemas"]["MemberRef"][];
+            /**
+             * Format: int64
+             * @description How many reacted altogether.
+             */
+            memberCount: number;
+        };
+        ActivityList: {
+            items: components["schemas"]["ActivityEntry"][];
+            nextCursor: string | null;
+            /**
+             * Format: date-time
+             * @description Up to where the member had seen their activity when this page was read (`putActivityVisit`), on whichever
+             *     device; `null` before their first visit. A reaction after it is new to them.
+             */
+            visitedAt: string | null;
+        };
+        ActivityUnread: {
+            /**
+             * Format: int64
+             * @description Unread mentions the member was notified about, counted up to 100.
+             */
+            mentionCount: number;
+        };
+        ActivityVisit: {
+            /** Format: date-time */
+            visitedAt: string;
+        };
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -4704,7 +5193,10 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
-            /** @description Who wrote, where and in which Space, in the language of the account. */
+            /**
+             * @description Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
+             *     that it is one.
+             */
             title: string;
             /**
              * @description The start of the message as text, at most 200 characters: mentions appear with names, markup stays
@@ -4898,6 +5390,28 @@ export interface components {
             notifications: components["schemas"]["NotificationChannels"];
             emojiSkinTone: components["schemas"]["EmojiSkinTone"];
             colorScheme: components["schemas"]["ColorScheme"];
+            /** @description The time zone of the account; `null` if none was ever set. */
+            timeZone: string | null;
+            /** @description Whether the person chose the time zone; otherwise it follows their browser. */
+            timeZoneChosen: boolean;
+            workingHours: components["schemas"]["WorkingHours"];
+            /**
+             * Format: date-time
+             * @description When the last pause of the notifications ends or ended by itself; `null` without one.
+             */
+            pausedUntil: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the person last wanted to be notified although it was outside their working hours; `null` if
+             *     never.
+             */
+            notifyAnywayUntil: string | null;
+            /**
+             * Format: date-time
+             * @description When a pause or the time outside the working hours last ended early, or had ended when the person changed
+             *     their working hours or time zone; `null` if never.
+             */
+            quietTimeEndedAt: string | null;
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -5041,6 +5555,16 @@ export interface components {
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
             scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
             /**
+             * @description The messages the account has saved for later, including those of others. Missing in a file of a server that
+             *     did not know saved messages yet.
+             */
+            savedMessages?: components["schemas"]["ExportedSavedMessage"][];
+            /**
+             * @description The links the account added below the headers of conversations that still exist. Missing in a file of a
+             *     server that did not know them yet.
+             */
+            links?: components["schemas"]["ExportedOwnLink"][];
+            /**
              * @description The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
              *     Missing in a file of a server that did not know workflows yet.
              */
@@ -5097,6 +5621,29 @@ export interface components {
             /** Format: date-time */
             pinnedAt: string;
         };
+        /** @description A link the account added below the header of a conversation, as it is now; others may have changed it. */
+        ExportedOwnLink: {
+            /** Format: uuid */
+            conversationId: string;
+            title: string;
+            url: string;
+            emoji: string | null;
+            /** Format: date-time */
+            addedAt: string;
+        };
+        ExportedSavedMessage: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            savedAt: string;
+            /**
+             * Format: date-time
+             * @description When the account wanted to be reminded; `null` without a reminder.
+             */
+            remindAt: string | null;
+        };
         ExportedScheduledMessage: {
             /** Format: uuid */
             id: string;
@@ -5134,6 +5681,11 @@ export interface components {
             channelGroups: components["schemas"]["ChannelGroup"][];
             /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
             sidebarSections: components["schemas"]["SidebarSection"][];
+            /**
+             * Format: date-time
+             * @description Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
+             */
+            activityVisitedAt: string | null;
             /** Format: date-time */
             joinedAt: string;
         };
@@ -5207,6 +5759,45 @@ export interface components {
              *     of a pod of an earlier release.
              */
             via?: string | null;
+            /**
+             * @description For a message that forwards another one, the copy of that message; `body` is then the comment and `files` are
+             *     the files of the copy. `null` for every other message. Missing in a file of a pod of an earlier release.
+             */
+            forwarded?: components["schemas"]["ExportedForward"] | null;
+        };
+        ExportedForward: {
+            /**
+             * Format: uuid
+             * @description Member ID of who wrote the original; `null` for somebody of another Space. In the export of an account
+             *     (`getAccountExport`), `null` for everybody but the person.
+             */
+            authorId: string | null;
+            /** @description The name of somebody of another Space; `null` for a member of this one, and in the export of an account. */
+            authorName: string | null;
+            kind: components["schemas"]["MessageKind"];
+            /** @description Empty once the original is deleted, and in the export of an account if somebody else wrote it. */
+            body: string;
+            /**
+             * Format: date-time
+             * @description When the original was written.
+             */
+            createdAt: string;
+            /** @description The connected application the original came through; `null` without one, and where `body` is left out. */
+            via?: string | null;
+            /** @description Empty where `body` is left out. */
+            withheld: components["schemas"]["WithheldFile"][];
+            /**
+             * Format: uuid
+             * @description Where the original stands, only if the export contains that conversation, and in the export of an account
+             *     only if the person belongs to it; `null` otherwise, and once the original is deleted.
+             */
+            conversationId: string | null;
+            /**
+             * Format: uuid
+             * @description The original, as with `conversationId`.
+             */
+            messageId: string | null;
+            originalDeleted: boolean;
         };
         ExportedActions: {
             kind: components["schemas"]["MessageActionsKind"];
@@ -5355,6 +5946,23 @@ export interface components {
             memberIds: string[];
             /** @description The pinned messages and replies of the conversation, the newest pin first. */
             pins: components["schemas"]["ExportedPin"][];
+            /**
+             * @description The links below the header of the conversation, in their order. Missing in a file of a server that did not
+             *     know them yet.
+             */
+            links?: components["schemas"]["ExportedLink"][];
+        };
+        ExportedLink: {
+            title: string;
+            url: string;
+            emoji: string | null;
+            /**
+             * Format: uuid
+             * @description Member ID of whoever added the link.
+             */
+            addedBy: string;
+            /** Format: date-time */
+            addedAt: string;
         };
         ExportedPin: {
             /** Format: uuid */
@@ -7774,7 +8382,88 @@ export interface components {
              *     events of a pod of an earlier release.
              */
             call?: components["schemas"]["Call"] | null;
+            /**
+             * @description For a message that forwards another one, the copy of that message; `body` is then the comment of whoever
+             *     forwards, and may be empty. `null` for every other message and for a deleted one. Missing in the answers
+             *     and events of a pod of an earlier release.
+             */
+            forwarded?: components["schemas"]["ForwardedMessage"] | null;
         };
+        /**
+         * @description The copy of a message as it was when it was forwarded: later edits of the original do not reach it. If the
+         *     original is deleted, by itself or with its channel, the copy loses its text and files; who wrote it and when
+         *     stays. Then `revision` of the message that carries it increases, and the conversation hears `message.updated`.
+         */
+        ForwardedMessage: {
+            /** @description Who wrote the original; `null` for somebody of another Space (`place` is `other_space`). */
+            author: components["schemas"]["MemberRef"] | null;
+            /** @description The name of the author; empty once the account is deleted. */
+            authorName: string;
+            kind: components["schemas"]["MessageKind"];
+            /** @description As `Message.body`. Whom it mentions was not notified by the forwarded message. */
+            body: string;
+            /** @description As `Message.mentions`. */
+            mentions: components["schemas"]["MemberRef"][];
+            /** @description As `Message.groupMentions`. */
+            groupMentions: components["schemas"]["GroupRef"][];
+            /** @description The emoji of the Space behind the tokens in the text, as `Message.customEmoji`. */
+            customEmoji: components["schemas"]["CustomEmojiRef"][];
+            /**
+             * @description The files of the copy; `Message.attachments` does not list them. They are files of their own: a file is
+             *     `uploading` until the server has copied its content, which concerns nobody but the server.
+             */
+            attachments: components["schemas"]["File"][];
+            /**
+             * @description The files of the original that the copy does not have, by name: they were not cleared when the message was
+             *     forwarded.
+             */
+            withheld: components["schemas"]["WithheldFile"][];
+            /**
+             * Format: date-time
+             * @description When the original was written.
+             */
+            createdAt: string;
+            /** @description As `Message.label`, of the original; `null` once it is deleted. */
+            label?: components["schemas"]["MessageLabel"] | null;
+            /**
+             * @description As `Message.via`, of the original as it was when it was forwarded: a model may have written the text. `null`
+             *     once it is deleted.
+             */
+            via?: string | null;
+            /** @description In what kind of place the original stands; `null` once it is deleted. */
+            place: components["schemas"]["ForwardPlace"] | null;
+            /**
+             * @description Where the original stands, only for who can read it there: `null` for everybody else, and once it is
+             *     deleted. An event goes to the whole conversation and says nothing about it, whoever hears it: it carries
+             *     `null` as well, and who then reads the message (`getMessage`) learns it.
+             */
+            origin?: components["schemas"]["ForwardOrigin"] | null;
+            originalDeleted: boolean;
+        };
+        /**
+         * @description `channel`: a public channel. `private`: a private channel or a direct message. `other_space`: another Space, with
+         *     which the channel is shared.
+         * @enum {string}
+         */
+        ForwardPlace: "channel" | "private" | "other_space";
+        ForwardOrigin: {
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: uuid */
+            messageId: string;
+            /** @description As `Message.permalink` of the original. */
+            permalink: string;
+        };
+        WithheldFile: {
+            name: string;
+            reason: components["schemas"]["WithheldFileReason"];
+        };
+        /**
+         * @description `scanning`: the virus scan was not through yet. `blocked`: the scan had found something. `lost`: the server could
+         *     not copy the content. A client takes a value it does not know for `lost`.
+         * @enum {string}
+         */
+        WithheldFileReason: "scanning" | "blocked" | "lost";
         /**
          * @description The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
          *     of the thread it comes from.
@@ -7902,6 +8591,47 @@ export interface components {
             items: components["schemas"]["Message"][];
             nextCursor: string | null;
         };
+        /** @description A link below the header of a conversation (specification 3.33). */
+        ConversationLink: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            title: string;
+            /** @description An address with `https` or `http`, as it was given. */
+            url: string;
+            /** @description The emoji before the title; `null` without one. */
+            emoji: string | null;
+            /**
+             * Format: uuid
+             * @description The member who added the link; every member of the conversation may change it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ConversationLinkList: {
+            /** @description In the order the members of the conversation gave them. */
+            items: components["schemas"]["ConversationLink"][];
+        };
+        ConversationLinkCreate: {
+            /** @description 1 to `linkTitleLength` characters. */
+            title: string;
+            /** @description Starts with `https://` or `http://`; at most `linkUrlLength` characters. */
+            url: string;
+            /** @description One emoji; empty or missing for none. */
+            emoji?: string;
+        };
+        /** @description Only what is named changes. */
+        ConversationLinkUpdate: {
+            title?: string;
+            url?: string;
+            /** @description One emoji; empty for none. */
+            emoji?: string;
+        };
+        ConversationLinkPosition: {
+            /** @description The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last. */
+            position?: number;
+        };
         /** @description What a page says about itself, fetched by the server once (specification 3.20). */
         LinkPreview: {
             /** @description Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`. */
@@ -7938,12 +8668,27 @@ export interface components {
              */
             attachments?: string[];
         };
+        ConversationMessageCreate: components["schemas"]["MessageCreate"] & {
+            forward?: components["schemas"]["ForwardCreate"];
+        };
+        /**
+         * @description The message to forward. The text next to it is the comment and may be empty; the message carries no files of its
+         *     own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
+         *     without one, what it forwards.
+         */
+        ForwardCreate: {
+            /**
+             * Format: uuid
+             * @description A message or reply of the same Space.
+             */
+            messageId: string;
+        };
         ReplyCreate: components["schemas"]["MessageCreate"] & {
             /** @description Sends the reply to the conversation as well; `false` without it. */
             alsoInConversation?: boolean;
         };
         MessageUpdate: {
-            /** @description May be empty if the message carries files. */
+            /** @description May be empty if the message carries files or forwards another one; it is the comment then. */
             body: string;
         };
         /**
@@ -8044,8 +8789,54 @@ export interface components {
             /** Format: date-time */
             sendAt?: string;
         };
+        /** @description A message the member has saved for later. Only they see the entry. */
+        SavedMessage: {
+            message: components["schemas"]["Message"];
+            /** Format: date-time */
+            savedAt: string;
+            /**
+             * Format: date-time
+             * @description When the member wants to be reminded, `null` without a reminder. It stays once the time has come.
+             */
+            remindAt: string | null;
+            /**
+             * @description Whether the time of the reminder has come: until the member sets another one, takes the reminder away or
+             *     removes the entry.
+             */
+            due: boolean;
+            /** @description Identifier of the state, for `If-Match` when changing the reminder. */
+            etag: string;
+        };
+        SavedMessageList: {
+            items: components["schemas"]["SavedMessage"][];
+            nextCursor: string | null;
+        };
+        /** @description An entry without its message; the fields as in `SavedMessage`. */
+        SavedMessageMark: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            remindAt: string | null;
+            due: boolean;
+            etag: string;
+        };
+        SavedMessageMarkList: {
+            /** @description All entries of the member in the Space, at most `savedMessagesPerMember`. */
+            items: components["schemas"]["SavedMessageMark"][];
+        };
+        SavedMessageUpdate: {
+            /**
+             * Format: date-time
+             * @description When to remind the member. Missing leaves the reminder of an entry as it is and gives a new one none; `null`
+             *     takes it away.
+             */
+            remindAt?: string | null;
+        };
         /**
-         * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
+         * @description `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
+         *     `scanning`: uploaded, being scanned.
          *     `released`: cleared and available. `blocked`: the scan found something; the file is not available to
          *     anyone.
          * @enum {string}
@@ -8091,6 +8882,34 @@ export interface components {
             thumbnail: components["schemas"]["FileThumbnail"] | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @enum {string} */
+        FileKind: "image" | "other";
+        /** @description A file on a message or a reply of a conversation, and where it was sent. */
+        ConversationFile: {
+            /** @description Always cleared (`released`). */
+            file: components["schemas"]["File"];
+            /**
+             * Format: uuid
+             * @description The message or reply the file is on.
+             */
+            messageId: string;
+            /**
+             * Format: uuid
+             * @description For a file on a reply, the message it replies to.
+             */
+            threadRootId: string | null;
+            /** @description Who sent the message. */
+            author: components["schemas"]["MemberRef"];
+            /**
+             * Format: date-time
+             * @description When the message was sent.
+             */
+            sentAt: string;
+        };
+        ConversationFileList: {
+            items: components["schemas"]["ConversationFile"][];
+            nextCursor: string | null;
         };
         FileCreate: {
             /** @description The file name without path. The server removes control characters and path separators. */
@@ -8139,6 +8958,17 @@ export interface components {
              *     text goes out as it stands: it is stored like that.
              */
             mentions: boolean;
+            /**
+             * @description What the client offers as arguments once the name is there (for example for `/pause`); a command may take
+             *     others as well. Missing for a command that has none to offer.
+             */
+            choices?: components["schemas"]["CommandChoice"][];
+        };
+        CommandChoice: {
+            /** @description The argument as it goes behind the name, in the language of the account. */
+            value: string;
+            /** @description What it means, in the language of the account. */
+            label: string;
         };
         CommandList: {
             items: components["schemas"]["Command"][];
@@ -8773,7 +9603,7 @@ export interface components {
         /**
          * @description A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
          *     event carries no content: a client that wants to show a notification fetches it with
-         *     `getNotification`.
+         *     `getNotification`, that of a reminder with `getSavedMessageNotification`.
          */
         NotificationEvent: {
             /** @enum {string} */
@@ -8785,6 +9615,12 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
+            /**
+             * Format: date-time
+             * @description Only for a reminder: `NotificationRef.createdAt`. A message can remind the member more than once, and this
+             *     tells one reminder from the next.
+             */
+            createdAt?: string;
         };
         /**
          * @description The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
@@ -8815,6 +9651,18 @@ export interface components {
             conversationId: string;
         };
         /**
+         * @description The links below the header of a conversation have changed: one is new, changed, moved or gone. The client
+         *     reloads them (`listConversationLinks`). Carries no data. Goes to the members of the conversation.
+         */
+        ConversationLinksChangedEvent: {
+            /** @enum {string} */
+            type: "conversation-links.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+        };
+        /**
          * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
          *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
          *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
@@ -8822,6 +9670,17 @@ export interface components {
         ScheduledChangedEvent: {
             /** @enum {string} */
             type: "scheduled.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
+         *     conversation or its channel, or its reminder changed or fell due; the client reloads the entries
+         *     (`listSavedMessages`, `listSavedMessageMarks`). Carries no data. Goes only to this member, on all devices.
+         */
+        SavedChangedEvent: {
+            /** @enum {string} */
+            type: "saved.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -8925,6 +9784,16 @@ export interface components {
             type: "memberships.changed";
         };
         /**
+         * @description The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
+         *     loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
+         *     only to this account. The client also loads it when a quiet time begins or ends by itself
+         *     (`QuietTime`): no event says that.
+         */
+        QuietChangedEvent: {
+            /** @enum {string} */
+            type: "quiet.changed";
+        };
+        /**
          * @description Someone is typing in a conversation or a thread. The client shows this for five seconds or until a
          *     message from the person arrives; `stopped` removes the indicator immediately. Transient: there is
          *     nothing to load for it, so the event carries the name itself. Goes to members of the conversation
@@ -8962,10 +9831,17 @@ export interface components {
             /** Format: uuid */
             memberId: string;
             status: components["schemas"]["PresenceStatus"];
+            /**
+             * @description Whether the notifications of the member are paused, by hand or outside their working hours: never which of
+             *     the two, nor until when. Missing if the server does not know it yet, or a pod of an earlier release sent it;
+             *     a client then keeps what it knows.
+             */
+            notificationsPaused?: boolean;
         };
         /**
          * @description The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
-         *     the server knows something about, afterwards, on every change, the one member whose status changed. A
+         *     the server knows something about, afterwards, on every change, the members whose status changed, or whose
+         *     notifications are paused or no longer (`notificationsPaused`). A
          *     response says nothing about whoever is missing from it: that does not make them offline. Transient:
          *     there is nothing to load for it. Goes only to connections that reported these members and belong to
          *     the Space.
@@ -9092,6 +9968,7 @@ export interface components {
         RunId: string;
         CallId: string;
         ConversationId: string;
+        LinkId: string;
         GroupId: string;
         CustomEmojiId: string;
         /**
@@ -13207,7 +14084,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MessageCreate"];
+                "application/json": components["schemas"]["ConversationMessageCreate"];
             };
         };
         responses: {
@@ -13733,6 +14610,174 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listConversationLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All links of the conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description The new link */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateConversationLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed link */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putConversationLinkPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkPosition"];
+            };
+        };
+        responses: {
+            /** @description All links of the conversation in their new order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     startCall: {
         parameters: {
             query?: never;
@@ -13845,6 +14890,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConversationFiles: {
+        parameters: {
+            query?: {
+                /** @description `image` for what the server recognized as an image, `other` for every other file; without it, all of them. */
+                kind?: components["schemas"]["FileKind"];
+                /** @description A part of the file name. */
+                query?: string;
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFileList"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -14564,9 +15642,9 @@ export interface operations {
                 /** @description `true`: only messages with a file. */
                 hasFile?: boolean;
                 /**
-                 * @description `true`: only messages whose text has a link to a page outside this installation, whether or not it has a
-                 *     preview. After an update from a release without this filter, older messages are missing under it until a job
-                 *     has looked at them.
+                 * @description `true`: only messages whose text, or the text they forward, has a link to a page outside this installation,
+                 *     whether or not it has a preview. After an update from a release without this filter, older messages are
+                 *     missing under it until a job has looked at them.
                  */
                 hasLink?: boolean;
                 /** @description `true`: only replies in threads, those also sent to the conversation included. */
@@ -14744,6 +15822,179 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listSavedMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `true` lists only the entries whose reminder is due, `false` only the others; without it, all of them. A
+                 *     cursor applies only with the value it was given with.
+                 */
+                due?: boolean;
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the saved messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSavedMessageMarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessageMarkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedMessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry was there already; with its reminder as it is now. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            /** @description The new entry */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSavedMessageNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listThreads: {
         parameters: {
             query?: {
@@ -14769,6 +16020,94 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThreadList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listActivity: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+                /**
+                 * @description Only entries of these kinds, for example `kind=mention&kind=thread`; without it, all of them. A cursor applies
+                 *     only with the kinds and the value of `unread` it was given with.
+                 */
+                kind?: components["schemas"]["ActivityKind"][];
+                /**
+                 * @description `true` lists only the notifications whose message the member has not read, and no reactions: they have no read
+                 *     state. Without it or with `false`, everything.
+                 */
+                unread?: boolean;
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the activity */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getActivityUnread: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counter */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityUnread"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putActivityVisit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ActivityVisit"];
+            };
+        };
+        responses: {
+            /** @description Up to where the member has seen it */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityVisit"];
                 };
             };
             default: components["responses"]["Error"];

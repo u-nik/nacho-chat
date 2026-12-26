@@ -3,7 +3,7 @@ const FOCUS_WAIT_MS = 10_000;
 
 // Where a dialog returns focus: to the element from before; for a menu item, to the button that opened the menu. A
 // dropdown menu names that button with `aria-labelledby`, a menu that rises as a sheet with `data-menu-of`: the sheet
-// is gone by the time the dialog closes.
+// is gone by the time the dialog closes. A menu within the menu names its entry there, and that menu its button.
 export function focusOrigin(active: Element | null): HTMLElement | null {
   if (!(active instanceof HTMLElement) || active === document.body) {
     return null;
@@ -13,7 +13,7 @@ export function focusOrigin(active: Element | null): HTMLElement | null {
     return active;
   }
   const triggerId = menu.getAttribute("data-menu-of") ?? menu.getAttribute("aria-labelledby");
-  return triggerId === null ? null : document.getElementById(triggerId);
+  return triggerId === null ? null : focusOrigin(document.getElementById(triggerId));
 }
 
 function restoreFocus(origin: HTMLElement): void {
@@ -172,20 +172,21 @@ export function keepFocusIn(container: HTMLElement): () => void {
       holding = document.activeElement === container;
     }
   };
-  const remember = (event: FocusEvent) => {
-    if (!(event.target instanceof HTMLElement) || event.target === container) {
+  const remember = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement) || target === container || !container.contains(target)) {
       return;
     }
     const all = tabbables(container);
-    const signature = signatureOf(event.target);
+    const signature = signatureOf(target);
     holding = false;
-    last = event.target;
+    last = target;
     lost = {
       signature,
-      occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(event.target), 0),
-      index: Math.max(all.indexOf(event.target), 0),
+      occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(target), 0),
+      index: Math.max(all.indexOf(target), 0),
     };
   };
+  const enter = (event: FocusEvent) => remember(event.target);
   // If the person gives up focus into nothing, for example with a click next to everything usable, the element is still
   // there and usable afterwards: then the area does not take focus back when the element disappears later. The element
   // stays remembered if it disappears itself, is disabled or hidden (the browser then takes focus away from it), or if
@@ -209,11 +210,13 @@ export function keepFocusIn(container: HTMLElement): () => void {
     attributes: true,
     attributeFilter: ["disabled", "hidden"],
   });
-  container.addEventListener("focusin", remember);
+  // What has the focus already.
+  remember(document.activeElement);
+  container.addEventListener("focusin", enter);
   container.addEventListener("focusout", leave);
   return () => {
     observer.disconnect();
-    container.removeEventListener("focusin", remember);
+    container.removeEventListener("focusin", enter);
     container.removeEventListener("focusout", leave);
   };
 }

@@ -36,7 +36,7 @@ Choose under **Order** what comes first:
 - **Written by** – only messages of one person.
 - **From** and **To** – a range of days, both included.
 - **Only messages with a file** – only messages with an attachment.
-- **Only messages with a link** – only messages with a link to another website. Links to messages and channels in Nacho do not count.
+- **Only messages with a link** – only messages with a link to another website. A link in a [forwarded message](./forward.md) counts too, links to messages and channels in Nacho do not.
 - **Only replies in threads** – only replies, also those that were sent to the channel as well.
 
 You can combine all of them. **Reset filters** clears them and keeps the order. The search with its filters and its order is part of the address, so you can save it as a bookmark or send it to a colleague. They see only what they may read.

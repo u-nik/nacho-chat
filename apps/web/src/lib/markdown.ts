@@ -168,6 +168,17 @@ export function safeLinkTarget(url: string): string | null {
   return SAFE_LINK.test(target) ? target : null;
 }
 
+// What a person types as an address: without a scheme it is a web address.
+export function withScheme(typed: string): string {
+  const trimmed = typed.trim();
+  if (trimmed === "") {
+    return "";
+  }
+  // After a host, a colon before digits is a port (`example.com:8080`, `localhost:3000`), not a scheme (`tel:030…`).
+  const port = /^([a-z0-9-]+\.[a-z0-9.-]+|localhost):\d/i.test(trimmed);
+  return /^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !port ? trimmed : `https://${trimmed}`;
+}
+
 // For `urlTransform` of react-markdown: the rendering shows an empty address as text.
 export function linkTarget(url: string): string {
   return safeLinkTarget(url) ?? "";
