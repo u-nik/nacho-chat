@@ -122,8 +122,8 @@ function readDraft(stored: string): DeviceDraft {
 
 // The drafts on this device, one per composer and per account, by their place; they survive switching conversations and
 // reloading. Up to M2 this held the plain text, up to v0.14 only the picks without their places: they then stand at the
-// names in the text, as that version read them. Up to v0.115 it did not say which Space a draft is in, and the server
-// knew none of them. All are still accepted.
+// names in the text, as that version read them. As long as the server knew no drafts (before issue 264), it did not say
+// which Space one is in. All are still accepted.
 export function deviceDrafts(accountId: string): Map<string, DeviceDraft> {
   const drafts = new Map<string, DeviceDraft>();
   for (const [key, stored] of accountValues(accountId, KEY_PREFIX)) {

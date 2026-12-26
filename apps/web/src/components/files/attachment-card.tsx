@@ -68,7 +68,7 @@ export function AttachmentCard({ file, onRemove }: AttachmentCardProps) {
           <span>{extension === null ? size : `${extension} · ${size}`}</span>
           {waiting && (
             <span role="status" data-testid="attachment-scanning">
-              {texts.files.scanning}
+              {file.status === "uploading" ? texts.files.copying : texts.files.scanning}
             </span>
           )}
           {blocked && (

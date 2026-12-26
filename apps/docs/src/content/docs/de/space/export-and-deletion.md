@@ -11,13 +11,13 @@ Wähle **Space exportieren**. Du bekommst eine JSON-Datei mit
 
 - Einstellungen, Emoji, Workflows und dem Audit-Protokoll,
 - allen Mitgliedern mit ihren E-Mail-Adressen, auch den ehemaligen,
-- allen öffentlichen Channels und den Unterhaltungen, denen du selbst angehörst, mit Nachrichten, Antworten, Reaktionen und angehefteten Nachrichten.
+- allen öffentlichen Channels und den Unterhaltungen, denen du selbst angehörst, mit Nachrichten, Antworten, Reaktionen, angehefteten Nachrichten und Links.
 
 Nicht enthalten sind
 
 - private Channels und Direktnachrichten anderer,
 - der Inhalt von Dateien; sie stehen mit Name, Größe und einem Link darin, der gilt, solange es den Space gibt,
-- gelöschte Nachrichten und Channels, geplante Nachrichten und Entwürfe.
+- gelöschte Nachrichten und Channels, geplante Nachrichten, Entwürfe und das, was Mitglieder für sich gespeichert haben.
 
 Jeder Export steht im [Audit-Protokoll](./audit-log.md).
 

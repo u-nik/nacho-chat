@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -77,14 +78,22 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			return fmt.Errorf("load account: %w", err)
 		}
 		account = openapi.ExportedAccount{
-			Id:            row.ID,
-			Email:         row.Email,
-			Name:          row.Name,
-			Locale:        openapi.Locale(row.Locale),
-			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
-			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
-			ColorScheme:   openapi.ColorScheme(row.ColorScheme),
-			CreatedAt:     row.CreatedAt,
+			Id:                row.ID,
+			Email:             row.Email,
+			Name:              row.Name,
+			Locale:            openapi.Locale(row.Locale),
+			Notifications:     openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
+			EmojiSkinTone:     openapi.EmojiSkinTone(row.EmojiSkinTone),
+			ColorScheme:       openapi.ColorScheme(row.ColorScheme),
+			TimeZoneChosen:    row.TimeZoneChosen,
+			WorkingHours:      row.Quiet.Working().API(),
+			PausedUntil:       row.Quiet.PausedUntil,
+			NotifyAnywayUntil: row.Quiet.AnywayUntil,
+			QuietTimeEndedAt:  row.Quiet.EndedAt,
+			CreatedAt:         row.CreatedAt,
+		}
+		if row.TimeZone != "" {
+			account.TimeZone = &row.TimeZone
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
 		switch {
@@ -264,7 +273,7 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		membership = openapi.ExportedMembership{
 			MemberId: row.ID, Role: openapi.Role(row.Role), DisplayName: row.DisplayName, Away: row.Away, JoinedAt: row.CreatedAt,
 			Avatar: exportedPicture(row.AvatarMediaType, row.AvatarData), Colors: colorsView(row.Colors), ChannelGroups: groups,
-			SidebarSections: sections,
+			SidebarSections: sections, ActivityVisitedAt: row.ActivityVisitedAt,
 		}
 		rows, err := scope.Queries.ListConversationsForExport(ctx, dbgen.ListConversationsForExportParams{SpaceID: space.ID, MemberID: scope.Member.ID})
 		if err != nil {
@@ -393,6 +402,39 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterPin = page[len(page)-1].MessageID
 	}
 	w.End()
+	w.Array("links")
+	afterLink := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ConversationLink
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnConversationLinksForExport(ctx, dbgen.ListOwnConversationLinksForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterID: afterLink, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own links: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, link := range page {
+			view := openapi.ExportedOwnLink{ConversationId: link.ConversationID, Title: link.Title, Url: link.Url, AddedAt: link.CreatedAt}
+			if link.Emoji != "" {
+				view.Emoji = &link.Emoji
+			}
+			w.Value("", view)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterLink = page[len(page)-1].ID
+	}
+	w.End()
 	w.Array("scheduledMessages")
 	afterAt, afterID := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
 	for {
@@ -447,6 +489,37 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 			break
 		}
 		afterDraft = page[len(page)-1].ID
+	}
+	w.End()
+	w.Array("savedMessages")
+	afterSaved := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ListOwnSavedMessagesForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnSavedMessagesForExport(ctx, dbgen.ListOwnSavedMessagesForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterSaved, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own saved messages: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, saved := range page {
+			w.Value("", openapi.ExportedSavedMessage{
+				MessageId: saved.MessageID, ConversationId: saved.ConversationID, SavedAt: saved.SavedAt, RemindAt: saved.RemindAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterSaved = page[len(page)-1].MessageID
 	}
 	w.End()
 	w.Array("workflowRuns")
@@ -744,6 +817,10 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 	if err != nil {
 		return nil, err
 	}
+	forwards, err := exportForwards(ctx, scope, ids, conversations, author != nil)
+	if err != nil {
+		return nil, err
+	}
 	page := make([]openapi.ExportedMessage, len(rows))
 	for i, row := range rows {
 		page[i] = openapi.ExportedMessage{
@@ -751,15 +828,53 @@ func exportMessages(ctx context.Context, scope *tenant.Scope, conversations []uu
 			Kind: openapi.MessageKind(row.Kind), AuthorId: row.AuthorID, Body: row.Body,
 			CreatedAt: row.CreatedAt, EditedAt: row.EditedAt,
 			Reactions: reactions[row.ID], Files: files[row.ID], Actions: actions[row.ID], Via: row.Via,
+			Forwarded: forwards[row.ID],
 		}
 		if page[i].Reactions == nil {
 			page[i].Reactions = []openapi.ExportedReaction{}
 		}
-		if page[i].Files == nil {
+		// The files of a copy go with the original, before a job has deleted them.
+		if page[i].Files == nil || (page[i].Forwarded != nil && page[i].Forwarded.OriginalDeleted) {
 			page[i].Files = []openapi.ExportedFile{}
 		}
 	}
 	return page, nil
+}
+
+// exportForwards reads what messages forward (docs/specification.md 3.32), by message. Where the original stands is in the
+// file only if its conversation is. In the export of what a person wrote (own), somebody else's text and who that is are
+// left out, as everywhere there, and so is the place of an original the person cannot read (any more).
+func exportForwards(ctx context.Context, scope *tenant.Scope, ids, conversations []uuid.UUID, own bool) (map[uuid.UUID]*openapi.ExportedForward, error) {
+	rows, err := scope.Queries.ListForwards(ctx, dbgen.ListForwardsParams{SpaceID: scope.Space.ID, MessageIds: ids, ReaderID: scope.Member.ID})
+	if err != nil {
+		return nil, fmt.Errorf("list forwarded messages: %w", err)
+	}
+	found := make(map[uuid.UUID]*openapi.ExportedForward, len(rows))
+	for _, row := range rows {
+		carried := row.MessageForward
+		exported := &openapi.ExportedForward{
+			Kind: openapi.MessageKind(carried.Kind), CreatedAt: carried.SaidAt, Withheld: []openapi.WithheldFile{}, OriginalDeleted: row.Gone,
+		}
+		found[carried.MessageID] = exported
+		told := !own || (carried.AuthorID != nil && *carried.AuthorID == scope.Member.ID)
+		if told {
+			exported.AuthorId, exported.AuthorName = carried.AuthorID, carried.AuthorName
+		}
+		if row.Gone {
+			continue
+		}
+		if told {
+			exported.Body, exported.Via = carried.Body, carried.Via
+			if err := json.Unmarshal(carried.Withheld, &exported.Withheld); err != nil {
+				return nil, fmt.Errorf("read files left out: %w", err)
+			}
+		}
+		// For a copy from another space, the message that brought it is no original.
+		if carried.AuthorID != nil && slices.Contains(conversations, *carried.OriginalConversationID) && (!own || row.Reads) {
+			exported.ConversationId, exported.MessageId = carried.OriginalConversationID, carried.OriginalID
+		}
+	}
+	return found, nil
 }
 
 // exportActions reads the buttons of messages with who may choose and the outcome (docs/specification.md 3.7), by
@@ -936,7 +1051,7 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		})
 }
 
-// exportConversations writes the conversations of the file with their members and pins, a page of
+// exportConversations writes the conversations of the file with their members, pins and links, a page of
 // conversations at a time.
 func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
 	w.Array("conversations")
@@ -944,8 +1059,10 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 		batch := conversations[start:min(start+exportPage, len(conversations))]
 		var members [][]uuid.UUID
 		var pins [][]openapi.ExportedPin
+		var links [][]openapi.ExportedLink
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
 			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
+			links = make([][]openapi.ExportedLink, len(batch))
 			for i, conversation := range batch {
 				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
@@ -959,6 +1076,16 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				pins[i] = make([]openapi.ExportedPin, 0, len(rows))
 				for _, row := range rows {
 					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, PinnedBy: row.PinnedBy, PinnedAt: row.PinnedAt})
+				}
+				added, err := chat.ConversationLinksOf(ctx, scope, conversation.ID)
+				if err != nil {
+					return err
+				}
+				links[i] = make([]openapi.ExportedLink, 0, len(added))
+				for _, link := range added {
+					links[i] = append(links[i], openapi.ExportedLink{
+						Title: link.Title, Url: link.Url, Emoji: link.Emoji, AddedBy: link.CreatedBy, AddedAt: link.CreatedAt,
+					})
 				}
 			}
 			return nil
@@ -974,7 +1101,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 			w.Value("", openapi.ExportedConversation{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
-				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i],
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i], Links: &links[i],
 			})
 		}
 		if err := w.Flush(); err != nil {

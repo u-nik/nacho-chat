@@ -133,7 +133,10 @@ async function hideRun(page: Page, slug: string, assistant: string): Promise<voi
   );
 }
 
-/** Chromium writes a field for a date in the language of the computer; the German pictures show it as readers see it. */
+/**
+ * Chromium writes a field for a date or a time in the language of the computer; the German pictures show it as readers
+ * see it.
+ */
 async function germanDates(page: Page): Promise<void> {
   await page.evaluate(() => {
     for (const input of document.querySelectorAll<HTMLInputElement>('input[type="date"]')) {
@@ -141,6 +144,10 @@ async function germanDates(page: Page): Promise<void> {
       input.type = "text";
       input.value = day ? `${day}.${month}.${year}` : "";
       input.placeholder = "TT.MM.JJJJ";
+    }
+    // Its value is HH:MM, as German clocks show it.
+    for (const input of document.querySelectorAll<HTMLInputElement>('input[type="time"]')) {
+      input.type = "text";
     }
   });
 }

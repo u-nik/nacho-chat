@@ -79,6 +79,7 @@ var Order = Rules{
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
 		{Table: "shared_conversations", Under: "conversations", By: "conversation_id"},
+		{Table: "conversation_links", Under: "conversations", By: "conversation_id"},
 		{Table: "calls"},
 		{Table: "call_participants", Under: "calls", By: "call_id"},
 		{Table: "invitations", Under: "spaces", By: "space_id"},
@@ -98,6 +99,7 @@ var Order = Rules{
 		{Table: "reactions", Under: "messages", By: "message_id"},
 		{Table: "pinned_messages", Under: "messages", By: "message_id"},
 		{Table: "message_search", Under: "messages", By: "message_id"},
+		{Table: "message_forwards", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
 		{Table: "link_previews"},
@@ -125,6 +127,7 @@ var Order = Rules{
 		{Table: "scheduled_messages"},
 		{Table: "files"},
 		{Table: "thread_subscriptions"},
+		{Table: "saved_messages"},
 		{Table: "notifications"},
 		{Table: "drafts"},
 		{Table: "conversation_members"},
@@ -148,6 +151,7 @@ const riversOwn = "a statement of River: it runs in a transaction of River's own
 // it locks the job that is there already.
 var ofRiver = []Exception{
 	{Query: "JobDelete", Reason: "takes back the job that a row names, which the transaction holds: nobody else waits for that job"},
+	{Query: "JobDeleteMany", Reason: "as JobDelete, for the jobs of several rows; it passes over what somebody else holds"},
 	{Query: "JobCancel", Reason: riversOwn},
 	{Query: "JobDeleteBefore", Reason: riversOwn},
 	{Query: "JobGetAvailable", Reason: riversOwn},
@@ -283,9 +287,9 @@ var ofOurs = []Exception{
 	{
 		Query: "RemoveUnsharedExternalMembers", Table: "memberships",
 		After: []string{
-			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "notifications", "drafts", "conversation_members",
+			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "drafts", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
-			"SetMemberColors", "UpdateMembership",
+			"ForgetActivityVisited", "SetMemberColors", "UpdateMembership",
 		},
 		Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
@@ -315,7 +319,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_previews", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_previews", After: []string{"memberships"},
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
@@ -323,17 +327,30 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_preview_images_removed", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_preview_images_removed", After: []string{"memberships"},
 		Reason: "notes pictures under names of their own that nobody else notes",
 	},
 	{
 		Query: "DeleteScheduledMessagesOfConversation", Table: "scheduled_messages",
 		After: []string{
-			"files", "thread_subscriptions", "notifications", "drafts", "conversation_members", "channel_invitations",
+			"files", "thread_subscriptions", "saved_messages", "notifications", "drafts", "conversation_members", "channel_invitations",
 			"LockScheduledMessagesOfMember", "DeleteScheduledMessagesOfMember", "DeleteScheduledMessagesOfConversation",
 		},
 		Behind: space,
 		Reason: "whoever else locks more than one has the lock of the Space, as the transaction does; sending one holds the conversation first, and its author changes one and then waits only for its own files and its job",
+	},
+	{
+		Query: "DeleteReminderNotification", Table: "notifications",
+		Reason: "one row: a member has one reminder of a message at the most",
+	},
+	{
+		Query: "DeleteSavedMessagesOfConversation", Table: "saved_messages",
+		After: []string{
+			"notifications", "drafts", "conversation_members", "channel_invitations",
+			"DeleteSavedMessagesOfMemberIn", "DeleteSavedMessagesOfMember", "DeleteSavedMessagesOfConversation",
+		},
+		Behind: conversation,
+		Reason: "whoever else locks what several members saved from the channel holds it first, as whoever saves from it and the job of a reminder do; a member changes one entry and then waits only for its notification and its job",
 	},
 
 	{

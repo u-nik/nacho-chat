@@ -190,8 +190,8 @@ func (s *Service) queueSend(ctx context.Context, scope *tenant.Scope, id uuid.UU
 	return queued.Job.ID, nil
 }
 
-// dropJob deletes the job a scheduled message no longer needs. One that is running right now stays: it waits for
-// the row and then finds that it is no longer the one due (dueFor).
+// dropJob deletes the job a scheduled or a saved message no longer needs. One that is running right now stays: it waits
+// for the row and then finds that it is no longer the one due (dueFor, remindedBy).
 func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64) error {
 	if jobID == nil {
 		return nil
@@ -200,7 +200,7 @@ func (s *Service) dropJob(ctx context.Context, scope *tenant.Scope, jobID *int64
 	if err == nil || errors.Is(err, rivertype.ErrNotFound) || errors.Is(err, rivertype.ErrJobRunning) {
 		return nil
 	}
-	return fmt.Errorf("drop job of scheduled message: %w", err)
+	return fmt.Errorf("drop job that is no longer needed: %w", err)
 }
 
 // replyRoot checks the message a reply would answer, as sending does (noteReply), without locking it: only

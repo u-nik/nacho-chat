@@ -274,7 +274,7 @@ func TestADraftGoesWithTheMessageItBecomes(t *testing.T) {
 	begin(t, d, ada, acme, town.Id, nil, "elsewhere")
 	message := func(body string, keep *bool, files ...uuid.UUID) error {
 		_, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id,
-			openapi.MessageCreate{ClientId: uuid.New(), Body: body, KeepDraft: keep, Attachments: &files})
+			openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: body, KeepDraft: keep, Attachments: &files})
 		return err
 	}
 	reply := func(also bool) error {
@@ -295,6 +295,18 @@ func TestADraftGoesWithTheMessageItBecomes(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantDrafts(t, d, ada, acme, "after a message that is not the draft", "elsewhere", "hello", "yes")
+	// The comment of a forwarded message is written in the dialog: whatever the request says, it is not the draft.
+	drop := false
+	for _, keepDraft := range []*bool{nil, &drop, &keep} {
+		for _, comment := range []string{"", "look"} {
+			if _, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.ConversationMessageCreate{
+				ClientId: uuid.New(), Body: comment, KeepDraft: keepDraft, Forward: &openapi.ForwardCreate{MessageId: root.Id},
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	wantDrafts(t, d, ada, acme, "after forwarding", "elsewhere", "hello", "yes")
 	if err := message("hello", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -326,7 +338,7 @@ func TestADraftGoesWithTheMessageItBecomes(t *testing.T) {
 	d.SQL(t, `insert into app_connections (id, account_id, client_id, application, scopes, code_hash, expires_at)
 	          values ($1, $2, 'assistant', 'Assistant', '{messages:write}', $3, now() + interval '1 day')`, connection, ada.AccountID, connection[:])
 	d.SQL(t, "insert into app_connection_spaces (space_id, connection_id, account_id) values ($1, $2, $3)", acme.Id, connection, ada.AccountID)
-	if _, _, err := d.Chat.CreateMessage(t.Context(), tenant.Application(ada.AccountID, connection), acme.Id, general.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "done"}); err != nil {
+	if _, _, err := d.Chat.CreateMessage(t.Context(), tenant.Application(ada.AccountID, connection), acme.Id, general.Id, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "done"}); err != nil {
 		t.Fatal(err)
 	}
 	wantDrafts(t, d, ada, acme, "after a message of an application", "elsewhere", "meanwhile")
@@ -423,7 +435,7 @@ func TestAMessageAndItsDraftShareATransaction(t *testing.T) {
 	d.SQL(t, "create trigger keep_drafts before delete on drafts for each row execute function keep_drafts()")
 	for name, send := range map[string]func() error{
 		"a message": func() error {
-			_, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "hello"})
+			_, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "hello"})
 			return err
 		},
 		"a reply": func() error {
@@ -510,7 +522,7 @@ func TestDraftsSavedAtOnceAreOne(t *testing.T) {
 			if i%2 == 0 {
 				_, err = d.Chat.PutDraft(t.Context(), ada.AccountID, acme.Id, general.Id, nil, openapi.DraftUpdate{Text: fmt.Sprintf("round two, %d", i)})
 			} else {
-				_, _, err = d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "sent"})
+				_, _, err = d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "sent"})
 			}
 			failed <- err
 		}()
@@ -523,7 +535,7 @@ func TestDraftsSavedAtOnceAreOne(t *testing.T) {
 	if got := drafts(t, d, ada, acme); len(got) > 1 {
 		t.Errorf("drafts = %q, want one at the most", got)
 	}
-	if _, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.MessageCreate{ClientId: uuid.New(), Body: "sent"}); err != nil {
+	if _, _, err := d.Chat.CreateMessage(t.Context(), ada.Principal(), acme.Id, general.Id, openapi.ConversationMessageCreate{ClientId: uuid.New(), Body: "sent"}); err != nil {
 		t.Fatal(err)
 	}
 	wantDrafts(t, d, ada, acme, "after the last message")

@@ -3,7 +3,10 @@ import { $api } from "@/lib/api/client";
 import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
+import { catchUpActivity } from "./activity";
 import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
+import { conversationFileKeys } from "./conversation-files";
+import { conversationLinkKeys } from "./conversation-links";
 import { conversationQueries, fetchConversations } from "./conversations";
 import { draftKeys } from "./drafts";
 import { messageKeys } from "./messages";
@@ -73,12 +76,14 @@ function reload(queryClient: QueryClient, queryKey: QueryKey): void {
 }
 
 // What startup brought is already somewhat old by the first hello of the realtime connection, and nobody heard what
-// happened in between. The same call fetches Spaces, counters and the conversations of the shown Space once more; a
-// part that knows something newer by then reloads itself rather than being overwritten. `slug` is the short name in the
+// happened in between. The same call fetches the account (a pause of the notifications), Spaces, counters and the
+// conversations of the shown Space once more; a part that knows something newer by then reloads itself rather than being
+// overwritten. `slug` is the short name in the
 // address; null if it shows no Space.
 export async function reloadStart(queryClient: QueryClient, slug: string | null): Promise<void> {
   // Without an account, startup is still in progress: it answers after the hello and needs no catching up.
-  if (queryClient.getQueryData(accountQueries.current().queryKey) === undefined) {
+  const accountKey = accountQueries.current().queryKey;
+  if (queryClient.getQueryData(accountKey) === undefined) {
     return;
   }
   const spacesKey = spaceQueries.list().queryKey;
@@ -94,15 +99,16 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
       reload(queryClient, otherKey);
     }
   }
-  // Startup does not bring histories: what is visible reloads, the rest is dropped. Otherwise a message that was edited
-  // or deleted in the gap would still show as before.
-  const histories = { queryKey: messageKeys.histories() };
-  queryClient.removeQueries({ ...histories, type: "inactive" });
-  for (const query of queryClient.getQueryCache().findAll(histories)) {
-    // A first fetch that is still in flight went out before the hello.
-    reloadAfterFetch(queryClient, query.queryKey);
+  // Startup does not bring histories, nor the links and files of a conversation: what is visible reloads, the rest is
+  // dropped. Otherwise a message that was edited or deleted in the gap would still show as before.
+  for (const queryKey of [messageKeys.histories(), conversationLinkKeys.all(), conversationFileKeys.all()]) {
+    queryClient.removeQueries({ queryKey, type: "inactive" });
+    for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+      // A first fetch that is still in flight went out before the hello.
+      reloadAfterFetch(queryClient, query.queryKey);
+    }
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }
-  void queryClient.invalidateQueries(histories, { cancelRefetch: false });
   // Likewise the followed threads per conversation, from which a history marks unread replies: a reply in the gap
   // would otherwise stay unmarked.
   for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() })) {
@@ -113,10 +119,16 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
     reloadAfterFetch(queryClient, query.queryKey);
   }
   void queryClient.invalidateQueries({ queryKey: draftKeys.lists() }, { cancelRefetch: false });
+  catchUpActivity(queryClient);
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
   try {
     const start = await queryClient.fetchQuery(bootstrapQueries.start(shown?.id ?? null));
+    if (changedSince(queryClient, accountKey, sentAt)) {
+      reload(queryClient, accountKey);
+    } else {
+      queryClient.setQueryData(accountKey, start.account);
+    }
     if (changedSince(queryClient, unreadKey, sentAt)) {
       reload(queryClient, unreadKey);
     } else {
@@ -143,6 +155,7 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
     }
   } catch {
     // Each part reloads on its own route and shows the error there if that fails too.
+    reload(queryClient, accountKey);
     reload(queryClient, unreadKey);
     reload(queryClient, spacesKey);
     if (listKey !== null) {

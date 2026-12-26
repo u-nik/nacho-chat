@@ -71,8 +71,9 @@ func (q *Queries) AddMentions(ctx context.Context, arg AddMentionsParams) error 
 }
 
 const addReaction = `-- name: AddReaction :execrows
-insert into reactions (space_id, message_id, emoji, emoji_key, member_id)
-select $1, $2, $3, $4::text, $5
+insert into reactions (space_id, message_id, emoji, emoji_key, member_id, message_author_id)
+select $1, $2, $3, $4::text, $5,
+       (select m.author_id from messages m where m.space_id = $1 and m.id = $2)
 where not exists (
     select 1 from reactions
     where space_id = $1
@@ -90,7 +91,8 @@ type AddReactionParams struct {
 	MemberID  uuid.UUID
 }
 
-// No row if the member already reacts with this key, under whichever spelling.
+// No row if the member already reacts with this key, under whichever spelling. The row repeats the author of the message:
+// ListActivity finds the reactions to somebody's messages by it.
 func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64, error) {
 	result, err := q.db.Exec(ctx, addReaction,
 		arg.SpaceID,
@@ -99,6 +101,31 @@ func (q *Queries) AddReaction(ctx context.Context, arg AddReactionParams) (int64
 		arg.EmojiKey,
 		arg.MemberID,
 	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const attributeReactions = `-- name: AttributeReactions :execrows
+update reactions r
+set message_author_id = m.author_id
+from messages m
+where r.space_id = $1
+  and r.message_id = any ($2::uuid[])
+  and r.message_author_id is null
+  and m.space_id = r.space_id
+  and m.id = r.message_id
+`
+
+type AttributeReactionsParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// Gives every reaction of the messages the author of its message, where it does not name one yet.
+func (q *Queries) AttributeReactions(ctx context.Context, arg AttributeReactionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, attributeReactions, arg.SpaceID, arg.MessageIds)
 	if err != nil {
 		return 0, err
 	}
@@ -1063,22 +1090,28 @@ select distinct message_id
 from reactions
 where space_id = $1
   and message_id > $2
-  and emoji_key is null
+  and (emoji_key is null or (message_author_id is null and created_at > $3::timestamptz))
 order by message_id
-limit $3
+limit $4
 `
 
 type ListMessagesWithUnkeyedReactionsParams struct {
 	SpaceID uuid.UUID
 	After   uuid.UUID
+	Since   time.Time
 	MaxRows int32
 }
 
-// The next messages of a Space after @after that carry a reaction without a key, in the order of their ID. No
-// index holds them (migration 00018): the query walks the reactions of the Space, and @after keeps a run from
-// walking the same ones again.
+// The next messages of a Space after @after that carry a reaction without a key, or one since @since without the author
+// of its message, in the order of their ID. No index holds them (migration 00018): the query walks the reactions of the
+// Space, and @after keeps a run from walking the same ones again.
 func (q *Queries) ListMessagesWithUnkeyedReactions(ctx context.Context, arg ListMessagesWithUnkeyedReactionsParams) ([]uuid.UUID, error) {
-	rows, err := q.db.Query(ctx, listMessagesWithUnkeyedReactions, arg.SpaceID, arg.After, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listMessagesWithUnkeyedReactions,
+		arg.SpaceID,
+		arg.After,
+		arg.Since,
+		arg.MaxRows,
+	)
 	if err != nil {
 		return nil, err
 	}

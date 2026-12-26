@@ -9,7 +9,7 @@ The reasoning behind this stack is in `../../docs/specification.md`, section 5.1
 Status: milestones M0 to M4 are done: sign-in, API client, realtime connection and design system, the app shell with
 Space rail and sidebar, Spaces, members, invitations, settings and profile, plus the chat: the single call on startup,
 channels (create, browse, manage, leave, delete), direct messages, the virtualized history, the composer with drafts
-that follow the person to every device (since v0.116), sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
+that follow the person to every device, sending, editing and deleting, read states and counters, and the events for them; since M3 threads in their own column,
 reactions with an emoji picker, mentions and slash commands with suggestion lists in the composer, typing indicator,
 presence, keyboard shortcuts with the shortcuts dialog, the quick switcher, resizable columns and syntax highlighting;
 since M4 files with upload, scan status and thumbnail, search, notifications in the browser and through Web Push with
@@ -91,6 +91,22 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   shows it, or the history closes before the answer, it is dropped instead of marking from memory the next time. The
   hook's own fetches (on appearing, paging, "Try again", the browser coming back online) do not; the cases in which
   old marks still show are in `docs/specification.md` section 9.
+- Where a forwarded message comes from depends on who reads it (`forwarded.origin`), so an event leaves it open:
+  `undefined` in the cache, while `null` in an answer means that this person cannot read the original. `keepOrigin` in
+  `src/lib/messages.ts` keeps what an answer said, and the block asks for the one message where nothing is known. What
+  shows a message in one line takes its text from `said` (`src/lib/forwarding.ts`): without a comment, that is the text
+  it forwards.
+- What the person saved for later is their own as well: the marks of a Space are one query (`savedQueries.marks`), which
+  the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
+  no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever
+  changes an entry puts the answer into every query that holds it and reloads them (`adoptSaved`, `dropSaved`).
+- The activity (`src/lib/queries/activity.ts`) has no event of its own. Whatever may change it calls
+  `reloadActivitySoon`, which gathers what arrives and reloads the lists on screen once, within a second and at a
+  different moment in every browser. Its counter in the sidebar counts mentions alone: it reloads only if one may have
+  come or gone (`mentions`, `mentionsMayBeGone`), so that a reaction costs a request only while somebody looks at the
+  list. `nav-activity` says with `data-unread` that the counter has loaded; a browser test waits for that. An entry has
+  the time at which it was reported, a moment after its message: a test that expects an order waits for each entry
+  before it causes the next.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into
@@ -110,7 +126,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - Keyboard shortcuts run through `@tanstack/react-hotkeys`: all of them are listed with name and group in
   `src/constants/hotkeys.ts`, components bind them with `useHotkey(HOTKEYS.…)` and display them with `useHotkeyLabel`.
   No custom `keydown` listener for keyboard shortcuts, except for arrow keys in lists and the composer's keys (Enter,
-  Shift+Enter, suggestion lists). The shortcuts dialog shows all of them and records custom ones. Every layer that takes
+  Shift+Enter, arrow up in the empty field, suggestion lists). The shortcuts dialog shows all of them and records
+  custom ones; the arrow up it names as fixed. Every layer that takes
   focus opens its own scope through `HotkeyScope` (built into `Dialog`, `AlertDialog`, `DropdownMenuContent` and
   `PopoverContent`): shortcuts meant to work in it are bound by a component inside it. A popover that merely runs
   alongside a text field turns this off with `keepsHotkeys={false}`.
@@ -275,10 +292,12 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
   whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
   (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
-  open a message), and the page opens only on the worker's word. The worker's state is notification IDs and timestamps
+  open a message), and the page opens only on the worker's word. The worker's state is notification keys and timestamps
   and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),
   and it paces what it shows for the pages. It orders nothing by the message ID: notifications do not arise in that
-  order. The page and the worker change together, but each understands the other of the previous build: the worker keeps
+  order. A notification's key is the ID of its message; a reminder of a saved message has the moment behind it
+  (`keyOf`), because it stands beside what the message itself notified about and can come again. The page and the worker
+  change together, but each understands the other of the previous build: the worker keeps
   accepting what such a page sends (it reports with `seen` and shows its notifications itself), and a page whose request
   is not confirmed in time reports with `seen` too and has the browser fetch the current worker
   (`registration.update()`). The browser asks for permission only on a click by the person.
@@ -286,9 +305,19 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   page has the app show notifications and set the number on its icon. Only `src/lib/desktop.ts` talks to the app
   (`window.nachoDesktop`); what passes between them, and what the page checks of it, is in
   `src/lib/desktop-protocol.ts`. What the app shows (`src/lib/desktop-notifier.ts`) follows the rules of the worker's `decide`
-  (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`): whoever changes one changes the other. The bridge stays at
+  (`desktopSwitches`, `desktopNoticeText` in `src/lib/notifications.ts`; for quiet times `isQuiet` and `cameBeforeEnd` in
+  `src/lib/quiet.ts` and `quietTimeOf` in the worker): whoever changes one changes the other. The bridge stays at
   `version: 1` for as long as pages of an earlier build may run in an app; something new is a member of its own, which
   the page checks for before it uses it.
+- Whether the account is quiet (a pause, or outside its working hours; `docs/specification.md` 3.14) the server says, in
+  `quietTime` of the account; the client computes no working hours. `src/lib/quiet.ts` reads it, and whatever makes
+  itself heard asks: the worker and the desktop app fetch the account at that moment and take the answer as it is,
+  whatever the device's clock says, and so does the reminder in an open window where the cache says that it is quiet; the
+  ringing of a call asks `mayDisturb` with the account in the cache, where a quiet time ends only once the server has said
+  so. What came before the end is never caught up on. No event says
+  that a quiet time begins or ends by itself: `useAccountClock` loads the account again then, and it names the time zone
+  of the browser until the person has chosen one, when the tab starts or comes to the front and never in answer to a
+  change (two devices in two zones would take it from each other in turn).
 - Only `src/lib/passkeys.ts` talks to `navigator.credentials` (`docs/specification.md` 5.3): it turns the server's options
   into the browser's and the answer into JSON, and says why there is no passkey (`PasskeyProblem`). The browser asks for
   one only on a click by the person, and whoever leaves the page or the dialog calls it off (`AbortSignal`).

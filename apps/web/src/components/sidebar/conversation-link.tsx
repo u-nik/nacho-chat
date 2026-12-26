@@ -2,7 +2,8 @@ import { Link, useParams } from "@tanstack/react-router";
 import { Archive, Ban, BellOff, Bot, Link2, Pencil } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
-import { inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
+import { PausedMark } from "@/components/members/paused-mark";
+import { directPeer, inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -20,9 +21,9 @@ interface ConversationLinkProps {
 }
 
 // A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
-// counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart,
-// muted conversations and those with a draft carry an icon at the right edge, before the counters. A muted one does not signal unread
-// messages, but it does signal mentions.
+// counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart or
+// with one whose notifications are paused, muted conversations and those with a draft carry an icon at the right edge,
+// before the counters. A muted one does not signal unread messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -31,6 +32,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   const archived = conversation.archivedAt !== null;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
+  const peer = directPeer(conversation, space.membership.memberId);
   const shared = conversation.shared ?? null;
   // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
   // message, until the read state comes back.
@@ -72,23 +74,24 @@ export function ConversationLink({ space, conversation, name, draggable = false 
       >
         {name}
       </span>
+      {draft && (
+        <>
+          <Pencil aria-hidden="true" data-testid="conversation-link-draft" />
+          <span className="sr-only">{messages.drafts.waiting}</span>
+        </>
+      )}
       {withBot(conversation, space.membership.memberId) && (
         <>
           <Bot aria-hidden="true" data-testid="conversation-link-bot" />
           <span className="sr-only">{messages.members.bot}</span>
         </>
       )}
+      {peer !== undefined && <PausedMark spaceId={space.id} memberId={peer.id} />}
       {/* Shared with another Space (3.27): what is said here is copied there. */}
       {shared !== null && (
         <>
           <Link2 aria-hidden="true" data-testid="conversation-link-shared" data-space={shared.spaceName} />
           <span className="sr-only">{messages.conversation.sharedWith(shared.spaceName)}</span>
-        </>
-      )}
-      {draft && (
-        <>
-          <Pencil aria-hidden="true" data-testid="conversation-link-draft" />
-          <span className="sr-only">{messages.drafts.waiting}</span>
         </>
       )}
       {muted && (

@@ -12,3 +12,11 @@ export function usePresence(spaceId: string, memberId: string | null): PresenceS
     memberId === null ? null : (state.statuses[presenceKey(spaceId, memberId)]?.status ?? null),
   );
 }
+
+// Whether the notifications of a member are paused, as far as the tab knows: whoever shows it shows their status as
+// well, and with that has the tab ask about them.
+export function useNotificationsPaused(spaceId: string, memberId: string | null): boolean {
+  return usePresenceStore((state) =>
+    memberId === null ? false : (state.statuses[presenceKey(spaceId, memberId)]?.paused ?? false),
+  );
+}

@@ -15,6 +15,7 @@ import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } fro
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
+import type { PauseChoice, PauseProblem } from "@/lib/quiet";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
@@ -69,6 +70,10 @@ const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
 const drafts = (count: number) => (plural.select(count) === "one" ? `${count} Entwurf` : `${count} Entwürfe`);
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} ungelesene Erwähnung` : `${count} ungelesene Erwähnungen`;
+const dueReminders = (count: number) =>
+  plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
@@ -548,7 +553,10 @@ export const de = {
     // Der Knopf zur Navigation mit dem, was in den Spaces wartet (waitingIn).
     navigationLabel: (waiting: readonly string[]) => ["Navigation öffnen", ...waiting].join(", "),
     // Ein Space in der Space-Leiste mit dem, was dort wartet (waitingIn).
-    waiting: { unread, threads: threadsWithReplies, mentions } satisfies Record<Waiting["kind"], unknown>,
+    waiting: { unread, threads: threadsWithReplies, mentions, due: dueReminders } satisfies Record<
+      Waiting["kind"],
+      unknown
+    >,
     spaceLabel: (name: string, waiting: readonly string[]) => [name, ...waiting].join(", "),
   },
   accountMenu: {
@@ -682,6 +690,7 @@ export const de = {
     } satisfies Record<ConversationKind, string>,
     members,
     guests,
+    actionsFor: (name: string) => `Aktionen für ${name}`,
     archived: "Archiviert",
     inactive: "Nicht mehr alle sind im Space aktiv",
     archivedNotice: {
@@ -984,6 +993,65 @@ export const de = {
       more: "und weitere",
     },
   },
+  // Forwarding a message (specification 3.32).
+  forward: {
+    action: "Weiterleiten …",
+    title: "Nachricht weiterleiten",
+    description: "Sie geht als Kopie an eine deiner Unterhaltungen oder an eine Person in diesem Space.",
+    target: {
+      label: "Wohin",
+      placeholder: "Channel oder Person suchen",
+      results: "Ziele",
+      empty: "Nichts gefunden",
+      searching: "Wird gesucht …",
+      groups: {
+        conversations: "Unterhaltungen",
+        people: "Personen",
+      },
+      directFailed: "Die Direktnachricht wurde nicht geöffnet",
+      chosen: "An",
+      change: "Ändern",
+      changeFrom: (name: string) => `Ziel ändern, zurzeit ${name}`,
+    },
+    comment: "Dein Kommentar (optional)",
+    preview: "Weitergeleitet wird",
+    warning: {
+      channel: (name: string) =>
+        `Die Nachricht stammt aus einer privaten Unterhaltung. Alle in #${name} können sie lesen, jetzt und später.`,
+      direct: (name: string) =>
+        `Die Nachricht stammt aus einer privaten Unterhaltung. Alle in der Unterhaltung mit ${name} können sie lesen, jetzt und später.`,
+    },
+    gone: "Diese Nachricht lässt sich nicht mehr weiterleiten.",
+    notFound: "Die Nachricht oder das Ziel gibt es für dich nicht mehr.",
+    send: "Weiterleiten",
+    sending: "Wird weitergeleitet …",
+    sent: (name: string) => `Weitergeleitet an ${name}`,
+    onlyComment:
+      "Nur dein Kommentar wurde gesendet: Der Server wird gerade aktualisiert. Leite die Nachricht gleich noch einmal weiter.",
+    show: "Anzeigen",
+    // Stands for a message without a comment where the copy has neither text nor files.
+    message: "Weitergeleitete Nachricht",
+    // The copy in the message that carries it.
+    block: (author: string) => `Weitergeleitete Nachricht von ${author}`,
+    originalDeleted: "Das Original wurde gelöscht",
+    origin: {
+      channel: (name: string) => `aus #${name}`,
+      direct: (name: string) => `aus der Unterhaltung mit ${name}`,
+      own: "aus deinem Chat mit dir selbst",
+      // The person can read it there, but their list does not name the conversation yet.
+      unnamed: "zum Original",
+    },
+    place: {
+      channel: "aus einem anderen Channel",
+      private: "aus einer privaten Unterhaltung",
+      other_space: "aus einem anderen Space",
+    },
+    withheld: {
+      scanning: "nicht dabei: war noch nicht geprüft",
+      blocked: "nicht dabei: vom Virenscan gesperrt",
+      lost: "nicht dabei: konnte nicht kopiert werden",
+    },
+  },
   linkPreviews: {
     list: "Vorschauen der Links",
     label: (name: string) => `Vorschau: ${name}`,
@@ -1022,6 +1090,8 @@ export const de = {
     dismiss: "Hinweis schließen",
     dropHere: "Dateien hier ablegen",
     list: "Dateien",
+    // A file of a forwarded message whose content the server still copies.
+    copying: "Wird kopiert …",
     scanning: "Wird geprüft …",
     blocked: "Blockiert",
     blockedNotice: (name: string) => `„${name}“ ist blockiert`,
@@ -1167,6 +1237,51 @@ export const de = {
       newer: "Neuere Antworten anzeigen",
     },
   },
+  activity: {
+    title: "Aktivität",
+    description:
+      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+    unreadTotal: unreadMentions,
+    filter: "Aktivität filtern",
+    tabs: { all: "Alle", mentions: "Erwähnungen", threads: "Threads", reactions: "Reaktionen" },
+    onlyUnread: "Nur Ungelesenes",
+    // Was jemand getan hat, hinter dem Namen.
+    mentioned: "hat dich erwähnt",
+    mentionedInThread: "hat dich in einem Thread erwähnt",
+    replied: "hat in einem Thread geantwortet, dem du folgst",
+    wroteToYou: "hat dir geschrieben",
+    wrote: "hat geschrieben",
+    // Dazwischen stehen die Emoji.
+    reacted: (count: number) => ({
+      before: plural.select(count) === "one" ? "hat mit" : "haben mit",
+      after: "reagiert",
+    }),
+    others: (count: number) => (plural.select(count) === "one" ? `${count} weitere Person` : `${count} weitere`),
+    unread: "Ungelesen",
+    new: "Neu",
+    empty: {
+      all: {
+        title: "Hier ist noch nichts",
+        text: "Hier stehen Erwähnungen, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+      },
+      mentions: {
+        title: "Niemand hat dich erwähnt",
+        text: "Hier stehen Nachrichten, die dich mit @ erwähnen.",
+      },
+      threads: {
+        title: "Keine Antworten",
+        text: "Hier stehen neue Antworten in den Threads, denen du folgst.",
+      },
+      reactions: {
+        title: "Keine Reaktionen",
+        text: "Hier stehen deine Nachrichten, auf die andere reagiert haben.",
+      },
+    },
+    nothingUnread: {
+      title: "Nichts Ungelesenes",
+      text: "Du hast alles gelesen, was hier steht.",
+    },
+  },
   threads: {
     title: "Threads",
     description: "Die Threads, denen du folgst; der mit der jüngsten Antwort steht oben.",
@@ -1296,6 +1411,120 @@ export const de = {
           ? `${count} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
           : `${count} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
       confirm: "Abmelden",
+    },
+  },
+  // The links below a conversation's header (specification 3.33).
+  conversationLinks: {
+    label: "Links",
+    add: "Link hinzufügen",
+    addDescription: "Der Link steht unter dem Kopf der Konversation, für alle darin.",
+    title: "Titel",
+    titlePlaceholder: "Handbuch",
+    url: "Adresse",
+    urlPlaceholder: "https://…",
+    urlInvalid: "Nur gültige Adressen mit https:// oder http://, ohne Benutzername und Passwort.",
+    tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    chooseEmoji: "Emoji vor dem Titel wählen",
+    changeEmoji: (emoji: string) => `Emoji ${emoji} ändern`,
+    removeEmoji: "Emoji entfernen",
+    submit: "Hinzufügen",
+    submitting: "Wird hinzugefügt …",
+    added: (title: string) => `„${title}“ steht jetzt unter dem Kopf der Konversation.`,
+    limitReached: (max: number) => `Eine Konversation hat höchstens ${max} Links. Entferne zuerst einen davon.`,
+    actionsFor: (title: string) => `Aktionen für ${title}`,
+    edit: "Bearbeiten",
+    editTitle: "Link bearbeiten",
+    editDescription: "Die Änderung gilt für alle in der Konversation.",
+    saved: "Der Link ist gespeichert.",
+    gone: "Diesen Link gibt es nicht mehr. Jemand hat ihn entfernt.",
+    moveLeft: "Nach links",
+    moveRight: "Nach rechts",
+    moveFailed: "Der Link wurde nicht verschoben",
+    remove: "Entfernen",
+    removeFailed: "Der Link wurde nicht entfernt",
+    confirmRemove: {
+      title: (title: string) => `„${title}“ entfernen?`,
+      text: "Der Link verschwindet für alle in der Konversation. Die Seite selbst bleibt, wie sie ist.",
+      confirm: "Entfernen",
+    },
+    failed: "Die Links wurden nicht geladen.",
+  },
+  // The column with a conversation's files (specification 3.33).
+  conversationFiles: {
+    title: "Dateien",
+    // The button in a conversation's header and the entry in its menu.
+    button: "Dateien",
+    close: "Dateien schließen",
+    label: (name: string) => `Dateien in ${name}`,
+    resize: "Breite der Spalte mit den Dateien",
+    kinds: {
+      label: "Welche Dateien",
+      all: "Alle",
+      image: "Bilder",
+      other: "Andere Dateien",
+    },
+    search: "Dateien nach Namen suchen",
+    searchPlaceholder: "Name der Datei",
+    showMessage: (name: string) => `Nachricht mit ${name} zeigen`,
+    empty: {
+      title: "Noch keine Dateien",
+      text: "Was jemand in dieser Konversation mit einer Nachricht oder Antwort schickt, steht hier.",
+    },
+    noMatch: {
+      title: "Keine Datei gefunden",
+      text: "Versuche einen anderen Teil des Namens oder zeige alle Dateien.",
+    },
+  },
+  saved: {
+    title: "Gespeichert",
+    description: "Nachrichten in diesem Space, die du für dich gespeichert hast. Niemand sonst sieht das.",
+    due: dueReminders,
+    filter: "Gespeicherte Nachrichten filtern",
+    all: "Alle",
+    onlyDue: "Fällig",
+    empty: {
+      title: "Nichts gespeichert",
+      text: "Mit „Für später speichern“ im Menü einer Nachricht legst du sie hier ab, nur für dich.",
+    },
+    nothingDue: {
+      title: "Nichts fällig",
+      text: "Hier stehen Nachrichten, an die du erinnert wurdest, bis du sie erledigst oder eine neue Zeit setzt.",
+    },
+    save: "Für später speichern",
+    remove: "Aus Gespeichert entfernen",
+    remind: "Erinnern",
+    changeReminder: "Erinnerung ändern",
+    removeReminder: "Erinnerung entfernen",
+    done: "Erledigt",
+    // Die Markierung an einer gespeicherten Nachricht im Verlauf, nur für das Mitglied selbst.
+    mark: {
+      saved: "Für später gespeichert",
+      reminder: (when: string) => `Für später gespeichert, Erinnerung ${when}`,
+      due: (when: string) => `Für später gespeichert, fällig seit ${when}`,
+    },
+    reminder: (when: string) => `Erinnerung ${when}`,
+    dueSince: (when: string) => `Fällig seit ${when}`,
+    times: {
+      inHalfAnHour: "In 30 Minuten",
+      inOneHour: "In einer Stunde",
+      inThreeHours: "In 3 Stunden",
+    },
+    saved: "Für später gespeichert",
+    reminderSet: (when: string) => `Du wirst erinnert: ${when}`,
+    reminderRemoved: "Erinnerung entfernt",
+    reminderUp: "Erinnerung an eine gespeicherte Nachricht",
+    toMessage: "Zur Nachricht",
+    removed: "Aus Gespeichert entfernt",
+    saveFailed: "Die Nachricht wurde nicht gespeichert",
+    reminderFailed: "Die Erinnerung wurde nicht geändert",
+    removeFailed: "Die Nachricht ist weiter gespeichert",
+    changed: "Du hast das inzwischen auf einem anderen Gerät geändert. Sieh nach und versuche es noch einmal.",
+    limit: (max: number) =>
+      `Du hast in diesem Space schon ${max} gespeicherte Nachrichten. Erledige oder entferne zuerst welche.`,
+    dialog: {
+      title: "Erinnern",
+      description: "Wähle, wann du an diese Nachricht erinnert wirst.",
+      submit: "Erinnerung setzen",
     },
   },
   scheduled: {
@@ -1464,12 +1693,14 @@ export const de = {
         channel: "Channels zum Verweisen",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Auswahl für den Command",
       } satisfies Record<Trigger["kind"], string>,
       heading: {
         member: "Mitglieder und Gruppen",
         channel: "Channels",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Auswahl",
       } satisfies Record<Trigger["kind"], string>,
       broadcast: {
         channel: "Alle in dieser Konversation",
@@ -1502,6 +1733,7 @@ export const de = {
       away: "Abwesend",
       offline: "Offline",
     } satisfies Record<PresenceStatus, string>,
+    paused: "Benachrichtigungen pausiert",
     own: {
       toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
       active: "Anwesend",
@@ -1513,7 +1745,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
+    description: "Kürzel lassen sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1532,6 +1764,7 @@ export const de = {
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
+      "files.toggle": "Dateien der Konversation zeigen oder schließen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "call.microphone": "Im Anruf das Mikrofon ein- oder ausschalten",
       "message.sendLater": "Nachricht später senden",
@@ -1546,6 +1779,10 @@ export const de = {
       "format.quote": "Zitat",
       "format.codeBlock": "Codeblock",
     } satisfies Record<HotkeyId, string>,
+    editLast: {
+      name: "Letzte eigene Nachricht bearbeiten",
+      hint: "Gilt im leeren Eingabefeld. Diese Taste lässt sich nicht ändern.",
+    },
     unbound: "Nicht belegt",
     custom: "Eigene Belegung",
     change: "Ändern",
@@ -2711,15 +2948,15 @@ export const de = {
       scope: {
         "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
-        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, wer darin ist und ihre Links",
         "conversations:write":
-          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
+          "Channels und die Links von Unterhaltungen anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
         "messages:read":
           "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
         "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",
         "reactions:write": "Reagieren",
         "pins:write": "Nachrichten anheften und lösen",
-        "files:read": "Dateien herunterladen",
+        "files:read": "Dateien herunterladen und die einer Unterhaltung auflisten",
         "files:write": "Dateien hochladen und löschen",
       },
       created: {
@@ -2795,6 +3032,15 @@ export const de = {
       exampleCopied: "Beispiel kopiert",
       done: "Fertig",
     },
+  },
+  weekdays: {
+    monday: "Montag",
+    tuesday: "Dienstag",
+    wednesday: "Mittwoch",
+    thursday: "Donnerstag",
+    friday: "Freitag",
+    saturday: "Samstag",
+    sunday: "Sonntag",
   },
   workflows: {
     title: "Workflows",
@@ -3044,15 +3290,6 @@ export const de = {
         dateInvalid: "Bitte ein Datum wählen, das es im Kalender gibt.",
         weekdays: "Wochentage",
         weekdaysRequired: "Bitte mindestens einen Wochentag wählen.",
-        weekday: {
-          monday: "Montag",
-          tuesday: "Dienstag",
-          wednesday: "Mittwoch",
-          thursday: "Donnerstag",
-          friday: "Freitag",
-          saturday: "Samstag",
-          sunday: "Sonntag",
-        },
         dayOfMonth: "Tag des Monats",
         dayOfMonthRequired: "Bitte einen Tag wählen.",
         day: (day: number) => `${day}.`,
@@ -3958,6 +4195,61 @@ export const de = {
       sound: "Ton abspielen",
       soundHint:
         "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast, und in der Desktop-App. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
+    },
+    // Die Pause im Kontomenü (3.14).
+    quiet: {
+      pause: "Benachrichtigungen pausieren",
+      choices: (morning: string) =>
+        ({
+          thirty_minutes: "Für 30 Minuten",
+          one_hour: "Für 1 Stunde",
+          two_hours: "Für 2 Stunden",
+          tomorrow: `Bis morgen, ${morning}`,
+          monday: `Bis Montag, ${morning}`,
+        }) satisfies Record<PauseChoice, string>,
+      custom: "Bis …",
+      zone: (zone: string) => `Morgens in ${zone}`,
+      pausedUntil: (until: string) => `Benachrichtigungen pausiert bis ${until}`,
+      outsideUntil: (until: string) => `Außerhalb deiner Arbeitszeit bis ${until}`,
+      resume: "Fortsetzen",
+      notifyAnyway: "Trotzdem benachrichtigen",
+      paused: (until: string) => `Benachrichtigungen sind pausiert bis ${until}`,
+      resumed: "Du wirst wieder benachrichtigt",
+      failed: "Die Pause wurde nicht geändert",
+      dialog: {
+        title: "Benachrichtigungen pausieren",
+        description:
+          "Wähle, ab wann du wieder benachrichtigt wirst. Bis dahin meldet sich nichts; die Zähler laufen weiter.",
+        submit: "Pausieren",
+        submitting: "Wird pausiert …",
+        problems: (days: number) =>
+          ({
+            invalid: "Bitte gib Datum und Uhrzeit an.",
+            past: "Wähle eine Zeit, die noch kommt.",
+            too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+            server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
+          }) satisfies Record<PauseProblem | "server", string>,
+      },
+    },
+    // Die Arbeitszeit im Profil (3.14).
+    hours: {
+      title: "Arbeitszeit",
+      text: "Wann Nacho dich stören darf, in allen deinen Spaces und auf allen deinen Geräten. Die anderen sehen, dass deine Benachrichtigungen pausiert sind, nicht bis wann.",
+      enabled: "Nur in meiner Arbeitszeit benachrichtigen",
+      enabledHint:
+        "Außerhalb davon gibt es keine Benachrichtigung, keinen Push, keine E-Mail und kein Klingeln. Die Zähler laufen weiter, und eine E-Mail über das, was noch ungelesen ist, kommt, sobald sie beginnt.",
+      weekdays: "Tage",
+      weekdaysRequired: "Bitte mindestens einen Tag wählen.",
+      from: "Von",
+      to: "Bis",
+      timeRequired: "Bitte gib eine Uhrzeit an.",
+      span: { next_day: "Am nächsten Tag", whole_day: "Der ganze Tag, bis zur selben Zeit am nächsten" },
+      timeZone: "Zeitzone",
+      timeZoneHint: "Nach ihr richten sich die Arbeitszeit und die Pausen „bis morgen“ und „bis Montag“.",
+      timeZoneFollows: "Folgt deinem Browser, bis du hier eine wählst. Arbeitszeit und Pausen richten sich nach ihr.",
+      automatic: (zone: string) => `Automatisch: ${zone}`,
+      differs: (zone: string) => `Dieser Browser ist in einer anderen Zeitzone, ${zone}.`,
+      takeBrowserZone: (zone: string) => `${zone} verwenden`,
     },
     device: {
       title: "Dieser Browser",

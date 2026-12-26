@@ -15,6 +15,11 @@ anyone can run it in their own cluster, and the maintainer will also run it as a
 is defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is updated in the
 same commit.
 
+The specification describes the current state only. It has no version number and no list of changes, and its text gets
+no new "since v0.…": the numbers of that kind still in it are from a numbering of its own, not releases. What a change
+brings is said in the title and the description of its pull request. Where the text needs a point in time, as for a
+rollout or a contract step, it names the issue or the pull request (`#256`).
+
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
 persistent, NATS for distributing events, a sign-in of its own with identity providers over OpenID Connect, S3 object
 storage for files. The same Helm chart runs on Kubernetes locally, in the hosted service, and in self-hosted
@@ -38,7 +43,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
   `keycloak-provider.yaml`, the sign-in of an installation of its own).
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
-  changelog of the releases.
+  changelog of the releases. Pictures for a pull request go into `docs/images/`, in a folder named after its issue or
+  subject, not after a version.
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
   vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
@@ -196,12 +202,12 @@ findings:
   | 2 | the account, then what it signs in with |
   | 3 | the Space, with its groups |
   | 4 | slash commands and their answer addresses |
-  | 5 | conversations, with their links to other Spaces; then calls and invitations |
+  | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
-  | 7 | messages, with what belongs to one: reactions, mentions, pins, buttons, previews |
+  | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |
   | 9 | members, then bots and what belongs to them |
-  | 10 | scheduled messages, files, followed threads, notifications, drafts, who belongs to a conversation |
+  | 10 | scheduled messages, files, followed threads, saved messages, notifications, drafts, who belongs to a conversation |
   | 11 | event subscriptions, then the budget of their calls; then jobs |
 
   The integration tests hold every transaction to it (`testenv.Database`): they fail when one locks against the order,
@@ -252,18 +258,26 @@ findings:
   (specification 3.25) it also asks `internal/chat` what became of them, holds their message while the run begins to
   wait, and closes them when their run is cancelled;
   what becomes of them reaches a waiting run through a job that `internal/chat` queues and `internal/workflows` works
-  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for one thing only: it
-  queues the job that shows a new name or picture of an account in the copies of shared channels
-  (`chat.SharedMemberShownArgs`, specification 5.14). So does `internal/auth`: the end of a session takes the person out
+  (`chat.ActionsSettledArgs`). `internal/accounts` calls `internal/chat` for three jobs only: it
+  queues the one that shows a new name or picture of an account in the copies of shared channels
+  (`chat.SharedMemberShownArgs`, specification 5.14), and the two for what waited for the end of a quiet time that a
+  person ends early, the e-mail and the reminders of saved messages (`chat.DigestArgs`, `chat.SavedReminderArgs`, 3.14).
+  So does `internal/auth`: the end of a session takes the person out
   of the calls joined with it (`chat.LeaveCallsOfSessions`, specification 3.29).
+- Whether the notifications of an account are paused at a moment, and until when, only `internal/quiet` answers
+  (specification 3.14): the rules and the time zone go in with the moment as a parameter, and nothing else compares a
+  pause or working hours with a clock. Whatever tells somebody something on their device asks it right before it does so;
+  a new way to notify asks it too. What a person writes as a day and a time on the clocks of a zone becomes a moment in
+  `internal/wallclock` alone, which knows what happens when the clocks change.
 - A slash command is a second path to an action that already exists: for this, `internal/commands` calls the entry
   point of the domain package that owns the action and does not touch the database itself. A command checks nothing
   that the corresponding route does not also check, and bypasses none of it. One exception: anything that changes a
-  channel (`/topic`, `/rename`, `/archive`) reads its version itself and passes it on as `If-Match`. A command states
-  what should apply, not what changes relative to a version it has seen; the last word wins. A Space's own command
-  (specification 3.10) is no second path but a call: `internal/commands` asks `internal/spaces` for what the call needs,
-  calls the address outside every transaction and hands what the answer posts back to the entry point of sending, with
-  the checks of the person who ran it. No transaction stays open while an address is called.
+  channel (`/topic`, `/rename`, `/archive`) or the account (`/pause`, `/resume`) reads its version itself and passes
+  it on as `If-Match`. A command states what should apply, not what changes relative to a version it has seen; the
+  last word wins. A Space's own command (specification 3.10) is no second path but a call: `internal/commands` asks
+  `internal/spaces` for what the call needs, calls the address outside every transaction and hands what the answer
+  posts back to the entry point of sending, with the checks of the person who ran it. No transaction stays open while
+  an address is called.
 - Every tenant-scoped table carries `space_id` as part of its keys and foreign keys.
 - Events are published only after the commit: the transaction collects them (`Scope.Emit`), `internal/tenant` then
   hands them to NATS, and only this package holds the publisher. Follow-up actions are jobs that are enqueued in the
@@ -285,8 +299,10 @@ findings:
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
   check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
   state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
-  member, name, and status. Anything that goes to an entire Space makes every one of its browsers reload: only what
-  concerns the entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
+  member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
+  route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no
+  browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the
+  entire Space belongs there, not what moves within a conversation. Only `internal/events` builds
   subjects; NATS lets the roles use only those that the chart allows (`.infra/templates/_nats.tpl`), and a new one is
   allowed there and named in `docs/operations.md` one release before the first pod uses it (specification 5.8). What
   attaches connections to other subjects (`conversations.changed`, `memberships.changed`) is the last event of a change

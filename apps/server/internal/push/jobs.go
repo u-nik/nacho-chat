@@ -122,10 +122,11 @@ type WakeWorker struct {
 	river.WorkerDefaults[WakeArgs]
 	subscriptions Subscriptions
 	sender        *Sender
+	now           func() time.Time
 }
 
 func NewWakeWorker(subscriptions Subscriptions, sender *Sender) *WakeWorker {
-	return &WakeWorker{subscriptions: subscriptions, sender: sender}
+	return &WakeWorker{subscriptions: subscriptions, sender: sender, now: time.Now}
 }
 
 func (w *WakeWorker) Timeout(*river.Job[WakeArgs]) time.Duration {
@@ -143,6 +144,11 @@ func (w *WakeWorker) Work(ctx context.Context, job *river.Job[WakeArgs]) error {
 	})
 	if err != nil {
 		return fmt.Errorf("list push subscriptions: %w", err)
+	}
+	// A quiet time may have begun since the job was queued: nobody is woken then, and nothing is caught up after it
+	// (docs/specification.md 3.14). Every row names the rules of the one account.
+	if len(subscriptions) > 0 && subscriptions[0].Quiet.At(w.now(), subscriptions[0].TimeZone).Quiet() {
+		return nil
 	}
 	// Side by side: a service that does not answer holds up its own browsers and not the others.
 	outcomes := make([]error, len(subscriptions))
@@ -164,7 +170,7 @@ func (w *WakeWorker) Work(ctx context.Context, job *river.Job[WakeArgs]) error {
 		case err == nil:
 			sent++
 		case errors.Is(err, ErrGone):
-			err := w.subscriptions.DropPushSubscription(ctx, dbgen.DropPushSubscriptionParams(subscription))
+			err := w.subscriptions.DropPushSubscription(ctx, dbgen.DropPushSubscriptionParams{SessionID: subscription.SessionID, Endpoint: subscription.Endpoint})
 			if err != nil {
 				return fmt.Errorf("remove push subscription: %w", err)
 			}

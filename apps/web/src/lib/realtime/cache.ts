@@ -1,10 +1,13 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
 import { SPACE_RELOAD_SPREAD_MS } from "@/constants/chat";
 import { accountQueries } from "@/lib/queries/account";
+import { mentionsMayBeGone, reloadActivitySoon } from "@/lib/queries/activity";
 import { botKeys } from "@/lib/queries/bots";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
+import { conversationFileKeys } from "@/lib/queries/conversation-files";
+import { conversationLinkKeys } from "@/lib/queries/conversation-links";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
@@ -16,6 +19,7 @@ import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -120,9 +124,12 @@ function conversationChanged(queryClient: QueryClient, spaceId: string, conversa
   reloadIfConcerned(queryClient, spaceId, conversationId);
   if (!isConcerned(queryClient, spaceId, conversationId) && !showsList(queryClient, spaceId)) {
     // Without the Space's list, nobody knows whether the conversation was one of the person's own: if it was deleted,
-    // its unread messages drop out of the Space's counter. A public channel changes for the whole Space at the same
-    // moment; the requests are therefore spread out.
-    spread(() => reloadUnread(queryClient));
+    // its unread messages drop out of the Space's counter, and its entries out of the activity. A public channel changes
+    // for the whole Space at the same moment; the requests are therefore spread out.
+    spread(() => {
+      reloadUnread(queryClient);
+      reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
+    });
   }
 }
 
@@ -161,6 +168,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   // Likewise the drafts there go with the membership (3.7).
   reloadDrafts(queryClient, spaceId);
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  // The activity shows what the person can read: with a channel its entries go, or its reactions come back.
+  reloadActivitySoon(queryClient, spaceId, { mentions: true });
   // A thread counts only while one belongs to its conversation.
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   // Whoever left a conversation follows nothing there any more, also if they are back in it by now: the followed
@@ -168,6 +177,10 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   // list, like the histories: asking for those of a conversation the person just left would only bring an error.
   queryClient.removeQueries({ queryKey: threadKeys.inConversations(spaceId), type: "inactive" });
   void queryClient.invalidateQueries({ queryKey: threadKeys.inConversations(spaceId), refetchType: "none" });
+  // Links and files are told only to those who are in the conversation: what changed while the person was not in it is
+  // missing.
+  void queryClient.invalidateQueries({ queryKey: conversationLinkKeys.ofSpace(spaceId), refetchType: "none" });
+  void queryClient.invalidateQueries({ queryKey: conversationFileKeys.ofSpace(spaceId), refetchType: "none" });
   // Which channels the person belongs to also shows under "Browse channels".
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // The Space's histories count as stale and load the next time they are shown. What is visible right now loads only
@@ -199,6 +212,9 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
       // Even a fetch that is already running may have started before the connection followed: it is superseded.
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
+      // Likewise its links and files.
+      void queryClient.refetchQueries({ queryKey: conversationLinkKeys.list(spaceId, entry.id), type: "active" });
+      void queryClient.refetchQueries({ queryKey: conversationFileKeys.of(spaceId, entry.id), type: "active" });
       // The followed threads likewise; those whose history has closed since the event go.
       reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, entry.id).queryKey);
     }
@@ -318,10 +334,22 @@ function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
   spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
+// The links below a conversation's header are different now (3.33). Everybody in it hears it at the same moment: links that
+// are shown reload after their own delay, others when they are shown next.
+function linksChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  const list = { queryKey: conversationLinkKeys.list(spaceId, conversationId), exact: true };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  // A fetch under way read the links before this change: its answer would clear the mark.
+  reloadAfterFetch(queryClient, list.queryKey);
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  // Read there on another device, a reply is read in the activity as well; a new one comes with its notification.
+  reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
   reloadThread(queryClient, threadQueries.detail(spaceId, conversationId, messageId).queryKey);
   // Everyone who follows a busy thread hears a reply in it at the same moment; each asks for the counters and for the
   // marks in the conversation's history after its own delay. Marks that nobody shows go at once: a conversation that
@@ -383,7 +411,7 @@ function scheduledChanged(queryClient: QueryClient, spaceId: string): void {
 
 // The only place that transfers events into the query cache. `hello` carries nothing for the cache; ephemeral state
 // (`typing`, `presence`) is in the stores next to it, the browser reports `notification.created` (notifier.ts), which
-// reloads only the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
+// reloads only the activity and the threads a mention may concern here, and a toast reports `file.blocked` (blocked-file.ts);
 // `message.updated` brings the file's new state.
 export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void {
   switch (event.type) {
@@ -409,6 +437,10 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       if (event.kind === "mention") {
         mentionArrived(queryClient, event.spaceId, event.conversationId);
       }
+      // A reminder is none of what others did (specification 3.14).
+      if (event.kind !== "reminder" && isMemberOf(queryClient, event.spaceId)) {
+        reloadActivitySoon(queryClient, event.spaceId, { mentions: event.kind === "mention" });
+      }
       return;
     case "typing":
     case "presence":
@@ -416,6 +448,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);
+      return;
+    case "conversation-links.changed":
+      linksChanged(queryClient, event.spaceId, event.conversationId);
       return;
     case "conversations.changed":
       conversationsChanged(queryClient, event.spaceId);
@@ -444,11 +479,19 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
     case "memberships.changed":
       membershipsChanged(queryClient);
       return;
+    case "quiet.changed":
+      void queryClient.invalidateQueries({ queryKey: accountQueries.current().queryKey, exact: true });
+      return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);
       return;
     case "drafts.changed":
       draftsChanged(queryClient, event, event.version);
+      return;
+    case "saved.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        reloadSaved(queryClient, event.spaceId);
+      }
       return;
     case "channel-groups.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

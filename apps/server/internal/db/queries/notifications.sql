@@ -18,7 +18,7 @@ where space_id = @space_id
 -- muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
 -- the last one of the previous page. named_only only lets through whom the message names: they get their turn
 -- first, so that the limit of the job hits none of them. last_read_seq says whether the member has read it.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
@@ -49,7 +49,7 @@ limit @max_rows;
 -- (3.8); whom it mentions through a group does not (follows is false), and the notification counts as unread
 -- until they read the thread (3.14). named_only only lets those through whom it mentions. last_read_seq is the
 -- read state of the member in the thread, 0 for whoever does not follow it.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        coalesce((select ts.last_read_seq from thread_subscriptions ts
                  where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id),
                 0)::bigint as last_read_seq,
@@ -158,21 +158,25 @@ where space_id = @space_id
   and thread_root_id = @root_id
   and not_following;
 
--- name: DeleteThreadNotices :execrows
+-- name: SettleThreadNotices :execrows
 -- The member has read the thread up to seq without following it: what notified them there through a group is
--- read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
-delete from notifications d
+-- read. Unfollowing passes a seq beyond every reply: what came before following is read as well. The row stays, without
+-- its mark, as every other notification does once its message is read: the activity lists it (ListActivity).
+update notifications d
+set not_following = false
 where d.space_id = @space_id
   and d.member_id = @member_id
+  and not d.reminder
   and d.message_id in (select l.message_id
                        from notifications l
                        where l.space_id = @space_id
                          and l.member_id = @member_id
                          and l.thread_root_id = @root_id
                          and l.not_following
+                         and not l.reminder
                          and l.seq <= @seq
-                       order by l.message_id
-                       for update);
+                       order by l.message_id, l.reminder
+                       for no key update);
 
 -- name: DeleteNotificationsOfMessage :exec
 delete from notifications d
@@ -182,7 +186,7 @@ where d.space_id = @space_id
                       from notifications l
                       where l.space_id = @space_id
                         and l.message_id = @message_id
-                      order by l.member_id
+                      order by l.member_id, l.reminder
                       for update);
 
 -- name: ForgetMentionNotifications :exec
@@ -220,8 +224,9 @@ with left_over as (
     where n.space_id = @space_id
       and n.message_id = @message_id
       and n.kind = 'mention'
+      and not n.reminder
       and not (n.member_id = any (@named_ids::uuid[]))
-    order by n.member_id
+    order by n.member_id, n.reminder
     for update of n
 ),
 dropped as (
@@ -230,6 +235,7 @@ dropped as (
     where n.space_id = @space_id
       and n.message_id = @message_id
       and n.member_id = l.member_id
+      and not n.reminder
       and l.reason is null
 )
 update notifications n
@@ -240,15 +246,18 @@ from left_over l
 where n.space_id = @space_id
   and n.message_id = @message_id
   and n.member_id = l.member_id
+  and not n.reminder
   and l.reason is not null
   and l.reason <> n.kind;
 
 -- name: GetNotification :one
+-- What the message itself notified the member about; the reminder beside it is GetReminderNotification.
 select kind, conversation_id, thread_root_id, seq, created_at
 from notifications
 where space_id = @space_id
   and member_id = @member_id
-  and message_id = @message_id;
+  and message_id = @message_id
+  and not reminder;
 
 -- name: ListOwnNotifications :many
 -- What the account of the transaction was notified about and which of it it has not read, across all its
@@ -264,9 +273,10 @@ order by created_at desc, message_id desc
 limit @max_rows;
 
 -- name: GetNotificationRecipient :one
--- Where the email about unread messages would go, and whether the account wants it. An account that is
+-- Where the email about unread messages would go, whether the account wants it, and by which rules it is quiet
+-- (internal/quiet). An account that is
 -- being deleted gets none any more.
-select a.id, a.email, a.locale, a.notify_email
+select a.id, a.email, a.locale, a.notify_email, a.quiet, a.time_zone
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -285,22 +295,24 @@ set mail_claim = @job_id,
     mail_claimed_at = now()
 where d.space_id = @space_id
   and d.member_id = @member_id
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = @space_id
-                         and l.member_id = @member_id
-                         and l.mail_pending
-                         and (l.mail_claim is null
-                              or l.mail_claim = @job_id
-                              or l.mail_claimed_at < now() - make_interval(secs => @stale_seconds::float8))
-                       order by l.message_id
-                       for no key update);
+  and (d.message_id, d.reminder) in (select l.message_id, l.reminder
+                                     from notifications l
+                                     where l.space_id = @space_id
+                                       and l.member_id = @member_id
+                                       and l.mail_pending
+                                       and (l.mail_claim is null
+                                            or l.mail_claim = @job_id
+                                            or l.mail_claimed_at < now() - make_interval(secs => @stale_seconds::float8))
+                                     order by l.message_id, l.reminder
+                                     for no key update);
 
 -- name: ListNotificationsToMail :many
 -- What the job has reserved for the email and which of it the member has not read, counted per conversation
--- by reason, the oldest first. A conversation the member has muted in the meantime does not count.
+-- by reason, the oldest first. A conversation the member has muted in the meantime does not count. A reminder counts
+-- also if the member has read the message or muted its conversation; its kind is said as in GetReminderNotification.
 -- read_at is the moment of the query by the clock of the database: it measures how old the oldest one is.
-select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name, n.kind,
+select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name,
+       (case when n.reminder then 'reminder' else n.kind end)::text as kind,
        count(*)::bigint as messages, min(n.created_at)::timestamptz as oldest,
        transaction_timestamp()::timestamptz as read_at
 from notifications n
@@ -314,12 +326,13 @@ where n.space_id = @space_id
   and n.member_id = @member_id
   and n.mail_pending
   and n.mail_claim = @job_id
-  and cm.notification_level is distinct from 'muted'
-  and case when n.thread_root_id is null then n.seq > cm.last_read_seq
-           when ts.root_id is not null then n.seq > ts.last_read_seq
-           else n.not_following end
-group by n.conversation_id, c.kind, c.name, n.kind
-order by min(n.created_at), n.conversation_id, n.kind
+  and (n.reminder
+       or (cm.notification_level is distinct from 'muted'
+           and case when n.thread_root_id is null then n.seq > cm.last_read_seq
+                    when ts.root_id is not null then n.seq > ts.last_read_seq
+                    else n.not_following end))
+group by n.conversation_id, c.kind, c.name, 4
+order by min(n.created_at), n.conversation_id, 4
 limit @max_rows;
 
 -- name: SettleNotificationMails :exec
@@ -331,14 +344,14 @@ set mail_pending = false,
     mail_claimed_at = null
 where d.space_id = @space_id
   and d.member_id = @member_id
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = @space_id
-                         and l.member_id = @member_id
-                         and l.mail_pending
-                         and l.mail_claim = @job_id
-                       order by l.message_id
-                       for no key update);
+  and (d.message_id, d.reminder) in (select l.message_id, l.reminder
+                                     from notifications l
+                                     where l.space_id = @space_id
+                                       and l.member_id = @member_id
+                                       and l.mail_pending
+                                       and l.mail_claim = @job_id
+                                     order by l.message_id, l.reminder
+                                     for no key update);
 
 -- name: RemoveOldNotifications :one
 -- Across all Spaces; the schema answers this through a function of its own.
@@ -396,8 +409,8 @@ where session_id = @session_id
 
 -- name: ListPushSubscriptions :many
 -- Where a push for the account goes; nothing if the account has turned this delivery channel off, and nothing
--- to a session that has expired.
-select p.session_id, p.endpoint
+-- to a session that has expired. Each row carries the rules by which the account is quiet (internal/quiet).
+select p.session_id, p.endpoint, a.quiet, a.time_zone
 from push_subscriptions p
 join accounts a on a.id = p.account_id
 join sessions s on s.id = p.session_id
@@ -416,7 +429,7 @@ where d.space_id = @space_id
                        from notifications l
                        where l.space_id = @space_id
                          and l.member_id = @member_id
-                       order by l.message_id
+                       order by l.message_id, l.reminder
                        for update);
 
 -- name: DeleteNotificationsOfMemberIn :exec
@@ -429,7 +442,7 @@ where d.space_id = @space_id
                        where l.space_id = @space_id
                          and l.conversation_id = @conversation_id
                          and l.member_id = @member_id
-                       order by l.message_id
+                       order by l.message_id, l.reminder
                        for update);
 
 -- name: DeleteNotificationsLeftIn :exec
@@ -445,7 +458,7 @@ where d.space_id = @space_id
                                                         where cm.space_id = n.space_id
                                                           and cm.conversation_id = n.conversation_id
                                                           and cm.member_id = n.member_id)
-                                      order by n.member_id, n.message_id
+                                      order by n.member_id, n.message_id, n.reminder
                                       for update of n);
 
 -- name: ForgetLeftChannels :one

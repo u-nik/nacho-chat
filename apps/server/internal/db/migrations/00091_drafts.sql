@@ -6,6 +6,8 @@
 -- there as the first one had them. file_count is how many files wait on the device the draft was last saved from: they
 -- never leave it. changed_at is when the text was changed there, not when it arrived: the later change wins. version
 -- names this state of the draft; every change gives it a new one, and a draft begun anew never has one of before.
+--
+-- The references are in the order in which transactions lock those tables: creating them locks each against writing.
 create table drafts (
     space_id        uuid        not null references spaces (id) on delete cascade,
     id              uuid        not null,
@@ -19,10 +21,10 @@ create table drafts (
     changed_at      timestamptz not null,
     primary key (space_id, id),
     unique nulls not distinct (space_id, conversation_id, member_id, thread_root_id),
+    foreign key (space_id, thread_root_id) references messages (space_id, id) on delete cascade,
     -- Leaving the conversation or being removed from it takes the draft along, whichever way it goes.
     foreign key (space_id, conversation_id, member_id)
-        references conversation_members (space_id, conversation_id, member_id) on delete cascade,
-    foreign key (space_id, thread_root_id) references messages (space_id, id) on delete cascade
+        references conversation_members (space_id, conversation_id, member_id) on delete cascade
 );
 
 -- The member's list, and how many they have.

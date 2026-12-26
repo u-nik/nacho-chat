@@ -37,6 +37,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 	if len(messages) == 0 {
 		return views, nil
 	}
+	forwards, err := forwardsIn(ctx, scope, messages)
+	if err != nil {
+		return nil, err
+	}
 	named := make([]mentioned, len(messages))
 	var memberIDs, messageIDs, groupIDs []uuid.UUID
 	need := func(id uuid.UUID) {
@@ -44,19 +48,28 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			memberIDs = append(memberIDs, id)
 		}
 	}
+	names := func(text mentioned) {
+		for _, id := range text.members {
+			need(id)
+		}
+		for _, id := range text.groups {
+			if !slices.Contains(groupIDs, id) {
+				groupIDs = append(groupIDs, id)
+			}
+		}
+	}
 	for i, message := range messages {
 		messageIDs = append(messageIDs, message.ID)
 		need(message.AuthorID)
 		named[i] = mentionsIn(message.Body)
-		for _, id := range named[i].members {
-			need(id)
-		}
+		names(named[i])
 		for _, id := range message.ReplyAuthors {
 			need(id)
 		}
-		for _, id := range named[i].groups {
-			if !slices.Contains(groupIDs, id) {
-				groupIDs = append(groupIDs, id)
+		if row, ok := forwards[message.ID]; ok {
+			names(mentionsIn(row.MessageForward.Body))
+			if row.MessageForward.AuthorID != nil {
+				need(*row.MessageForward.AuthorID)
 			}
 		}
 	}
@@ -125,7 +138,7 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 	if err != nil {
 		return nil, err
 	}
-	previews, err := linkPreviewsOf(ctx, scope, messages)
+	previews, err := s.linkPreviewsOf(ctx, scope, messages, forwards)
 	if err != nil {
 		return nil, err
 	}
@@ -141,6 +154,10 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 		reactions[row.MessageID] = append(reactions[row.MessageID], openapi.Reaction{Emoji: row.Emoji, Count: row.Count, Reacted: &reacted})
 	}
 	emoji, err := customEmojiRefs(ctx, scope, messages, reactions)
+	if err != nil {
+		return nil, err
+	}
+	forwarded, err := forwardedEmoji(ctx, scope, forwards)
 	if err != nil {
 		return nil, err
 	}
@@ -201,7 +218,13 @@ func (s *Service) presentTo(ctx context.Context, scope *tenant.Scope, messages [
 			used = own
 		}
 		view.CustomEmoji = &used
-		if files := attachments[message.ID]; files != nil {
+		if row, ok := forwards[message.ID]; ok {
+			// The files belong to what the message forwards; it has none besides.
+			view.Forwarded, err = s.forwardView(scope, row, members, seen, groups, attachments[message.ID], forwarded[message.ID])
+			if err != nil {
+				return nil, err
+			}
+		} else if files := attachments[message.ID]; files != nil {
 			view.Attachments = files
 		}
 		// A deleted message has no pin; one a pod of the previous release left behind does not show.
@@ -264,6 +287,7 @@ func (s *Service) repliedTo(ctx context.Context, scope *tenant.Scope, messages [
 	}
 	replied := make(map[uuid.UUID]openapi.RepliedMessage, len(views))
 	for i, view := range views {
+		view = said(view)
 		// Its reactions show their emoji elsewhere.
 		emoji := []openapi.CustomEmojiRef{}
 		for _, ref := range *view.CustomEmoji {
@@ -425,6 +449,9 @@ type Post struct {
 	Kind         openapi.MessageKind
 	ThreadRootID *uuid.UUID
 	Attachments  []uuid.UUID
+	// Forward is a message whose copy goes along, nil for none; the text is the comment then, and may be empty
+	// (docs/specification.md 3.32).
+	Forward *uuid.UUID
 	// AlsoInConversation gives an answer a place in the history of the conversation as well (docs/specification.md
 	// 3.8).
 	AlsoInConversation bool
@@ -475,6 +502,14 @@ func fromComposer(keepDraft *bool) bool {
 	return keepDraft == nil || !*keepDraft
 }
 
+// forwardIn returns the message a request forwards, nil if it forwards none.
+func forwardIn(named *openapi.ForwardCreate) *uuid.UUID {
+	if named == nil {
+		return nil
+	}
+	return &named.MessageId
+}
+
 // minBodyLength is how much text a message needs: none if it carries files.
 func minBodyLength(attachments int) int {
 	if attachments > 0 {
@@ -485,9 +520,12 @@ func minBodyLength(attachments int) int {
 
 // CreateMessage says something in a conversation. clientId names the message for the client that sends
 // it: the same one arriving again returns the message there is, and created is false.
-func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.MessageCreate) (openapi.Message, bool, error) {
+func (s *Service) CreateMessage(ctx context.Context, who tenant.Principal, spaceID, conversationID uuid.UUID, body openapi.ConversationMessageCreate) (openapi.Message, bool, error) {
 	return s.Send(ctx, who, spaceID, conversationID, Post{
-		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), FromComposer: fromComposer(body.KeepDraft),
+		ClientID: body.ClientId, Body: body.Body, Attachments: attachmentsIn(body.Attachments), Forward: forwardIn(body.Forward),
+		// What somebody writes to a forwarded message, they write next to the composer: its draft stays, whatever the
+		// request says.
+		FromComposer: body.Forward == nil && fromComposer(body.KeepDraft),
 	})
 }
 
@@ -644,7 +682,14 @@ func (p Post) labelEmoji() *string {
 // preparePost checks a post as far as that goes without the database.
 func preparePost(post Post) (prepared, error) {
 	fields := &validate.Fields{}
-	text := fields.Text("body", post.Body, minBodyLength(len(post.Attachments)), MaxMessageLength)
+	least := minBodyLength(len(post.Attachments))
+	if post.Forward != nil {
+		least = 0
+		if len(post.Attachments) > 0 {
+			fields.Add("attachments", apierror.FieldNotAllowed)
+		}
+	}
+	text := fields.Text("body", post.Body, least, MaxMessageLength)
 	if post.ClientID == uuid.Nil {
 		fields.Add("clientId", apierror.FieldRequired)
 	}
@@ -754,6 +799,17 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	if post.author != uuid.Nil {
 		author = post.author
 	}
+	var counted []uuid.UUID
+	if post.Forward != nil {
+		if scope.Member.Bot || scope.Via != nil {
+			// Only a person who is here forwards (docs/specification.md 3.32).
+			return openapi.Message{}, false, apierror.Forbidden()
+		}
+		var err error
+		if counted, err = lineUpForForward(ctx, scope, *post.Forward); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
 	// The lock on the conversation puts its messages in a row: each gets the next sequence number, and the same
 	// message sent twice at once is stored once.
 	conversation, err := writable(ctx, scope, conversationID)
@@ -783,6 +839,13 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	post.named = named
 	if conversation.ArchivedAt != nil {
 		return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureArchived, apierror.ConversationArchived())
+	}
+	var taken *forwarding
+	if post.Forward != nil {
+		if taken, err = s.takeForward(ctx, scope, *post.Forward, counted); err != nil {
+			return openapi.Message{}, false, err
+		}
+		post.id = idAfter(post.id, taken.original)
 	}
 	var root *dbgen.Message
 	var seq int64
@@ -838,7 +901,12 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 			return openapi.Message{}, false, refusedAs(openapi.ScheduledMessageFailureInvalid, err)
 		}
 	}
-	if err := s.notePreviews(ctx, scope, message, true); err != nil {
+	if taken != nil {
+		if err := s.storeForward(ctx, scope, message, taken); err != nil {
+			return openapi.Message{}, false, err
+		}
+	}
+	if err := s.notePreviews(ctx, scope, message, taken.text(), true); err != nil {
 		return openapi.Message{}, false, err
 	}
 	// After its files: their names are searched with the text.
@@ -965,6 +1033,13 @@ func narrowToEveryoneIn(ctx context.Context, scope *tenant.Scope, message *opena
 		message.ConversationPlace = &place
 		mentions = append(mentions, &place.Root.Mentions)
 	}
+	if message.Forwarded != nil {
+		// Nor does the event say where the original stands: not everybody here can read it there.
+		forwarded := *message.Forwarded
+		forwarded.Origin, forwarded.GroupMentions = nil, []openapi.GroupRef{}
+		message.Forwarded = &forwarded
+		mentions = append(mentions, &forwarded.Mentions)
+	}
 	var ids []uuid.UUID
 	for _, refs := range mentions {
 		for _, ref := range *refs {
@@ -1060,7 +1135,14 @@ func (s *Service) UpdateMessage(ctx context.Context, who tenant.Principal, space
 				return fmt.Errorf("count attachments: %w", err)
 			}
 			if files == 0 {
-				return invalidField("body", apierror.FieldRequired)
+				// What it forwards stands without a comment as well, also once the original is gone.
+				carried, err := forwardOf(ctx, scope, messageID)
+				if err != nil {
+					return err
+				}
+				if carried == nil {
+					return invalidField("body", apierror.FieldRequired)
+				}
 			}
 		}
 		// Saving the text as it stands is no edit: the message keeps looking untouched and nobody hears of it.
@@ -1153,12 +1235,25 @@ func (s *Service) DeleteMessage(ctx context.Context, who tenant.Principal, space
 }
 
 // erase deletes a message whose lock the caller holds, after whatever checks its path makes: the text is gone at
-// once, and with it what hung on it. It returns the message as it is now and the pin it lost, if any.
+// once, and with it what hung on it, the copies in messages that forward it included (docs/specification.md 3.32). It
+// returns the message as it is now and the pin it lost, if any.
 func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid.UUID) (dbgen.Message, *openapi.PinChange, error) {
 	spaceID := scope.Space.ID
 	deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: messageID})
 	if err != nil {
 		return deleted, nil, fmt.Errorf("delete message: %w", err)
+	}
+	copies, later, err := lockForwardsOf(ctx, scope, messageID)
+	if err != nil {
+		return deleted, nil, err
+	}
+	cleared, err := clearForwards(ctx, scope, copies)
+	if err != nil {
+		return deleted, nil, err
+	}
+	// So does what it forwarded itself.
+	if err := scope.Queries.DeleteForward(ctx, dbgen.DeleteForwardParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
+		return deleted, nil, fmt.Errorf("remove what the message forwarded: %w", err)
 	}
 	// With the text goes what hung on it: nobody is mentioned by a message that says nothing.
 	if err := recordMentions(ctx, scope, deleted, mentioned{}, &mentioned{}); err != nil {
@@ -1179,17 +1274,31 @@ func (s *Service) erase(ctx context.Context, scope *tenant.Scope, messageID uuid
 		return deleted, nil, fmt.Errorf("remove from search index: %w", err)
 	}
 	// So are the previews of its links, which say what the text linked to.
-	if err := scope.Queries.RemovePreviewsOfMessage(ctx, dbgen.RemovePreviewsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
-		return deleted, nil, fmt.Errorf("remove previews: %w", err)
+	if err := s.removePreviews(ctx, scope, cleared, messageID); err != nil {
+		return deleted, nil, err
 	}
-	// Its files are gone for everybody at once; their objects stay for a while (DeletedFileRetention).
-	if err := scope.Queries.MarkFilesOfMessageDeleted(ctx, dbgen.MarkFilesOfMessageDeletedParams{SpaceID: spaceID, MessageID: &messageID}); err != nil {
+	// Its files are gone for everybody at once, with those of its copies; their objects stay for a while
+	// (DeletedFileRetention).
+	if err := scope.Queries.MarkFilesOfMessagesDeleted(ctx, dbgen.MarkFilesOfMessagesDeletedParams{SpaceID: spaceID, MessageIds: append(idsOf(cleared), messageID)}); err != nil {
 		return deleted, nil, fmt.Errorf("delete files of message: %w", err)
+	}
+	// Whoever saved it has nothing left to come back to.
+	saved, err := scope.Queries.DeleteSavedMessagesOfMessage(ctx, dbgen.DeleteSavedMessagesOfMessageParams{SpaceID: spaceID, MessageID: messageID})
+	if err != nil {
+		return deleted, nil, fmt.Errorf("remove saved entries: %w", err)
+	}
+	if err := s.savedGone(ctx, scope.Tx, scope.Outbox, spaceID, saved); err != nil {
+		return deleted, nil, err
 	}
 	if err := scope.Queries.DeleteNotificationsOfMessage(ctx, dbgen.DeleteNotificationsOfMessageParams{SpaceID: spaceID, MessageID: messageID}); err != nil {
 		return deleted, nil, fmt.Errorf("remove notifications: %w", err)
 	}
-	return deleted, pin, nil
+	if later {
+		if err := s.clearLater(ctx, scope.Tx, ForwardsClearArgs{SpaceID: spaceID, MessageID: &messageID}); err != nil {
+			return deleted, nil, err
+		}
+	}
+	return deleted, pin, s.announceForwards(ctx, scope, cleared)
 }
 
 // announceErased tells the conversation, and the bots that hear of it (3.26), that a message is gone. actor is who did
@@ -1219,7 +1328,11 @@ func (s *Service) rewrite(ctx context.Context, scope *tenant.Scope, messageID uu
 		return message, err
 	}
 	// Previews of links that are gone go, new links get theirs.
-	if err := s.notePreviews(ctx, scope, message, false); err != nil {
+	forwarded, err := forwardedText(ctx, scope, message.ID)
+	if err != nil {
+		return message, err
+	}
+	if err := s.notePreviews(ctx, scope, message, forwarded, false); err != nil {
 		return message, err
 	}
 	return message, nil

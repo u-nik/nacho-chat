@@ -10,6 +10,9 @@ export const LIMITS = {
   mentionsPerMessage: 50,
   reactionsPerMessage: 20,
   pinsPerConversation: 100,
+  linksPerConversation: 25,
+  linkTitleLength: 80,
+  linkUrlLength: 2000,
   presenceWatchMembers: 200,
   channelNameLength: 80,
   channelTopicLength: 250,
@@ -29,6 +32,8 @@ export const LIMITS = {
   mentionsPerDraft: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
+  notificationPauseMaxDays: 30,
+  savedMessagesPerMember: 500,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
   pictureSide: 256,
@@ -136,6 +141,7 @@ export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;
 export const PASSKEY_NAME_INPUT_MAX_LENGTH = LIMITS.passkeyNameLength * 2;
 export const GROUP_HANDLE_INPUT_MAX_LENGTH = LIMITS.groupHandleLength * 2;
+export const LINK_TITLE_INPUT_MAX_LENGTH = LIMITS.linkTitleLength * 2;
 export const COMMAND_NAME_INPUT_MAX_LENGTH = LIMITS.customCommandNameLength * 2;
 export const COMMAND_USAGE_INPUT_MAX_LENGTH = LIMITS.customCommandUsageLength * 2;
 export const COMMAND_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.customCommandDescriptionLength * 2;

@@ -9,6 +9,7 @@ export type RealtimeEvent =
   | Schemas["MessageEvent"]
   | Schemas["ConversationChangedEvent"]
   | Schemas["ConversationsChangedEvent"]
+  | Schemas["ConversationLinksChangedEvent"]
   | Schemas["ReadStateEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
@@ -17,10 +18,12 @@ export type RealtimeEvent =
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
+  | Schemas["QuietChangedEvent"]
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
   | Schemas["DraftsChangedEvent"]
+  | Schemas["SavedChangedEvent"]
   | Schemas["ChannelGroupsChangedEvent"]
   | Schemas["WorkflowsChangedEvent"]
   | Schemas["CallChangedEvent"];
@@ -364,9 +367,47 @@ function parseConversationPlace(value: unknown): Schemas["ConversationPlace"] | 
   };
 }
 
+const FORWARD_PLACES: readonly Schemas["ForwardPlace"][] = ["channel", "private", "other_space"];
+
+const WITHHELD_REASONS: readonly Schemas["WithheldFileReason"][] = ["scanning", "blocked", "lost"];
+
+// The files a copy only names. One with a reason this client does not know is as good as lost: it cannot be fetched.
+function parseWithheld(value: unknown): Schemas["WithheldFile"][] {
+  return (Array.isArray(value) ? value : []).flatMap((entry) =>
+    isRecord(entry) && typeof entry.name === "string"
+      ? [{ name: entry.name, reason: WITHHELD_REASONS.find((candidate) => candidate === entry.reason) ?? "lost" }]
+      : [],
+  );
+}
+
+// What a message forwards (3.32). An event goes to everybody in the conversation and never says where the original
+// stands: `origin` stays open, unlike the null of a response, which means that the person cannot read it there.
+function parseForwarded(value: unknown): Schemas["ForwardedMessage"] | null {
+  if (!isRecord(value) || typeof value.body !== "string" || typeof value.createdAt !== "string") {
+    return null;
+  }
+  return {
+    author: parseMember(value.author),
+    authorName: typeof value.authorName === "string" ? value.authorName : "",
+    kind: parseMessageKind(value.kind),
+    body: value.body,
+    mentions: parseMembers(value.mentions),
+    groupMentions: parseGroups(value.groupMentions),
+    customEmoji: parseCustomEmoji(value.customEmoji),
+    attachments: parseFiles(value.attachments),
+    withheld: parseWithheld(value.withheld),
+    createdAt: value.createdAt,
+    label: parseLabel(value.label),
+    via: typeof value.via === "string" ? value.via : null,
+    place: FORWARD_PLACES.find((candidate) => candidate === value.place) ?? null,
+    originalDeleted: value.originalDeleted === true,
+  };
+}
+
 // What came with M3, M4 and later (kind, mentions, reactions, thread, revision, files, pin, link previews), with
-// groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji) and
-// with calls (call) is missing in events from an older server and then gets the value of a message without any of it.
+// groups (groupMentions), with webhooks (label), with buttons (actions), with the emoji of a Space (customEmoji), with
+// calls (call) and with forwarding (forwarded) is missing in events from an older server and then gets the value of a
+// message without any of it.
 function parseMessage(value: unknown): Schemas["Message"] | null {
   if (!isRecord(value)) {
     return null;
@@ -414,12 +455,19 @@ function parseMessage(value: unknown): Schemas["Message"] | null {
     pinned: parsePin(value.pinned),
     actions: parseActions(value.actions),
     call: parseCall(value.call),
+    forwarded: parseForwarded(value.forwarded),
   };
 }
 
 const PRESENCE_STATUSES: readonly Schemas["PresenceStatus"][] = ["online", "away", "offline"];
 
-const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = ["direct", "mention", "thread", "message"];
+const NOTIFICATION_KINDS: readonly Schemas["NotificationKind"][] = [
+  "direct",
+  "mention",
+  "thread",
+  "message",
+  "reminder",
+];
 
 // An entry with an unknown status is dropped: for the member, what the tab last knew still applies.
 function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
@@ -430,7 +478,12 @@ function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
   for (const entry of value) {
     const status = isRecord(entry) ? PRESENCE_STATUSES.find((candidate) => candidate === entry.status) : undefined;
     if (isRecord(entry) && isId(entry.memberId) && status !== undefined) {
-      members.push({ memberId: entry.memberId, status });
+      const paused = entry.notificationsPaused;
+      members.push({
+        memberId: entry.memberId,
+        status,
+        ...(typeof paused === "boolean" ? { notificationsPaused: paused } : {}),
+      });
     }
   }
   return members;
@@ -443,6 +496,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
       return typeof record.build === "string" ? { type, build: record.build } : null;
     case "resync":
     case "memberships.changed":
+    case "quiet.changed":
       return { type };
     case "message.created":
     case "message.updated": {
@@ -471,6 +525,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
     case "conversation.changed":
+    case "conversation-links.changed":
     case "workflows.changed":
       return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
     case "read.updated": {
@@ -497,6 +552,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "commands.changed":
     case "emoji.changed":
     case "scheduled.changed":
+    case "saved.changed":
     case "channel-groups.changed":
       return isId(spaceId) ? { type, spaceId } : null;
     case "member.updated":
@@ -534,9 +590,11 @@ function parseFields(record: Fields): RealtimeEvent | null {
     case "notification.created": {
       // A reason this tab does not know yet counts as the most general one: the notification is reported anyway.
       const kind = NOTIFICATION_KINDS.find((candidate) => candidate === record.kind) ?? "message";
-      return isId(spaceId) && isId(conversationId) && isId(record.messageId)
-        ? { type, spaceId, conversationId, messageId: record.messageId, kind }
-        : null;
+      if (!isId(spaceId) || !isId(conversationId) || !isId(record.messageId)) {
+        return null;
+      }
+      const event = { type, spaceId, conversationId, messageId: record.messageId, kind } as const;
+      return typeof record.createdAt === "string" ? { ...event, createdAt: record.createdAt } : event;
     }
     case "file.blocked":
       return isId(spaceId) && isId(record.fileId)

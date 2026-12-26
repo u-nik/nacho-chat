@@ -1,6 +1,7 @@
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { NameGate } from "@/components/account/name-gate";
+import { useAccountClock } from "@/components/account/use-account-clock";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { CallHost } from "@/components/call/call-host";
 import { useWatchDrafts } from "@/components/drafts/use-draft-sync";
@@ -104,6 +105,7 @@ function AppLayout() {
   useVisualViewport();
   const account = useSignedInAccount();
   useAppearance(account);
+  useAccountClock(account);
   const content = useRef<HTMLDivElement>(null);
   const wide = useWideLayout();
   // The drawer exists only in a narrow window; whoever widens it has rail and sidebar next to the content.

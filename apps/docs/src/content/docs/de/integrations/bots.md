@@ -31,13 +31,13 @@ Ein Bot hat die Rolle Mitglied und sieht nur die Unterhaltungen, denen er angeh�
 | --- | --- |
 | `spaces:read` | Name, Icon, Einstellungen und Emoji des Space lesen |
 | `members:read` | Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen |
-| `conversations:read` | Die Unterhaltungen sehen, denen er angehört, und wer darin ist |
-| `conversations:write` | Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen |
+| `conversations:read` | Die Unterhaltungen sehen, denen er angehört, wer darin ist und ihre [Links](../messages/links.md) |
+| `conversations:write` | Channels und die Links von Unterhaltungen anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen |
 | `messages:read` | Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse in Echtzeit empfangen |
 | `messages:write` | Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen |
 | `reactions:write` | Reagieren |
 | `pins:write` | Nachrichten anheften und lösen |
-| `files:read` | Dateien herunterladen |
+| `files:read` | Dateien herunterladen und die einer Unterhaltung auflisten |
 | `files:write` | Dateien hochladen und löschen |
 
 Beim Token siehst du, wann es zuletzt benutzt wurde. Brauchst du es nicht mehr oder ist es in falsche Hände geraten, wähle **Widerrufen**; wer es benutzt, wird sofort abgewiesen.

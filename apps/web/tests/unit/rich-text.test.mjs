@@ -486,6 +486,32 @@ test("a name typed across formats is replaced as a whole by what is picked", () 
   assert.equal(fieldOf(editor, source).text, "**@Anna Smith** und mehr");
 });
 
+test("a pick with nothing typed for it yet goes in at the caret and takes nothing away", () => {
+  const editor = createComposerEditor((error) => {
+    throw error;
+  });
+  // Behind the name of a command, before its end, and at the start of a run.
+  for (const [text, caret, expected] of [
+    ["/pause ", 7, "/pause 1h "],
+    ["/pause  weiter", 7, "/pause 1h weiter"],
+    ["weiter", 0, "1h weiter"],
+  ]) {
+    // Read from Markdown and back, the space at the end would be gone.
+    loadField(editor, "x", []);
+    editor.update(
+      () => {
+        $getRoot().getAllTextNodes()[0]?.setTextContent(text).select(caret, caret);
+        assert.equal($insertAtCaret({ start: caret, end: caret }, "1h", null), true);
+      },
+      { discrete: true },
+    );
+    assert.equal(
+      editor.read(() => $getRoot().getTextContent()),
+      expected,
+    );
+  }
+});
+
 // A deterministic generator of documents of the subset, as the editor may hold them.
 function documents(seed, count) {
   let state = seed;

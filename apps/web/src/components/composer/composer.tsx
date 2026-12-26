@@ -12,6 +12,7 @@ import { StartFormDialog } from "@/components/workflows/start-form-dialog";
 import { StartWorkflowMenu } from "@/components/workflows/start-workflow-menu";
 import { useStartWorkflow } from "@/components/workflows/use-start-workflow";
 import { useStartableWorkflows } from "@/components/workflows/use-startable-workflows";
+import type { EditLast } from "@/lib/composer";
 import { isChannel, isOwnChat } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { channelWorkflowRights } from "@/lib/workflows";
@@ -40,6 +41,8 @@ interface ComposerProps {
   conversation: Conversation;
   // The thread that the composer replies in; without it, the composer writes into the conversation.
   threadRootId?: string | null;
+  // Arrow up in the empty field opens the person's last message where the composer writes to (3.7).
+  onEditLast: EditLast;
 }
 
 function carriesFiles(event: DragEvent): boolean {
@@ -51,7 +54,7 @@ function carriesFiles(event: DragEvent): boolean {
 // `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by
 // pasting. It stays usable without a connection; whatever is sent then appears in the history as pending or failed.
 // Holding the send button schedules the message instead; next to the paper clip, the lightning starts a workflow.
-export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
+export function Composer({ space, conversation, threadRootId = null, onEditLast }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
   const id = useId();
@@ -69,7 +72,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           ? messages.conversation.own.composer
           : texts.label(name);
   // Whoever goes on writing has seen what the last start of a workflow failed on.
-  const composer = useComposer(space, conversation, threadRootId, () => dismissStart());
+  const composer = useComposer(space, conversation, threadRootId, onEditLast, () => dismissStart());
   const workflow = useStartWorkflow(space, conversation.id);
   const formStart = useStartWorkflow(space, conversation.id);
   // Workflows start in a channel the person belongs to, not in a thread or a direct message, and not for a guest (3.25).

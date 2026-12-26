@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
-import { type RefObject, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { outgoingAttachments } from "@/lib/attachments";
-import { bodyProblem, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
+import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
 import { pasteCarriesFiles } from "@/lib/files";
@@ -108,11 +108,13 @@ const NO_EMOJI: CustomEmoji[] = [];
 // The composer of a conversation or of a thread in it: the draft (use-draft.ts), the suggestion lists and sending. The
 // field holds names; the IDs behind them go out, and an emoji of the Space typed as `:name:` goes out as its token.
 // Without the Space's list of emoji, the name goes out as typed. The rich-text field and the text area are two views of
-// the same text. `onWrite`: the person goes on writing (typing, picking an emoji, Enter).
+// the same text. `editLast`: arrow up in the empty field asks for the person's last message. `onWrite`: the person goes
+// on writing (typing, picking an emoji, Enter).
 export function useComposer(
   space: Space,
   conversation: Conversation,
   threadRootId: string | null,
+  editLast: EditLast,
   onWrite: () => void = () => {},
 ): Composer {
   const spaceId = space.id;
@@ -239,6 +241,16 @@ export function useComposer(
     }
   };
 
+  // The way back from an edit that began here. By the time it ends, the other field may show: the edit field has the
+  // switch between them too.
+  const takeFocus = useRef<() => boolean>(() => false);
+  useLayoutEffect(() => {
+    takeFocus.current = () => {
+      focus();
+      return fieldElement()?.contains(document.activeElement) ?? false;
+    };
+  });
+
   // Whoever switched here by keyboard, or from the overview of the drafts, keeps writing here.
   useEffect(() => {
     const richWanted = mode.mode === "rich";
@@ -307,6 +319,10 @@ export function useComposer(
     setAlsoChecked(false);
   };
 
+  // Nothing in it that could be sent or lost: no text, no file. Of a space alone, the rich-text field reports no text, but
+  // it is not empty.
+  const empty = text === "" && attachments.items.length === 0 && (controller === null || rich.view.empty);
+
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
   // list.
   const onKeyDown = (event: FieldKey) => {
@@ -318,6 +334,8 @@ export function useComposer(
       // Enter sends without changing the text first.
       onWrite();
       submit();
+    } else if (empty && isArrowUp(event.nativeEvent) && editLast(() => takeFocus.current())) {
+      event.preventDefault();
     }
   };
 
