@@ -149,7 +149,7 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
               <CircleAlert aria-hidden="true" className="size-4 shrink-0 text-danger" />
               <p className="min-w-0 flex-1 text-label">{texts.failed[state.failure][state.kind]}</p>
               <Button
-                ref={againObstacle === null ? targetRef : undefined}
+                ref={targetRef}
                 variant="outline"
                 size="sm"
                 {...again(texts.retry)}
@@ -159,7 +159,6 @@ export function ClipPanel({ clip, locked, onLeft }: ClipPanelProps) {
                 {texts.retry}
               </Button>
               <Button
-                ref={againObstacle === null ? undefined : targetRef}
                 variant="ghost"
                 size="icon"
                 aria-label={texts.dismiss}

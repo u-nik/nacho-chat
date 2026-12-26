@@ -54,8 +54,14 @@ interface MediaPlayer {
 }
 
 // Plays a file in place. Before the first click, a file of a message loads nothing, unless nobody has said how long it
-// plays (`durationMs`): then its start, where that is written.
-export function useMediaPlayer(src: string, durationMs: number | null, fileId: string | null): MediaPlayer {
+// plays (`durationMs`): then its start, where that is written. `scanned`: one that nothing has scanned loads not even
+// that, only whoever clicks opens it.
+export function useMediaPlayer(
+  src: string,
+  durationMs: number | null,
+  fileId: string | null,
+  scanned: boolean,
+): MediaPlayer {
   const elementRef = useRef<(HTMLAudioElement & HTMLVideoElement) | null>(null);
   const [playing, setPlaying] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -93,8 +99,10 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
 
   // Asks for the file once more and stays where it was.
   const reload = (element: HTMLMediaElement) => {
+    // Not `position`, which still shows the end when a clip that has ended begins again.
+    const { currentTime } = element;
     element.load();
-    element.currentTime = position;
+    element.currentTime = currentTime;
   };
 
   const play = (element: HTMLMediaElement) => {
@@ -125,7 +133,7 @@ export function useMediaPlayer(src: string, durationMs: number | null, fileId: s
     elementProps: {
       src,
       // A clip on the composer is in the tab already: its first picture shows at once.
-      preload: fileId === null ? "auto" : durationMs === null ? "metadata" : "none",
+      preload: fileId === null ? "auto" : durationMs === null && scanned ? "metadata" : "none",
       // In full screen the browser's own controls take over: the player's stay behind on the page.
       controls: inFullscreen,
       onPlay: () => {

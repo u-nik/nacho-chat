@@ -18,7 +18,7 @@ interface MediaPlayerProps {
   height: number | null;
   // The file of a message; null for a clip that is not attached yet.
   fileId: string | null;
-  // What to know before playing it, for example that nothing has checked it.
+  // Said about a file that nothing has scanned.
   notice?: string | null;
   // What else can be done with the file, next to its name.
   actions?: ReactNode;
@@ -42,7 +42,7 @@ export function MediaPlayer({
 }: MediaPlayerProps) {
   const texts = useMessages().player;
   const locale = useLocale();
-  const player = useMediaPlayer(src, durationMs, fileId);
+  const player = useMediaPlayer(src, durationMs, fileId, notice === null);
   const { position, duration, playing } = player;
   const toggleLabel = playing ? texts.pause(name) : texts.play(name);
   const clock = texts.position(formatClock(Math.min(position, duration)), formatClock(duration));

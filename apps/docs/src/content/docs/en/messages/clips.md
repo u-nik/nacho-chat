@@ -18,7 +18,7 @@ Some things are quicker said or shown than written. You record a clip right in t
 
 Nobody hears or sees anything of the clip before you send the message.
 
-A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it.
+A recording also stops when you open another conversation or a call begins, on a phone also when you open a thread or the pinned messages, and a video when you switch to another tab. What you have recorded until then waits at the composer. Reloading the page or signing out discards it.
 
 ## Play a clip
 

@@ -18,7 +18,7 @@ Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du 
 
 Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip.
 
-Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, am Telefon auch, wenn du einen Thread oder die angehefteten Nachrichten öffnest, und ein Video, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite und beim Abmelden geht es verloren.
 
 ## Einen Clip abspielen
 

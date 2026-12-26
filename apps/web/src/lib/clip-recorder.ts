@@ -301,7 +301,7 @@ export function discardClips(conversationId: string): void {
   }
 }
 
-// The session has ended: whoever signs in next in this tab finds no clip of somebody else.
+// The session has ended: nothing is recorded any more, and whoever signs in next in this tab hears nothing that waits.
 export function forgetClips(): void {
   for (const key of Object.keys(useClipStore.getState().places)) {
     discardClip(key);

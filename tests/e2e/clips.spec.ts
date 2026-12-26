@@ -254,9 +254,16 @@ test("without access to the devices the composer says so, and the text goes out 
   await expect(failed).toContainText("Mikrofon");
   await sendMessage(page, "Dann eben schriftlich");
 
-  // Once the person has allowed it in the browser, the same place tries again.
+  // Once the person has allowed it in the browser, the same place tries again, not while a thread records.
   await access.allow();
-  await failed.getByTestId("clip-retry").click();
+  const retry = failed.getByTestId("clip-retry");
+  await openThread(page, inHistory(page, 1));
+  await thread(page).getByTestId("composer-record-audio").click();
+  await expect(clipPanel(thread(page))).toHaveAttribute("data-phase", "recording");
+  await expect(retry).toBeDisabled();
+  await expect(retry).toHaveAccessibleName("Erneut versuchen (es läuft schon eine Aufnahme)");
+  await page.getByTestId("thread-close").click();
+  await retry.click();
   await expect(clipPanel(page)).toHaveAttribute("data-phase", "recording");
   await clipPanel(page).getByTestId("clip-discard").click();
   await expect(clipPanel(page)).toHaveCount(0);
@@ -382,9 +389,11 @@ test("a recording ends under a thread that covers it, without one of its devices
   await expect(ended).toHaveAttribute("data-reason", "device");
   expect(await usedDevices(page)).toEqual([]);
 
+  // And if the browser cannot read the recording again to finish it, it is still there.
   await panel.getByTestId("clip-again").click();
   await expect(panel.getByTestId("clip-elapsed")).toHaveText("0:01");
   await page.evaluate(() => {
+    Blob.prototype.arrayBuffer = () => Promise.reject(new DOMException("Out of memory", "NotReadableError"));
     const { nachoE2eRecorder } = window as unknown as { nachoE2eRecorder: MediaRecorder };
     // A piece that says it is as large as a file may be.
     const data = Object.defineProperty(new Blob([]), "size", { value: 100 * 1024 * 1024 });
@@ -541,16 +550,23 @@ test("a clip that nothing has scanned plays and says so", async ({ page }) => {
   const clip = player(await sendMessage(page, "Ohne Prüfung"));
   await expect(clip.getByTestId("media-notice")).toHaveCount(0);
 
-  // As an installation without a virus scanner answers.
+  // As an installation without a virus scanner answers, for a file whose length nobody has said either.
   await page.route(/\/conversations\/[^/]+\/messages\?/, async (route) => {
     const answer = await route.fetch();
     await route.fulfill({
       response: answer,
-      body: (await answer.text()).replaceAll('"unscanned":false', '"unscanned":true'),
+      body: (await answer.text())
+        .replaceAll('"unscanned":false', '"unscanned":true')
+        .replaceAll(/"durationMs":\d+/g, '"durationMs":null'),
     });
   });
+  const reads = contentReads(page);
   await page.reload();
   await expect(clip.getByTestId("media-notice")).toHaveText("Nicht geprüft");
+  // Nobody's browser opens it without a click.
+  await expect(clip.getByTestId("media-clock")).toHaveText("0:00 von 0:00");
+  await page.waitForLoadState("networkidle");
+  expect(reads()).toBe(0);
   await clip.getByTestId("media-toggle").click();
   await expectPlays(clip);
 });
@@ -593,6 +609,7 @@ test("a clip that waits and one that plays hold back the reload to a new build",
 
   await clip.getByTestId("media-toggle").click();
   await expect(clip).toHaveAttribute("data-playing", "false");
+  expect(loads).toBe(0);
   const reloaded = page.waitForEvent("load");
   await page.clock.fastForward("01:00");
   await reloaded;

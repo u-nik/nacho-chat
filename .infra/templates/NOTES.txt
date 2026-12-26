@@ -5,7 +5,7 @@
 {{- $noBackup := and (or .Values.postgres.enabled .Values.objectStore.enabled) (not .Values.backup.enabled) }}
 {{- $noScan := and (not .Values.clamav.enabled) (not .Values.clamav.external.address) }}
 {{- $noLimit := and $routed (not .Values.signInRateLimit.enabled) (or .Values.gateway.enabled (empty .Values.ingress.signInAnnotations)) }}
-{{- $noNosniff := and $routed .Values.objectStore.enabled (not (include "nacho.fileHostNosniff" .)) (or .Values.gateway.enabled (empty (index .Values.ingress.hostAnnotations "files"))) }}
+{{- $noNosniff := and $routed .Values.objectStore.enabled (not (include "nacho.fileHostNosniff" .)) (or .Values.gateway.enabled (not (contains "nosniff" (toJson (list .Values.ingress.annotations .Values.ingress.hostAnnotations.files))))) }}
 {{- $missing := or (not .Values.networkPolicies.enabled) $noBackup $noScan $noLimit }}
 Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
 

@@ -26,7 +26,7 @@ export interface ClipControls {
 }
 
 // The clip on the composer of a conversation or a thread. The devices are let go of as soon as the composer is left, also
-// for the thread that covers its conversation in a narrow window; the clip stays in the tab, like the files, until the
+// for the thread or the pinned messages that cover its conversation in a narrow window; the clip stays in the tab, like the files, until the
 // person comes back.
 export function useClip(place: AttachmentPlace, attachments: Attachments): ClipControls {
   const { key } = place;
