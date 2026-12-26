@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -79,16 +78,34 @@ func marked(t *testing.T, c *client) map[uuid.UUID]string {
 				marks[member.MemberId] = "not"
 			}
 		}
-		// The end of the pause and the reason are nobody else's business, whatever the event is made from.
-		for _, word := range []string{"until", "Until", "2027", "rules", "zone", "reason"} {
-			if strings.Contains(string(event.payload), word) {
-				t.Errorf("the event says more than that notifications are paused: %s", event.payload)
-			}
-		}
+		saysNoMore(t, event.payload)
 		return marks
 	case <-time.After(5 * time.Second):
 		t.Fatal("the connection was handed nothing")
 		return nil
+	}
+}
+
+// saysNoMore checks that an event about presence has no field but these: the end of a pause and its reason are nobody
+// else's business, whatever the event is made from.
+func saysNoMore(t *testing.T, payload []byte) {
+	t.Helper()
+	var event map[string]json.RawMessage
+	var members []map[string]json.RawMessage
+	if err := errors.Join(json.Unmarshal(payload, &event), json.Unmarshal(event["members"], &members)); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string]bool{}
+	for _, object := range append(members, event) {
+		for field := range object {
+			fields[field] = true
+		}
+	}
+	for _, known := range []string{"type", "spaceId", "members", "memberId", "status", "notificationsPaused"} {
+		delete(fields, known)
+	}
+	if len(fields) > 0 {
+		t.Errorf("the event says more than that notifications are paused: %s", payload)
 	}
 }
 
