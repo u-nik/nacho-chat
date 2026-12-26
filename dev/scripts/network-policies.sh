@@ -28,7 +28,7 @@ case "$installation" in
   bundled | keycloak-provider)
     checks=$(
       cat <<EOF
-. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed nacho-livekit:7880=closed nacho-livekit:5349=closed nacho-livekit-media:7881=open
+. probe-stranger $stranger nacho-api:9090=closed nacho-clamd:3310=closed nacho-postgres-rw:5432=closed nacho-nats:4222=closed nacho-object-store:9000=closed nacho-mailpit:1025=closed nacho-test-dns:53=closed nacho-backup-store:9000=closed nacho-livekit:7880=closed nacho-livekit:5349=closed nacho-livekit-media:7881=open
 . probe-worker $(role worker) nacho-clamd:3310=open nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-mailpit:1025=open nacho-livekit:7880=open nacho-api:9090=closed nacho-backup-store:9000=closed
 . probe-api $(role api) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=open nacho-livekit:7880=open nacho-clamd:3310=closed nacho-mailpit:1025=closed nacho-backup-store:9000=closed
 . probe-realtime $(role realtime) nacho-postgres-rw:5432=open nacho-nats:4222=open nacho-object-store:9000=closed nacho-clamd:3310=closed nacho-livekit:7880=closed

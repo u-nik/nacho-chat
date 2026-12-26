@@ -31,6 +31,11 @@ export function canOpenToApplications(role: Role): boolean {
   return role === "owner";
 }
 
+// The domains whose addresses may join the Space (3.34): owners decide who comes in without being invited.
+export function canManageDomains(role: Role): boolean {
+  return role === "owner";
+}
+
 // The audit log is the owners', like the export that contains it as well.
 export function canReadAuditLog(role: Role): boolean {
   return role === "owner";

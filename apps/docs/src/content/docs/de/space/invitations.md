@@ -13,6 +13,8 @@ Owner und Admins können immer einladen, Mitglieder, wenn der Space es erlaubt. 
 | Wer sie nutzen kann | nur der Account mit genau dieser Adresse | alle, die den Link haben |
 | Gültig | 7 Tage, einmal | 1 bis 30 Tage, so oft du erlaubst |
 
+Hat euer Team Adressen unter einer eigenen Domain, können Owner auch [alle mit einer solchen Adresse beitreten lassen](./domains.md), ganz ohne Einladung.
+
 ## Per E-Mail einladen
 
 1. Gib unter **Per E-Mail einladen** die Adresse ein.
@@ -42,7 +44,7 @@ Wer den Space verlassen hat oder entfernt wurde, kommt nur mit einer Einladung z
 
 ## Links abschalten
 
-In den [Einstellungen](./settings.md) können Owner und Admins **Einladungslinks erlauben** ausschalten. Vorhandene Links funktionieren dann nicht; wird der Schalter wieder eingeschaltet, gelten sie weiter, sofern sie nicht abgelaufen sind.
+In den [Einstellungen](./settings.md) können Owner und Admins **Einladungslinks erlauben** ausschalten. Vorhandene Links funktionieren dann nicht; wird der Schalter wieder eingeschaltet, gelten sie weiter, sofern sie nicht abgelaufen sind. Die [Domains](./domains.md) des Space sind davon nicht betroffen.
 
 ## Grenzen
 

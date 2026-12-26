@@ -880,6 +880,55 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/account/joinable-spaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The Spaces that the domain of the account's address opens to it
+         * @description A Space whose owners have proven the domain of the account's email address (`createSpaceDomain`) lets the
+         *     account join without an invitation (`joinSpace`). It is offered to an account that never belonged to it: whoever
+         *     was removed or left, is deactivated or is a guest there comes in only the way they always could. The offers say no
+         *     more than the name and the icon of each Space. They come in the order in which the Spaces were created.
+         *
+         *     They change with the domains of the Spaces and with the address of the account; for the former, the account hears
+         *     `invitations.changed` without a `spaceId`.
+         */
+        get: operations["listJoinableSpaces"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/account/joinable-spaces/{spaceId}/icon": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The icon of a Space that the domain of the account's address opens to it
+         * @description For whoever `listJoinableSpaces` offers the Space to. `not_found` for everyone else and as long as the Space has no
+         *     picture; then the emoji in `icon` applies or, without it, the initials of the name.
+         */
+        get: operations["getJoinableSpaceIcon"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/account/unread": {
         parameters: {
             query?: never;
@@ -1505,6 +1554,118 @@ export interface paths {
          *     longer valid. An invitation as a guest is sent again only by owners and admins.
          */
         post: operations["createInvitationDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Join a Space through the domain of the account's address
+         * @description Makes the account a member of a Space that `listJoinableSpaces` offers it, in its main channel and its default
+         *     channels, as an invitation link does. The server checks the offer again. Whoever is not offered the Space gets
+         *     `not_found`, which does not say why: also a member, and also where there is no such Space. Without a name in the
+         *     profile nobody joins (`name_required`).
+         */
+        post: operations["joinSpace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The domains whose addresses may join the Space
+         * @description Owners only. All of them, the oldest first: a Space has at most `domainsPerSpace`.
+         */
+        get: operations["listSpaceDomains"];
+        put?: never;
+        /**
+         * Add a domain whose addresses may join the Space
+         * @description Owners only. The domain lets nobody in until its owner has put `record` into the DNS and `createSpaceDomainCheck` has
+         *     found it there. It then stands for exactly itself, not for the domains below it. Several Spaces may prove the same
+         *     domain, each with a record of its own. The domain of a public mail provider, such as `gmail.com`, is
+         *     `not_allowed`; one the Space has already is `domain_taken`. The owners hear `domains.changed`.
+         */
+        post: operations["createSpaceDomain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains/{domainId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A domain of the Space
+         * @description Owners only.
+         */
+        get: operations["getSpaceDomain"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a domain from the Space
+         * @description Owners only. From now on the domain lets nobody in; whoever joined through it stays a member. Added again, it gets
+         *     a new record and has to be proven anew. The owners hear `domains.changed`.
+         */
+        delete: operations["deleteSpaceDomain"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/domains/{domainId}/checks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look for the record of a domain now
+         * @description Owners only. The server asks the DNS for the TXT records at `record.name`, for a few seconds at most, and answers
+         *     with what it found and with the domain as it is then. A record that holds `record.value` proves the domain. The
+         *     server looks for the record of a proven domain once a day by itself as well: once it has been missing for
+         *     `domainGraceDays` days, the domain lapses, lets nobody in any more, and all owners get an email. A DNS that gives no
+         *     answer changes nothing.
+         *
+         *     The checks are rate-limited per Space (`rate_limited`). When a domain is proven or lapses, the owners hear
+         *     `domains.changed`, and the accounts it offers the Space to `invitations.changed`.
+         */
+        post: operations["createSpaceDomainCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5992,9 +6153,9 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended" | "domain.added" | "domain.proven" | "domain.lapsed" | "domain.removed";
         /** @enum {string} */
-        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
+        AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection" | "domain";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
         AuditObject: {
             type: components["schemas"]["AuditObjectType"];
@@ -6004,7 +6165,7 @@ export interface components {
              * @description The name as it is now; for an invitation by email that is still open, its address; for a user
              *     group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
              *     for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
-             *     refers to it any more. Empty (`""`)
+             *     refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
              *     for what has no name of its own: a member whose account was deleted, a direct conversation, a
              *     message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
              *     for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -6036,7 +6197,9 @@ export interface components {
              *
              *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
              *       `settings.…`).
-             *     - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+             *     - `member.joined`: `role`, the role the member got, and what let them in: `invitation`, the invitation that
+             *       was used, with its `kind` (`email` or `link`; older entries lack it), or `domain`, the domain of
+             *       their address.
              *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
              *       no actor.
              *     - `member.role_changed`: `from` and `to`, the roles.
@@ -6078,6 +6241,8 @@ export interface components {
              *       entry holds an address, a path, a query or the secret.
              *     - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
              *     - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+             *     - `domain.added`, `domain.proven`, `domain.lapsed`, `domain.removed`: the target is the domain; `domain`, its
+             *       name. `domain.lapsed` names no actor: the record had been missing for too long.
              */
             data: {
                 [key: string]: unknown;
@@ -7651,14 +7816,15 @@ export interface components {
              */
             guestUntil?: string;
         };
-        /** @description What someone sees of a Space they are invited to. */
+        /** @description What someone sees of a Space they are invited to, or that the domain of their address opens to them. */
         InvitedSpace: {
             name: string;
             icon: string;
             /**
              * @description Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
              *     behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
-             *     `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+             *     `getJoinableSpaceIcon` for a Space the domain of that address opens, `getSpaceIcon` for whoever is a
+             *     member already. Empty without a picture. A picture takes
              *     precedence over the emoji in `icon`.
              */
             iconUrl: string | null;
@@ -7685,6 +7851,87 @@ export interface components {
         AccountInvitationList: {
             items: components["schemas"]["AccountInvitation"][];
             nextCursor: string | null;
+        };
+        /** @description A Space that the domain of the account's address opens to it. */
+        JoinableSpace: {
+            /**
+             * Format: uuid
+             * @description The ID of the Space, for `joinSpace`.
+             */
+            id: string;
+            space: components["schemas"]["InvitedSpace"];
+        };
+        JoinableSpaceList: {
+            items: components["schemas"]["JoinableSpace"][];
+            nextCursor: string | null;
+        };
+        /**
+         * @description `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+         *     may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+         *     `createSpaceDomainCheck`, it is proven again.
+         * @enum {string}
+         */
+        SpaceDomainState: "pending" | "proven" | "lapsed";
+        /** @description The record that proves a domain. Everybody can read it in the DNS; it is no secret. */
+        SpaceDomainRecord: {
+            /** @enum {string} */
+            type: "TXT";
+            /** @description The whole name of the record, with the domain in Punycode, such as `_nacho-verification.example.com`. */
+            name: string;
+            /** @description The text of the record, made for this domain of this Space. */
+            value: string;
+        };
+        /** @description A domain whose addresses may join the Space, once it is proven. */
+        SpaceDomain: {
+            /** Format: uuid */
+            id: string;
+            /** @description The domain as people read it, in lower case, such as `example.com` or `münchen.example`. */
+            domain: string;
+            state: components["schemas"]["SpaceDomainState"];
+            record: components["schemas"]["SpaceDomainRecord"];
+            /**
+             * Format: date-time
+             * @description When the domain was proven, the last time if it had lapsed in between; `null` before.
+             */
+            provenAt: string | null;
+            /**
+             * Format: date-time
+             * @description When a check last found the record.
+             */
+            lastSeenAt: string | null;
+            /**
+             * Format: date-time
+             * @description Since when the checks find no record of a domain that was proven; `null` while it is there.
+             */
+            missingSince: string | null;
+            /**
+             * Format: date-time
+             * @description When a proven domain whose record is missing lapses, unless the record comes back.
+             */
+            lapsesAt: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        SpaceDomainList: {
+            items: components["schemas"]["SpaceDomain"][];
+        };
+        SpaceDomainCreate: {
+            /**
+             * @description A domain with at least two labels, such as `example.com`; letters outside ASCII are fine. No address of a page
+             *     or a person, and no IP address.
+             */
+            domain: string;
+        };
+        /**
+         * @description `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+         *     change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+         *     about the record.
+         * @enum {string}
+         */
+        SpaceDomainCheckResult: "found" | "missing" | "no_answer";
+        SpaceDomainCheck: {
+            result: components["schemas"]["SpaceDomainCheckResult"];
+            domain: components["schemas"]["SpaceDomain"];
         };
         InvitationAcceptance: {
             space: components["schemas"]["Space"];
@@ -9738,13 +9985,26 @@ export interface components {
             memberId: string;
         };
         /**
+         * @description A domain whose addresses may join the Space was added, proven or removed, has lapsed, or its record is missing
+         *     or back, also after more than two days without an answer of the DNS (`listSpaceDomains`). Goes only to the
+         *     owners, on their own devices.
+         */
+        DomainsChangedEvent: {
+            /** @enum {string} */
+            type: "domains.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
          * @description An invitation has been created, renewed, accepted or revoked. With `spaceId`, the open invitations
          *     of this Space have changed (`listInvitations`); the event goes to every active member who may see
          *     them (owners, admins, and members where the Space lets them invite), on their own devices, never to
          *     the whole Space. Without `spaceId`, the invitations to the address of the account have changed
          *     (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
          *     names, if one exists. An invitation that runs out changes nothing in the database and comes as no
-         *     event: the lists show until when each one is valid.
+         *     event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
+         *     the domain of the account's address opens to it have changed (`listJoinableSpaces`): a Space has proven the
+         *     domain, removed it or let it lapse, or the account has joined one.
          */
         InvitationsChangedEvent: {
             /** @enum {string} */
@@ -9937,6 +10197,7 @@ export interface components {
         Section: components["schemas"]["SidebarSectionName"];
         ClientSettingKey: components["schemas"]["ClientSettingKey"];
         InvitationId: string;
+        DomainId: string;
         /** @description The member ID of the bot. */
         BotId: string;
         TokenId: string;
@@ -11012,6 +11273,66 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listJoinableSpaces: {
+        parameters: {
+            query?: {
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Spaces the account can join */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JoinableSpaceList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getJoinableSpaceIcon: {
+        parameters: {
+            query?: {
+                /**
+                 * @description The identifier of the picture as it appears in the address the API gives for it (`avatarUrl`,
+                 *     `iconUrl`). It changes with every new picture.
+                 */
+                v?: components["parameters"]["PictureVersion"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The picture */
+            200: {
+                headers: {
+                    /**
+                     * @description If the request names the current picture with `v`, the browser may keep the response: this
+                     *     address never serves a different one. Otherwise it asks anew every time.
+                     */
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/*": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getUnread: {
         parameters: {
             query?: never;
@@ -12014,6 +12335,143 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Invitation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    joinSpace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            201: components["responses"]["AcceptanceCreated"];
+            default: components["responses"]["Error"];
+        };
+    };
+    listSpaceDomains: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domains */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomainList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceDomainCreate"];
+            };
+        };
+        responses: {
+            /** @description The new domain, not proven yet */
+            201: {
+                headers: {
+                    /** @description The address of the domain */
+                    Location: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomain"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomain"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSpaceDomain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The domain is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createSpaceDomainCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                domainId: components["parameters"]["DomainId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the DNS said, and the domain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpaceDomainCheck"];
                 };
             };
             default: components["responses"]["Error"];

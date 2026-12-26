@@ -13,6 +13,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | --- | --- | --- | --- | --- |
 | Die Einstellungen des Space ändern | ja | ja | nein | nein |
 | Den Space für [verbundene Anwendungen](../integrations/ai-assistants.md) öffnen | ja | nein | nein | nein |
+| Die [Domains](../space/domains.md) sehen, hinzufügen und entfernen, deren Adressen beitreten dürfen | ja | nein | nein | nein |
 | Mitglieder einladen | ja | ja | Einstellung | nein |
 | Gäste einladen | ja | ja | nein | nein |
 | Ein Mitglied zum Gast machen und einen Gast zum Mitglied | ja | ja | nein | nein |

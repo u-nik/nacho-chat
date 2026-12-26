@@ -55,4 +55,5 @@ Name, Bild, Rolle, Status und E-Mail-Adresse. Gäste sehen nur die Personen in i
 ## Verwandte Seiten
 
 - [Leute einladen](./invitations.md)
+- [Kollegen über eure Domain beitreten lassen](./domains.md)
 - [Gruppen](./groups.md) sprechen mehrere Personen mit einem Namen an.

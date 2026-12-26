@@ -556,6 +556,35 @@ picture("space/settings", async (stage) => {
   return undefined;
 });
 
+picture("space/domains", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  // Nobody can prove a domain of the pictures: the answer holds one that is proven, and one that is not yet.
+  const domain = { state: "pending", provenAt: null, lastSeenAt: null, missingSince: null, lapsesAt: null };
+  const now = new Date().toISOString();
+  await page.route("**/api/v1/spaces/*/domains", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          { ...domain, name: "aurora.example", value: "kQ7tN2vXhBz4mWc9RjLfYs6PdEa1GuTo8iKeMn3xVwQ", state: "proven" },
+          { ...domain, name: "team.aurora.example", value: "Zr5yHd8LpJq2XnVb7TgKmCw4SfAe9UoRi1MxNk6cQtE" },
+        ].map(({ name, value, ...rest }, index) => ({
+          ...rest,
+          ...(rest.state === "proven" ? { provenAt: now, lastSeenAt: now } : {}),
+          id: `00000000-0000-4000-8000-00000000000${index}`,
+          domain: name,
+          record: { type: "TXT", name: `_nacho-verification.${name}`, value },
+          createdAt: now,
+        })),
+      },
+    }),
+  );
+  await openView(page, stage, "settings", "settings");
+  const section = page.getByTestId("space-domains");
+  await expect(section.getByTestId("domain-row")).toHaveCount(2);
+  await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
+});
+
 picture("space/emoji", async (stage) => {
   const { page } = stage;
   await openView(page, stage, "emoji", "emoji");

@@ -11,6 +11,7 @@ import { conversationLinkKeys } from "@/lib/queries/conversation-links";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
+import { domainQueries } from "@/lib/queries/domains";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
@@ -258,6 +259,8 @@ function membersChanged(queryClient: QueryClient, spaceId: string): void {
 function membershipsChanged(queryClient: QueryClient): void {
   void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
+  // A Space the person has just joined another way is no longer offered.
+  void queryClient.invalidateQueries({ queryKey: accountQueries.joinableSpaces().queryKey, exact: true });
   void (async () => {
     await fetchSettled(queryClient, spaceQueries.list().queryKey);
     // A second event may supersede the fetch; then the one that follows it counts.
@@ -286,12 +289,18 @@ function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: stri
   });
 }
 
-// The open invitations of a Space, which the person may see, or those to their own address, which the Space switcher
-// offers. Only what is shown reloads.
+// The open invitations of a Space, which the person may see, or what their own address lets them join, which the Space
+// switcher offers: the invitations to it and the Spaces its domain opens (3.34). Only what is shown reloads; the latter
+// after a random delay, because a domain that is proven or lapses tells every account under it at the same moment.
 function invitationsChanged(queryClient: QueryClient, spaceId: string | undefined): void {
-  const queryKey =
-    spaceId === undefined ? accountQueries.invitations().queryKey : invitationQueries.list(spaceId).queryKey;
-  void queryClient.invalidateQueries({ queryKey, exact: true });
+  if (spaceId !== undefined) {
+    void queryClient.invalidateQueries({ queryKey: invitationQueries.list(spaceId).queryKey, exact: true });
+    return;
+  }
+  spread(() => {
+    void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey, exact: true });
+    void queryClient.invalidateQueries({ queryKey: accountQueries.joinableSpaces().queryKey, exact: true });
+  });
 }
 
 // A group of the Space is new, changed or deleted, or someone joined or left it. Every browser of the Space hears it at
@@ -468,6 +477,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "emoji.changed":
       customEmojiChanged(queryClient, event.spaceId);
+      return;
+    case "domains.changed":
+      void queryClient.invalidateQueries({ queryKey: domainQueries.list(event.spaceId).queryKey, exact: true });
       return;
     case "space.changed":
       void queryClient.invalidateQueries({ queryKey: spaceQueries.list().queryKey, exact: true });

@@ -200,7 +200,7 @@ findings:
   |---|---|
   | 1 | advisory locks, under which a limit is counted |
   | 2 | the account, then what it signs in with |
-  | 3 | the Space, with its groups |
+  | 3 | the Space, with its domains and groups |
   | 4 | slash commands and their answer addresses |
   | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |

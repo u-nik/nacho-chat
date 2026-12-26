@@ -18,10 +18,13 @@ var doors = map[string][]string{
 	// Into a space the account is about to join or has just created; into the spaces it owns, to count
 	// their owners before it is deleted. Into the spaces an account lets an application into, to note it in the
 	// audit log of each: the spaces come from the account's own active memberships, listed in the same transaction (openSpaces) and then held.
+	// Join enters a space only once the schema has offered it to the account through the domain of its address
+	// (nacho_joinable_spaces).
 	"Enter": {
 		"internal/auth/connections.go: Connections.connect",
 		"internal/auth/connections.go: hold",
 		"internal/spaces/account_deletion.go: lastOwnerOf",
+		"internal/spaces/domains.go: Join",
 		"internal/spaces/invitations.go: AcceptAccountInvitation",
 		"internal/spaces/invitations.go: AcceptInvitation",
 		"internal/spaces/spaces.go: Create",
@@ -96,6 +99,8 @@ var doors = map[string][]string{
 		"internal/spaces/deliveries.go: expireCall",
 		"internal/spaces/deliveries.go: noteCall",
 		"internal/spaces/deliveries.go: prepareCall",
+		"internal/spaces/domain_checks.go: dueDomain",
+		"internal/spaces/domain_checks.go: noteCheck",
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.expire",
 		"internal/spaces/jobs.go: InvitationEmailWorker.Work",
 		"internal/spaces/jobs.go: OwnerNoticeWorker.Work",
@@ -153,6 +158,7 @@ var doors = map[string][]string{
 		"internal/spaces/cleanup.go: InvitationCleanupWorker.Work",
 		"internal/spaces/commands.go: VerifyCommandResponse",
 		"internal/spaces/deletion_marks.go: DeletionRedoWorker.redo",
+		"internal/spaces/domain_checks.go: DomainCheckWorker.Work",
 		"internal/spaces/guest_expiry.go: GuestExpiryWorker.Work",
 		"internal/spaces/invitations.go: AddressOf",
 		"internal/spaces/purge.go: PurgeWorker.Work",

@@ -1,6 +1,6 @@
 ---
 title: Spaces
-description: Wie du einen Space anlegst, über eine Einladung beitrittst, zwischen mehreren wechselst und einen wieder verlässt.
+description: Wie du einen Space anlegst, über eine Einladung oder deine E-Mail-Adresse beitrittst, zwischen mehreren wechselst und einen wieder verlässt.
 ---
 
 Ein Space enthält alles, was ein Team teilt: Mitglieder, Channels, Dateien, Emoji und Einstellungen. Deine Spaces stehen in der Leiste am linken Rand des Fensters.
@@ -21,12 +21,14 @@ Der neue Space hat einen Channel, den Haupt-Channel, dem alle angehören.
 
 ## Einem Space beitreten
 
-Du brauchst eine Einladung.
+Meistens brauchst du eine Einladung.
 
 - Per E-Mail: Öffne den Link in der E-Mail und melde dich mit der Adresse an, an die die Einladung ging. Mit einer anderen Adresse gilt sie nicht.
 - Per Link: Öffne den Link, den du bekommen hast, melde dich an und wähle **Beitreten**.
 
 Einladungen per E-Mail, die du noch nicht angenommen hast, stehen auch in Nacho: Wähle **Offene Einladungen** in der Space-Leiste.
+
+Dort und auf der Startseite stehen auch Spaces, die allen mit einer Adresse deiner Firma offen stehen. Dafür brauchst du keine Einladung: Wähle **Beitreten**. Wie sich ein Space so öffnet, steht unter [Kollegen über eure Domain beitreten lassen](../space/domains.md).
 
 Als Mitglied gehörst du sofort zu den Standard-Channels und findest weitere unter **Channels durchstöbern**. Als Gast siehst du die Channels, die in deiner Einladung stehen.
 

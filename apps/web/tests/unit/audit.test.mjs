@@ -437,3 +437,27 @@ test("both catalogs give a reason for every end the server names", () => {
     }
   }
 });
+
+test("a domain appears by the name the entry keeps, also once it is removed; whoever joined through one is said so", () => {
+  const removed = { type: "domain", id: "0190aaaa-0000-7000-8000-00000000000d", name: null };
+  const about = (action, overrides = {}) =>
+    auditSentence(event(action, { target: removed, data: { domain: "example.com" }, ...overrides }), words(en));
+  assert.equal(about("domain.removed"), "Ada removed the domain example.com");
+  assert.equal(
+    about("domain.lapsed", { actor: null }),
+    "The domain example.com lapsed because its record was missing from the DNS",
+  );
+  const joined = (data) => auditSentence(event("member.joined", { actor: BEN, target: BEN, data }), words(en));
+  assert.equal(
+    joined({ role: "member", domain: "example.com" }),
+    "Ben joined the space through the domain example.com",
+  );
+  const invitation = "0190aaaa-0000-7000-8000-00000000000e";
+  assert.equal(
+    joined({ role: "member", invitation, kind: "email" }),
+    "Ben joined the space through an invitation by email",
+  );
+  assert.equal(joined({ role: "member", invitation, kind: "link" }), "Ben joined the space through an invitation link");
+  // An entry from before the kind was kept.
+  assert.equal(joined({ role: "member", invitation }), "Ben joined the space");
+});

@@ -29,7 +29,7 @@ Owner und Admins dürfen das alles ohnehin. Die Schalter entscheiden, ob auch Mi
 | Schalter | Anfangs | Was er erlaubt |
 | --- | --- | --- |
 | **Mitglieder dürfen einladen** | aus | Neue Mitglieder per E-Mail und mit einem Link einladen und offene Einladungen sehen. Gäste laden weiterhin nur Owner und Admins ein. |
-| **Einladungslinks erlauben** | an | Ausgeschaltet lassen sich Links weder erzeugen noch nutzen; nur Einladungen per E-Mail gehen. |
+| **Einladungslinks erlauben** | an | Ausgeschaltet lassen sich Links weder erzeugen noch nutzen. Einladungen per E-Mail und die [Domains des Space](./domains.md) gehen weiterhin. |
 | **Mitglieder dürfen Channels anlegen** | an | Öffentliche und private Channels anlegen. |
 | **Mitglieder dürfen @channel und @here verwenden** | an | Einen ganzen Channel oder eine Gruppe mit mehr als 50 Personen ansprechen. |
 | **Mitglieder dürfen Gruppen anlegen** | aus | Gruppen anlegen und die eigenen verwalten. |
@@ -57,6 +57,7 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 ## Nur für Owner
 
+- **Domains**: [alle mit einer Adresse eurer Firma beitreten lassen](./domains.md).
 - **Audit-Protokoll**: [wer was geändert hat](./audit-log.md).
 - **Export**: [den Space herunterladen](./export-and-deletion.md#einen-space-exportieren).
 - **Gefahrenzone**: [den Space löschen](./export-and-deletion.md#einen-space-löschen).

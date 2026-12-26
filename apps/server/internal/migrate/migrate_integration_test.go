@@ -414,12 +414,12 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066, 00069, 00072, 00079 and 00081 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069, 00072, 00079, 00081 and 00085 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00085_account_domain_index.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1291,4 +1291,88 @@ func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *te
 	if index := state(); index != "valid" {
 		t.Errorf("after 81 ran twice the index is %s", index)
 	}
+}
+
+// 00085 builds the index of the accounts of a domain concurrently: a pod that dies halfway leaves an invalid index
+// behind, which the next one drops before it builds its own. Pods that start together do so one after the other.
+func TestTheMigrationOfTheAccountsOfADomainRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	is := func(when, want string) {
+		t.Helper()
+		var index string
+		if err := conn.QueryRowContext(ctx, `select coalesce(
+			(select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			 where indexrelid = to_regclass('accounts_domain_idx')), 'none')`).Scan(&index); err != nil {
+			t.Fatal(err)
+		}
+		if index != want {
+			t.Fatalf("%s the index is %s, want %s", when, index, want)
+		}
+	}
+	down := func() {
+		t.Helper()
+		if _, err := provider.DownTo(ctx, 84); err != nil {
+			t.Fatalf("down to 84: %v", err)
+		}
+		is("after the way down", "none")
+	}
+	down()
+
+	// As far as a pod got that died while it built the index.
+	owner := database.Owner(t)
+	if _, err := owner.Exec(ctx, "set lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table accounts in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create index concurrently accounts_domain_idx
+		on accounts (nacho_address_domain(email), id) where deleted_at is null and email <> ''`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	is("after the interruption", "invalid")
+
+	const pods = 3
+	failures := make(chan error, pods)
+	for range pods {
+		go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+	}
+	for range pods {
+		if err := <-failures; err != nil {
+			t.Errorf("several pods after an interruption: %v", err)
+		}
+	}
+	is("after several pods", "valid")
+	// Once more from the top, as if the version had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 85"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 85, true); err != nil {
+		t.Fatalf("up to 85 a second time: %v", err)
+	}
+	is("after 85 ran twice", "valid")
+
+	down()
+	if err := migrate.Run(ctx, database.Migrate); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	is("up again", "valid")
 }

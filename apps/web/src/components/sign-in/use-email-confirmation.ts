@@ -22,6 +22,9 @@ export function useEmailConfirmation(secret: string): EmailConfirmation {
       // Signed in in this browser, the account shows the new address from now on.
       void queryClient.invalidateQueries({ queryKey: accountQueries.current().queryKey });
       void queryClient.invalidateQueries({ queryKey: accountQueries.security().queryKey });
+      // Other invitations go to it than to the old one, and its domain may open other Spaces.
+      void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
+      void queryClient.invalidateQueries({ queryKey: accountQueries.joinableSpaces().queryKey });
     },
   });
   return {

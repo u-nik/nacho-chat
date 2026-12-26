@@ -65,6 +65,8 @@ type world struct {
 	call uuid.UUID
 	// saved is the message, which the owner saved for later.
 	saved openapi.SavedMessage
+	// domain is a domain of the space that is proven; nobody here has an address under it.
+	domain uuid.UUID
 	// link is a link of the channel that the owner added.
 	link openapi.ConversationLink
 }
@@ -103,6 +105,7 @@ func (a *app) world(t *testing.T) world {
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	call := a.startCall(t, ada, acme, channel.Id)
+	domain := a.provenDomain(t, ada, acme, "acme.example")
 	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
@@ -111,7 +114,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link,
+		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link, domain: domain.Id,
 	}
 }
 
@@ -162,6 +165,7 @@ func (w world) bodies() map[string]struct {
 		"putSpaceDeletion":    {body: object{"slug": w.space.Slug}},
 		"updateMember":        {body: object{"role": "admin"}},
 		"createInvitation":    {body: object{"kind": "link"}},
+		"createSpaceDomain":   {body: object{"domain": "planted.example"}},
 		"putSpaceIcon":        {picture: w.picture},
 		"createCustomEmoji":   {picture: w.picture},
 		"putMemberAvatar":     {picture: w.picture},
@@ -256,6 +260,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{position}", "0",
 		"{key}", "hotkeys-other",
 		"{emojiId}", w.emoji.String(),
+		"{domainId}", w.domain.String(),
 		// The world has no connected application: what these tests look at is decided before anybody looks for it.
 		"{connectionId}", uuid.NewString(),
 		"{passkeyId}", uuid.NewString(),
@@ -305,6 +310,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			select 'space ' || t::text as row from spaces t
 			union all select 'membership ' || t::text from memberships t
 			union all select 'invitation ' || t::text from invitations t
+			union all select 'domain ' || t::text from space_domains t
 			union all select 'audit ' || t::text from audit_events t
 			union all select 'conversation ' || t::text from conversations t
 			union all select 'conversation member ' || t::text from conversation_members t

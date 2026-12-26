@@ -77,6 +77,7 @@ export const Route = createFileRoute("/_app")({
     // What the app shell shows first; the startup has already brought Spaces and counters. An error appears in the area
     // that needs the data, not in place of the whole application.
     void context.queryClient.prefetchInfiniteQuery(accountQueries.invitations());
+    void context.queryClient.prefetchInfiniteQuery(accountQueries.joinableSpaces());
     // Which field the composer shows: until the account has answered, it is the text field.
     void context.queryClient.prefetchQuery(clientSettingQueries.one(COMPOSER_SETTING));
     await context.queryClient.prefetchQuery(spaceQueries.list());

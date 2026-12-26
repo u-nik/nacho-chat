@@ -25,6 +25,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth/authtest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/clamav"
+	"github.com/u-nik/nacho-chat/apps/server/internal/dnsproof"
+	"github.com/u-nik/nacho-chat/apps/server/internal/dnsproof/dnstest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging/sandbox"
 	"github.com/u-nik/nacho-chat/apps/server/internal/installation"
@@ -87,6 +89,8 @@ type App struct {
 	Commands *CommandCalls
 	// Applications are the documents connected applications publish about themselves, by address.
 	Applications *ApplicationDocuments
+	// DNS stands in for the name servers of the cluster; Deps.DNS is how api and worker ask it.
+	DNS *dnstest.Server
 	// LiveKit stands in for the media server of calls; Deps.Calls is how api and worker reach it.
 	LiveKit *mediatest.LiveKit
 	// Thumbnails is the process worker decodes the images in whose header does not bound decoding.
@@ -126,6 +130,7 @@ func New(t *testing.T, origin string, database *testenv.DB, change func(*api.Dep
 		Database: database, IDP: &authtest.IdentityProvider{AuthURL: "https://auth.nacho.example/auth"},
 		Outbox: &mailtest.Outbox{}, Pushes: newPushService(t), Presence: &Presence{status: map[uuid.UUID]openapi.PresenceStatus{}},
 		Limits: newLimits(), Commands: newCommandCalls(), Applications: &ApplicationDocuments{}, LiveKit: mediatest.New(t),
+		DNS:     dnstest.New(t),
 		Scanner: clamav.New(testenv.ClamdAddress(t)),
 		Thumbnails: &CountingSandbox{
 			Sandbox: sandbox.New(sandbox.Limits{Memory: sandbox.Memory, Time: sandbox.TimeLimit}, os.Args[0], "thumbnail"),
@@ -149,6 +154,7 @@ func New(t *testing.T, origin string, database *testenv.DB, change func(*api.Dep
 		Passwords:    passwords,
 		Push:         pusher,
 		Outbound:     calls{a.Commands, a.Applications},
+		DNS:          dnsproof.With(a.DNS.Resolver()),
 		Limits:       a.Limits,
 		Metrics:      prometheus.NewRegistry(),
 		// Trusted, for every address and following the session: a person signs in at once, with the provider's name,
@@ -189,7 +195,7 @@ func (a *App) StartWorkerOn(t *testing.T, store chat.Store) {
 		Providers: a.Deps.Providers, Box: a.Deps.Box, Public: a.Deps.Public, Mail: a.Outbox,
 		Events: events.NewPublisher(a.Deps.Bus, prometheus.NewRegistry()), Store: store, Marks: a.Deps.Store, WebAssets: a.Deps.Store,
 		Presence: a.Presence, Push: a.Deps.Push, Scanner: a.Scanner, Installation: a.Deps.Installation, Previews: a.Previews,
-		Sandbox: a.Thumbnails, CallPeople: CallPeople,
+		Sandbox: a.Thumbnails, CallPeople: CallPeople, DNS: a.Deps.DNS,
 	}
 	// A nil *media.Server in the interface would count as one.
 	if a.Deps.Calls != nil {

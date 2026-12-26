@@ -13,6 +13,8 @@ Owners and admins can always invite, members if the space allows it. Open the me
 | Who can use it | only the account with exactly this address | everybody who has the link |
 | Valid | 7 days, once | 1 to 30 days, as often as you allow |
 
+If your team has addresses under a domain of its own, owners can also [let everybody with such an address join](./domains.md), without any invitation.
+
 ## Invite by email
 
 1. Enter the address under **Invite by email**.
@@ -42,7 +44,7 @@ Whoever left the space or was removed comes back only with an invitation made af
 
 ## Switch links off
 
-Under [settings](./settings.md), owners and admins can switch off **Allow invitation links**. Existing links do not work then; they are valid again when the switch is turned back on, unless they have expired.
+Under [settings](./settings.md), owners and admins can switch off **Allow invitation links**. Existing links do not work then; they are valid again when the switch is turned back on, unless they have expired. The [domains](./domains.md) of the space are not affected.
 
 ## Limits
 

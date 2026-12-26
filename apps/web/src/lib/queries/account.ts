@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { $api, api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
 
 // Method and path under which `$api.useMutation` tracks the deletion of one's own account (its key is [method, path],
@@ -32,6 +33,23 @@ export const accountQueries = {
     cursorQueryOptions($api.queryOptions("get", "/api/v1/account/invitations").queryKey, async (cursor, signal) => {
       const { data } = await api.GET("/api/v1/account/invitations", { params: { query: cursorQuery(cursor) }, signal });
       return data;
+    }),
+  // The Spaces that the domain of the person's address opens to them (docs/specification.md 3.34). An api pod of the
+  // previous release does not know the route: then there are none, which is an answer and no failure.
+  joinableSpaces: () =>
+    cursorQueryOptions($api.queryOptions("get", "/api/v1/account/joinable-spaces").queryKey, async (cursor, signal) => {
+      try {
+        const { data } = await api.GET("/api/v1/account/joinable-spaces", {
+          params: { query: cursorQuery(cursor) },
+          signal,
+        });
+        return data;
+      } catch (error) {
+        if (hasErrorCode(error, "not_found")) {
+          return { items: [], nextCursor: null };
+        }
+        throw error;
+      }
     }),
 };
 

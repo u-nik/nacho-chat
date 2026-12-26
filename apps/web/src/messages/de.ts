@@ -432,6 +432,7 @@ export const de = {
     conversation_archived: "Dieser Channel ist archiviert. Hier ändert sich nichts mehr.",
     action_closed:
       "Diese Buttons nehmen keine Wahl mehr an: Jemand hat schon gewählt, oder sie sind abgelaufen oder geschlossen.",
+    domain_taken: "Diese Domain hat der Space schon.",
     default_channel: "Das geht nicht, solange der Channel ein Standard-Channel ist.",
     file_not_released: "Diese Datei ist noch nicht freigegeben.",
     forbidden: "Dafür fehlt dir das Recht.",
@@ -575,9 +576,9 @@ export const de = {
   start: {
     pageTitle: "Start",
     title: (name: string) => `Willkommen, ${name}`,
-    text: "Du bist noch in keinem Space. Lege einen an oder nimm eine Einladung an.",
+    text: "Du bist noch in keinem Space. Lege einen an oder tritt einem bei, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
     textWithoutCreating:
-      "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Nimm eine Einladung an, um einem beizutreten.",
+      "Du bist noch in keinem Space. Auf dieser Installation legen nur ihre Plattform-Admins Spaces an. Du kannst einem beitreten, der dich einlädt oder deiner E-Mail-Adresse offensteht.",
     create: "Space anlegen",
     invitations: "Offene Einladungen",
   },
@@ -2252,6 +2253,80 @@ export const de = {
       text: "Die eigenen Emoji dieses Space hinzufügen und entfernen. Ob Mitglieder Emoji hinzufügen dürfen, stellst du oben bei den Rechten ein.",
       open: "Emoji verwalten",
     },
+    domains: {
+      title: "Domains",
+      text: "Wer eine bestätigte E-Mail-Adresse unter einer dieser Domains hat, kann diesem Space ohne Einladung als Mitglied beitreten. Nur Owner sehen und ändern das.",
+      list: "Domains dieses Space",
+      standing: {
+        pending: "Nicht nachgewiesen",
+        proven: "Nachgewiesen",
+        missing: "Eintrag fehlt",
+        lapsed: "Abgelaufen",
+      },
+      explain: {
+        pending:
+          "Trage das im DNS der Domain ein, um nachzuweisen, dass sie euch gehört, und prüfe sie dann. Bis dahin lässt die Domain niemanden herein.",
+        proven: "Lass den Eintrag im DNS stehen: Nacho sucht ihn jeden Tag.",
+        unchecked: (since: string) =>
+          `Lass den Eintrag im DNS stehen. Nacho hat ihn zuletzt am ${since} gefunden und konnte ihn seitdem nicht prüfen. Die Domain lässt weiter Leute herein.`,
+        missing: (since: string, lapses: string) =>
+          `Der Eintrag fehlt seit dem ${since}. Ist er bis zum ${lapses} nicht zurück, lässt die Domain niemanden mehr herein.`,
+        lapsed: (count: number) =>
+          `Der Eintrag hat ${days(count)} lang gefehlt, deshalb lässt die Domain niemanden mehr herein. Wer beigetreten ist, bleibt Mitglied. Trage ihn wieder ein und prüfe die Domain dann.`,
+      },
+      record: {
+        type: "Typ",
+        name: "Name",
+        value: "Wert",
+        copyName: "Name kopieren",
+        copyValue: "Wert kopieren",
+        nameCopied: "Name kopiert",
+        valueCopied: "Wert kopiert",
+        copyFailed: "Kopieren hat nicht geklappt. Markiere den Text und kopiere ihn selbst.",
+      },
+      check: "Prüfen",
+      checking: "Wird geprüft …",
+      checkDomain: (domain: string) => `${domain} prüfen`,
+      checkFailed: "Die Domain wurde nicht geprüft",
+      found: (domain: string) => `Der Eintrag von ${domain} ist da`,
+      remarks: {
+        missing:
+          "Der Eintrag wurde nicht gefunden. Bis ein neuer Eintrag überall sichtbar ist, können Stunden vergehen.",
+        no_answer: "Das DNS hat nicht geantwortet. Bitte versuche es später noch einmal.",
+      },
+      add: {
+        open: "Domain hinzufügen",
+        title: "Domain hinzufügen",
+        description: (max: number) =>
+          `Danach bekommst du einen Eintrag für ihr DNS, der nachweist, dass die Domain euch gehört. Ein Space hat höchstens ${max} Domains.`,
+        domain: "Domain",
+        domainHint: "Was in den Adressen hinter dem @ steht. Subdomains gehören nicht dazu.",
+        domainPlaceholder: "example.com",
+        problems: {
+          required: "Bitte gib eine Domain ein.",
+          too_short: "Das ist keine Domain.",
+          too_long: "Diese Domain ist zu lang.",
+          invalid: "Bitte gib eine Domain wie example.com ein.",
+          reserved: "Diese Domain ist reserviert.",
+          not_allowed: "Unter dieser Domain bekommt jeder eine Adresse, deshalb kann sie keinen Space öffnen.",
+          taken: "Diese Domain hat der Space schon.",
+        },
+        limitReached: (max: number) => `Dieser Space hat schon ${max} Domains.`,
+        submit: "Hinzufügen",
+        submitting: "Wird hinzugefügt …",
+      },
+      remove: {
+        open: "Entfernen",
+        domain: (domain: string) => `${domain} entfernen`,
+        failed: "Die Domain wurde nicht entfernt",
+        done: (domain: string) => `${domain} ist entfernt`,
+        confirm: {
+          title: (domain: string) => `${domain} entfernen?`,
+          text: "Über diese Domain kann dann niemand mehr beitreten. Wer beigetreten ist, bleibt Mitglied. Fügst du sie später wieder hinzu, weist du sie mit einem neuen Eintrag erneut nach.",
+          confirm: "Domain entfernen",
+        },
+      },
+    },
     auditLog: {
       title: "Audit-Protokoll",
       text: "Wer Mitglieder, Rollen, Einladungen, Channels und Einstellungen geändert hat und wann. Das Protokoll zu lesen, steht nicht darin.",
@@ -2308,6 +2383,7 @@ export const de = {
         workflows: "Workflows",
         emoji: "Emoji",
         applications: "Verbundene Anwendungen",
+        domains: "Domains",
       } satisfies Record<AuditGroup, string>,
       wholeGroup: {
         space: "Alles zum Space",
@@ -2320,6 +2396,7 @@ export const de = {
         workflows: "Alles zu Workflows",
         emoji: "Alles zu Emoji",
         applications: "Alles zu verbundenen Anwendungen",
+        domains: "Alles zu Domains",
       } satisfies Record<AuditGroup, string>,
       actions: {
         "space.created": "Space angelegt",
@@ -2378,6 +2455,10 @@ export const de = {
         "emoji.removed": "Emoji entfernt",
         "connection.created": "Anwendung verbunden",
         "connection.ended": "Verbindung einer Anwendung beendet",
+        "domain.added": "Domain hinzugefügt",
+        "domain.proven": "Domain nachgewiesen",
+        "domain.lapsed": "Domain abgelaufen",
+        "domain.removed": "Domain entfernt",
         "subscription.created": "Abonnement angelegt",
         "subscription.updated": "Abonnement geändert",
         "subscription.enabled": "Abonnement wieder eingeschaltet",
@@ -2450,7 +2531,17 @@ export const de = {
       "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
       "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
       "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
-      "member.joined": ({ target }) => `${target} ist dem Space beigetreten`,
+      "member.joined": ({ target, kind, domain }) => {
+        if (domain !== "") {
+          return `${target} ist dem Space über die Domain ${domain} beigetreten`;
+        }
+        if (kind === "link") {
+          return `${target} ist dem Space über einen Einladungslink beigetreten`;
+        }
+        return kind === "email"
+          ? `${target} ist dem Space über eine Einladung per E-Mail beigetreten`
+          : `${target} ist dem Space beigetreten`;
+      },
       "member.role_changed": ({ actor, target, from, to }) =>
         `${actor} hat die Rolle von ${target} von „${from}“ auf „${to}“ geändert`,
       "member.deactivated": ({ actor, target }) => `${actor} hat ${target} deaktiviert`,
@@ -2598,6 +2689,10 @@ export const de = {
         const why = connectionEnd(reason);
         return why === null ? ended : `${ended}: ${why}`;
       },
+      "domain.added": ({ actor, domain }) => `${actor} hat die Domain ${domain} hinzugefügt`,
+      "domain.proven": ({ actor, domain }) => `${actor} hat die Domain ${domain} nachgewiesen`,
+      "domain.lapsed": ({ domain }) => `Die Domain ${domain} ist abgelaufen, weil ihr Eintrag im DNS gefehlt hat`,
+      "domain.removed": ({ actor, domain }) => `${actor} hat die Domain ${domain} entfernt`,
     } satisfies Record<AuditAction, (parts: AuditParts) => string>,
     // Eine Aktion, die dieser Client noch nicht kennt, erscheint mit ihrem Code.
     unknown: (actor: string, code: string) => `${actor}: ${code}`,
@@ -4117,8 +4212,10 @@ export const de = {
   },
   accountInvitations: {
     title: "Offene Einladungen",
-    description: "Einladungen an deine E-Mail-Adresse.",
+    description: "Einladungen an deine E-Mail-Adresse und Spaces, denen du damit beitreten kannst.",
     empty: "Zurzeit gibt es keine Einladung für dich.",
+    throughDomain: "Offen für deine E-Mail-Adresse",
+    notOffered: "Dieser Space steht deiner E-Mail-Adresse nicht mehr offen.",
     invitedBy: (name: string) => `Eingeladen von ${name}`,
     asGuest: "Als Gast",
     expires: (date: string) => `Gültig bis ${date}`,

@@ -1,13 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { toast } from "sonner";
 import { $api } from "@/lib/api/client";
 import { removeListItem } from "@/lib/lists";
 import { accountQueries } from "@/lib/queries/account";
-import { spaceQueries } from "@/lib/queries/spaces";
-import { withSpace } from "@/lib/spaces";
-import { useMessages } from "@/messages";
 import type { AccountInvitation } from "@/types";
+import { useEnterJoinedSpace } from "./use-enter-joined-space";
 
 interface AcceptAccountInvitation {
   accept: (invitation: AccountInvitation) => void;
@@ -16,36 +12,29 @@ interface AcceptAccountInvitation {
   // The invitation that is being accepted right now or that failed last.
   invitationId: string | null;
   error: unknown;
+  // Forgets the error of the last attempt.
+  reset: () => void;
 }
 
 // Accepts an invitation to the person's own address and then leads into the Space.
 export function useAcceptAccountInvitation(onAccepted?: () => void): AcceptAccountInvitation {
-  const messages = useMessages();
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const enter = useEnterJoinedSpace(onAccepted);
+  const invitationsKey = accountQueries.invitations().queryKey;
   const mutation = $api.useMutation("put", "/api/v1/account/invitations/{invitationId}/acceptance", {
     onSuccess: async ({ space }, variables) => {
-      const spacesKey = spaceQueries.list().queryKey;
-      const invitationsKey = accountQueries.invitations().queryKey;
-      // The new Space must be in the list before its route looks for it: the response carries it. The invitation is
-      // done.
-      queryClient.setQueryData(spacesKey, (list) => withSpace(list, space));
+      // The invitation is done.
       queryClient.setQueryData(invitationsKey, (list) => removeListItem(list, variables.params.path.invitationId));
-      void queryClient.invalidateQueries({ queryKey: spacesKey });
-      void queryClient.invalidateQueries({ queryKey: invitationsKey });
-      await navigate({ to: "/s/$slug", params: { slug: space.slug } });
-      toast.success(messages.invitation.joined(space.name), { testId: "toast-joined" });
-      onAccepted?.();
+      await enter(space);
     },
-    onError: () => {
-      // Expired or withdrawn: the list then shows what is still open.
-      void queryClient.invalidateQueries({ queryKey: accountQueries.invitations().queryKey });
-    },
+    // Expired or withdrawn: the list then shows what is still open.
+    onError: () => void queryClient.invalidateQueries({ queryKey: invitationsKey }),
   });
   return {
     accept: (invitation) => mutation.mutate({ params: { path: { invitationId: invitation.id } } }),
     busy: mutation.isPending,
     invitationId: mutation.variables?.params.path.invitationId ?? null,
     error: mutation.isError ? mutation.error : null,
+    reset: mutation.reset,
   };
 }

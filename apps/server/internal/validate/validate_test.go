@@ -532,3 +532,49 @@ func TestHasInvisible(t *testing.T) {
 		}
 	}
 }
+
+func TestDomain(t *testing.T) {
+	const longest = 40
+	for value, want := range map[string]struct{ domain, display, code string }{
+		"example.com":                   {"example.com", "example.com", ""},
+		"  Example.COM ":                {"example.com", "example.com", ""},
+		"mail.example.co.uk":            {"mail.example.co.uk", "mail.example.co.uk", ""},
+		"m\u00fcnchen.example":          {"xn--mnchen-3ya.example", "m\u00fcnchen.example", ""},
+		"M\u00dcNCHEN.example":          {"xn--mnchen-3ya.example", "m\u00fcnchen.example", ""},
+		"mu\u0308nchen.example":         {"xn--mnchen-3ya.example", "m\u00fcnchen.example", ""},
+		"xn--mnchen-3ya.example":        {"xn--mnchen-3ya.example", "m\u00fcnchen.example", ""},
+		"stra\u00dfe.example":           {"xn--strae-oqa.example", "stra\u00dfe.example", ""},
+		"4you.example":                  {"4you.example", "4you.example", ""},
+		"":                              {"", "", "required"},
+		"localhost":                     {"", "", "invalid"},
+		"example.com.":                  {"", "", "invalid"},
+		".example.com":                  {"", "", "invalid"},
+		"example..com":                  {"", "", "invalid"},
+		"-example.com":                  {"", "", "invalid"},
+		"exa_mple.com":                  {"", "", "invalid"},
+		"*.example.com":                 {"", "", "invalid"},
+		"example.com/path":              {"", "", "invalid"},
+		"https://example.com":           {"", "", "invalid"},
+		"example.com:443":               {"", "", "invalid"},
+		"ada@example.com":               {"", "", "invalid"},
+		"@example.com":                  {"", "", "invalid"},
+		"127.0.0.1":                     {"", "", "invalid"},
+		"[::1]":                         {"", "", "invalid"},
+		"example.com, example.org":      {"", "", "invalid"},
+		"example.com\nexample.org":      {"", "", "invalid"},
+		"xn--a.example":                 {"", "", "invalid"},
+		strings.Repeat("a", 64) + ".de": {"", "", "invalid"},
+		strings.Repeat("a", 38) + ".de": {"", "", "too_long"},
+		strings.Repeat("a", 37) + ".de": {strings.Repeat("a", 37) + ".de", strings.Repeat("a", 37) + ".de", ""},
+	} {
+		fields := &validate.Fields{}
+		domain, display := fields.Domain("domain", value, longest)
+		code := ""
+		if errors := fields.Errors(); len(errors) > 0 {
+			code = errors[0].Code
+		}
+		if domain != want.domain || display != want.display || code != want.code {
+			t.Errorf("Domain(%q) = %q, %q, %q, want %q, %q, %q", value, domain, display, code, want.domain, want.display, want.code)
+		}
+	}
+}

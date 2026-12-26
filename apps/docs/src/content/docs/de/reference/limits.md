@@ -58,6 +58,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Gültigkeit einer Einladung per E-Mail | 7 Tage |
 | Gültigkeit eines Einladungslinks | 1 bis 30 Tage, 1 bis 1.000 Personen |
 | Channels je Einladung eines Gasts | 1 bis 20 |
+| [Domains](../space/domains.md) je Space | 10 |
+| Tage, die der Eintrag einer Domain fehlen darf | 7 |
 | Gruppen je Space | 200 |
 | Personen je Gruppe | 1.000 |
 

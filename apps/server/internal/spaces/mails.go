@@ -86,6 +86,8 @@ type ownerNoticeData struct {
 	Link string
 	// PurgeAt is set while the space is deleted.
 	PurgeAt *time.Time
+	// Domain is the domain a notice is about.
+	Domain string
 }
 
 // ownerNoticeMail returns the message for a notice; known is false for a notice this release does not have.
@@ -165,25 +167,23 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 			text = fmt.Sprintf("%s took the deletion of the space “%s” back. The space is there for all its members again.",
 				or(data.Actor, "An owner"), data.Space)
 		}
+	case NoticeDomainLapsed:
+		if german {
+			subject = fmt.Sprintf("%s öffnet den Space „%s“ nicht mehr", data.Domain, data.Space)
+			text = fmt.Sprintf("Seit %d Tagen fehlt im DNS der Eintrag, der die Domain %s für den Space „%s“ nachweist. Wer eine Adresse unter dieser Domain hat, kann dem Space deshalb nicht mehr ohne Einladung beitreten. Wer schon Mitglied ist, bleibt es.\n\nSteht der Eintrag wieder im DNS, weist ein Owner die Domain in den Einstellungen des Space erneut nach.",
+				DomainGraceDays, data.Domain, data.Space)
+		} else {
+			subject = fmt.Sprintf("%s no longer opens the space “%s”", data.Domain, data.Space)
+			text = fmt.Sprintf("For %d days, the record in the DNS that proves the domain %s for the space “%s” has been missing. People with an address under this domain can therefore no longer join the space without an invitation. Whoever is a member already stays one.\n\nOnce the record is back in the DNS, an owner proves the domain again in the settings of the space.",
+				DomainGraceDays, data.Domain, data.Space)
+		}
 	default:
 		return mail.Message{}, false
 	}
 
 	// A notice of several paragraphs separates them by an empty line.
 	paragraphs := strings.Split(text, "\n\n")
-	if german {
-		return mail.Letter{
-			Language:   locale.German,
-			Subject:    subject,
-			Greeting:   "Hallo,",
-			Paragraphs: paragraphs,
-			Action:     &mail.Action{Label: "Zum Space", URL: data.Link},
-			Notes: []string{
-				"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.",
-			},
-		}.Message(to), true
-	}
-	return mail.Letter{
+	letter := mail.Letter{
 		Language:   locale.English,
 		Subject:    subject,
 		Greeting:   "Hello,",
@@ -192,5 +192,19 @@ func ownerNoticeMail(language, to, notice string, data ownerNoticeData) (message
 		Notes: []string{
 			"You get this message because you are an owner of this space or were one until just now. Changes to the owners and the deletion of a space always go to all owners.",
 		},
-	}.Message(to), true
+	}
+	if german {
+		letter.Language, letter.Greeting, letter.Action.Label = locale.German, "Hallo,", "Zum Space"
+		letter.Notes = []string{
+			"Du bekommst diese Nachricht, weil du Owner dieses Space bist oder es bis eben warst. Änderungen an den Ownern und die Löschung eines Space gehen immer an alle Owner.",
+		}
+	}
+	if notice == NoticeDomainLapsed {
+		// Nobody has done anything here, and it goes to the owners of this moment only.
+		letter.Action.Label, letter.Notes = "To the settings", []string{"You get this message because you are an owner of this space."}
+		if german {
+			letter.Action.Label, letter.Notes = "Zu den Einstellungen", []string{"Du bekommst diese Nachricht, weil du Owner dieses Space bist."}
+		}
+	}
+	return letter.Message(to), true
 }

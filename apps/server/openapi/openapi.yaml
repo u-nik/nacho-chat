@@ -149,8 +149,8 @@ info:
     account, and per token with half the burst a person has. Whoever
     sends too many in a short time gets `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
     accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list, of the audit log and
-    of the files of a conversation after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
-    file beyond `uploadsPerMemberAndHour` gets the same answer.
+    of the files of a conversation after the first are counted separately: reading a list to the end counts as looking at it once. Looking for the
+    record of a domain is counted per Space. Registering a file beyond `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
 # Codes that every route can return, even an unknown one.
@@ -158,7 +158,7 @@ x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # Limits that server and client must both know. The server enforces them (apps/server/internal/spaces).
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
-# Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
+# Space's domains when adding one; the Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
 # adding one; the Space's emoji when adding one; the links of a conversation when adding one; the quota when registering a file; the member's scheduled messages when
 # scheduling one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
 # workflow's channels and a channel's workflows when switching one on; the account's client settings when storing a new
@@ -171,6 +171,9 @@ x-limits:
   spacesCreatedPerDay: 5
   invitationsPerSpaceAndDay: 200
   emailInvitationDays: 7
+  domainsPerSpace: 10
+  # For how many days the record of a proven domain may be missing before the domain lapses.
+  domainGraceDays: 7
   pageSizeDefault: 50
   pageSizeMax: 100
   channelNameLength: 80
@@ -1635,6 +1638,73 @@ paths:
                 format: binary
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/account/joinable-spaces:
+    get:
+      operationId: listJoinableSpaces
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: The Spaces that the domain of the account's address opens to it
+      description: |
+        A Space whose owners have proven the domain of the account's email address (`createSpaceDomain`) lets the
+        account join without an invitation (`joinSpace`). It is offered to an account that never belonged to it: whoever
+        was removed or left, is deactivated or is a guest there comes in only the way they always could. The offers say no
+        more than the name and the icon of each Space. They come in the order in which the Spaces were created.
+
+        They change with the domains of the Spaces and with the address of the account; for the former, the account hears
+        `invitations.changed` without a `spaceId`.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: The Spaces the account can join
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinableSpaceList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/account/joinable-spaces/{spaceId}/icon:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getJoinableSpaceIcon
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: The icon of a Space that the domain of the account's address opens to it
+      description: |
+        For whoever `listJoinableSpaces` offers the Space to. `not_found` for everyone else and as long as the Space has no
+        picture; then the emoji in `icon` applies or, without it, the initials of the name.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/PictureVersion"
+      responses:
+        "200":
+          description: The picture
+          headers:
+            Cache-Control:
+              description: |
+                If the request names the current picture with `v`, the browser may keep the response: this
+                address never serves a different one. Otherwise it asks anew every time.
+              required: true
+              schema:
+                type: string
+          content:
+            image/*:
+              schema:
+                type: string
+                format: binary
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/account/unread:
     get:
       operationId: getUnread
@@ -2752,6 +2822,180 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Invitation"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/join:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    post:
+      operationId: joinSpace
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [invitations]
+      summary: Join a Space through the domain of the account's address
+      description: |
+        Makes the account a member of a Space that `listJoinableSpaces` offers it, in its main channel and its default
+        channels, as an invitation link does. The server checks the offer again. Whoever is not offered the Space gets
+        `not_found`, which does not say why: also a member, and also where there is no such Space. Without a name in the
+        profile nobody joins (`name_required`).
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - limit_reached
+        - name_required
+        - invalid_request
+        - forbidden
+        - internal
+      responses:
+        "201":
+          $ref: "#/components/responses/AcceptanceCreated"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listSpaceDomains
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: The domains whose addresses may join the Space
+      description: |
+        Owners only. All of them, the oldest first: a Space has at most `domainsPerSpace`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      responses:
+        "200":
+          description: The domains
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomainList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Add a domain whose addresses may join the Space
+      description: |
+        Owners only. The domain lets nobody in until its owner has put `record` into the DNS and `createSpaceDomainCheck` has
+        found it there. It then stands for exactly itself, not for the domains below it. Several Spaces may prove the same
+        domain, each with a record of its own. The domain of a public mail provider, such as `gmail.com`, is
+        `not_allowed`; one the Space has already is `domain_taken`. The owners hear `domains.changed`.
+      x-guest: forbidden
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - domain_taken
+        - limit_reached
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SpaceDomainCreate"
+      responses:
+        "201":
+          description: The new domain, not proven yet
+          headers:
+            Location:
+              description: The address of the domain
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomain"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains/{domainId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/DomainId"
+    get:
+      operationId: getSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: A domain of the Space
+      description: Owners only.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, internal]
+      responses:
+        "200":
+          description: The domain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomain"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteSpaceDomain
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Remove a domain from the Space
+      description: |
+        Owners only. From now on the domain lets nobody in; whoever joined through it stays a member. Added again, it gets
+        a new record and has to be proven anew. The owners hear `domains.changed`.
+      x-guest: forbidden
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, internal]
+      responses:
+        "204":
+          description: The domain is removed.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/domains/{domainId}/checks:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/DomainId"
+    post:
+      operationId: createSpaceDomainCheck
+      x-token: forbidden
+      x-stability: internal
+      security:
+        - session: []
+      tags: [spaces]
+      summary: Look for the record of a domain now
+      description: |
+        Owners only. The server asks the DNS for the TXT records at `record.name`, for a few seconds at most, and answers
+        with what it found and with the domain as it is then. A record that holds `record.value` proves the domain. The
+        server looks for the record of a proven domain once a day by itself as well: once it has been missing for
+        `domainGraceDays` days, the domain lapses, lets nobody in any more, and all owners get an email. A DNS that gives no
+        answer changes nothing.
+
+        The checks are rate-limited per Space (`rate_limited`). When a domain is proven or lapses, the owners hear
+        `domains.changed`, and the accounts it offers the Space to `invitations.changed`.
+      x-guest: forbidden
+      x-error-codes:
+        [unauthenticated, origin_rejected, not_found, forbidden, invalid_request, rate_limited, internal]
+      responses:
+        "200":
+          description: What the DNS said, and the domain
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SpaceDomainCheck"
         default:
           $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/bots:
@@ -7600,6 +7844,13 @@ components:
       schema:
         type: string
         format: uuid
+    DomainId:
+      name: domainId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     BotId:
       name: botId
       in: path
@@ -10269,9 +10520,13 @@ components:
         - emoji.removed
         - connection.created
         - connection.ended
+        - domain.added
+        - domain.proven
+        - domain.lapsed
+        - domain.removed
     AuditObjectType:
       type: string
-      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection]
+      enum: [space, member, invitation, conversation, message, file, group, token, workflow, emoji, connection, domain]
     AuditObject:
       type: object
       description: A member or an object that an entry of the audit log names, with its name as it is now.
@@ -10289,7 +10544,7 @@ components:
             The name as it is now; for an invitation by email that is still open, its address; for a user
             group, its handle; for a token of a bot, its name, also once it is revoked; for a workflow, its name,
             for 30 days after it is removed as well; for an emoji, its name, also once it is removed, until nothing
-            refers to it any more. Empty (`""`)
+            refers to it any more; for a domain of the Space, its name, until it is removed. Empty (`""`)
             for what has no name of its own: a member whose account was deleted, a direct conversation, a
             message, an invitation link. `null` if the object no longer exists or the owner may not see it, and
             for an invitation by email that is used, revoked or expired; it then appears by its ID only.
@@ -10330,7 +10585,9 @@ components:
 
             - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
               `settings.…`).
-            - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
+            - `member.joined`: `role`, the role the member got, and what let them in: `invitation`, the invitation that
+              was used, with its `kind` (`email` or `link`; older entries lack it), or `domain`, the domain of
+              their address.
             - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
               no actor.
             - `member.role_changed`: `from` and `to`, the roles.
@@ -10372,6 +10629,8 @@ components:
               entry holds an address, a path, a query or the secret.
             - `workflow.activated`, `workflow.deactivated`: the target is the channel; `workflow`, the workflow.
             - `emoji.created`, `emoji.removed`: the target is the emoji; `name`, its name at the time.
+            - `domain.added`, `domain.proven`, `domain.lapsed`, `domain.removed`: the target is the domain; `domain`, its
+              name. `domain.lapsed` names no actor: the record had been missing for too long.
         related:
           type: array
           description: The members and objects that `data` names by ID, like the target.
@@ -12678,7 +12937,7 @@ components:
             deactivated. None without a value.
     InvitedSpace:
       type: object
-      description: What someone sees of a Space they are invited to.
+      description: What someone sees of a Space they are invited to, or that the domain of their address opens to them.
       required: [name, icon, iconUrl]
       properties:
         name:
@@ -12691,7 +12950,8 @@ components:
           description: |
             Where the browser fetches the icon as a picture, relative to the application: `getInvitationIcon`
             behind a link, `getAccountInvitationIcon` for an invitation to the account's address,
-            `getSpaceIcon` for whoever is a member already. Empty without a picture. A picture takes
+            `getJoinableSpaceIcon` for a Space the domain of that address opens, `getSpaceIcon` for whoever is a
+            member already. Empty without a picture. A picture takes
             precedence over the emoji in `icon`.
     InvitationPreview:
       type: object
@@ -12737,6 +12997,122 @@ components:
         nextCursor:
           type: string
           nullable: true
+    JoinableSpace:
+      type: object
+      description: A Space that the domain of the account's address opens to it.
+      required: [id, space]
+      properties:
+        id:
+          type: string
+          format: uuid
+          description: The ID of the Space, for `joinSpace`.
+        space:
+          $ref: "#/components/schemas/InvitedSpace"
+    JoinableSpaceList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/JoinableSpace"
+        nextCursor:
+          type: string
+          nullable: true
+    SpaceDomainState:
+      type: string
+      description: |
+        `pending`: added, and the record has not been found yet. `proven`: whoever has a confirmed address under the domain
+        may join. `lapsed`: it was proven, and the record had then been missing for `domainGraceDays` days; found again by
+        `createSpaceDomainCheck`, it is proven again.
+      enum: [pending, proven, lapsed]
+      x-enum-varnames: [SpaceDomainPending, SpaceDomainProven, SpaceDomainLapsed]
+    SpaceDomainRecord:
+      type: object
+      description: The record that proves a domain. Everybody can read it in the DNS; it is no secret.
+      required: [type, name, value]
+      properties:
+        type:
+          type: string
+          enum: [TXT]
+        name:
+          type: string
+          description: The whole name of the record, with the domain in Punycode, such as `_nacho-verification.example.com`.
+        value:
+          type: string
+          description: The text of the record, made for this domain of this Space.
+    SpaceDomain:
+      type: object
+      description: A domain whose addresses may join the Space, once it is proven.
+      required: [id, domain, state, record, provenAt, lastSeenAt, missingSince, lapsesAt, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        domain:
+          type: string
+          description: The domain as people read it, in lower case, such as `example.com` or `münchen.example`.
+        state:
+          $ref: "#/components/schemas/SpaceDomainState"
+        record:
+          $ref: "#/components/schemas/SpaceDomainRecord"
+        provenAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the domain was proven, the last time if it had lapsed in between; `null` before.
+        lastSeenAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a check last found the record.
+        missingSince:
+          type: string
+          format: date-time
+          nullable: true
+          description: Since when the checks find no record of a domain that was proven; `null` while it is there.
+        lapsesAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When a proven domain whose record is missing lapses, unless the record comes back.
+        createdAt:
+          type: string
+          format: date-time
+    SpaceDomainList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpaceDomain"
+    SpaceDomainCreate:
+      type: object
+      required: [domain]
+      properties:
+        domain:
+          type: string
+          maxLength: 253
+          description: |
+            A domain with at least two labels, such as `example.com`; letters outside ASCII are fine. No address of a page
+            or a person, and no IP address.
+    SpaceDomainCheckResult:
+      type: string
+      description: |
+        `found`: the record is there. `missing`: the DNS has no such record at the name, or none with the value; after a
+        change it can take a while until every server knows it. `no_answer`: the DNS did not answer, which says nothing
+        about the record.
+      enum: [found, missing, no_answer]
+      x-enum-varnames: [SpaceDomainCheckFound, SpaceDomainCheckMissing, SpaceDomainCheckNoAnswer]
+    SpaceDomainCheck:
+      type: object
+      required: [result, domain]
+      properties:
+        result:
+          $ref: "#/components/schemas/SpaceDomainCheckResult"
+        domain:
+          $ref: "#/components/schemas/SpaceDomain"
     InvitationAcceptance:
       type: object
       required: [space, member]
@@ -15868,6 +16244,20 @@ components:
         memberId:
           type: string
           format: uuid
+    DomainsChangedEvent:
+      type: object
+      description: |
+        A domain whose addresses may join the Space was added, proven or removed, has lapsed, or its record is missing
+        or back, also after more than two days without an answer of the DNS (`listSpaceDomains`). Goes only to the
+        owners, on their own devices.
+      required: [type, spaceId]
+      properties:
+        type:
+          type: string
+          enum: [domains.changed]
+        spaceId:
+          type: string
+          format: uuid
     InvitationsChangedEvent:
       type: object
       description: |
@@ -15877,7 +16267,9 @@ components:
         the whole Space. Without `spaceId`, the invitations to the address of the account have changed
         (`listAccountInvitations`); the event goes to the account whose address an invitation by e-mail
         names, if one exists. An invitation that runs out changes nothing in the database and comes as no
-        event: the lists show until when each one is valid.
+        event: the lists show until when each one is valid. The same event without `spaceId` says that the Spaces
+        the domain of the account's address opens to it have changed (`listJoinableSpaces`): a Space has proven the
+        domain, removed it or let it lapse, or the account has joined one.
       required: [type]
       properties:
         type:
