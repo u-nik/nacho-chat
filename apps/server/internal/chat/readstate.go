@@ -71,15 +71,16 @@ func (s *Service) MarkAllRead(ctx context.Context, who tenant.Principal, spaceID
 	everything := body.ConversationIds == nil
 	var only []uuid.UUID
 	if !everything {
+		// The length counts as sent: one named twice counts twice.
+		switch n := len(*body.ConversationIds); {
+		case n == 0:
+			return invalidField("conversationIds", apierror.FieldRequired)
+		case n > MaxReadAllConversations:
+			return invalidField("conversationIds", apierror.FieldTooLong)
+		}
 		only = slices.Clone(*body.ConversationIds)
 		slices.SortFunc(only, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
 		only = slices.Compact(only)
-		switch {
-		case len(only) == 0:
-			return invalidField("conversationIds", apierror.FieldRequired)
-		case len(only) > MaxReadAllConversations:
-			return invalidField("conversationIds", apierror.FieldTooLong)
-		}
 	}
 	return s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		memberID := scope.Member.ID

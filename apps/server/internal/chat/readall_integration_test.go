@@ -4,6 +4,7 @@ package chat_test
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -156,6 +157,11 @@ func TestMarkingAllAsReadIsRefusedForWhatOneDoesNotBelongTo(t *testing.T) {
 	}
 	if err := d.Chat.MarkAllRead(t.Context(), bob.Principal(), acme.Id, only(tooMany...)); !apptest.Refused(err, apierror.CodeInvalidRequest, "conversationIds: too_long") {
 		t.Errorf("%d conversations: %v", len(tooMany), err)
+	}
+	// The same one named that often is too much as well: the length counts, not what is in it.
+	repeated := slices.Repeat([]uuid.UUID{general.Id}, chat.MaxReadAllConversations+1)
+	if err := d.Chat.MarkAllRead(t.Context(), bob.Principal(), acme.Id, only(repeated...)); !apptest.Refused(err, apierror.CodeInvalidRequest, "conversationIds: too_long") {
+		t.Errorf("one conversation named %d times: %v", len(repeated), err)
 	}
 	// An empty list is not the whole space.
 	if err := d.Chat.MarkAllRead(t.Context(), bob.Principal(), acme.Id, openapi.ReadAll{ConversationIds: &[]uuid.UUID{}}); !apptest.Refused(err, apierror.CodeInvalidRequest, "conversationIds: required") {
