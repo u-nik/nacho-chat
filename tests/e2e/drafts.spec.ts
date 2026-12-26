@@ -287,7 +287,10 @@ test("signing out loses no draft, and asks when one could not be saved", async (
   await page.getByTestId("sign-out").click();
   await cancelAlert(page);
   await expectField(input).toHaveValue("Bis gleich, hoffentlich");
-  // The menu is still open.
+  // A deletion that cannot be saved is lost as well: the draft would be back. The menu is still open.
+  await page.keyboard.press("Escape");
+  await input.fill("");
+  await page.getByTestId("account-menu").click();
   await page.getByTestId("sign-out").click();
   await confirmAlert(page);
   await expect(page.getByTestId("signed-out")).toBeVisible();

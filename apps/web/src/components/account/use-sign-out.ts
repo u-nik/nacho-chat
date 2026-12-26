@@ -17,8 +17,8 @@ interface SignOut {
   error: unknown;
 }
 
-// Signing out clears the device. What was begun here and is not on the server yet goes there first; if it cannot, the
-// person decides.
+// Signing out clears the device. What was begun or deleted here and the server does not know yet goes there first; if it
+// cannot, the person decides.
 export function useSignOut(): SignOut {
   const texts = useMessages().drafts.signOut;
   const [saving, setSaving] = useState(false);
@@ -47,8 +47,13 @@ export function useSignOut(): SignOut {
     const left = await settleDrafts(DRAFT_SIGN_OUT_MS);
     setSaving(false);
     if (
-      left > 0 &&
-      !(await alert({ title: texts.title, description: texts.text(left), confirm: texts.confirm, tone: "danger" }))
+      left.texts + left.deletions > 0 &&
+      !(await alert({
+        title: texts.title,
+        description: texts.text(left.texts, left.deletions),
+        confirm: texts.confirm,
+        tone: "danger",
+      }))
     ) {
       return;
     }

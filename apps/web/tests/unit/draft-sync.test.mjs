@@ -60,7 +60,9 @@ function server(time) {
     list: () => [...drafts.values()],
     tell: (spot, version) => {
       for (const device of devices) {
-        device.sync.heard(spot, version);
+        if (!device.cutOff) {
+          device.sync.heard(spot, version);
+        }
       }
     },
     yields: (stored, { ageMs, replaces }) =>
@@ -122,6 +124,10 @@ function device(time, remote, { stored = new Map(), loaded = true, conversations
     storage,
     list: loaded ? remote.list() : undefined,
     held: false,
+    // The connection breaks after a request has arrived: no answer to it, and no event.
+    cutOff: false,
+    // The answers to the saves wait for this.
+    answers: Promise.resolve(),
     // Whether the list can be loaded.
     loads: true,
     attached: 0,
@@ -173,7 +179,14 @@ function device(time, remote, { stored = new Map(), loaded = true, conversations
       waiting.push(run);
       void it.work();
     },
-    put: async (...request) => remote.put(...request),
+    put: async (...request) => {
+      const saved = remote.put(...request);
+      await it.answers;
+      if (it.cutOff) {
+        throw "later";
+      }
+      return saved;
+    },
     remove: async (...request) => remote.remove(...request),
     failure: (error) => error,
     conversation: (_spaceId, id) => it.conversations[id] ?? "gone",
@@ -920,9 +933,9 @@ test("a composer that holds what is on its way is not overwritten", async () => 
 test("signing out waits for what can be saved and says what is left", async () => {
   const { time, remote, devices } = world({});
   const [laptop] = devices;
-  assert.equal(await laptop.sync.settle(5000), 0);
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
   laptop.sync.change(SPOT, words("Hallo"));
-  assert.equal(await laptop.sync.settle(5000), 0);
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
   assert.equal(remote.drafts.get("c1").text, "Hallo");
 
   // Without a connection the time runs out.
@@ -930,7 +943,7 @@ test("signing out waits for what can be saved and says what is left", async () =
   laptop.sync.change(SPOT, words("Hallo du"));
   const settled = laptop.sync.settle(5000);
   await time.pass(5000);
-  assert.equal(await settled, 1);
+  assert.deepEqual(await settled, { texts: 1, deletions: 0 });
 
   // Where the server refuses, nobody waits.
   laptop.held = false;
@@ -938,7 +951,110 @@ test("signing out waits for what can be saved and says what is left", async () =
   await time.settle();
   remote.failing = "later";
   laptop.sync.change(SPOT, words("Hallo ihr"));
-  assert.equal(await laptop.sync.settle(5000), 1);
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 1, deletions: 0 });
+});
+
+test("signing out says which deletions the server does not know of", async () => {
+  const { remote, devices } = world({});
+  const [laptop] = devices;
+  laptop.sync.change(SPOT, words("Hallo"));
+  laptop.sync.change(THREAD, words("Ja"));
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+
+  // One is deleted, the other one emptied: both would be back after the next sign-in.
+  remote.failing = "later";
+  laptop.sync.erase(SPOT);
+  laptop.sync.change(THREAD, words(""));
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 2 });
+  laptop.sync.change(THREAD, words("Doch"));
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 1, deletions: 1 });
+
+  // What the server never heard of is simply gone.
+  const elsewhere = { ...SPOT, conversationId: "c2" };
+  laptop.sync.change(elsewhere, words("Hm"));
+  laptop.sync.erase(elsewhere);
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 1, deletions: 1 });
+
+  remote.failing = null;
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+  assert.deepEqual(
+    [...remote.drafts.values()].map((draft) => draft.text),
+    ["Doch"],
+  );
+});
+
+test("a deletion the server refuses is not repeated without an end", async () => {
+  const { time, remote, devices } = world({});
+  const [laptop] = devices;
+  laptop.sync.change(SPOT, words("Hallo"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  remote.failing = "refused";
+  remote.requests.length = 0;
+  laptop.sync.erase(SPOT);
+  await time.pass(10 * DRAFT_RETRY_MS);
+  assert.equal(remote.requests.length, 1);
+  // Nobody waits for it when signing out, and it is no secret that the draft may be back.
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 1 });
+  assert.equal(remote.requests.length, 1);
+
+  remote.failing = null;
+  laptop.sync.change(SPOT, words("Hallo du"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  assert.equal(remote.drafts.get("c1").text, "Hallo du");
+});
+
+test("a deletion reaches the server where the answer to the save was lost", async () => {
+  for (const emptiedWhileSaving of [false, true]) {
+    const { time, remote, devices } = world({});
+    const [laptop] = devices;
+    laptop.cutOff = true;
+    let answer = () => {};
+    if (emptiedWhileSaving) {
+      laptop.answers = new Promise((resolve) => {
+        answer = resolve;
+      });
+    }
+    laptop.sync.change(SPOT, words("Hallo"));
+    await time.pass(DRAFT_SAVE_DELAY_MS);
+    laptop.sync.change(SPOT, words(""));
+    answer();
+    await time.settle();
+    assert.equal(remote.drafts.get("c1").text, "Hallo");
+    laptop.cutOff = false;
+    assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+    assert.equal(remote.drafts.size, 0);
+    assert.equal(laptop.text(), "");
+  }
+});
+
+test("signing out does not ask about a deletion that has nothing left to delete", async () => {
+  const { time, devices } = world({}, {});
+  const [laptop, phone] = devices;
+  laptop.sync.change(SPOT, words("Hallo"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  const composer = laptop.sync.open(SPOT);
+  composer.focus(true);
+  laptop.sync.change(SPOT, words("Hallo du"));
+  phone.sync.erase(SPOT);
+  await time.settle();
+  laptop.held = true;
+  laptop.sync.change(SPOT, words(""));
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+});
+
+test("a composer that closes because its conversation is gone leaves no draft behind", async () => {
+  const { time, devices } = world({});
+  const [laptop] = devices;
+  const composer = laptop.sync.open(SPOT);
+  composer.focus(true);
+  laptop.sync.change(SPOT, words("Hallo"));
+  delete laptop.conversations.c1;
+  laptop.sync.conversationsChanged("s1");
+  assert.equal(laptop.text(), "Hallo");
+  composer.close();
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  assert.equal(laptop.text(), "");
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
 });
 
 test("after the end of the session nothing is written or sent any more", async () => {

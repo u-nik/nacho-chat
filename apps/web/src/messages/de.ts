@@ -1405,11 +1405,23 @@ export const de = {
       confirm: "Löschen",
     },
     signOut: {
-      title: "Ohne deine Entwürfe abmelden?",
-      text: (count: number) =>
-        plural.select(count) === "one"
-          ? `${count} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
-          : `${count} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
+      title: "Abmelden, bevor deine Entwürfe gespeichert sind?",
+      // Texts that only this device has, and drafts that were deleted only here.
+      text: (texts: number, deletions: number) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
+              : `${texts} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `Du hast hier ${deletions} Entwurf gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung kann er wieder da sein.`
+              : `Du hast hier ${deletions} Entwürfe gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung können sie wieder da sein.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
       confirm: "Abmelden",
     },
   },

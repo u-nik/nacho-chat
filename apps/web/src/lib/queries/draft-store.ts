@@ -3,7 +3,14 @@ import { api } from "@/lib/api/client";
 import { ApiError, clientError, hasErrorCode, isRetryable } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
 import { useAttachmentStore } from "@/lib/attachment-store";
-import { createDraftSync, type DraftFailure, type DraftOrigin, type DraftSpot, type DraftSync } from "@/lib/draft-sync";
+import {
+  createDraftSync,
+  type DraftFailure,
+  type DraftOrigin,
+  type DraftSpot,
+  type DraftSync,
+  type UnsavedDrafts,
+} from "@/lib/draft-sync";
 import { changedPlace, deviceDraft, deviceDrafts, placeKey, writeDeviceDraft } from "@/lib/message-drafts";
 import { conversationKeys, conversationQueries, fetchConversations } from "./conversations";
 import { draftKeys, draftQueries, reloadDrafts, writeSavedDraft } from "./drafts";
@@ -141,9 +148,9 @@ export function draftsChanged(queryClient: QueryClient, spot: DraftSpot, version
   }
 }
 
-// How many drafts are only on this device, after sending what can be sent; at most `limitMs` pass over it.
-export async function settleDrafts(limitMs: number): Promise<number> {
-  return (await current?.sync.settle(limitMs)) ?? 0;
+// What of the drafts only this device knows, after sending what can be sent; at most `limitMs` pass over it.
+export async function settleDrafts(limitMs: number): Promise<UnsavedDrafts> {
+  return (await current?.sync.settle(limitMs)) ?? { texts: 0, deletions: 0 };
 }
 
 // The session is over: nothing is written to the device any more, and nothing goes to the server.

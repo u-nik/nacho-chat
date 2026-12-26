@@ -81,6 +81,12 @@ export interface ShownDraft extends DraftSpot {
   onlyHere: "limit" | "refused" | null;
 }
 
+// What a device would take with it: texts that only it has, and deletions that only it knows of.
+export interface UnsavedDrafts {
+  texts: number;
+  deletions: number;
+}
+
 export interface DraftSync {
   subscribe: (listener: () => void) => () => void;
   // What the composer shows; the same object as long as nothing changed.
@@ -121,8 +127,8 @@ export interface DraftSync {
   dropUnplaced: () => void;
   // Sends at once what waits: the page may be about to go, or the connection is back.
   flush: () => void;
-  // The same, and says how many drafts are still only on this device afterwards.
-  settle: (limitMs: number) => Promise<number>;
+  // The same, and says what the server still does not know afterwards.
+  settle: (limitMs: number) => Promise<UnsavedDrafts>;
   // The session is over: nothing is written or sent any more.
   stop: () => void;
 }
@@ -160,6 +166,8 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
   const ahead = new Set<string>();
   // Events about a place while something of it was on its way: they are looked at afterwards.
   const heardMeanwhile = new Map<string, string | null>();
+  // Places where a save got no answer: the server may have the draft although the list here does not.
+  const unanswered = new Set<string>();
   // What the server refused, as it was then: it is sent again only once it is different.
   const refused = new Map<string, DeviceDraft>();
   const converted = new WeakMap<SavedDraft, Draft>();
@@ -224,12 +232,17 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
 
   // Why a change cannot go to the server for now; null: nothing is in its way.
   function obstacle(key: string, draft: DeviceDraft): "limit" | "refused" | null {
-    if (draft.spaceId === null || isBlank(draft.text)) {
+    if (draft.spaceId === null) {
+      return null;
+    }
+    if (refused.get(key) === draft) {
+      return "refused";
+    }
+    if (isBlank(draft.text)) {
       return null;
     }
     const { conversationId } = placeOf(key);
     if (
-      refused.get(key) === draft ||
       lengthOf(draft.text) > LIMITS.messageLength ||
       deps.conversation(draft.spaceId, conversationId) === "archived"
     ) {
@@ -248,6 +261,21 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     }
     const saved = savedAt(draft.spaceId, key);
     return saved !== undefined && saved.version === draft.version && saved.fileCount !== draft.files;
+  }
+
+  // Whether the server may have a draft of the place although the list here does not.
+  function unlisted(key: string): boolean {
+    return unanswered.has(key) || ahead.has(key);
+  }
+
+  // Whether the server has a draft of the place, or may have one: a deletion has to go there.
+  function maybeSaved(spaceId: string, key: string): boolean {
+    if (running.has(key) || unlisted(key)) {
+      return true;
+    }
+    return deps.saved(spaceId) === undefined
+      ? (drafts.get(key)?.version ?? null) !== null
+      : savedAt(spaceId, key) !== undefined;
   }
 
   function sendable(key: string): DeviceDraft | null {
@@ -324,7 +352,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       } else if (!isBlank(draft.text)) {
         const saved = await deps.put(spot, { ...savedContent(draft), fileCount: draft.files }, origin);
         arrived(spot, key, draft, saved, saved.text === draft.text && saved.fileCount === draft.files);
-      } else if (savedAt(spot.spaceId, key) === undefined) {
+      } else if (savedAt(spot.spaceId, key) === undefined && !unlisted(key)) {
         arrived(spot, key, draft, null, true);
       } else {
         const saved = await deps.remove(spot, origin);
@@ -339,6 +367,9 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       } else if (!stopped) {
         resting.add(key);
         retryLater();
+        if (failure === "later" && !draft.saved && !isBlank(draft.text)) {
+          unanswered.add(key);
+        }
         if (failure === "limit") {
           // Other devices have begun some that this one does not know of yet.
           deps.reload(spot.spaceId);
@@ -356,6 +387,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     if (stopped) {
       return;
     }
+    unanswered.delete(key);
     deps.write(spot, saved);
     if (accepted && saved !== null) {
       if (taken.has(key)) {
@@ -492,8 +524,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
         set(key, { ...adopted(spot.spaceId, visible, false), mentions: next.mentions });
       }
       countFiles(spot, attached);
-    } else if (next.text === "" && saved === undefined && (before?.version ?? null) === null && !running.has(key)) {
-      // The server never heard of it.
+    } else if (next.text === "" && !maybeSaved(spot.spaceId, key)) {
       callOff(delays, key);
       set(key, null);
     } else {
@@ -540,14 +571,24 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     return saved === undefined ? EMPTY_DRAFT : draftFrom(saved);
   }
 
+  // Whoever left a conversation, or whose channel was deleted, has no draft there any more. An open composer keeps its
+  // text until it closes.
+  function dropIfGone(key: string): void {
+    const { spaceId } = drafts.get(key) ?? { spaceId: null };
+    const open = [...composers].some((composer) => composer.key === key);
+    if (spaceId !== null && !open && deps.conversation(spaceId, placeOf(key).conversationId) === "gone") {
+      callOff(delays, key);
+      set(key, null);
+    }
+  }
+
   function erase(spot: DraftSpot): void {
     const key = placeKey(spot);
     callOff(delays, key);
     typedAt.delete(key);
     const saved = savedAt(spot.spaceId, key);
     const version = saved?.version ?? drafts.get(key)?.version ?? null;
-    if (version === null && !running.has(key)) {
-      // The server never heard of it.
+    if (!maybeSaved(spot.spaceId, key)) {
       queued.delete(key);
       set(key, null);
     } else {
@@ -594,6 +635,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     }
     if (gone) {
       said.delete(key);
+      unanswered.delete(key);
       if (savedAt(spot.spaceId, key) !== undefined) {
         deps.write(spot, null);
       }
@@ -681,6 +723,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
         },
         close: () => {
           composers.delete(composer);
+          dropIfGone(key);
           queue(key);
           released();
         },
@@ -743,15 +786,12 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       tell();
     },
     conversationsChanged: (spaceId) => {
-      const open = new Set([...composers].map((composer) => composer.key));
       for (const [key, entry] of [...drafts]) {
-        // Whoever left a conversation, or whose channel was deleted, has no draft there any more.
-        const { conversationId } = placeOf(key);
-        const conversation = entry.spaceId === spaceId ? deps.conversation(spaceId, conversationId) : "unknown";
-        if (conversation === "gone" && !open.has(key)) {
-          callOff(delays, key);
-          set(key, null);
-        } else if (conversation === "archived") {
+        if (entry.spaceId !== spaceId) {
+          continue;
+        }
+        dropIfGone(key);
+        if (deps.conversation(spaceId, placeOf(key).conversationId) === "archived") {
           // Refused for that: it goes out once the channel takes messages again.
           refused.delete(key);
         }
@@ -814,7 +854,13 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
         const finish = () => {
           listeners.delete(check);
           giveUp();
-          resolve([...drafts.values()].filter((entry) => !entry.saved && !isBlank(entry.text)).length);
+          const waiting = [...drafts].filter(([, entry]) => !entry.saved);
+          resolve({
+            texts: waiting.filter(([, entry]) => !isBlank(entry.text)).length,
+            deletions: waiting.filter(
+              ([key, entry]) => entry.spaceId !== null && isBlank(entry.text) && maybeSaved(entry.spaceId, key),
+            ).length,
+          });
         };
         const check = () => {
           if (!busy()) {

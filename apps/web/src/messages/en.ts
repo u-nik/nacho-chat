@@ -1311,11 +1311,22 @@ export const en: Messages = {
       confirm: "Delete",
     },
     signOut: {
-      title: "Sign out without your drafts?",
-      text: (count) =>
-        plural.select(count) === "one"
-          ? `${count} draft is only on this device and could not be saved. Signing out deletes it.`
-          : `${count} drafts are only on this device and could not be saved. Signing out deletes them.`,
+      title: "Sign out before your drafts are saved?",
+      text: (texts, deletions) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} draft is only on this device and could not be saved. Signing out deletes it.`
+              : `${texts} drafts are only on this device and could not be saved. Signing out deletes them.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `You deleted ${deletions} draft here, and that could not be saved. It may be back when you sign in again.`
+              : `You deleted ${deletions} drafts here, and that could not be saved. They may be back when you sign in again.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
       confirm: "Sign out",
     },
   },
