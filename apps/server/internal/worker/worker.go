@@ -408,6 +408,9 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	if err := add(set, spaces.NewGuestExpiryWorker(tenants, chatService)); err != nil {
 		return nil, err
 	}
+	if err := add(set, spaces.NewCustomStatusEndWorker(tenants)); err != nil {
+		return nil, err
+	}
 	if err := add(set, spaces.NewCommandResponseCleanupWorker(tenants)); err != nil {
 		return nil, err
 	}

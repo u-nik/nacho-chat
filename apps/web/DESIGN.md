@@ -116,6 +116,14 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   the text for screen readers and as a tooltip. The status keeps its shape and color. Where the status is a disc on an
   avatar, the mark stands behind the name instead: two discs do not fit there. `BellOff` is something else, a
   conversation one has muted.
+- The status a member gave themselves is its emoji at 16 px behind the name (`CustomStatusMark`), an emoji of the Space at
+  the size of a reaction, without a badge or a tint of its own. Next to the presence it comes after `CirclePause`. The
+  tooltip (`Tooltip`: `surface`, a border in `border`, `rounded-control`, `shadow-raised`, at most 288 px wide) shows the
+  emoji and the text in `text-label` and the end below it in `caption` and `muted`. In the suggestions for a mention text
+  and end stand behind the emoji in one line, "Text · Until 14:30", in `caption` and `muted`, and give way first; in the
+  header of a direct message the text stands in the line below the name. What its form offers are `secondary` buttons at
+  `sm` that wrap, each with emoji, text and, in `caption` and `muted`, how long it lasts; one is pressed while the form
+  holds just that.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -332,7 +340,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
-  one's own status as a toggle. On a touch screen the name and the status grow their area for a finger, not their box,
+  one's own status as the button of a menu (256 px wide: the status of one's own with its end, "Set a status …" or
+  "Change status …" and "Clear status", then "Show as away" or "Show as active"). The button shows the presence and its word, or with a
+  status of one's own its emoji and text in the word's place; the role gives way to it. On a touch screen the name and the status grow their area for a finger, not their box,
   so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
   (`touch-target-down`), so that the two do not overlap. The list below is positioned and keeps its own taps, also
   scrolled: the status's area ends with the header, short of 44 px, since the designs put the switcher right below it.
@@ -340,7 +350,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for a bot, a conversation shared with another Space
   (`Link2`), paused notifications, muted, archived and somebody no longer active stand at the right edge, before the
-  counters. A direct message shows its counterpart's avatar (24 px, one
+  counters; the emoji of the status somebody gave themselves stands right behind the name instead, as everywhere. A direct
+  message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading

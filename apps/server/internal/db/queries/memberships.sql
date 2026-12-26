@@ -33,16 +33,20 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        coalesce(a.name, '') as account_name,
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
-       m.external_space
+       m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = @id;
 
 -- name: LockMember :one
 -- The lock allows rows that refer to the member: whoever is writing right now does not wait for it.
 -- The ID of a member never changes, and the row is only deleted with the Space.
-select id, account_id, role, status, display_name, guest_until, avatar_id, kind
+select id, account_id, role, status, display_name, guest_until, avatar_id, kind,
+       (custom_status_emoji <> '')::boolean as has_custom_status
 from memberships
 where space_id = @space_id
   and id = @id
@@ -65,9 +69,12 @@ select m.id, m.account_id, m.role, m.status, m.display_name, m.created_at, m.gue
        coalesce(case when a.deleted_at is null then a.email end, '')::text as account_email, m.kind,
        coalesce(m.avatar_id, a.avatar_id) as avatar_id, (m.avatar_id is not null)::boolean as space_avatar,
        m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image,
        lower(coalesce(nullif(m.display_name, ''), a.name, '') collate name_order)::text as sort_name
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.status in ('active', 'deactivated')
   and (m.kind <> 'external'
@@ -161,6 +168,25 @@ where space_id = @space_id
   and id = @id
   and colors is distinct from sqlc.narg('colors');
 
+-- name: LockCustomStatus :one
+-- The status of a member's own, locked like LockMember.
+select role, status, custom_status_emoji, custom_status_emoji_id, custom_status_text, custom_status_until, custom_status_job
+from memberships
+where space_id = @space_id
+  and id = @id
+for no key update;
+
+-- name: SetCustomStatus :exec
+-- Without an emoji the member has no status; job is the one that ends it.
+update memberships
+set custom_status_emoji    = @emoji,
+    custom_status_emoji_id = sqlc.narg('emoji_id'),
+    custom_status_text     = @text,
+    custom_status_until    = sqlc.narg('until'),
+    custom_status_job      = sqlc.narg('job')
+where space_id = @space_id
+  and id = @id;
+
 -- name: CountActiveOwners :one
 -- An Owner whose account is being deleted no longer counts: they will be gone in a few moments.
 select count(*)
@@ -175,6 +201,7 @@ where m.space_id = @space_id
 -- clock, not of the transaction (now()): that one may have waited for the lock of the Space while somebody else created
 -- an invitation, which has to count as older than the end (EndedSinceInvitation). Under that lock the clock gives the
 -- order in which members and invitations change.
+-- The status of a member's own goes with the membership (specification 3.13).
 update memberships
 set role         = @role,
     status       = @status::text,
@@ -185,6 +212,11 @@ set role         = @role,
                        when status = 'removed' then ended_at
                        else clock_timestamp()
                    end,
+    custom_status_emoji    = case when @status::text = 'removed' then '' else custom_status_emoji end,
+    custom_status_emoji_id = case when @status::text = 'removed' then null else custom_status_emoji_id end,
+    custom_status_text     = case when @status::text = 'removed' then '' else custom_status_text end,
+    custom_status_until    = case when @status::text = 'removed' then null else custom_status_until end,
+    custom_status_job      = case when @status::text = 'removed' then null else custom_status_job end,
     updated_at   = now()
 where space_id = @space_id
   and id = @id;
@@ -231,6 +263,11 @@ set account_id   = null,
     away         = false,
     guest_until  = null,
     colors       = null,
+    custom_status_emoji    = '',
+    custom_status_emoji_id = null,
+    custom_status_text     = '',
+    custom_status_until    = null,
+    custom_status_job      = null,
     ended_at     = case when status = 'removed' then coalesce(ended_at, updated_at) else clock_timestamp() end,
     updated_at   = now()
 where space_id = @space_id

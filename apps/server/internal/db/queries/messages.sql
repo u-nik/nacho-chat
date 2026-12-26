@@ -163,9 +163,12 @@ limit @max_rows;
 -- name: ListMemberRefs :many
 -- Names for member IDs, for example for the authors of a page of the message history.
 select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = any (@ids::uuid[]);
 

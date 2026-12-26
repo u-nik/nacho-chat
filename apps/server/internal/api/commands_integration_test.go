@@ -49,7 +49,7 @@ func TestCommandsAreListedInTheLanguageOfWhoAsks(t *testing.T) {
 			t.Errorf("command %+v does not say how it is called and what it does", command)
 		}
 	}
-	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "mute", "unmute", "search", "who", "away", "active", "pause", "resume", "help"}
+	want := []string{"me", "shrug", "dm", "join", "leave", "invite", "remove", "topic", "rename", "archive", "mute", "unmute", "search", "who", "away", "active", "status", "pause", "resume", "help"}
 	if !slices.Equal(listed, want) {
 		t.Errorf("commands = %v, want %v", listed, want)
 	}

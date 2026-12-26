@@ -637,6 +637,26 @@ test("somebody of another space keeps their kind and the name of their space, wh
   assert.equal(ada !== undefined && "externalSpace" in ada, false);
 });
 
+test("the status of a member comes with them wherever a message names them; what cannot be read leaves them without", () => {
+  const ada = { id: "m1", kind: "person", name: "Ada", avatarUrl: null, status: "active", guest: false };
+  const authorWith = (customStatus) =>
+    parse({
+      type: "message.created",
+      spaceId: "s1",
+      conversationId: "c1",
+      message: message({ author: { ...ada, customStatus }, mentions: [{ ...ada, customStatus }] }),
+    })?.message;
+  const plain = { emoji: "🌴", text: "On vacation", expiresAt: "2030-03-06T00:00:00Z" };
+  assert.deepEqual(authorWith({ ...plain, later: true })?.author, { ...ada, customStatus: plain });
+  assert.deepEqual(authorWith(plain)?.mentions, [{ ...ada, customStatus: plain }]);
+  const party = { id: "e1", name: "party", imageUrl: "/party" };
+  const own = { emoji: "<:e1>", customEmoji: party, text: "", expiresAt: null };
+  assert.deepEqual(authorWith(own)?.author, { ...ada, customStatus: own });
+  for (const broken of [undefined, null, "🌴", { text: "On vacation" }, { emoji: "", text: "" }, { emoji: "🌴" }]) {
+    assert.deepEqual(authorWith(broken)?.author, ada, JSON.stringify(broken));
+  }
+});
+
 test("a message carries its buttons with who may choose and the outcome; what cannot be read leaves it without", () => {
   const ben = { id: "m2", kind: "person", name: "Ben", avatarUrl: null, status: "active", guest: false };
   const open = {

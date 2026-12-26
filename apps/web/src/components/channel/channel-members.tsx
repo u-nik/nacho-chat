@@ -6,6 +6,7 @@ import { useFormDialogGuard } from "@/components/form/form-dialog-context";
 import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { BotBadge } from "@/components/members/bot-badge";
+import { CustomStatusMark } from "@/components/members/custom-status-mark";
 import { ExternalMark } from "@/components/members/external-mark";
 import { RoleBadge } from "@/components/members/role-badge";
 import { Badge } from "@/components/ui/badge";
@@ -125,6 +126,7 @@ export function ChannelMembers({ space, conversation }: ChannelMembersProps) {
                 {self && <Badge variant="accent">{messages.members.you}</Badge>}
                 <BotBadge kind={member.kind} />
                 <ExternalMark space={externalSpaceOf(member)} />
+                <CustomStatusMark status={member.customStatus} />
               </p>
               {member.status !== "active" && (
                 <Badge variant="warning" data-testid="channel-member-status">

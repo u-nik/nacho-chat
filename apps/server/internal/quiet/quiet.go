@@ -12,6 +12,8 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/wallclock"
 )
@@ -36,6 +38,9 @@ const (
 type Rules struct {
 	// PausedUntil is the end of the pause; one in the past has ended by itself.
 	PausedUntil *time.Time `json:"pausedUntil,omitempty"`
+	// Pauses are the pauses that run side by side once a status began one of them (docs/specification.md 3.13);
+	// PausedUntil is then the end of the last. Empty while there is only one that the person began by hand.
+	Pauses []Pause `json:"pauses,omitempty"`
 	// Hours are the working hours; zero until the person sets them (Working).
 	Hours Hours `json:"hours,omitzero"`
 	// AnywayUntil is until when the person wants to be notified although it is outside their working hours: the moment
@@ -44,6 +49,13 @@ type Rules struct {
 	// EndedAt is when a quiet time last ended without the rest of the rules saying so: the person ended it by hand, or it
 	// had ended by itself before they changed the working hours or the time zone.
 	EndedAt *time.Time `json:"endedAt,omitempty"`
+}
+
+// Pause is one of several pauses that run side by side.
+type Pause struct {
+	// By is the member whose status began the pause; missing if the person paused by hand.
+	By    uuid.UUID `json:"by,omitzero"`
+	Until time.Time `json:"until"`
 }
 
 // Hours are the working hours of an account: one span on certain weekdays, on the clocks of its time zone.
@@ -157,19 +169,64 @@ func (r Rules) NotifyAnyway(now time.Time, timeZone string) Rules {
 	return r
 }
 
-// PauseUntil returns the rules with a pause until a moment.
+// PauseUntil returns the rules with a pause until a moment, in place of whatever paused before.
 func (r Rules) PauseUntil(until time.Time) Rules {
-	r.PausedUntil = moment(until)
+	r.PausedUntil, r.Pauses = moment(until), nil
 	return r
 }
 
-// Resume returns the rules without the pause that is running. One that has ended by itself stays: it says when the
-// last quiet time ended.
+// Resume returns the rules without the pause that is running, whoever began it. One that has ended by itself stays: it
+// says when the last quiet time ended.
 func (r Rules) Resume(now time.Time) Rules {
 	if r.Paused(now) {
-		r.PausedUntil = nil
+		r.PausedUntil, r.Pauses = nil, nil
 	}
 	return r
+}
+
+// PauseWith returns the rules with the pause of the status of a member, until a moment or none if until is nil, in place
+// of the one that status had. A pause that somebody else began, the person or the status of another member, runs on
+// beside it.
+func (r Rules) PauseWith(member uuid.UUID, until *time.Time, now time.Time) Rules {
+	var running []Pause
+	if r.Paused(now) {
+		running = r.Pauses
+		if len(running) == 0 {
+			running = []Pause{{Until: *r.PausedUntil}}
+		}
+	}
+	mine := func(pause Pause) bool { return pause.By == member }
+	if until == nil && !slices.ContainsFunc(running, mine) {
+		return r
+	}
+	pauses := slices.DeleteFunc(slices.Clone(running), func(pause Pause) bool { return mine(pause) || !now.Before(pause.Until) })
+	if until != nil {
+		pauses = append(pauses, Pause{By: member, Until: *moment(*until)})
+	}
+	r.PausedUntil, r.Pauses = nil, nil
+	for _, pause := range pauses {
+		if r.PausedUntil == nil || pause.Until.After(*r.PausedUntil) {
+			r.PausedUntil = moment(pause.Until)
+		}
+		if pause.By != uuid.Nil {
+			r.Pauses = pauses
+		}
+	}
+	return r
+}
+
+// PausedBy returns the members whose status keeps the notifications paused.
+func (r Rules) PausedBy(now time.Time) []uuid.UUID {
+	members := []uuid.UUID{}
+	if !r.Paused(now) {
+		return members
+	}
+	for _, pause := range r.Pauses {
+		if pause.By != uuid.Nil && now.Before(pause.Until) {
+			members = append(members, pause.By)
+		}
+	}
+	return members
 }
 
 // Paused reports whether a pause is running, whatever the working hours say.

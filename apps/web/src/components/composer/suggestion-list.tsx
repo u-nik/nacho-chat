@@ -4,6 +4,7 @@ import { Avatar } from "@/components/account/avatar";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
 import { CustomEmojiImage } from "@/components/emoji/custom-emoji-image";
 import { BotBadge } from "@/components/members/bot-badge";
+import { CustomStatusNote } from "@/components/members/custom-status-note";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { MemberPresence } from "@/components/members/member-presence";
@@ -70,6 +71,7 @@ function SuggestionContent({ suggestion, query, spaceId }: { suggestion: Suggest
           <BotBadge kind={suggestion.bot ? "bot" : "person"} />
           <GuestMark guest={suggestion.guest} />
           <ExternalMark space={suggestion.externalSpace} />
+          <CustomStatusNote status={suggestion.customStatus} />
         </>
       );
     case "group":

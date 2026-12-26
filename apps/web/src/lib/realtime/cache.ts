@@ -274,8 +274,8 @@ function membershipsChanged(queryClient: QueryClient): void {
   })();
 }
 
-// A member has a new name or picture. Every browser of the Space hears this at the same moment; one that shows the member
-// anywhere loads them after its own delay and replaces name and picture wherever it shows them. No list reloads for it.
+// A member has a new name, picture or status. Every browser of the Space hears this at the same moment; one that shows the
+// member anywhere loads them after its own delay and replaces what is new wherever it shows them. No list reloads for it.
 function memberUpdated(queryClient: QueryClient, spaceId: string, memberId: string): void {
   spreadIn(queryClient, spaceId, () => {
     if (cachesMember(queryClient, spaceId, memberId)) {

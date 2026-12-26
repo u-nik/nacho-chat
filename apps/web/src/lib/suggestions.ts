@@ -20,6 +20,8 @@ export type Suggestion =
       guest: boolean;
       // The Space of somebody of another Space (3.27); null for everybody of this one.
       externalSpace: string | null;
+      // The status they gave themselves (3.13); null without one.
+      customStatus: Schemas["CustomStatus"] | null;
     }
   // A group of the Space (3.21): typed and shown by its handle.
   | { kind: "group"; id: string; handle: string; name: string; memberCount: number }
@@ -84,7 +86,7 @@ export function stillMatching<T extends { name: string }>(members: readonly T[],
 // Members who can be mentioned: whoever is deactivated or removed no longer reads anything. A guest is marked as one.
 export function memberSuggestions(
   members: readonly (Pick<Schemas["Member"], "id" | "name" | "status" | "avatarUrl" | "role"> &
-    Partial<Pick<Schemas["Member"], "kind" | "externalSpace">>)[],
+    Partial<Pick<Schemas["Member"], "kind" | "externalSpace" | "customStatus">>)[],
 ): Suggestion[] {
   return members
     .filter((member) => member.status === "active" && member.name !== "")
@@ -96,6 +98,7 @@ export function memberSuggestions(
       bot: member.kind === "bot",
       guest: member.role === "guest",
       externalSpace: externalSpaceOf(member),
+      customStatus: member.customStatus ?? null,
     }));
 }
 

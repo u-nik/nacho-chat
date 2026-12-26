@@ -148,6 +148,23 @@ func (s *Service) GetCustomEmoji(ctx context.Context, actor Actor, spaceID, emoj
 	return view, err
 }
 
+// CustomEmojiByName returns the ID of the emoji a name between colons stands for in the space.
+func (s *Service) CustomEmojiByName(ctx context.Context, actor Actor, spaceID uuid.UUID, name string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.tenants.InSpace(ctx, actor.Principal(), spaceID, tenant.Live, func(scope *tenant.Scope) error {
+		var err error
+		id, err = scope.Queries.GetCustomEmojiByName(ctx, dbgen.GetCustomEmojiByNameParams{SpaceID: spaceID, Name: name})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return apierror.NotFound()
+		}
+		if err != nil {
+			return fmt.Errorf("look up emoji by name: %w", err)
+		}
+		return nil
+	})
+	return id, err
+}
+
 func mayAddEmoji(scope *tenant.Scope) error {
 	if !scope.Member.Can(authz.AddEmoji, scope.Settings()) {
 		return apierror.Forbidden()

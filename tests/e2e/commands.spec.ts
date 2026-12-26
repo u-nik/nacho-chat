@@ -24,15 +24,15 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await page.getByTestId("command-create").click();
   const dialog = page.getByTestId("create-command-dialog");
   // A built-in name is the server's to refuse; the form already refuses what no name may look like.
-  await dialog.getByTestId("command-name-input").fill("Status!");
+  await dialog.getByTestId("command-name-input").fill("Stand!");
   await dialog.getByTestId("command-url-input").fill(`${PAGES}/reply`);
-  await dialog.getByTestId("command-bot-name-input").fill("Statusbot");
+  await dialog.getByTestId("command-bot-name-input").fill("Standbot");
   await dialog.getByTestId("command-form-submit").click();
   await expect(dialog.getByTestId("command-name-input-error")).toHaveAttribute("data-code", "invalid");
-  await dialog.getByTestId("command-name-input").fill("Status");
+  await dialog.getByTestId("command-name-input").fill("Stand");
   await dialog.getByTestId("command-usage-input").fill("[dienst]");
   await dialog.getByTestId("command-description-input").fill("Fragt den Stand eines Dienstes ab");
-  await expect(dialog.getByTestId("command-preview")).toHaveText("/status [dienst]");
+  await expect(dialog.getByTestId("command-preview")).toHaveText("/stand [dienst]");
   await dialog.getByTestId("command-form-submit").click();
 
   // The secret is shown once; closing before it is copied or confirmed asks first.
@@ -43,22 +43,22 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await page.getByTestId("alert-cancel").click();
   await dialog.getByTestId("created-command-done").click();
   await expect(dialog).toBeHidden();
-  const row = page.locator('[data-testid="command-row"][data-name="status"]');
-  await expect(row.getByTestId("command-usage")).toHaveText("/status [dienst]");
+  const row = page.locator('[data-testid="command-row"][data-name="stand"]');
+  await expect(row.getByTestId("command-usage")).toHaveText("/stand [dienst]");
   await expect(row.getByTestId("command-state")).toBeVisible();
   await expect(row).not.toHaveAttribute("data-pause");
   // Its bot is a bot of the space like any other.
-  await expect(page.locator('[data-testid="bot-card"][data-name="Statusbot"]')).toBeVisible();
+  await expect(page.locator('[data-testid="bot-card"][data-name="Standbot"]')).toBeVisible();
 
   // Ben finds it among the commands, with the bot it answers as, and runs it: only he sees the answer.
   const input = bensPage.getByTestId("composer-input");
   await expect(async () => {
     await input.fill("");
     await input.pressSequentially("/sta");
-    await expect(suggestion(bensPage, "command:status")).toBeVisible({ timeout: 2_000 });
+    await expect(suggestion(bensPage, "command:stand")).toBeVisible({ timeout: 2_000 });
   }).toPass();
-  await expect(suggestion(bensPage, "command:status")).toContainText("Statusbot");
-  await input.fill("/status api");
+  await expect(suggestion(bensPage, "command:stand")).toContainText("Standbot");
+  await input.fill("/stand api");
   await input.press("Enter");
   const reply = bensPage.getByTestId("command-reply");
   await expect(reply).toContainText("Only you see this answer");
@@ -76,11 +76,11 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await expect(edit).toBeHidden();
   await expect(row.getByTestId("command-url")).toHaveText(`${PAGES}/post`);
 
-  await input.fill("/status api");
+  await input.fill("/stand api");
   await input.press("Enter");
   await expectField(input).toHaveValue("");
   await expect(bodyAt(bensPage, 1)).toHaveText("The command posted this");
-  await expect(messageAt(bensPage, 1).getByTestId("message-author")).toHaveText("Statusbot");
+  await expect(messageAt(bensPage, 1).getByTestId("message-author")).toHaveText("Standbot");
   await expect(messageAt(bensPage, 1).getByTestId("bot-badge")).toBeVisible();
 
   // Removed, nobody can run it any more; its bot stays.
@@ -88,12 +88,12 @@ test("a custom command calls its system and answers as its bot, privately or in 
   await confirmAlert(page);
   await expect(page.getByTestId("toast-command-removed")).toBeVisible();
   await expect(page.getByTestId("commands-empty")).toBeVisible();
-  await expect(page.locator('[data-testid="bot-card"][data-name="Statusbot"]')).toBeVisible();
+  await expect(page.locator('[data-testid="bot-card"][data-name="Standbot"]')).toBeVisible();
   await expect(async () => {
     await input.fill("");
     await input.pressSequentially("/");
     await expect(suggestion(bensPage, "command:help")).toBeVisible({ timeout: 2_000 });
-    await expect(suggestion(bensPage, "command:status")).toHaveCount(0, { timeout: 2_000 });
+    await expect(suggestion(bensPage, "command:stand")).toHaveCount(0, { timeout: 2_000 });
   }).toPass();
   await input.fill("");
 });

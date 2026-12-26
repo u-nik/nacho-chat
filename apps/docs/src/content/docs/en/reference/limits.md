@@ -51,6 +51,8 @@ These limits are the same for every space. Only the number of people in a call c
 | --- | --- |
 | Spaces per account | 50 |
 | How far ahead a pause of your notifications can end | 30 days |
+| Text of a [status](../account/status.md) | 100 characters |
+| How far ahead a status can end | 366 days |
 | New spaces per account and day | 5 |
 | Address of a space | 2 to 63 characters |
 | Restore a deleted space | within 30 days |

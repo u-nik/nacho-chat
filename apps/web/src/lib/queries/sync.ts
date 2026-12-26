@@ -746,7 +746,7 @@ export function cachesMember(queryClient: QueryClient, spaceId: string, memberId
   return queriesOf(queryClient, spaceId).some((query) => showsMember(query.state.data, memberId));
 }
 
-// A member of the Space has a new name or picture. A fetch in flight may bring the old ones, also one that shows the
+// A member of the Space has a new name, picture or status. A fetch in flight may bring the old ones, also one that shows the
 // member for the first time (a history loading for the first time, an older page): its query counts as stale
 // afterwards, and a page of a history fetched by hand sees from the cache's state that it may be older.
 export function markFetchesStale(queryClient: QueryClient, spaceId: string): void {
@@ -758,7 +758,7 @@ export function markFetchesStale(queryClient: QueryClient, spaceId: string): voi
   }
 }
 
-// The member's name and picture as they are now, wherever the cache shows them in the Space. No list reloads for it: a
+// The member's name, picture and status as they are now, wherever the cache shows them in the Space. No list reloads for it: a
 // list loaded later brings them anyway. Only what is being fetched right now reloads afterwards.
 export function applyMember(queryClient: QueryClient, spaceId: string, member: MemberLook): void {
   for (const query of queriesOf(queryClient, spaceId)) {
@@ -771,7 +771,7 @@ export function applyMember(queryClient: QueryClient, spaceId: string, member: M
   markFetchesStale(queryClient, spaceId);
 }
 
-// Loads a member the cache shows anew and replaces their name and picture there.
+// Loads a member the cache shows anew and replaces their name, picture and status there.
 export async function reloadMember(queryClient: QueryClient, spaceId: string, memberId: string): Promise<void> {
   const member = memberQueries.one(spaceId, memberId);
   // A fetch that started before the change may not know about it.

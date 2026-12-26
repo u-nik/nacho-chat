@@ -31,6 +31,8 @@ export const LIMITS = {
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
   notificationPauseMaxDays: 30,
+  customStatusLength: 100,
+  customStatusMaxDays: 366,
   savedMessagesPerMember: 500,
   pictureBytes: 524288,
   pictureSourceSide: 1024,
@@ -134,6 +136,7 @@ export const EMAIL_MAX_LENGTH = 255;
 export const INVITATION_TOKEN_LENGTH = 43;
 export const CHANNEL_NAME_INPUT_MAX_LENGTH = LIMITS.channelNameLength * 2;
 export const CHANNEL_TOPIC_INPUT_MAX_LENGTH = LIMITS.channelTopicLength * 2;
+export const CUSTOM_STATUS_INPUT_MAX_LENGTH = LIMITS.customStatusLength * 2;
 export const BOT_NAME_INPUT_MAX_LENGTH = LIMITS.botNameLength * 2;
 export const BOT_DESCRIPTION_INPUT_MAX_LENGTH = LIMITS.botDescriptionLength * 2;
 export const TOKEN_NAME_INPUT_MAX_LENGTH = LIMITS.tokenNameLength * 2;

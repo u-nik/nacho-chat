@@ -104,6 +104,7 @@ func accountView(row dbgen.GetAccountRow, now time.Time) openapi.Account {
 	scheme := openapi.ColorScheme(row.ColorScheme)
 	hours := row.Quiet.Working().API()
 	quietTime := row.Quiet.At(now, row.TimeZone).API()
+	pausedBy := row.Quiet.PausedBy(now)
 	view := openapi.Account{
 		Id:     row.ID,
 		Etag:   etag.Of(row.Version),
@@ -113,12 +114,13 @@ func accountView(row dbgen.GetAccountRow, now time.Time) openapi.Account {
 		Notifications: openapi.NotificationChannels{
 			Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound,
 		},
-		EmojiSkinTone:  &skinTone,
-		ColorScheme:    &scheme,
-		TimeZoneChosen: &row.TimeZoneChosen,
-		WorkingHours:   &hours,
-		QuietTime:      &quietTime,
-		CreatedAt:      row.CreatedAt,
+		EmojiSkinTone:    &skinTone,
+		ColorScheme:      &scheme,
+		TimeZoneChosen:   &row.TimeZoneChosen,
+		WorkingHours:     &hours,
+		QuietTime:        &quietTime,
+		PausedByStatusOf: &pausedBy,
+		CreatedAt:        row.CreatedAt,
 	}
 	if row.TimeZone != "" {
 		view.TimeZone = &row.TimeZone
@@ -245,7 +247,8 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		if !quietChanged {
 			return nil
 		}
-		return s.announceQuiet(ctx, work, current, after, now)
+		before := quietSettings{timeZone: current.TimeZone, chosen: current.TimeZoneChosen, rules: current.Quiet}
+		return announceQuiet(ctx, work, s.jobs, current.ID, before, after, now)
 	})
 	if err != nil {
 		return openapi.Account{}, err

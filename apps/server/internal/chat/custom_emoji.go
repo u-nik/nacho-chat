@@ -30,6 +30,17 @@ func customEmojiOf(emoji string) (uuid.UUID, bool) {
 	return id, err == nil
 }
 
+// CustomEmojiOf is customEmojiOf for the status of a member, which names an emoji of the space the same way.
+func CustomEmojiOf(emoji string) (uuid.UUID, bool) {
+	return customEmojiOf(emoji)
+}
+
+// HasToken reports whether a text names a member, a group, a channel, everybody or an emoji of the space, as a message
+// does. A text that is shown as it is, such as the status of a member, takes none.
+func HasToken(text string) bool {
+	return anyToken.MatchString(text) || customEmojiToken.MatchString(text)
+}
+
 // recordEmojiUses notes that a message uses the emoji its text names, as far as the space has them and has not
 // removed them: such an emoji stays with the message after it is removed (docs/specification.md 3.28). A row is only
 // ever added, so an edit that drops the token keeps it; emoji_cleanup looks at the text again before it deletes.

@@ -59,6 +59,8 @@ export type AccountKey =
   | `last-conversation:${string}`
   | `draft:${string}`
   | `panels:${string}`
+  // The statuses the person gave themselves in a Space last (custom-status.ts).
+  | `recent-statuses:${string}`
   | "hotkeys"
   // Whether this device syncs its keyboard shortcuts with the account (hotkeys.ts).
   | "hotkeys-sync"

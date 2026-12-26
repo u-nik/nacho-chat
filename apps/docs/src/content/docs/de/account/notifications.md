@@ -59,6 +59,8 @@ Eine Pause stellt alles auf einmal still, in allen deinen Spaces und auf allen d
 
 Solange die Pause läuft, trägt dein Bild ein Pausezeichen, und das Menü sagt, bis wann. **Fortsetzen** beendet sie vorher. Im Eingabefeld tun `/pause 1h` und `/resume` dasselbe.
 
+Auch ein [Status](./status.md#benachrichtigungen-dabei-pausieren) kann deine Benachrichtigungen pausieren, bis er endet.
+
 - Nachrichten kommen weiter an, und die Zahlen in der Seitenleiste laufen weiter. Es geht nichts verloren.
 - Niemand kommt durch eine Pause durch, weder mit einer Erwähnung noch mit `@channel`.
 - Danach wird nichts nachgeholt: Was inzwischen kam, zeigen nur die Zahlen. Ist dann noch etwas ungelesen, bist du nicht bei Nacho und bekommst du E-Mails, sagt dir eine E-Mail, wo.

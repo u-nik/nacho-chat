@@ -15,7 +15,8 @@ import {
 } from "../../src/lib/activity.ts";
 
 function message(id, revision = 0, more = {}) {
-  return { id, revision, editedAt: null, deletedAt: null, body: id, reactions: [], ...more };
+  const author = { id: "m1", name: "Mia" };
+  return { id, revision, author, editedAt: null, deletedAt: null, body: id, reactions: [], ...more };
 }
 
 function entry(id, kind = "mention", at = "2026-12-25T10:00:00Z") {

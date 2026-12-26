@@ -92,6 +92,7 @@ var doors = map[string][]string{
 		"internal/chat/shared_sync.go: peerEnded",
 		"internal/chat/shared_sync.go: readSourceMessage",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
+		"internal/spaces/custom_status.go: CustomStatusEndWorker.Work",
 		"internal/spaces/deliveries.go: EventSubscriptionNoticeWorker.Work",
 		"internal/spaces/deliveries.go: expireCall",
 		"internal/spaces/deliveries.go: noteCall",

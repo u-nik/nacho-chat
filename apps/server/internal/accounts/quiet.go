@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
@@ -165,10 +168,10 @@ func (q quietSettings) changes(current dbgen.GetAccountRow, update *dbgen.Update
 // quiet for less time than before, or not any more, what waits for the end of that time is due earlier, and two jobs per
 // space look for it: one for the reminders of saved messages, at once or right after the new end (chat.AfterQuiet), and
 // one for the e-mails, once the person has had the usual time to read (chat.DigestDelay).
-func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, before dbgen.GetAccountRow, after quietSettings, now time.Time) error {
-	work.Outbox.Emit(events.ToAccount(before.ID), openapi.QuietChangedEvent{Type: openapi.QuietChanged})
-	was, is := before.Quiet.At(now, before.TimeZone), after.rules.At(now, after.timeZone)
-	if s.jobs == nil || !was.Quiet() || (is.Quiet() && !is.Until.Before(*was.Until)) {
+func announceQuiet(ctx context.Context, work *tenant.Account, jobs Jobs, accountID uuid.UUID, before, after quietSettings, now time.Time) error {
+	work.Outbox.Emit(events.ToAccount(accountID), openapi.QuietChangedEvent{Type: openapi.QuietChanged})
+	was, is := before.rules.At(now, before.timeZone), after.rules.At(now, after.timeZone)
+	if jobs == nil || !was.Quiet() || (is.Quiet() && !is.Until.Before(*was.Until)) {
 		return nil
 	}
 	// Without a time of its own, a job wakes a worker right away; with one, it waits for the next look at the queue.
@@ -200,8 +203,62 @@ func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, befor
 			InsertOpts: &river.InsertOpts{ScheduledAt: mailed},
 		})
 	}
-	if _, err := s.jobs.InsertManyTx(ctx, work.Tx, waiting); err != nil {
+	if _, err := jobs.InsertManyTx(ctx, work.Tx, waiting); err != nil {
 		return fmt.Errorf("queue what waited for the end of a quiet time: %w", err)
 	}
 	return nil
+}
+
+// StatusPause is what the status of a member changed about the pause of the notifications (PauseWithStatus).
+type StatusPause struct {
+	accountID     uuid.UUID
+	before, after quietSettings
+	now           time.Time
+}
+
+// PauseWithStatus pauses the notifications of the acting account until the end of the status of its member, at most as
+// long as a pause may last, or ends the pause that status began if until is nil (docs/specification.md 3.13). Another
+// pause runs on. It locks the account and so comes before every other lock of the transaction; what follows from the
+// change is told and queued by Announce, after them.
+func PauseWithStatus(ctx context.Context, scope *tenant.Scope, accountID uuid.UUID, until *time.Time, now time.Time) (StatusPause, error) {
+	account, err := scope.Queries.LockAccountQuiet(ctx, accountID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		// The session outlived its account.
+		return StatusPause{}, apierror.Unauthenticated()
+	}
+	if err != nil {
+		return StatusPause{}, fmt.Errorf("lock account: %w", err)
+	}
+	if longest := now.Add(maxPause); until != nil && until.After(longest) {
+		until = &longest
+	}
+	before := quietSettings{timeZone: account.TimeZone, rules: account.Quiet}
+	after := before
+	after.rules = before.rules.PauseWith(scope.Member.ID, until, now).Change(now, after.timeZone, before.rules, before.timeZone)
+	change := StatusPause{accountID: accountID, before: before, after: after, now: now}
+	if !change.changed() {
+		return change, nil
+	}
+	encoded, err := json.Marshal(after.rules)
+	if err != nil {
+		return StatusPause{}, fmt.Errorf("write quiet times: %w", err)
+	}
+	if err := scope.Queries.SetAccountQuiet(ctx, dbgen.SetAccountQuietParams{ID: accountID, Quiet: encoded}); err != nil {
+		return StatusPause{}, fmt.Errorf("update quiet times: %w", err)
+	}
+	return change, nil
+}
+
+func (p StatusPause) changed() bool {
+	return !p.after.rules.Equal(p.before.rules)
+}
+
+// Announce tells the devices of the account that its quiet times have changed, if they have, and queues what waited for
+// their end (announceQuiet).
+func (p StatusPause) Announce(ctx context.Context, scope *tenant.Scope, jobs Jobs) error {
+	if !p.changed() {
+		return nil
+	}
+	work := &tenant.Account{Tx: scope.Tx, Queries: scope.Queries, Outbox: scope.Outbox}
+	return announceQuiet(ctx, work, jobs, p.accountID, p.before, p.after, p.now)
 }

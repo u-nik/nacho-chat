@@ -690,9 +690,12 @@ func (q *Queries) KeyReactions(ctx context.Context, arg KeyReactionsParams) (int
 
 const listMemberRefs = `-- name: ListMemberRefs :many
 select m.id, m.status, m.kind, m.role, coalesce(m.avatar_id, a.avatar_id) as avatar_id,
-       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space
+       coalesce(nullif(m.display_name, ''), a.name, '')::text as name, m.external_space,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join accounts a on a.id = m.account_id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = $1
   and m.id = any ($2::uuid[])
 `
@@ -703,13 +706,19 @@ type ListMemberRefsParams struct {
 }
 
 type ListMemberRefsRow struct {
-	ID            uuid.UUID
-	Status        string
-	Kind          string
-	Role          string
-	AvatarID      *uuid.UUID
-	Name          string
-	ExternalSpace *string
+	ID                uuid.UUID
+	Status            string
+	Kind              string
+	Role              string
+	AvatarID          *uuid.UUID
+	Name              string
+	ExternalSpace     *string
+	CustomStatusEmoji string
+	CustomStatusText  string
+	CustomStatusUntil *time.Time
+	StatusEmojiID     *uuid.UUID
+	StatusEmojiName   *string
+	StatusEmojiImage  *uuid.UUID
 }
 
 // Names for member IDs, for example for the authors of a page of the message history.
@@ -730,6 +739,12 @@ func (q *Queries) ListMemberRefs(ctx context.Context, arg ListMemberRefsParams) 
 			&i.AvatarID,
 			&i.Name,
 			&i.ExternalSpace,
+			&i.CustomStatusEmoji,
+			&i.CustomStatusText,
+			&i.CustomStatusUntil,
+			&i.StatusEmojiID,
+			&i.StatusEmojiName,
+			&i.StatusEmojiImage,
 		); err != nil {
 			return nil, err
 		}

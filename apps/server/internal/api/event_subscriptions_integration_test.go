@@ -336,13 +336,15 @@ func TestASubscribedBotIsToldWhatHappensInItsConversations(t *testing.T) {
 	a.subscribe(t, eve, globex, stranger.Id, object{"url": elsewhere.url, "eventTypes": allEventTypes})
 
 	a.startWorker(t)
+	// The call goes to a server outside, which does not hear when a status ends.
+	a.setsStatus(t, mia, acme, object{"emoji": "🌴"})
 	said := a.say(t, mia, acme, general.Id, "hello <@"+bot.Id.String()+">")
 	created1 := receiver.awaitOne(t, openapi.CallMessageCreated)
 	mentioned := receiver.awaitOne(t, openapi.CallBotMentioned)
 	for _, got := range []eventReceived{created1, mentioned} {
 		signed(t, got, subscribed.Secret)
 		call := got.call
-		if call.Message == nil || call.Message.Id != said.Id || call.Message.Body != said.Body || call.Message.Author.Id != miaMember.Id ||
+		if call.Message == nil || call.Message.Id != said.Id || call.Message.Body != said.Body || call.Message.Author.Id != miaMember.Id || call.Message.Author.CustomStatus != nil ||
 			call.Revision == nil || *call.Revision != call.Message.Revision || call.ConversationId == nil || *call.ConversationId != general.Id ||
 			call.ActorId == nil || *call.ActorId != miaMember.Id || call.SubscriptionId != subscription.Id || call.BotId != bot.Id {
 			t.Errorf("%s = %+v", call.Type, call)

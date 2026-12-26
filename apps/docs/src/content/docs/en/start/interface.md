@@ -45,15 +45,12 @@ It finds your conversations, other public channels, people in the space (which o
 | Box | The channel is archived: readable, but closed for new messages. |
 | Green dot on a picture | The person is online. |
 | Pause sign next to a name or status | The person has [paused their notifications](../account/notifications.md#pause-notifications) or is outside their working hours. |
+| Emoji next to a name | The person has set a [status](../account/status.md). Point at it or tap it to read it. |
 | Line with **New** in the history | Everything below it arrived since your last visit. |
 
 ## Your status
 
-Under the name of the space, next to your role, is a button with your status. A click switches between **Active** and **Away**.
-
-- Active means online for as long as you do something in Nacho. After 10 minutes without activity others see you as away.
-- Away stays until you take it back, also after you sign out.
-- Your status applies to one space at a time. Nacho does not show anybody when you were last there.
+Under the name of the space, next to your role, is a button with your status. It opens a menu in which you tell the others why you do not answer, with an emoji, a text and an end, or show yourself as away: [Your status](../account/status.md).
 
 ## On a phone or in a narrow window
 

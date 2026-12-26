@@ -15,6 +15,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/auth"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
 	"github.com/u-nik/nacho-chat/apps/server/internal/commands"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
@@ -238,6 +239,8 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
 		"scheduleMaxDays":                chat.ScheduleMaxDays,
 		"notificationPauseMaxDays":       quiet.MaxPauseDays,
+		"customStatusLength":             customstatus.MaxLength,
+		"customStatusMaxDays":            customstatus.MaxDays,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,

@@ -66,6 +66,7 @@ import {
   thread,
   threadInput,
 } from "./support/interaction.ts";
+import { toggleAway } from "./support/status.ts";
 import { expectSignInPage, newPerson, signIn } from "./support/sign-in.ts";
 import { fakeBrowser, recordIn, setLooking, shownIn, workerOf } from "./support/notifications.ts";
 import { unique } from "./support/unique.ts";
@@ -2294,11 +2295,11 @@ test("presence shows on members and direct messages and follows what the person 
   await expect(listed).toHaveAttribute("data-status", "online");
 
   // Ben sets himself to "away" and back: Anna sees both without reloading.
-  await bensPage.getByTestId("own-status").click();
+  await toggleAway(bensPage);
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "true");
   await expect(bensPage.getByTestId("own-status")).toContainText("Abwesend");
   await expect(listed).toHaveAttribute("data-status", "away");
-  await bensPage.getByTestId("own-status").click();
+  await toggleAway(bensPage);
   await expect(bensPage.getByTestId("own-status")).toHaveAttribute("data-away", "false");
   await expect(bensPage.getByTestId("own-status")).toContainText("Anwesend");
   await expect(listed).toHaveAttribute("data-status", "online");

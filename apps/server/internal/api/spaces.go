@@ -169,6 +169,33 @@ func (s *Server) UpdateMember(ctx context.Context, request openapi.UpdateMemberR
 	return openapi.UpdateMember200JSONResponse(member), nil
 }
 
+func (s *Server) PutCustomStatus(ctx context.Context, request openapi.PutCustomStatusRequestObject) (openapi.PutCustomStatusResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if request.Body == nil {
+		return nil, missingBody()
+	}
+	member, err := s.spaces.SetCustomStatus(ctx, who, request.SpaceId, *request.Body)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.PutCustomStatus200JSONResponse(member), nil
+}
+
+func (s *Server) DeleteCustomStatus(ctx context.Context, request openapi.DeleteCustomStatusRequestObject) (openapi.DeleteCustomStatusResponseObject, error) {
+	who, err := actor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	member, err := s.spaces.ClearCustomStatus(ctx, who, request.SpaceId)
+	if err != nil {
+		return nil, err
+	}
+	return openapi.DeleteCustomStatus200JSONResponse(member), nil
+}
+
 func (s *Server) DeleteMember(ctx context.Context, request openapi.DeleteMemberRequestObject) (openapi.DeleteMemberResponseObject, error) {
 	who, err := actor(ctx)
 	if err != nil {

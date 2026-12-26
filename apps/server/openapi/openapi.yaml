@@ -199,6 +199,10 @@ x-limits:
   scheduleMaxDays: 120
   # How many days ahead a pause of the notifications ends at most (`AccountUpdate.pausedUntil`).
   notificationPauseMaxDays: 30
+  # The status a member gives themselves (`CustomStatus`): the length of its text, and how many days ahead it ends at
+  # most.
+  customStatusLength: 100
+  customStatusMaxDays: 366
   savedMessagesPerMember: 500
   guestChannelsPerInvitation: 20
   channelInvitationDays: 7
@@ -6445,6 +6449,73 @@ paths:
                 $ref: "#/components/schemas/Member"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/members/me/status:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    put:
+      operationId: putCustomStatus
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [members]
+      summary: Set a status of one's own in the Space
+      description: |
+        Gives the member an emoji, a text or both next to their name in this Space (specification 3.13), in place of
+        the status they had: a field that is missing is empty. Whoever sees the member sees it, until `expiresAt` or
+        until the member clears it. An emoji that is neither one of Unicode nor one the Space has is
+        `invalid_request`, and so are a text with the token of a mention or an emoji, a status without both, and an
+        end that has passed or lies more than `customStatusMaxDays` ahead. The members of the Space learn of it
+        through `member.updated`.
+
+        With `pauseNotifications`, the notifications of the account are paused until the status ends, at most as long
+        as a pause may last (`notificationPauseMaxDays`); that needs an end. The pause belongs to the status: whoever
+        replaces it without the field, or clears it, ends this pause and no other one. The devices of the account
+        learn of a change through `quiet.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - rate_limited
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CustomStatusUpdate"
+      responses:
+        "200":
+          description: The member with the new status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteCustomStatus
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [members]
+      summary: Clear the status of one's own in the Space
+      description: |
+        Afterwards the member has no status, and a pause of the notifications that it began has ended. Without a
+        status the call changes nothing and tells nobody.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, forbidden, rate_limited, internal]
+      responses:
+        "200":
+          description: The member without a status
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/members/{memberId}/channel-groups:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -8546,6 +8617,15 @@ components:
           format: date-time
           nullable: true
           description: When the pause of the notifications that is running ends; `null` without one.
+        pausedByStatusOf:
+          type: array
+          description: |
+            The memberships of the account (`SpaceMembership.memberId`) whose status keeps the notifications paused
+            (`CustomStatusUpdate.pauseNotifications`); empty without one. Clearing or replacing such a status ends its
+            pause. Missing in the answers of a pod of an earlier release; a client then takes it as empty.
+          items:
+            type: string
+            format: uuid
         quietTime:
           $ref: "#/components/schemas/QuietTime"
     WorkingHours:
@@ -9693,6 +9773,8 @@ components:
             - $ref: "#/components/schemas/ThemeColors"
           nullable: true
           description: The colors of one's own in the Space; empty without.
+        customStatus:
+          $ref: "#/components/schemas/CustomStatus"
         channelGroups:
           type: array
           description: The groups the account sorts its channels into in the Space, in its order.
@@ -10606,6 +10688,8 @@ components:
           type: string
           nullable: true
           description: "With `kind: external`, the name of the Space the member belongs to; empty otherwise."
+        customStatus:
+          $ref: "#/components/schemas/CustomStatus"
         joinedAt:
           type: string
           format: date-time
@@ -10668,6 +10752,59 @@ components:
           description: |
             Colors of one's own in this Space, or `null` to take them away; only for the member themselves. A
             color that is not `#rrggbb` is `invalid_request`.
+    CustomStatus:
+      type: object
+      description: |
+        The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+        reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+        requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+        that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+
+        A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+        conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+        event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+        that it is missing there does not say that the member has none.
+      required: [emoji, text, expiresAt]
+      properties:
+        emoji:
+          type: string
+          description: |
+            An emoji of Unicode, or the token of one of the Space (`<:id>`), and then `customEmoji` describes it.
+            A member who chose none shows 💬, and so does one whose emoji the Space has removed.
+        customEmoji:
+          $ref: "#/components/schemas/CustomEmojiRef"
+        text:
+          type: string
+          description: |
+            Plain text on one line, empty without one. It comes from the member: clients show it as it is, without
+            Markdown, links or mentions.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: When the status ends by itself; `null` without an end.
+    CustomStatusUpdate:
+      type: object
+      description: A status needs an emoji or a text.
+      properties:
+        emoji:
+          type: string
+          maxLength: 40
+          description: One emoji of Unicode, or the token of one of the Space (`<:id>`); without one, 💬 is shown.
+        text:
+          type: string
+          maxLength: 100
+          description: Up to `customStatusLength` characters on one line, by the rules of a display name.
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            When the status ends by itself, at most `customStatusMaxDays` ahead; `null` or missing without an end. The
+            client works it out on the clocks of the person ("today", "this week").
+        pauseNotifications:
+          type: boolean
+          description: Whether the notifications are paused until the status ends; needs `expiresAt`.
     Bot:
       type: object
       required: [id, etag, name, description, avatarUrl, createdAt]
@@ -12803,6 +12940,8 @@ components:
           type: string
           nullable: true
           description: As on `Member`.
+        customStatus:
+          $ref: "#/components/schemas/CustomStatus"
     ChannelGroup:
       type: object
       description: |
@@ -15851,12 +15990,12 @@ components:
     MemberUpdatedEvent:
       type: object
       description: |
-        The name or the picture of a member has changed: their display name or their picture in the Space,
-        or the name or the avatar of their account, which applies in every Space where they are an active
-        member and have none of their own. Goes to all members of the Space, once per Space of the account; to
-        a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
-        that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
-        and replaces name and picture wherever it shows them; it reloads no list for it.
+        The name, the picture or the status of a member has changed: their display name, their picture or their
+        status (`CustomStatus`) in the Space, or the name or the avatar of their account, which applies in every
+        Space where they are an active member and have none of their own. Goes to all members of the Space, once per
+        Space of the account; to a guest only about somebody who shares a conversation with them, on the guest's own
+        devices. A client that holds the member anywhere loads it once (`getMember`), after a random delay of up to
+        one second, and replaces name, picture and status wherever it shows them; it reloads no list for it.
       required: [type, spaceId, memberId]
       properties:
         type:
