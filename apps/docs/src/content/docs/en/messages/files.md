@@ -11,7 +11,7 @@ description: How to send files and pictures, find all files of a conversation, w
 2. Wait until they are uploaded. Add a text if you like.
 3. Send the message.
 
-A message can consist of files alone. PNG, JPEG, GIF and WebP pictures are shown in the history, other files as a card with name, type and size. Click a picture or the download button of a card to open it in a new tab.
+A message can consist of files alone. PNG, JPEG, GIF and WebP pictures are shown in the history, and recordings as MP4, M4A or WebM [play there](./clips.md#play-a-clip). Other files appear as a card with name, type and size. Click a picture or the download button of a card to open it in a new tab.
 
 ## Find all files of a conversation
 
@@ -59,5 +59,6 @@ When the 5 GB are full, nobody can upload until files or messages are deleted. A
 
 ## Related
 
+- [Audio and video clips](./clips.md) are recorded in the composer.
 - [Search](./search.md) finds files by their name in all your conversations, not by their content.
 - [Links in a conversation](./links.md) keep pages within reach.

@@ -14,6 +14,9 @@ and whether the bundled PostgreSQL has a connection for every one the pods can o
 {{- if and .Values.signInRateLimit.enabled (or .Values.ingress.enabled .Values.gateway.enabled) }}
 {{- $checks = append $checks (list "traefik.io/v1alpha1/Middleware" "signInRateLimit.enabled" "Traefik with its CRDs") }}
 {{- end }}
+{{- if and .Values.ingress.enabled (include "nacho.fileHostNosniff" .) }}
+{{- $checks = append $checks (list "traefik.io/v1alpha1/Middleware" "fileHost.nosniff" "Traefik with its CRDs") }}
+{{- end }}
 {{- if .Values.gateway.enabled }}
 {{- $checks = append $checks (list "gateway.networking.k8s.io/v1/HTTPRoute" "gateway.enabled" "the Gateway API CRDs") }}
 {{- end }}

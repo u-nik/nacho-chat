@@ -53,9 +53,9 @@ export interface PlacedAttachments extends AttachmentPlace {
 
 export type AttachmentConversation = Pick<AttachmentPlace, "spaceId" | "conversationId">;
 
-// The conversations whose composers (including those of their threads) have files attached, each once.
+// The conversations of these composers (including those of their threads), each once.
 export function conversationsWithAttachments(
-  places: Readonly<Record<string, PlacedAttachments>>,
+  places: Readonly<Record<string, AttachmentPlace>>,
 ): AttachmentConversation[] {
   const found = new Map<string, AttachmentConversation>();
   for (const { spaceId, conversationId } of Object.values(places)) {

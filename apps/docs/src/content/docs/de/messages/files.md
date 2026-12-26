@@ -11,7 +11,7 @@ description: Wie du Dateien und Bilder sendest, alle Dateien einer Unterhaltung 
 2. Warte, bis sie hochgeladen sind. Schreib einen Text dazu, wenn du magst.
 3. Sende die Nachricht.
 
-Eine Nachricht kann auch nur aus Dateien bestehen. Bilder in PNG, JPEG, GIF und WebP erscheinen im Verlauf, andere Dateien als Karte mit Name, Typ und Größe. Klick auf ein Bild oder auf den Knopf zum Herunterladen an der Karte, um die Datei in einem neuen Tab zu öffnen.
+Eine Nachricht kann auch nur aus Dateien bestehen. Bilder in PNG, JPEG, GIF und WebP erscheinen im Verlauf, und Aufnahmen als MP4, M4A oder WebM [spielen dort](./clips.md#einen-clip-abspielen). Andere Dateien erscheinen als Karte mit Name, Typ und Größe. Klick auf ein Bild oder auf den Knopf zum Herunterladen an der Karte, um die Datei in einem neuen Tab zu öffnen.
 
 ## Alle Dateien einer Unterhaltung finden
 
@@ -59,5 +59,6 @@ Sind die 5 GB voll, kann niemand mehr hochladen, bis Dateien oder Nachrichten ge
 
 ## Verwandte Seiten
 
+- [Audio- und Videoclips](./clips.md) nimmst du im Eingabefeld auf.
 - Die [Suche](./search.md) findet Dateien in allen deinen Unterhaltungen nach ihrem Namen, nicht nach ihrem Inhalt.
 - [Links in einer Unterhaltung](./links.md) halten Seiten griffbereit.

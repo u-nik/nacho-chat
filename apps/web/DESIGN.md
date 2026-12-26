@@ -423,6 +423,14 @@ the designs. A message on its way says "sending …" with a spinner in its meta 
 says "Not sent." in `danger`, then its reason in `muted`, with "Try again" as an outline button with `RotateCcw` (the
 variant `outline`: a border in `control`, no surface of its own).
 
+Audio and video play in a `MediaPlayer`, a card as wide as a preview image plus its frame: for a video the picture, as
+large as a preview image of it, with a round play button in its middle until it plays; then the play button (40 px,
+`secondary`), the name in `label` and the buttons of a file card; the position as a `Slider` across the full width; and
+in a last row the time in `caption` with even digits, the speed, the volume and full screen as `ghost` buttons. A
+`Slider` is a 4 px line in `control`, in `foreground` up to its thumb; the browser's own would put a nearly black line
+next to the accent. On a touch screen the volume has no slider: the device has keys for it. One that nothing has scanned
+is tinted like such a file card, with the same icon and words above the position.
+
 "New messages" and "Jump to latest" are one 40 px pill at the bottom center of the history, on `surface` with a border
 and `shadow-raised`: an arrow and the text, and while it counts something new the number as a badge on
 `gradient-primary` (the look of `mention`, without the `@`). In front of "Anna is typing …" three dots stand for it,
@@ -459,7 +467,12 @@ field takes the full width with the buttons in a row below it, Send at its end, 
 (`px-3`). The toolbar would take two rows there: the button "Formatting" shows it. The placeholder names the
 conversation, a channel with its "#"; in the narrow layout it is only "Write a message". In a thread the box
 begins with a row for the next reply: a checkbox and "Also send to", the channel's name at 600; at rest it is there only
-while the checkbox is ticked or has focus. Editing a message is the same box with its files inside; below it, the hint
+while the checkbox is ticked or has focus. Two buttons (`iconLg`, `ghost`) next to the paper clip record a clip. What
+is recorded lies above the box, below the files, in a panel with a border: a dot in `danger`, the time and what is left
+of it, "Discard" (`ghost`) and "Stop recording" (`primary`), for a video the camera's picture above them; then the
+player without a frame of its own, with "Attach" (`primary`), "Record again" (`outline`) and "Discard" (`ghost`). A
+screen reader hears what changes there, not the running clock. Until the clip is decided on, a line in `caption` and
+`muted` below the box says why nothing can be sent. Editing a message is the same box with its files inside; below it, the hint
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,

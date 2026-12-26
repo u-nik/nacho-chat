@@ -9,6 +9,7 @@ import {
   placesWithout,
   readyFiles,
 } from "@/lib/attachments";
+import type { MediaHint } from "@/lib/media";
 
 interface AttachmentStore {
   // Per composer (`AttachmentPlace.key`), what is attached there. A composer without files has no entry.
@@ -86,6 +87,8 @@ export function discardAttachments(conversationId: string): void {
 
 interface Running {
   content: File;
+  // What is known about an audio or video file; undefined as long as nobody has looked.
+  media: MediaHint | null | undefined;
   abort: AbortController;
 }
 

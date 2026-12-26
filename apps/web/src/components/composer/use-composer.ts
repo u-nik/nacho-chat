@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSignedInAccount } from "@/components/account/use-signed-in-account";
-import { outgoingAttachments } from "@/lib/attachments";
+import { attachmentPlace, outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
 import { encodeCustomEmoji, needsSpaceBefore, usedCustomEmoji } from "@/lib/custom-emoji";
@@ -29,6 +29,7 @@ import { storedText } from "@/lib/text";
 import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
+import { type ClipControls, useClip } from "./use-clip";
 import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
 import { useEnterSends } from "./use-enter-sends";
 import { type RichField, useRichField } from "./use-rich-field";
@@ -63,7 +64,11 @@ interface Composer {
   insertEmoji: (emoji: string, standAlone?: boolean) => void;
   // The files that go out with the next message.
   attachments: Attachments;
-  // Nothing empty or too long goes out, and nothing while a file is still uploading.
+  // The clip the person records for it.
+  clip: ClipControls;
+  // The clip is what keeps the message from going out. A command takes neither files nor a clip along and does not wait.
+  heldBackByClip: boolean;
+  // Nothing empty or too long goes out, and nothing while a file is still uploading or a clip waits for a decision.
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
   broadcast: boolean;
@@ -123,6 +128,7 @@ export function useComposer(
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
+  const clip = useClip(attachmentPlace(spaceId, conversationId, threadRootId), attachments);
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
   const sendsOnEnter = useEnterSends();
@@ -169,13 +175,14 @@ export function useComposer(
   );
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
-  // A command carries no files: they stay on the field and do not hold it up.
+  // A command carries no files and no clip: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
   const alsoInConversation = alsoChecked && threadRootId !== null && !isCommand;
+  const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
-    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !running;
+    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !heldBackByClip && !running;
 
   const mode = useComposerMode();
   const rich = useRichField({
@@ -315,9 +322,10 @@ export function useComposer(
     setAlsoChecked(false);
   };
 
-  // Nothing in it that could be sent or lost: no text, no file. Of a space alone, the rich-text field reports no text, but
-  // it is not empty.
-  const empty = text === "" && attachments.items.length === 0 && (controller === null || rich.view.empty);
+  // Nothing in it that could be sent or lost: no text, no file, no clip. Of a space alone, the rich-text field reports no
+  // text, but it is not empty.
+  const empty =
+    text === "" && attachments.items.length === 0 && !clip.pending && (controller === null || rich.view.empty);
 
   // While an input method (IME) is composing a character, all keys belong to it, including those of the suggestion
   // list.
@@ -393,6 +401,8 @@ export function useComposer(
       field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,
+    clip,
+    heldBackByClip,
     canSend,
     broadcast,
     also: {

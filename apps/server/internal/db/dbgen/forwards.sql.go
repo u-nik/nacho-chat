@@ -135,9 +135,10 @@ func (q *Queries) CreateForward(ctx context.Context, arg CreateForwardParams) (M
 
 const createForwardedFile = `-- name: CreateForwardedFile :exec
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned,
-                   width, height, thumbnail_size, original_id, message_id, position)
+                   width, height, thumbnail_size, duration_ms, video_width, video_height, original_id, message_id, position)
 values ($1, $2, $3, $4, $5, $6, $7, $8, 'uploading', $9,
-        $10, $11, $12, $13, $14, $15)
+        $10, $11, $12, $13, $14,
+        $15, $16, $17, $18)
 `
 
 type CreateForwardedFileParams struct {
@@ -153,6 +154,9 @@ type CreateForwardedFileParams struct {
 	Width          *int32
 	Height         *int32
 	ThumbnailSize  *int64
+	DurationMs     *int64
+	VideoWidth     *int32
+	VideoHeight    *int32
 	OriginalID     *uuid.UUID
 	MessageID      *uuid.UUID
 	Position       *int32
@@ -174,6 +178,9 @@ func (q *Queries) CreateForwardedFile(ctx context.Context, arg CreateForwardedFi
 		arg.Width,
 		arg.Height,
 		arg.ThumbnailSize,
+		arg.DurationMs,
+		arg.VideoWidth,
+		arg.VideoHeight,
 		arg.OriginalID,
 		arg.MessageID,
 		arg.Position,
@@ -744,7 +751,7 @@ where space_id = $7
   and id = $8
   and status = 'uploading'
   and deleted_at is null
-returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size
+returning space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned, width, height, thumbnail_key, thumbnail_width, thumbnail_height, message_id, position, deleted_at, created_at, scheduled_message_id, original_id, arrived, thumbnail_size, duration_ms, video_width, video_height
 `
 
 type ReleaseForwardedFileParams struct {
@@ -795,6 +802,9 @@ func (q *Queries) ReleaseForwardedFile(ctx context.Context, arg ReleaseForwarded
 		&i.OriginalID,
 		&i.Arrived,
 		&i.ThumbnailSize,
+		&i.DurationMs,
+		&i.VideoWidth,
+		&i.VideoHeight,
 	)
 	return i, err
 }

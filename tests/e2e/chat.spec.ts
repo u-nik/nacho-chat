@@ -48,12 +48,16 @@ import {
   spaceWithTwo,
   storedMessages,
 } from "./support/chat.ts";
+import { recordClip } from "./support/clips.ts";
 import { expectField, writeMarkdown } from "./support/composer.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { react, reaction } from "./support/interaction.ts";
 import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
+
+// For the one test that records a clip: Chromium hands out its fake microphone without asking.
+test.use({ launchOptions: { args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] } });
 
 // The person's own conversations in a space.
 const CONVERSATION_LIST_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations$/;
@@ -845,6 +849,14 @@ test("arrow up opens no message while the composer holds something or a modifier
   await expect(editor).toHaveCount(0);
   await pending(page, "notiz.txt").getByTestId("pending-attachment-remove").click();
   await expect(pending(page, "notiz.txt")).toHaveCount(0);
+
+  // So is a clip, which stands above the field.
+  const clip = await recordClip(page, "audio");
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await clip.getByTestId("clip-discard").click();
+  await expect(clip).toHaveCount(0);
 
   // The key belongs to a modifier key, and to an input method in the middle of a word.
   await input.press("Shift+ArrowUp");

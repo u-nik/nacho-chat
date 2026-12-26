@@ -23,6 +23,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/imaging"
+	"github.com/u-nik/nacho-chat/apps/server/internal/playable"
 	"github.com/u-nik/nacho-chat/apps/server/internal/storage"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
@@ -37,6 +38,9 @@ const (
 	// MaxUploadsPerMemberAndHour bounds how many files a member announces in a space within an hour,
 	// whatever becomes of them.
 	MaxUploadsPerMemberAndHour = 200
+	// MaxMediaDurationMs and MaxMediaSide bound what a client may say about an audio or video file it uploads.
+	MaxMediaDurationMs = 24 * 60 * 60 * 1000
+	MaxMediaSide       = 16384
 )
 
 // uploadWindow is the hour of MaxUploadsPerMemberAndHour, counted back from now.
@@ -48,8 +52,9 @@ const uploadWindow = time.Hour
 const occupiedPerQuota = 2
 
 const (
-	// sniffLength is how much of a file the server reads to tell what it is.
-	sniffLength = 512
+	// sniffLength is how much of a file the server reads first to tell what it is. The headers of a recording fit into
+	// it; of other audio and video it may read more (playable.Recognize).
+	sniffLength = 4 << 10
 	// uploadGrace is how long a file that was announced but not confirmed counts against the quota of its
 	// space: the signed address works for a quarter of an hour, and the upload itself takes its time.
 	uploadGrace = time.Hour
@@ -81,6 +86,7 @@ type Store interface {
 	DownloadURL(key string, as storage.Download) string
 	Size(ctx context.Context, key string) (int64, error)
 	Head(ctx context.Context, key string, n int) ([]byte, error)
+	Part(ctx context.Context, key string, from int64, n int) ([]byte, error)
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Put(ctx context.Context, key, contentType string, data []byte) error
 	// Create is Put for a key nothing lies under yet (storage.ErrExists).
@@ -152,7 +158,26 @@ func fileView(spaceID uuid.UUID, file dbgen.File) openapi.File {
 			Height: int(*file.ThumbnailHeight),
 		}
 	}
+	view.Media = mediaView(file)
 	return view
+}
+
+// mediaView describes a file that is played in place, nil for any other. What it is, the server has recognized; the
+// numbers are what the client that uploaded it said.
+func mediaView(file dbgen.File) *openapi.FileMedia {
+	if !playable.Inline(file.MediaType) {
+		return nil
+	}
+	view := openapi.FileMedia{Kind: openapi.MediaVideo, DurationMs: file.DurationMs}
+	if playable.IsAudio(file.MediaType) {
+		view.Kind = openapi.MediaAudio
+		return &view
+	}
+	if file.VideoWidth != nil && file.VideoHeight != nil {
+		width, height := int(*file.VideoWidth), int(*file.VideoHeight)
+		view.Width, view.Height = &width, &height
+	}
+	return &view
 }
 
 // attachmentsOf returns the files of the given messages, each list in the order the files were attached.
@@ -262,6 +287,42 @@ func (s *Service) reserveThumbnail(ctx context.Context, file dbgen.File, size in
 	return fits, err
 }
 
+// mediaHints is what a client said about an audio or video file, nil where it said nothing.
+type mediaHints struct {
+	durationMs    *int64
+	width, height *int32
+}
+
+// mediaHint checks the bounds of what a client says about an audio or video file. Whether it is true, nobody checks:
+// it is for the layout only.
+func mediaHint(said *openapi.FileMediaHint) (mediaHints, []apierror.FieldError) {
+	if said == nil {
+		return mediaHints{}, nil
+	}
+	var fields []apierror.FieldError
+	hint := mediaHints{durationMs: said.DurationMs}
+	if said.DurationMs != nil && (*said.DurationMs < 1 || *said.DurationMs > MaxMediaDurationMs) {
+		fields = append(fields, apierror.FieldError{Field: "media.durationMs", Code: apierror.FieldInvalid})
+	}
+	side := func(field string, value, other *int) *int32 {
+		switch {
+		case value == nil && other == nil:
+			return nil
+		case value == nil:
+			fields = append(fields, apierror.FieldError{Field: field, Code: apierror.FieldRequired})
+			return nil
+		case *value < 1 || *value > MaxMediaSide:
+			fields = append(fields, apierror.FieldError{Field: field, Code: apierror.FieldInvalid})
+			return nil
+		}
+		pixels := int32(*value) //nolint:gosec // At most MaxMediaSide.
+		return &pixels
+	}
+	hint.width = side("media.width", said.Width, said.Height)
+	hint.height = side("media.height", said.Height, said.Width)
+	return hint, fields
+}
+
 // CreateFile announces a file for a conversation and returns where its content goes: a signed address in
 // the object store that takes exactly this object. The file counts against the quota of the space, and
 // against what the space may occupy, from now on.
@@ -281,6 +342,8 @@ func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID,
 	if body.Size < 1 || body.Size > MaxFileSize {
 		fields = append(fields, apierror.FieldError{Field: "size", Code: apierror.FieldInvalid})
 	}
+	hint, refused := mediaHint(body.Media)
+	fields = append(fields, refused...)
 	if len(fields) > 0 {
 		return openapi.FileUpload{}, apierror.InvalidFields(fields)
 	}
@@ -331,6 +394,7 @@ func (s *Service) CreateFile(ctx context.Context, who tenant.Principal, spaceID,
 		file, err := scope.Queries.CreateFile(ctx, dbgen.CreateFileParams{
 			SpaceID: spaceID, ID: id, ConversationID: &conversationID, UploaderID: scope.Member.ID,
 			Name: name, Size: body.Size, ObjectKey: key,
+			DurationMs: hint.durationMs, VideoWidth: hint.width, VideoHeight: hint.height,
 		})
 		if err != nil {
 			return fmt.Errorf("store file: %w", err)
@@ -397,13 +461,50 @@ func ownUpload(ctx context.Context, scope *tenant.Scope, fileID uuid.UUID) (dbge
 	return file, nil
 }
 
-// mediaTypeOf tells what a file is from its first bytes. What the uploading browser claims counts for nothing.
+// objectReader reads an object of the store from any place, one request at a time.
+type objectReader struct {
+	ctx   context.Context
+	store Store
+	key   string
+}
+
+func (r objectReader) ReadAt(into []byte, from int64) (int, error) {
+	part, err := r.store.Part(r.ctx, r.key, from, len(into))
+	if err != nil {
+		return 0, err
+	}
+	if read := copy(into, part); read < len(into) {
+		return read, io.EOF
+	}
+	return len(into), nil
+}
+
+// mediaTypeOf tells what something is from its first bytes.
 func mediaTypeOf(head []byte) string {
 	detected, _, err := mime.ParseMediaType(http.DetectContentType(head))
 	if err != nil {
 		return storage.UploadContentType
 	}
 	return detected
+}
+
+// uploadedType tells what a file is from its content. What the uploading browser claims counts for nothing.
+func (s *Service) uploadedType(ctx context.Context, file dbgen.File) (string, error) {
+	head, err := s.store.Head(ctx, file.ObjectKey, sniffLength)
+	if err != nil {
+		return "", err
+	}
+	recognized, err := playable.Recognize(head, objectReader{ctx: ctx, store: s.store, key: file.ObjectKey}, file.Size)
+	if err != nil || recognized != "" {
+		return recognized, err
+	}
+	detected := mediaTypeOf(head)
+	if playable.Inline(detected) {
+		// The first bytes alone say video/mp4 or video/webm of a file without a track and of any Matroska file as well:
+		// what is played in place is only what was recognized above.
+		return storage.UploadContentType, nil
+	}
+	return detected, nil
 }
 
 // CompleteFile confirms an upload: the content lies in the object store. The server checks that it is
@@ -434,13 +535,13 @@ func (s *Service) CompleteFile(ctx context.Context, who tenant.Principal, spaceI
 	if err != nil {
 		return openapi.File{}, err
 	}
-	head, err := s.store.Head(ctx, file.ObjectKey, sniffLength)
+	mediaType, err := s.uploadedType(ctx, file)
 	if err != nil {
 		return openapi.File{}, err
 	}
 	err = s.tenants.InSpace(ctx, who, spaceID, tenant.Live, func(scope *tenant.Scope) error {
 		uploaded, err := scope.Queries.MarkFileUploaded(ctx, dbgen.MarkFileUploadedParams{
-			SpaceID: spaceID, ID: fileID, MediaType: mediaTypeOf(head), UploadingSince: s.now().Add(-uploadGrace),
+			SpaceID: spaceID, ID: fileID, MediaType: mediaType, UploadingSince: s.now().Add(-uploadGrace),
 		})
 		if isNoRows(err) {
 			// Confirmed a second time at the same moment, taken back, or run out in between.
@@ -600,8 +701,9 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 
 // FileContent returns a signed address under which a browser loads a released file, or its preview, from
 // the object store, and for how long the browser may keep the answer. This is the only place that hands
-// out such an address (docs/specification.md 5.10): the check of who asks stands right before it.
-func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID, variant openapi.FileVariant) (string, time.Duration, error) {
+// out such an address (docs/specification.md 5.10): the check of who asks stands right before it. With download, the
+// browser saves the file also where it could show or play it.
+func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID, fileID uuid.UUID, variant openapi.FileVariant, download bool) (string, time.Duration, error) {
 	if variant != "" && !slices.Contains([]openapi.FileVariant{openapi.Original, openapi.Thumbnail}, variant) {
 		return "", 0, invalidField("variant", apierror.FieldInvalid)
 	}
@@ -624,7 +726,7 @@ func (s *Service) FileContent(ctx context.Context, who tenant.Principal, spaceID
 			return nil
 		}
 		as := storage.Download{Name: file.Name, ContentType: storage.UploadContentType}
-		if imaging.Inline(file.MediaType) {
+		if !download && (imaging.Inline(file.MediaType) || playable.Inline(file.MediaType)) {
 			as.ContentType, as.Inline = file.MediaType, true
 		}
 		address = s.store.DownloadURL(file.ObjectKey, as)

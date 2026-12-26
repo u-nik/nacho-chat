@@ -50,4 +50,4 @@ Good to know:
 - The app can remember several installations and shows one at a time.
 - “Start at login” in the menu of the app lets it start with your computer, with its window hidden.
 - Links that begin with `nacho://` open in the app.
-- [Calls](../messages/calls.md) are not available in the desktop app. Join them in the browser.
+- [Calls](../messages/calls.md) and [recording clips](../messages/clips.md) are not available in the desktop app. Use the browser for them. Clips play in the app.

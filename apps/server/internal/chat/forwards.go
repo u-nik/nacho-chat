@@ -258,7 +258,8 @@ func (s *Service) storeForward(ctx context.Context, scope *tenant.Scope, message
 		err = scope.Queries.CreateForwardedFile(ctx, dbgen.CreateForwardedFileParams{
 			SpaceID: message.SpaceID, ID: id, ConversationID: &message.ConversationID, UploaderID: scope.Member.ID, Name: file.Name,
 			Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Unscanned: file.Unscanned, Width: file.Width, Height: file.Height,
-			ThumbnailSize: file.ThumbnailSize, OriginalID: &original, MessageID: &message.ID, Position: &position,
+			ThumbnailSize: file.ThumbnailSize, DurationMs: file.DurationMs, VideoWidth: file.VideoWidth, VideoHeight: file.VideoHeight,
+			OriginalID: &original, MessageID: &message.ID, Position: &position,
 		})
 		if err != nil {
 			return fmt.Errorf("store forwarded file: %w", err)

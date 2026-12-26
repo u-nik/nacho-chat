@@ -20,10 +20,12 @@ import type { ChannelWorkflow, Conversation, Space } from "@/types";
 import { AlsoInConversation } from "./also-in-conversation";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
+import { ClipPanel } from "./clip-panel";
 import { CommandReply } from "./command-reply";
 import { FormatToolbar } from "./format-toolbar";
 import { ModeToggle } from "./mode-toggle";
 import { PendingAttachments } from "./pending-attachments";
+import { RecordButtons } from "./record-buttons";
 import { RefusedFiles } from "./refused-files";
 import { RichTextField } from "./rich-text-field";
 import { ScheduleDialog } from "./schedule-dialog";
@@ -51,8 +53,9 @@ function carriesFiles(event: DragEvent): boolean {
 // The composer below the history or below a thread: a rich-text field with its toolbar, or, as the account chooses, a
 // text field with Markdown (specification 3.7). It is one line high until the person writes in it. `@`, `#`, `:` and a
 // `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by
-// pasting. It stays usable without a connection; whatever is sent then appears in the history as pending or failed.
-// Holding the send button schedules the message instead; next to the paper clip, the lightning starts a workflow.
+// pasting; next to the paper clip, a clip is recorded. It stays usable without a connection; whatever is sent then
+// appears in the history as pending or failed. Holding the send button schedules the message instead; the lightning
+// starts a workflow.
 export function Composer({ space, conversation, threadRootId = null, onEditLast }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -60,6 +63,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
   const counterId = `${id}-counter`;
+  const clipHintId = `${id}-clip-hint`;
   const name = useConversationName(space)(conversation);
   const ownChat = isOwnChat(conversation);
   const label =
@@ -86,10 +90,14 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
       workflow.dismiss();
     }
   };
-  const { remaining, suggestions, command, attachments, schedule, locked, rich, mode } = composer;
+  const { remaining, suggestions, command, attachments, clip, schedule, locked, rich, mode } = composer;
   const richShown = rich.controller !== null;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
+  // What a screen reader says about the field: how to send, why nothing goes out now, how much room is left.
+  const describedBy = [hintId, composer.heldBackByClip ? clipHintId : null, remaining === null ? null : counterId]
+    .filter((part) => part !== null)
+    .join(" ");
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
   // "Custom time …" is open; its errors show in the dialog, not below the field.
   const [picking, setPicking] = useState(false);
@@ -204,6 +212,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
           onRetry={attachments.retry}
           onRemove={attachments.remove}
         />
+        <ClipPanel clip={clip} locked={locked} onLeft={focusInput} />
         <SuggestionPopover
           suggestions={suggestions}
           fieldElement={composer.fieldElement}
@@ -247,8 +256,9 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                 testId="composer-toolbar"
               />
             )}
-            <div className={cn("flex items-end gap-1", stacked && "flex-wrap")}>
+            <div className={cn("flex items-end gap-1", stacked && "flex-wrap gap-x-0")}>
               <AttachButton disabled={locked} onFiles={attachments.add} />
+              {buttons && <RecordButtons disabled={locked} obstacle={clip.obstacle} onStart={clip.start} />}
               {offersWorkflows && buttons && (
                 <StartWorkflowMenu
                   workflows={startable.workflows}
@@ -279,7 +289,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                     <RichTextField
                       field={rich}
                       labelledBy={labelId}
-                      describedBy={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      describedBy={describedBy}
                       invalid={tooLong}
                       placeholder={placeholder}
                       locked={locked}
@@ -299,7 +309,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
                       value={composer.text}
                       placeholder={placeholder}
                       readOnly={locked}
-                      aria-describedby={remaining === null ? hintId : `${hintId} ${counterId}`}
+                      aria-describedby={describedBy}
                       aria-invalid={tooLong ? true : undefined}
                       {...composer.fieldProps}
                       className={cn(
@@ -368,6 +378,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
               <div className="ms-auto">
                 <SendButton
                   ready={composer.canSend}
+                  blockedBy={composer.heldBackByClip ? clipHintId : null}
                   schedulable={schedule.available}
                   form={form}
                   onPick={(at) => {
@@ -389,6 +400,12 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
         <p id={hintId} className="sr-only">
           {composer.enterSends ? texts.hint : texts.hintTouch}
         </p>
+        {/* For whoever overlooks the clip above the field: Enter and Send do nothing until it is decided on. */}
+        {composer.heldBackByClip && (
+          <p id={clipHintId} className="text-caption text-muted" data-testid="composer-clip-hint">
+            {messages.clip.holdsBack}
+          </p>
+        )}
         {remaining !== null && <CharacterCounter id={counterId} remaining={remaining} testId="composer-counter" />}
       </form>
       <ScheduleDialog

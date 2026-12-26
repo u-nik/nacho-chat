@@ -609,12 +609,6 @@ func TestAForwardedMessageIsForwarded(t *testing.T) {
 	}
 }
 
-// released waits until the scanner has cleared a file.
-func (a *app) released(t *testing.T, who *person, space openapi.Space, file uuid.UUID) {
-	t.Helper()
-	eventually(t, "the scan of the file", func() bool { return a.file(t, who, space, file).Status == openapi.Released })
-}
-
 // arrived waits until the job that copies the files of a forwarded message is done.
 func (a *app) arrived(t *testing.T, message uuid.UUID) {
 	t.Helper()

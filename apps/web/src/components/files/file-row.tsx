@@ -19,15 +19,18 @@ interface FileRowProps {
   staysOpen: boolean;
 }
 
-// A file in the list of its conversation: a thumbnail or an icon, name, kind, size, who sent it and when. It opens or
-// downloads as on its message; the button beside it leads there.
+// A file in the list of its conversation: a thumbnail or an icon, name, kind, size, who sent it and when. A picture, audio
+// or video opens in a new tab, everything else is downloaded; the button beside it leads to its message.
 export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProps) {
   const messages = useMessages();
   const locale = useLocale();
   const { file, author } = entry;
   const extension = fileExtension(file.name);
   const size = formatFileSize(locale, file.size);
-  const action = file.thumbnail === null ? messages.files.download(file.name) : messages.files.open(file.name);
+  // The server hands these out to be shown or played in place (specification 5.10). One of the previous release leaves
+  // `media` out.
+  const opens = file.thumbnail !== null || file.media != null;
+  const action = opens ? messages.files.open(file.name) : messages.files.download(file.name);
   const showMessage = messages.conversationFiles.showMessage(file.name);
   return (
     <li

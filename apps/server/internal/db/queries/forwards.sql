@@ -150,9 +150,10 @@ on conflict do nothing;
 -- A file of a message that is being forwarded, as a file of the message that forwards it. Its object is copied after
 -- the commit (ForwardFilesWorker); until then the file waits like an upload, which nobody can fetch.
 insert into files (space_id, id, conversation_id, uploader_id, name, size, media_type, object_key, status, unscanned,
-                   width, height, thumbnail_size, original_id, message_id, position)
+                   width, height, thumbnail_size, duration_ms, video_width, video_height, original_id, message_id, position)
 values (@space_id, @id, @conversation_id, @uploader_id, @name, @size, @media_type, @object_key, 'uploading', @unscanned,
-        sqlc.narg('width'), sqlc.narg('height'), sqlc.narg('thumbnail_size'), @original_id, @message_id, @position);
+        sqlc.narg('width'), sqlc.narg('height'), sqlc.narg('thumbnail_size'), sqlc.narg('duration_ms'), sqlc.narg('video_width'),
+        sqlc.narg('video_height'), @original_id, @message_id, @position);
 
 -- name: ListForwardedFilesToCopy :many
 -- The files of a message that forwards another one whose objects are not there yet, each with the file it is a copy of.

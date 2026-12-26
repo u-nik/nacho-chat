@@ -5,6 +5,7 @@
 {{- $noBackup := and (or .Values.postgres.enabled .Values.objectStore.enabled) (not .Values.backup.enabled) }}
 {{- $noScan := and (not .Values.clamav.enabled) (not .Values.clamav.external.address) }}
 {{- $noLimit := and $routed (not .Values.signInRateLimit.enabled) (or .Values.gateway.enabled (empty .Values.ingress.signInAnnotations)) }}
+{{- $noNosniff := and $routed .Values.objectStore.enabled (not (include "nacho.fileHostNosniff" .)) (or .Values.gateway.enabled (not (contains "nosniff" (toJson (list .Values.ingress.annotations .Values.ingress.hostAnnotations.files))))) }}
 {{- $missing := or (not .Values.networkPolicies.enabled) $noBackup $noScan $noLimit }}
 Nacho {{ .Chart.AppVersion }} is installed with the prefix {{ $fullname }} in the namespace {{ .Release.Namespace }}.
 
@@ -93,6 +94,12 @@ clamav.signatures is test: the scan finds only the EICAR test file. Never for re
 No limit per IP address before sign-in at the ingress controller (signInRateLimit): Nacho itself counts only failures,
 per account and per address, not requests. Set up a limit there, with Ingresses for example through
 ingress.signInAnnotations.
+{{- end }}
+{{- if $noNosniff }}
+
+No X-Content-Type-Options: nosniff on {{ .Values.hosts.files }} (fileHost.nosniff), where browsers show images and play
+audio and video. With Traefik or a Gateway that supports ResponseHeaderModifier, set fileHost.nosniff; with another
+ingress controller, add the header there, for example through ingress.hostAnnotations.files.
 {{- end }}
 {{- if eq (int .Values.api.trustedProxies) 0 }}
 

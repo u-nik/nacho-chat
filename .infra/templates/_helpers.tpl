@@ -319,18 +319,32 @@ capabilities:
 {{- end }}
 
 {{- /*
-The annotations of an Ingress with the limit per IP address: the given ones (templates/routes.yaml) and the limit's
-middleware. If they already name middlewares, the limit comes after them: a middleware before it that, for example,
-corrects the sender's address thus also takes effect for the limit. (dict "root" . "annotations" <dict>)
+Whether the route of the file host adds X-Content-Type-Options: nosniff, which RustFS does not send (templates/routes.yaml).
+It does wherever the values say that Traefik is there: signInRateLimit needs it too. "true" or empty.
 */}}
-{{- define "nacho.signInLimitAnnotations" -}}
+{{- define "nacho.fileHostNosniff" -}}
+{{- if and .Values.objectStore.enabled (or .Values.signInRateLimit.enabled .Values.fileHost.nosniff) }}true{{ end }}
+{{- end }}
+
+{{- /* The Traefik middleware with that header, for Ingresses. */}}
+{{- define "nacho.fileHostHeadersName" -}}
+{{ include "nacho.fullname" . }}-file-headers
+{{- end }}
+
+{{- /*
+The annotations of an Ingress with a middleware of the chart: the given ones (templates/routes.yaml) and the middleware.
+If they already name middlewares, the chart's comes after them: a middleware before it that, for example, corrects the
+sender's address thus also takes effect for the limit per IP address.
+(dict "root" . "annotations" <dict> "middleware" <name>)
+*/}}
+{{- define "nacho.middlewareAnnotations" -}}
 {{- $annotations := deepCopy (.annotations | default dict) }}
 {{- $key := "traefik.ingress.kubernetes.io/router.middlewares" }}
 {{- $middlewares := list }}
 {{- with get $annotations $key }}
 {{- $middlewares = append $middlewares . }}
 {{- end }}
-{{- $middlewares = append $middlewares (printf "%s-%s@kubernetescrd" .root.Release.Namespace (include "nacho.signInLimitName" .root)) }}
+{{- $middlewares = append $middlewares (printf "%s-%s@kubernetescrd" .root.Release.Namespace .middleware) }}
 {{- $_ := set $annotations $key (join "," $middlewares) }}
 {{- toYaml $annotations }}
 {{- end }}

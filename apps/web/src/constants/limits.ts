@@ -22,6 +22,8 @@ export const LIMITS = {
   fileNameLength: 255,
   attachmentsPerMessage: 10,
   uploadsPerMemberAndHour: 200,
+  mediaDurationMs: 86400000,
+  mediaSide: 16384,
   deletedFileDays: 30,
   channelsPerSpace: 1000,
   guestChannelsPerInvitation: 20,

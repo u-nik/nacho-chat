@@ -48,6 +48,7 @@ export interface Content {
   search: string;
   scheduled: [string, string];
   composer: { bold: string; rest: string };
+  clip: string;
   offerName: string;
   emojiName: string;
   buildBot: string;
@@ -154,6 +155,7 @@ const en: Content = {
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
   ],
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
+  clip: "What we agreed with Harbor Print, in a few words:",
   offerName: "offer.pdf",
   emojiName: "nacho",
   buildBot: "Build server",
@@ -259,6 +261,7 @@ const de: Content = {
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
   ],
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
+  clip: "Was wir mit Hafendruck vereinbart haben, in wenigen Worten:",
   offerName: "angebot.pdf",
   emojiName: "nacho",
   buildBot: "Build-Server",

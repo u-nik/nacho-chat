@@ -443,6 +443,9 @@ type File struct {
 	OriginalID         *uuid.UUID
 	Arrived            *bool
 	ThumbnailSize      *int64
+	DurationMs         *int64
+	VideoWidth         *int32
+	VideoHeight        *int32
 }
 
 type IncomingWebhook struct {

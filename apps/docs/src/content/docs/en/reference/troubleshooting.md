@@ -76,6 +76,10 @@ Check your internet connection. As soon as it is back, Nacho connects by itself 
 - “Deleted files still fill the storage of this space”: only time helps here. [Why](../messages/files.md#limits)
 - If it is there but cannot be opened, the virus check has not finished or has blocked it: [Files](../messages/files.md#the-check-for-viruses).
 
+### I cannot record a clip
+
+The browser has to allow the microphone, for a video also the camera, and nothing can be recorded during a call: [If recording does not work](../messages/clips.md#if-recording-does-not-work).
+
 ### The search does not find a message
 
 The search knows whole words, not parts of words, and only conversations you belong to: [What is searched](../messages/search.md#what-is-searched).

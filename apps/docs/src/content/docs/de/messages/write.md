@@ -5,7 +5,7 @@ description: Wie du Nachrichten schreibst, formatierst, sendest, änderst und l�
 
 Schreiben können alle, die zu einer Unterhaltung gehören, außer in archivierten Channels.
 
-![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
+![Das Eingabefeld mit der Leiste zum Formatieren, der Büroklammer, den Knöpfen zum Aufnehmen von Audio und Video, dem Emoji-Knopf und dem Knopf zum Senden](../../../../assets/screenshots/de/messages/composer.webp)
 
 ## Eine Nachricht senden
 

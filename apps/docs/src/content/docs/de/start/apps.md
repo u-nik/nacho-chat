@@ -50,4 +50,4 @@ Gut zu wissen:
 - Die App kann sich mehrere Installationen merken und zeigt immer eine.
 - „Bei der Anmeldung starten“ im Menü der App lässt sie mit deinem Computer starten, ohne ihr Fenster zu zeigen.
 - Links, die mit `nacho://` beginnen, öffnen sich in der App.
-- [Anrufe](../messages/calls.md) gibt es in der Desktop-App nicht. Tritt ihnen im Browser bei.
+- [Anrufe](../messages/calls.md) und das [Aufnehmen von Clips](../messages/clips.md) gibt es in der Desktop-App nicht. Nimm dafür den Browser. Abspielen lassen sich Clips auch in der App.

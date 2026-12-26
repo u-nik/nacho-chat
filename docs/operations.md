@@ -91,7 +91,7 @@ marked "production profile" apply with it, the others where the environment's va
 | At least four nodes, with the production profile | The two instances of PostgreSQL are on different nodes. The backup storage is on neither of them and not next to the single pod of the file storage (`backup.store.separateNodes: required`); it may sit next to a pod of a distributed setup. The pods of a distributed setup are on different nodes (`objectStore.replicas: 4`, `objectStore.separateNodes: required`). With fewer nodes, a pod stays `Pending`, in the worst case the backup storage, and with it the WAL archive | one node, `preferred` |
 | StorageClass with replicated volumes | Database, files, backup (7.3). A distributed setup for the files carries its own redundancy and makes do with volumes that live only on their node (`objectStore.storage.storageClass`) | local-path |
 | Network plugin that enforces NetworkPolicies | `networkPolicies` (7.1, production profile); without it they have no effect | kindnet |
-| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
+| An Ingress controller or a Gateway API implementation, preferably Traefik | Routing (`ingress` or `gateway`, 7.1): WebSockets stay open, uploads of up to 100 MiB need a read timeout of at least 15 minutes (5.10). Traefik also provides the limit per IP address before sign-in (production profile); with any other, switch it off (`signInRateLimit.enabled: false`) and set it up there, with Ingresses for example through `ingress.signInAnnotations` (Existing clusters), and Traefik adds a header to the answers of the file host (`fileHost.nosniff`, Existing clusters). Whether it sees the addresses of the browsers decides `api.trustedProxies` (The brake per IP address). With Traefik, the chart routes TURN over TLS of calls itself (`calls.turn.route`, Calls) | Traefik, chart 43.0.1 |
 | A load balancer that passes UDP and TCP on one address, with `calls.enabled` | The media of calls: UDP 7882 and TCP 7881 from the internet to the media server, on the same port numbers (Calls). Without one, the media goes only through TURN over TLS on 443 (`calls.media.service.type: ClusterIP`) | nothing: only TURN |
 | cert-manager, with the production profile | The Barman Cloud plugin for the backup needs it; certificates for the hostnames, where the environment takes them from it | v1.21.3 |
 | CloudNativePG in the namespace `cnpg-system`, with the Barman Cloud plugin for the backup (production profile) | Database and its backup, only with `postgres.enabled` | chart 0.29.2, plugin 0.9.0 |
@@ -247,6 +247,14 @@ The chart fits into a cluster that runs other things as well (specification 7.6)
   `ingress.signInAnnotations` on what is reachable before sign-in (the application's `/auth/` and `/hooks/`, and the
   routes for errors of the web client). With a controller other than Traefik, that is the place for its limit per IP
   address (`signInRateLimit.enabled: false`).
+- The file host should answer with `X-Content-Type-Options: nosniff`, so that a browser takes a picture, audio or video
+  for nothing else than what Nacho recognized (specification 4.2, 5.10). The chart's object storage does not send it, so
+  the chart adds it on the way: through a Traefik middleware with Ingresses, through the filter
+  `ResponseHeaderModifier` with Gateway API. It does so where `signInRateLimit.enabled` is on, and otherwise with
+  `fileHost.nosniff: true`: for Traefik without that limit, and for another Gateway API implementation that supports the
+  filter. With another Ingress controller, add the header there, for ingress-nginx for example through
+  `ingress.hostAnnotations.files`. Any answer of the file host shows it, also a refusal: `curl -sI
+  https://files.nacho.example/nacho/`, with the name of the bucket (`objectStore.bucket`) at the end.
 - `extraObjects`: further manifests deployed with the chart, as maps or strings, rendered with `tpl`, for example the
   certificates above:
 
@@ -335,12 +343,14 @@ backs it up there; the chart's backup covers only what it runs itself.
   `backup.enabled`, as in the production profile); database backup, point-in-time restore and its rehearsal are up to
   the service.
 - Object storage for files (`objectStore.enabled: false`, `objectStore.external`): any S3 service that addresses buckets
-  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and
-  allow the application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1).
-  Whoever may write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give
-  its key to Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the
-  same cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart
-  accepts `http`, for a service in the cluster.
+  by path, supports conditional writes and lists every write at once, as AWS S3 does; create the bucket and allow the
+  application's origin `PUT` with the headers `content-type` and `if-none-match` in its CORS rules (7.1). Whoever may
+  write to the bucket can serve scripts on the application's origin through `web/` (specification 4.2): give its key to
+  Nacho alone. For the same reason, `objectStore.external.endpoint` is `https` unless the service runs in the same
+  cluster: whoever can change what `api` reads from it on the way could serve such a script as well. The chart accepts
+  `http`, for a service in the cluster. If browsers reach the service under a hostname of its own, past the routes of
+  the chart, have it send `X-Content-Type-Options: nosniff` or put something in front that does (`fileHost.nosniff`
+  above): the chart has no place to add it there.
 
   Watch how full it gets: no metric of Nacho or of the cluster shows it. Set an alert at the service on the size of the
   bucket (AWS S3: `BucketSizeBytes` in CloudWatch, once a day), on the quota of the bucket if it has one, and on the free
@@ -1686,6 +1696,11 @@ having sum(f.size) > 2 * s.file_quota::numeric;
 
 The sum includes files that were announced and never uploaded; those stop counting within about an hour of the upgrade.
 While the rollout runs, a pod of the release before still takes uploads beyond the bound.
+
+The release that brings audio and video clips (its release notes say "clips"; specification 3.7, 3.11) hands out audio
+and video to be played on the file host, and pictures as before. It therefore wants the header `X-Content-Type-Options:
+nosniff` there. With Traefik and `signInRateLimit.enabled` the chart adds it; otherwise see `fileHost.nosniff` under
+Existing clusters.
 
 From the release on that gives the jobs that clean up a queue of their own (specification v0.96, 5.9), `worker` works them
 in the queue `maintenance`. The upgrade needs nothing. After a rollback to a release before it, nobody works that queue:

@@ -154,6 +154,20 @@ function parseSize(value: unknown): Schemas["ImageSize"] | null {
     : null;
 }
 
+// Audio or video that plays in place. A pod of the previous release does not send it: the file is a card then.
+function parseMedia(value: unknown): Schemas["FileMedia"] | null {
+  if (!isRecord(value) || (value.kind !== "audio" && value.kind !== "video")) {
+    return null;
+  }
+  const size = parseSize(value);
+  return {
+    kind: value.kind,
+    durationMs: isSeq(value.durationMs, 1) ? value.durationMs : null,
+    width: size?.width ?? null,
+    height: size?.height ?? null,
+  };
+}
+
 // A message's files. One that cannot be read is dropped; the message stays.
 function parseFiles(value: unknown): Schemas["File"][] {
   if (!Array.isArray(value)) {
@@ -189,6 +203,7 @@ function parseFiles(value: unknown): Schemas["File"][] {
         thumbnail !== null && thumbnailSize !== null && typeof thumbnail.url === "string"
           ? { url: thumbnail.url, ...thumbnailSize }
           : null,
+      media: parseMedia(entry.media),
       createdAt: entry.createdAt,
     });
   }
