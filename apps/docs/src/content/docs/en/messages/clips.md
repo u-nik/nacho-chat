@@ -31,15 +31,15 @@ Choose the play button. Nothing plays by itself, and when you start one clip, th
 - **Full screen** shows a video large.
 - **Download** saves the file.
 
-Recordings from other programs play the same way when you [send them as a file](./files.md), as MP4, M4A or WebM. Other formats appear as a card to download.
+Recordings from other programs play the same way when you [send them as a file](./files.md), as MP4, M4A or WebM. Other formats appear as a card to download. Not every browser can read what is inside such a file: if the player says “The file does not play here.” and your connection works, choose **Download** and open the file in another program.
 
 ## If recording does not work
 
 | What you see | What to do |
 | --- | --- |
-| “No access to the microphone” | Allow the microphone, for a video also the camera, for the address of Nacho in the settings of the browser. Then choose **Try again**. |
-| “There is no microphone.” | Connect one, or choose it in the settings of your computer. |
-| “The microphone cannot be turned on.” | Close other programs that use it, such as a video conference. |
+| “No access to the microphone.” or “No access to the camera and the microphone.” | Allow the microphone, for a video also the camera, for the address of Nacho in the settings of the browser. Then choose **Try again**. |
+| “There is no microphone.” or “There is no camera or no microphone.” | Connect what is missing, or choose it in the settings of your computer. A video needs both. |
+| “The microphone cannot be turned on.” or “The camera or the microphone cannot be turned on.” | Close other programs that use it, such as a video conference. |
 | The buttons are gray | You are in a call, another recording is running, the last one still waits for **Attach** or **Discard**, or the message already has ten files. |
 | There are no buttons | You are in the desktop app, or your browser cannot record. Open Nacho in a current browser. |
 
@@ -48,7 +48,7 @@ Recordings from other programs play the same way when you [send them as a file](
 | Limit | Value |
 | --- | --- |
 | Length of a clip | 5 minutes |
-| Picture of a video | 720p |
+| Picture of a video | 720p, 30 pictures per second |
 
 A clip is a file like any other: it counts toward the ten files of a message and the storage of the space, and if your installation has a virus scanner, it is checked first. Without one, the player says **Not checked**. More about that is under [Files](./files.md#the-check-for-viruses).
 

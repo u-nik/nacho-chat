@@ -5,6 +5,7 @@ import { claimPlayback, releasePlayback, usePlaybackStore } from "@/lib/playback
 // Safari on an iPhone shows only a video of its own in full screen, through this call.
 interface PhoneVideo extends HTMLVideoElement {
   webkitEnterFullscreen: () => void;
+  webkitDisplayingFullscreen: boolean;
 }
 
 // How long a new address lasts at least.
@@ -14,6 +15,10 @@ const showsFullscreen = document.fullscreenEnabled === true || "webkitEnterFulls
 
 function isPhoneVideo(element: HTMLMediaElement): element is PhoneVideo {
   return "webkitEnterFullscreen" in element;
+}
+
+function isInFullscreen(element: HTMLMediaElement): boolean {
+  return document.fullscreenElement === element || (isPhoneVideo(element) && element.webkitDisplayingFullscreen);
 }
 
 interface MediaPlayer {
@@ -31,6 +36,8 @@ interface MediaPlayer {
     onDurationChange: () => void;
     onPlaying: () => void;
     onWaiting: () => void;
+    onVolumeChange: () => void;
+    onRateChange: () => void;
     onError: (event: SyntheticEvent) => void;
   };
   playing: boolean;
@@ -119,6 +126,15 @@ export function useMediaPlayer(
     }
   };
 
+  // In full screen the person sets volume and speed on the browser's own controls. Only there: elsewhere the event
+  // follows what the players chose, and may come after the next choice.
+  const takeSettings = () => {
+    const element = elementRef.current;
+    if (element !== null && isInFullscreen(element)) {
+      usePlaybackStore.setState({ rate: element.playbackRate, volume: element.volume, muted: element.muted });
+    }
+  };
+
   const stopped = () => {
     const element = elementRef.current;
     if (element !== null) {
@@ -150,6 +166,8 @@ export function useMediaPlayer(
       onDurationChange: () => setRead(elementRef.current?.duration ?? 0),
       onPlaying: () => setWaiting(false),
       onWaiting: () => setWaiting(true),
+      onVolumeChange: takeSettings,
+      onRateChange: takeSettings,
       onError: () => {
         const element = elementRef.current;
         if (element === null) {

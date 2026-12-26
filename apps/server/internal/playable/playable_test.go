@@ -57,6 +57,7 @@ func TestRecognize(t *testing.T) {
 		"webm with sound and picture":        {join(playabletest.Header("webm"), playabletest.OpenElement(playabletest.Segment, info, playabletest.Entries(playabletest.Audio, playabletest.Video), cluster)), TypeVideoWebM},
 		"webm of known size":                 {join(playabletest.Header("webm"), playabletest.Element(playabletest.Segment, playabletest.Element(0xEC, make([]byte, 9000)), playabletest.Entries(playabletest.Video))), TypeVideoWebM},
 		"webm with a padded name":            {join(playabletest.Header("webm\x00\x00"), playabletest.OpenElement(playabletest.Segment, playabletest.Entries(playabletest.Audio))), TypeAudioWebM},
+		"webm with a padded track type":      {join(playabletest.Header("webm"), playabletest.OpenElement(playabletest.Segment, playabletest.Element(playabletest.Tracks, playabletest.Element(playabletest.TrackEntry, playabletest.Element(playabletest.TrackType, []byte{0, playabletest.Audio}))))), TypeAudioWebM},
 		"webm with subtitles only":           {join(playabletest.Header("webm"), playabletest.OpenElement(playabletest.Segment, playabletest.Entries(17))), ""},
 		"webm without tracks":                {join(playabletest.Header("webm"), playabletest.OpenElement(playabletest.Segment, info, cluster)), ""},
 		"matroska":                           {join(playabletest.Header("matroska"), playabletest.OpenElement(playabletest.Segment, playabletest.Entries(playabletest.Video))), ""},

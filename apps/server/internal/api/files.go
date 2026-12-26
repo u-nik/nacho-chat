@@ -75,7 +75,8 @@ func (s *Server) GetFileContent(ctx context.Context, request openapi.GetFileCont
 	if request.Params.Variant != nil {
 		variant = *request.Params.Variant
 	}
-	address, lifetime, err := s.chat.FileContent(ctx, who.Principal(), request.SpaceId, request.FileId, variant)
+	download := request.Params.Download != nil && *request.Params.Download
+	address, lifetime, err := s.chat.FileContent(ctx, who.Principal(), request.SpaceId, request.FileId, variant, download)
 	if err != nil {
 		return nil, err
 	}

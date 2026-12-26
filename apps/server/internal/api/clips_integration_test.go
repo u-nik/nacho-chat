@@ -137,7 +137,7 @@ func TestAClipIsPlayedInPlaceOnceItIsReleased(t *testing.T) {
 		if some.StatusCode != http.StatusPartialContent || some.Header.Get("Content-Range") != "bytes 1000-1999/"+size || !bytes.Equal(body, clip.content[1000:2000]) {
 			t.Errorf("%s: a part comes as %d %q with %d bytes", clip.name, some.StatusCode, some.Header.Get("Content-Range"), len(body))
 		}
-		saved, _ := a.download(t, mia, *shown.Url+"?variant=download")
+		saved, _ := a.download(t, mia, *shown.Url+"?download=true")
 		if got := saved.Header; got.Get("Content-Type") != storage.UploadContentType || !strings.HasPrefix(got.Get("Content-Disposition"), "attachment;") {
 			t.Errorf("%s to be saved comes as %q, %q, want a download", clip.name, got.Get("Content-Type"), got.Get("Content-Disposition"))
 		}

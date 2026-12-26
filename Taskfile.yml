@@ -532,12 +532,13 @@ tasks:
       # Ingresses or a filter of HTTPRoutes; not where it has no route (5.10).
       - |
         nosniff() {
-          {{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example "$@" \
+          rendered=$({{.HELM}} template nacho .infra --set checkAPIs=false --set smtp.host=smtp.nacho.example "$@") || return 1
+          printf '%s\n' "$rendered" \
             | grep -c -F -e 'contentTypeNosniff: true' -e 'nacho-file-headers@kubernetescrd' -e 'name: X-Content-Type-Options' || true
         }
         expect() {
           want=$1; what=$2; shift 2
-          got=$(nosniff "$@")
+          got=$(nosniff "$@") || { echo "nosniff on the file host, $what: the chart does not render" >&2; exit 1; }
           test "$got" = "$want" || { echo "nosniff on the file host, $what: $got lines, want $want" >&2; exit 1; }
         }
         gateway="--set ingress.enabled=false --set gateway.enabled=true --set gateway.parentRefs[0].name=public"

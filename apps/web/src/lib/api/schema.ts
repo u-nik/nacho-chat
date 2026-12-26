@@ -3632,8 +3632,8 @@ export interface paths {
          *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
          *     and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
          *     parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
-         *     counts is the type the server read, not the name. `variant=download` makes every format a download.
-         *     `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+         *     counts is the type the server read, not the name. `variant=thumbnail` is `not_found` as long as there is
+         *     no thumbnail.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -8238,7 +8238,7 @@ export interface components {
          * @default original
          * @enum {string}
          */
-        FileVariant: "original" | "thumbnail" | "download";
+        FileVariant: "original" | "thumbnail";
         ImageSize: {
             width: number;
             height: number;
@@ -14180,6 +14180,8 @@ export interface operations {
         parameters: {
             query?: {
                 variant?: components["schemas"]["FileVariant"];
+                /** @description With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail. */
+                download?: boolean;
             };
             header?: never;
             path: {

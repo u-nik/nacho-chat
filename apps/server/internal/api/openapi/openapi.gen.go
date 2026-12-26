@@ -837,7 +837,6 @@ func (e FileStatus) Valid() bool {
 
 // Defines values for FileVariant.
 const (
-	Download  FileVariant = "download"
 	Original  FileVariant = "original"
 	Thumbnail FileVariant = "thumbnail"
 )
@@ -845,8 +844,6 @@ const (
 // Valid indicates whether the value is a known member of the FileVariant enum.
 func (e FileVariant) Valid() bool {
 	switch e {
-	case Download:
-		return true
 	case Original:
 		return true
 	case Thumbnail:
@@ -8060,6 +8057,9 @@ type GetCustomEmojiImageParams struct {
 // GetFileContentParams defines parameters for GetFileContent.
 type GetFileContentParams struct {
 	Variant *FileVariant `form:"variant,omitempty" json:"variant,omitempty"`
+
+	// Download With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail.
+	Download *bool `form:"download,omitempty" json:"download,omitempty"`
 }
 
 // ListGroupsParams defines parameters for ListGroups.
@@ -14838,6 +14838,19 @@ func (siw *ServerInterfaceWrapper) GetFileContent(w http.ResponseWriter, r *http
 			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "variant"})
 		} else {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "variant", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "download" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "download", r.URL.Query(), &params.Download, runtime.BindQueryParameterOptions{Type: "boolean", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "download"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "download", Err: err})
 		}
 		return
 	}

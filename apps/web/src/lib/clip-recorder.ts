@@ -68,6 +68,8 @@ interface Session {
   ended: ClipEnd;
   // The clip is not wanted any more.
   dropped: boolean;
+  // Stops listening for a call.
+  leaveCalls: () => void;
 }
 
 let session: Session | null = null;
@@ -121,6 +123,7 @@ function release(stream: MediaStream): void {
 }
 
 function endSession(own: Session): void {
+  own.leaveCalls();
   if (session === own) {
     session = null;
     useClipStore.setState({ active: null });
@@ -136,7 +139,25 @@ export async function startClip(place: AttachmentPlace, kind: ClipKind): Promise
   if (format === null) {
     return;
   }
-  const own: Session = { key: place.key, kind, recorder: null, stream: null, ended: "stopped", dropped: false };
+  const own: Session = {
+    key: place.key,
+    kind,
+    recorder: null,
+    stream: null,
+    ended: "stopped",
+    dropped: false,
+    // From the question on, not only once access is given: a call may begin and end in between.
+    leaveCalls: useCallStore.subscribe((state) => {
+      if (state.status === "idle") {
+        return;
+      }
+      if (own.recorder === null) {
+        discardClip(own.key);
+      } else {
+        endClip("call");
+      }
+    }),
+  };
   session = own;
   // What the loudspeaker plays would be on the recording.
   pausePlayback();
@@ -146,9 +167,8 @@ export async function startClip(place: AttachmentPlace, kind: ClipKind): Promise
   try {
     const stream = await open(kind);
     own.stream = stream;
-    // The person may have taken their time to answer. Nothing of a call gets into a clip that way, and no camera runs
-    // behind another tab.
-    if (own.dropped || useCallStore.getState().status !== "idle" || (kind === "video" && document.hidden)) {
+    // The person may have taken their time to answer: no camera runs behind another tab.
+    if (own.dropped || (kind === "video" && document.hidden)) {
       release(stream);
       if (!own.dropped) {
         discardClip(place.key);
@@ -195,7 +215,6 @@ function record(place: AttachmentPlace, own: Session, stream: MediaStream, forma
   recorder.onstop = () => {
     window.clearTimeout(limit);
     document.removeEventListener("visibilitychange", onHidden);
-    leaveCalls();
     // It also stops by itself, once the device is gone or the person has withdrawn the access.
     release(stream);
     endSession(own);
@@ -216,11 +235,6 @@ function record(place: AttachmentPlace, own: Session, stream: MediaStream, forma
   if (kind === "video") {
     document.addEventListener("visibilitychange", onHidden);
   }
-  const leaveCalls = useCallStore.subscribe((state) => {
-    if (state.status !== "idle") {
-      endClip("call");
-    }
-  });
   setClip(place, { phase: "recording", kind, stream, startedAt: performance.now() });
 }
 

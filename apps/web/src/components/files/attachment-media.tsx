@@ -30,7 +30,7 @@ export function AttachmentMedia({ file, url, media, onRemove }: AttachmentMediaP
       actions={
         <>
           {/* The address itself plays in the browser. */}
-          <DownloadLink name={file.name} url={`${url}?variant=download`} />
+          <DownloadLink name={file.name} url={`${url}?download=true`} />
           {onRemove !== null && <FileMenu file={file} onRemove={onRemove} />}
         </>
       }

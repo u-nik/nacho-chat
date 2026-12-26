@@ -377,20 +377,21 @@ func (r *reader) webm() (hasVideo, hasAudio bool, err error) {
 }
 
 // trackType returns what a track of a WebM file holds.
-func (r *reader) trackType(track part) (kind byte, err error) {
+func (r *reader) trackType(track part) (kind uint64, err error) {
 	err = r.elements(track.body, track.end, func(field part) (bool, error) {
 		if field.id != idTrackType {
 			return true, nil
 		}
-		if field.end-field.body != 1 {
+		// A number of up to eight bytes, which may begin with zeros.
+		length := field.end - field.body
+		if length > 8 {
 			return false, errOther
 		}
-		value, err := r.at(field.body, 1)
-		if err != nil {
-			return false, err
+		value, err := r.at(field.body, int(length))
+		for _, next := range value {
+			kind = kind<<8 | uint64(next)
 		}
-		kind = value[0]
-		return false, nil
+		return false, err
 	})
 	return kind, err
 }

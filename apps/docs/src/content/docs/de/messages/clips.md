@@ -31,15 +31,15 @@ Wähle den Knopf zum Abspielen. Nichts spielt von selbst, und wenn du einen Clip
 - **Vollbild** zeigt ein Video groß.
 - **Herunterladen** speichert die Datei.
 
-Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest](./files.md), und zwar als MP4, M4A oder WebM. Andere Formate erscheinen als Karte zum Herunterladen.
+Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest](./files.md), und zwar als MP4, M4A oder WebM. Andere Formate erscheinen als Karte zum Herunterladen. Nicht jeder Browser kann lesen, was in einer solchen Datei steckt: Steht im Player „Die Datei lässt sich hier nicht abspielen.“ und deine Verbindung steht, wähle **Herunterladen** und öffne die Datei in einem anderen Programm.
 
 ## Wenn das Aufnehmen nicht klappt
 
 | Was du siehst | Was du tun kannst |
 | --- | --- |
-| „Kein Zugriff auf das Mikrofon“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. Wähle dann **Erneut versuchen**. |
-| „Es ist kein Mikrofon angeschlossen.“ | Schließ eines an oder wähle es in den Einstellungen deines Computers aus. |
-| „Das Mikrofon lässt sich nicht einschalten.“ | Schließ andere Programme, die es verwenden, zum Beispiel eine Videokonferenz. |
+| „Kein Zugriff auf das Mikrofon.“ oder „Kein Zugriff auf Kamera und Mikrofon.“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. Wähle dann **Erneut versuchen**. |
+| „Es ist kein Mikrofon angeschlossen.“ oder „Es fehlt eine Kamera oder ein Mikrofon.“ | Schließ an, was fehlt, oder wähle es in den Einstellungen deines Computers aus. Ein Video braucht beides. |
+| „Das Mikrofon lässt sich nicht einschalten.“ oder „Kamera oder Mikrofon lassen sich nicht einschalten.“ | Schließ andere Programme, die es verwenden, zum Beispiel eine Videokonferenz. |
 | Die Knöpfe sind grau | Du bist in einem Anruf, es läuft schon eine Aufnahme, die letzte wartet noch auf **Anhängen** oder **Verwerfen**, oder die Nachricht hat schon zehn Dateien. |
 | Es gibt keine Knöpfe | Du bist in der Desktop-App, oder dein Browser kann nicht aufnehmen. Öffne Nacho in einem aktuellen Browser. |
 
@@ -48,7 +48,7 @@ Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest
 | Grenze | Wert |
 | --- | --- |
 | Länge eines Clips | 5 Minuten |
-| Bild eines Videos | 720p |
+| Bild eines Videos | 720p, 30 Bilder je Sekunde |
 
 Ein Clip ist eine Datei wie jede andere: Er zählt zu den zehn Dateien einer Nachricht und zum Speicher des Space, und wenn deine Installation einen Virenscanner hat, wird er zuerst geprüft. Ohne ihn steht im Player **Nicht geprüft**. Mehr dazu steht unter [Dateien](./files.md#die-prüfung-auf-viren).
 

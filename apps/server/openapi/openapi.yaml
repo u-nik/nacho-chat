@@ -6001,8 +6001,8 @@ paths:
         the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
         and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
         parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
-        counts is the type the server read, not the name. `variant=download` makes every format a download.
-        `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+        counts is the type the server read, not the name. `variant=thumbnail` is `not_found` as long as there is
+        no thumbnail.
       x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, insufficient_scope, internal]
       parameters:
@@ -6010,6 +6010,11 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/FileVariant"
+        - name: download
+          in: query
+          description: With `true`, the file itself comes as a download in every format. It says nothing about a thumbnail.
+          schema:
+            type: boolean
       responses:
         "303":
           description: Redirect to the object storage
@@ -13586,9 +13591,8 @@ components:
         anyone.
     FileVariant:
       type: string
-      enum: [original, thumbnail, download]
+      enum: [original, thumbnail]
       default: original
-      x-enum-varnames: [Original, Thumbnail, Download]
     ImageSize:
       type: object
       required: [width, height]

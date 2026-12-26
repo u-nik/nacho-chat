@@ -216,8 +216,18 @@ test("a video shows its picture while it is recorded, and what plays stops for t
   await video.getByTestId("media-fullscreen").click();
   await expect.poll(() => bensPage.evaluate(() => document.fullscreenElement?.tagName)).toBe("VIDEO");
   await expect(picture).toHaveJSProperty("controls", true);
+  // What is set there goes for the players too, and for every clip.
+  await picture.evaluate((element: HTMLVideoElement) => {
+    element.muted = true;
+    element.playbackRate = 2;
+  });
   await bensPage.evaluate(() => document.exitFullscreen());
   await expect(picture).toHaveJSProperty("controls", false);
+  for (const shown of [video, sound]) {
+    await expect(shown.getByTestId("media-mute")).toHaveAccessibleName("Ton einschalten");
+    await expect(shown.getByTestId("media-speed")).toHaveText("2×");
+    await expect(shown.getByTestId("media-element")).toHaveJSProperty("muted", true);
+  }
 });
 
 test("a recording ends by itself after five minutes and says so", async ({ page }) => {
@@ -230,6 +240,8 @@ test("a recording ends by itself after five minutes and says so", async ({ page 
   const status = page.getByTestId("clip-status");
   await expect(panel).toHaveAttribute("data-phase", "recording");
   await expect(status).toHaveText("Aufnahme läuft");
+  // The recorder does not follow the page's clock: it needs a real moment to have recorded anything.
+  await expect(panel.getByTestId("clip-elapsed")).toHaveText(/^0:0[1-9]$/);
 
   await page.clock.fastForward("04:01");
   await expect(status).toHaveText("Noch eine Minute");
@@ -429,15 +441,20 @@ test("access that is given too late records nothing", async ({ page }) => {
   expect(await usedDevices(page)).toEqual([]);
   await setHidden(page, false);
 
-  // Or a call has begun: it keeps its microphone, and nothing of it gets into a clip.
+  // Or a call has begun, and be it over by then: nobody expects a recording any more.
   await access.hold();
   await page.getByTestId("composer-record-video").click();
   await expect(panel).toHaveAttribute("data-phase", "asking");
   await page.getByTestId("call-start").click();
-  await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", { timeout: 30_000 });
-  await access.answer();
   await expect(panel).toHaveCount(0);
+  await expect(page.getByTestId("call-stage")).toHaveAttribute("data-status", "live", { timeout: 30_000 });
   expect(await usedDevices(page)).toEqual(["audio"]);
+  await page.getByTestId("call-leave").click();
+  await expect.poll(() => usedDevices(page)).toEqual([]);
+  await expect(page.getByTestId("composer-record-video")).toBeEnabled();
+  await access.answer();
+  expect(await usedDevices(page)).toEqual([]);
+  await expect(panel).toHaveCount(0);
 });
 
 test("a call ends the recording, and nothing is recorded during a call", async ({ page }) => {
