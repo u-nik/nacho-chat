@@ -44,6 +44,7 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 - Bei einem Bereich und beim Space fragt Nacho vorher nach, denn rückgängig machen lässt es sich nicht.
 - Stumme Unterhaltungen gehören dazu, mit den Nachrichten, in denen du erwähnt wirst, ebenso die [Threads](../messages/threads.md), denen du dort folgst.
 - Was danach ankommt, ist wie gewohnt ungelesen.
+- Deine [Erinnerungen](../messages/saved.md#dich-erinnern-lassen) bleiben.
 - Es gilt nur für dich, auf allen deinen Geräten, und nur für den Space, den du offen hast. Sonst erfährt niemand davon.
 - Ist nichts ungelesen, bieten die Menüs es nicht an.
 

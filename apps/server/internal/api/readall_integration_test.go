@@ -5,6 +5,7 @@ package api_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -59,7 +60,7 @@ func TestMarkingAllAsReadReachesTheDevicesOfTheMemberOnce(t *testing.T) {
 }
 
 // What notified the member is read with the messages: in conversations, in threads they follow and, through a group,
-// in threads they do not follow.
+// in threads they do not follow. The reminder of a message they saved stays: it has nothing to do with reading.
 func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -76,6 +77,7 @@ func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	a.addToGroup(t, ada, acme, design.Id, bobMember.Id, cyMember.Id)
 	mentioned := map[uuid.UUID]openapi.NotificationKind{}
 	inTeam := map[uuid.UUID]openapi.NotificationKind{}
+	remindedOf := map[uuid.UUID]openapi.NotificationKind{}
 	for _, channel := range []uuid.UUID{general.Id, team.Id} {
 		said := a.say(t, ada, acme, channel, "hi "+groupMention(design.Id))
 		root := a.say(t, ada, acme, channel, "the new logo")
@@ -84,6 +86,7 @@ func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 			mentioned[message] = openapi.NotificationKindMention
 			if channel == team.Id {
 				inTeam[message] = openapi.NotificationKindMention
+				remindedOf[message] = openapi.NotificationKindReminder
 			}
 		}
 	}
@@ -94,7 +97,16 @@ func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	// Of one conversation, what is in it.
 	a.readAll(t, bob, acme, object{"conversationIds": []uuid.UUID{general.Id}})
 	a.hears(t, bob, inTeam)
+
+	for message := range remindedOf {
+		a.saves(t, bob, acme, message, object{"remindAt": time.Now().Add(time.Hour)})
+	}
+	a.comesDue(t)
+	told := func() int {
+		return a.count(t, "select count(*) from notifications where member_id = $1 and reminder", bobMember.Id)
+	}
+	eventually(t, "the reminders", func() bool { return told() == len(remindedOf) })
 	a.readAll(t, bob, acme, object{})
-	a.hears(t, bob, nil)
+	a.hears(t, bob, remindedOf)
 	a.hears(t, cy, mentioned)
 }

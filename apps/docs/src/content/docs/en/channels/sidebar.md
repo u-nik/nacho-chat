@@ -44,6 +44,7 @@ After a vacation, one step empties the counters. You choose how far it goes:
 - For a section and the space, Nacho asks first, because there is no way back.
 - Muted conversations are included, with the messages that mention you, and so are the [threads](../messages/threads.md) you follow there.
 - What arrives afterwards is unread as usual.
+- Your [reminders](../messages/saved.md#be-reminded) stay.
 - It applies to you alone, on all your devices, and only to the space you have open. Nobody else learns of it.
 - If nothing is unread, the menus do not offer it.
 

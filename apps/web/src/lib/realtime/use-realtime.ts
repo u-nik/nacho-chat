@@ -14,6 +14,7 @@ import { applyEvent, reloadAfterInterruption } from "./cache";
 import { connectRealtime } from "./connection";
 import { announce } from "./notifier";
 import { usePresenceStore } from "./presence-store";
+import { reminders } from "./reminders";
 import { tellScheduledFailures } from "./scheduled";
 import { signals } from "./signals";
 import { useRealtimeStore } from "./store";
@@ -60,6 +61,10 @@ export function useRealtime(): void {
       queryClient,
       (slug) => void navigate({ to: "/s/$slug/scheduled", params: { slug } }),
     );
+    const reminder = reminders(
+      queryClient,
+      (params) => void navigate({ to: "/s/$slug/c/$conversationId/m/$messageId", params }),
+    );
     const stop = connectRealtime(SOCKET_PATH, {
       onStatus: (status) => {
         setStatus(status);
@@ -82,6 +87,9 @@ export function useRealtime(): void {
         }
         if (event.type === "notification.created") {
           announce(queryClient, event);
+          if (event.kind === "reminder") {
+            void reminder.tell(event);
+          }
           // The number on the app's icon may have grown, even where the counters stay the same (a mention in a reply).
           reloadBadgeSoon(queryClient);
           // A notice in a thread the person does not follow reaches the open thread through the cache.
@@ -100,8 +108,12 @@ export function useRealtime(): void {
             arrivedLive(message.id);
           }
         }
+        if (event.type === "saved.changed") {
+          void reminder.recheck(event.spaceId);
+        }
         if (event.type === "resync") {
           void recheckBlocked(queryClient);
+          void reminder.recheck();
         }
         if (event.type === "hello" || event.type === "resync") {
           // Conversations may have been marked as read while this page heard nothing.
@@ -130,6 +142,7 @@ export function useRealtime(): void {
       onReconnected: () => {
         reloadAfterInterruption(queryClient);
         void recheckBlocked(queryClient);
+        void reminder.recheck();
       },
       onRejected: () => {
         queryClient.fetchQuery({ ...accountQueries.current(), staleTime: 0 }).catch((error: unknown) => {
@@ -143,6 +156,7 @@ export function useRealtime(): void {
     return () => {
       stop();
       stopTelling();
+      reminder.stop();
       signals.disconnected();
     };
   }, [queryClient, navigate, router, setStatus, setServerBuild]);

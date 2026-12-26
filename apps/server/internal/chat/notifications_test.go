@@ -178,6 +178,35 @@ func TestTheBodyOfANotificationReadsWithoutIDs(t *testing.T) {
 	}
 }
 
+// A reminder is no unread message: the e-mail says why it comes, alone and beside others.
+func TestTheEmailSaysWhatAReminderIs(t *testing.T) {
+	reminder := digestLine{place: "#general", kind: noteReminder, count: 2}
+	mention := digestLine{place: "#general", kind: noteMention, count: 1}
+	for _, test := range []struct {
+		language        string
+		lines           []digestLine
+		more            bool
+		subject, line   string
+		unread, reminds bool
+	}{
+		{"en", []digestLine{reminder}, false, "Reminder in the space “Acme”", "#general: 2 reminders", false, true},
+		{"de", []digestLine{reminder}, false, "Erinnerung im Space „Acme“", "#general: 2 Erinnerungen", false, true},
+		{"en", []digestLine{reminder, mention}, false, "Unread in the space “Acme”", "#general: 2 reminders", true, true},
+		{"de", []digestLine{reminder, mention}, false, "Ungelesenes im Space „Acme“", "#general: 2 Erinnerungen", true, true},
+		// What is left out may be anything.
+		{"en", []digestLine{reminder}, true, "Unread in the space “Acme”", "#general: 2 reminders", true, true},
+		{"en", []digestLine{mention}, false, "Unread in the space “Acme”", "#general: 1 mention", true, false},
+	} {
+		letter := digestLetter(test.language, "Acme", "https://nacho.example/s/acme", test.lines, test.more)
+		notes := strings.Join(letter.Notes, " ")
+		unread := strings.Contains(notes, "have not read something") || strings.Contains(notes, "nicht gelesen hast")
+		reminds := strings.Contains(notes, "“Saved”") || strings.Contains(notes, "„Gespeichert“")
+		if letter.Subject != test.subject || letter.List[0] != test.line || unread != test.unread || reminds != test.reminds {
+			t.Errorf("%s with %+v: %+v", test.language, test.lines, letter)
+		}
+	}
+}
+
 func TestTheEmailAboutUnreadMessagesCountsAndDoesNotQuote(t *testing.T) {
 	lines := []digestLine{
 		{place: "#general", kind: noteMention, count: 1},

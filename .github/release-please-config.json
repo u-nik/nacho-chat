@@ -14,6 +14,7 @@
   "packages": {
     ".": {
       "changelog-path": "docs/changelog.md",
+      "exclude-paths": ["apps/docs", "tests/e2e/docs"],
       "extra-files": [
         { "type": "generic", "path": ".infra/Chart.yaml" },
         { "type": "json", "path": "apps/desktop/package.json", "jsonpath": "$.version" },

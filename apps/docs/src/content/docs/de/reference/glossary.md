@@ -18,6 +18,7 @@ Die Begriffe sind nach dem Alphabet sortiert.
 | Erwähnung | Ein Name mit `@` in einer Nachricht, der die Person benachrichtigt. [Erwähnungen](../messages/mentions.md) |
 | Event-Abonnement | Lässt Nacho eine Adresse von euch aufrufen, sobald etwas passiert. [Event-Abonnements](../integrations/event-subscriptions.md) |
 | Gast | Eine Person von außen, die nur die für sie gewählten Channels sieht. [Gäste](../space/guests.md) |
+| Gespeicherte Nachricht | Eine Nachricht, die du für dich aufhebst, auf Wunsch mit Erinnerung. [Nachrichten für später speichern](../messages/saved.md) |
 | Geteilter Channel | Ein Channel, den zwei Spaces gemeinsam benutzen. [Geteilte Channels](../channels/shared-channels.md) |
 | Gruppe | Mehrere Mitglieder unter einem Namen, um sie zusammen zu erwähnen. [Gruppen](../space/groups.md) – nicht zu verwechseln mit den Gruppen in deiner [Seitenleiste](../channels/sidebar.md) |
 | Haupt-Channel | Der Channel, dem jedes Mitglied angehört und in dem der Space öffnet. [Einen Channel verwalten](../channels/manage.md#standard-channels-und-der-haupt-channel) |

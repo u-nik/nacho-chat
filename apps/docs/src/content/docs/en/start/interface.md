@@ -10,7 +10,7 @@ description: What the parts of the window do, how the quick switcher works, what
 | No. | Area | What you do there |
 | --- | --- | --- |
 | 1 | Space rail | Switch between spaces, create a space, open your invitations. |
-| 2 | Sidebar | Open channels and direct messages, search, see your threads and scheduled messages. The name of the space at the top opens its menu. |
+| 2 | Sidebar | Open channels and direct messages, search, see your threads, your saved and your scheduled messages. The name of the space at the top opens its menu. |
 | 3 | Header of the conversation | See members and topic, start a call, open pinned messages, choose notifications (bell) and open the menu of the channel. |
 | 4 | History | Read, react, reply. A thread opens to the right of it. |
 | 5 | Composer | Write, format and send, attach files, insert emoji. |

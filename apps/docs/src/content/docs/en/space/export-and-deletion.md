@@ -17,7 +17,7 @@ Not included are
 
 - private channels and direct messages of other people,
 - the content of files; they appear with name, size and a link that works as long as the space exists,
-- deleted messages and channels, and scheduled messages.
+- deleted messages and channels, scheduled messages, and what members saved for themselves.
 
 Every export is recorded in the [audit log](./audit-log.md).
 

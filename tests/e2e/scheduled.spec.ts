@@ -4,55 +4,13 @@ import { history, sendMessage, spaceWithTwo } from "./support/chat.ts";
 import { expectField, projectComposer } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
 import { alsoChoice, holdSend, inHistory, mainInput, openThread, thread, threadInput } from "./support/interaction.ts";
+import { fieldsAt, pickTime } from "./support/schedule.ts";
 import { unique } from "./support/unique.ts";
 
 // The scheduled messages go out on the server's clock: a test that waits for one waits for real minutes.
 const ARRIVAL_TIMEOUT_MS = 180_000;
 // Sending now runs through the same worker as a due message; it does not wait for a minute.
 const SENT_NOW_TIMEOUT_MS = 30_000;
-
-/** What the date field and the time field of the page hold for an instant, and the instant itself. */
-interface Fields {
-  date: string;
-  time: string;
-  iso: string;
-}
-
-/**
- * The fields for a time in the page's time zone: `ahead` milliseconds from the page's now, rounded up to the next full
- * minute, since a time field takes no seconds. With `days`, `hours` and `minutes`: that many days from today, at that
- * time.
- */
-async function fieldsAt(
-  page: Page,
-  at: { ahead: number } | { days: number; hours: number; minutes: number },
-): Promise<Fields> {
-  return page.evaluate((wanted): Fields => {
-    const now = new Date();
-    let instant: Date;
-    if ("ahead" in wanted) {
-      instant = new Date(now.getTime() + wanted.ahead);
-      if (instant.getSeconds() !== 0 || instant.getMilliseconds() !== 0) {
-        instant.setSeconds(60, 0);
-      }
-    } else {
-      instant = new Date(now.getFullYear(), now.getMonth(), now.getDate() + wanted.days, wanted.hours, wanted.minutes);
-    }
-    const pad = (value: number) => String(value).padStart(2, "0");
-    return {
-      date: `${instant.getFullYear()}-${pad(instant.getMonth() + 1)}-${pad(instant.getDate())}`,
-      time: `${pad(instant.getHours())}:${pad(instant.getMinutes())}`,
-      iso: instant.toISOString(),
-    };
-  }, at);
-}
-
-/** Fills the open form with day and time and submits it. */
-async function pickTime(page: Page, form: Locator, fields: Fields): Promise<void> {
-  await form.getByTestId("schedule-date").fill(fields.date);
-  await form.getByTestId("schedule-time").fill(fields.time);
-  await form.getByTestId("schedule-submit").click();
-}
 
 /** The row of a scheduled message in the "Scheduled" view, found by its text. */
 function scheduledRow(page: Page, text: string): Locator {

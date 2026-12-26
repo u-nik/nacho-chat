@@ -13,6 +13,8 @@ Open the menu of the message and choose **Pin**. Replies in a thread can be pinn
 
 Pinning sends no notification. If others should know about it, write a message.
 
+To keep a message for you alone, [save it for later](./saved.md).
+
 ## Open the pinned messages
 
 Click the pin in the header of the conversation, or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. The number next to it says how many there are. Click an entry to jump to the message.

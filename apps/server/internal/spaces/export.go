@@ -417,6 +417,37 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterAt, afterID = page[len(page)-1].SendAt, page[len(page)-1].Id
 	}
 	w.End()
+	w.Array("savedMessages")
+	afterSaved := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ListOwnSavedMessagesForExportRow
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnSavedMessagesForExport(ctx, dbgen.ListOwnSavedMessagesForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterMessage: afterSaved, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own saved messages: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, saved := range page {
+			w.Value("", openapi.ExportedSavedMessage{
+				MessageId: saved.MessageID, ConversationId: saved.ConversationID, SavedAt: saved.SavedAt, RemindAt: saved.RemindAt,
+			})
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterSaved = page[len(page)-1].MessageID
+	}
+	w.End()
 	w.Array("workflowRuns")
 	afterRun := uuid.Nil
 	for {

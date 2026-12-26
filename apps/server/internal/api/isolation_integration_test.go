@@ -63,6 +63,8 @@ type world struct {
 	emoji uuid.UUID
 	// call runs in the main channel, started by the owner.
 	call uuid.UUID
+	// saved is the message, which the owner saved for later.
+	saved openapi.SavedMessage
 }
 
 func (a *app) world(t *testing.T) world {
@@ -77,6 +79,7 @@ func (a *app) world(t *testing.T) world {
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
+	savedMessage := a.saves(t, ada, acme, message.Id, object{})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
 	a.setPicture(t, mia, "/api/v1/account/avatar", picture)
@@ -105,7 +108,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id,
+		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage,
 	}
 }
 
@@ -175,6 +178,7 @@ func (w world) bodies() map[string]struct {
 		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
 		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
+		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
@@ -306,6 +310,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t

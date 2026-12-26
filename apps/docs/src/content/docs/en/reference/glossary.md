@@ -30,6 +30,7 @@ Terms are sorted by the alphabet.
 | Quick switcher | Opens every conversation and page after typing a few letters. [The interface](../start/interface.md#jump-anywhere-with-the-quick-switcher) |
 | Reaction | An emoji on a message. [Emoji reactions](../messages/reactions.md) |
 | Run | One pass of a workflow, from its start to its end. [Build a workflow](../integrations/workflows.md#see-what-happened) |
+| Saved message | A message you keep for yourself, with a reminder if you want. [Save messages for later](../messages/saved.md) |
 | Secret | A key with which your system checks that a call comes from Nacho. [Check the signature](../integrations/custom-commands.md#check-the-signature) |
 | Shared channel | A channel that two spaces use together. [Shared channels](../channels/shared-channels.md) |
 | Space | The place of a team or company, with its own members, channels and settings. [Spaces](../start/spaces.md) |

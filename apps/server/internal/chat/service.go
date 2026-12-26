@@ -74,6 +74,9 @@ type Jobs interface {
 	// JobDeleteTx takes back a job that is no longer needed: the one of a scheduled message that got a new time
 	// or was deleted.
 	JobDeleteTx(ctx context.Context, tx pgx.Tx, id int64) (*rivertype.JobRow, error)
+	// JobDeleteManyTx takes back the reminders of saved messages that go with the access to them; it passes over a job
+	// that is running or that somebody else holds.
+	JobDeleteManyTx(ctx context.Context, tx pgx.Tx, params *river.JobDeleteManyParams) (*river.JobDeleteManyResult, error)
 }
 
 type Service struct {

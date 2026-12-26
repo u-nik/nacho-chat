@@ -565,6 +565,7 @@ test("the page reports what it heard: a push does not show it as new", async () 
     // The worker remembers only a message ID.
     { type: "seen", messageId: "zzz" },
     { type: "seen", messageId: `${n(9)} ` },
+    { type: "seen", messageId: `${n(9)}@x`, kind: "reminder", createdAt: at(9) },
     { type: "open", messageId: n(9) },
     { type: "account" },
     { type: "account", accountId: "ada" },
@@ -584,6 +585,72 @@ test("the page reports what it heard: a push does not show it as new", async () 
   assert.deepEqual(tags(told), [n(3)]);
   // Since the push, the device knows when the reported one was created.
   assert.deepEqual(told.state(), knowing([1, 2, 3]));
+});
+
+// The reminder of message n(index), which came due at(second), and what the device knows it by.
+const reminder = (index, second) => ({ ...note(index, second), kind: "reminder", title: `Reminder (${index})` });
+const reminderKey = (index, second) => `${n(index)}@${Date.parse(at(second))}`;
+const reminderDetail = (index) => `/api/v1/spaces/${SPACE}/saved-messages/${n(index)}/notification`;
+
+test("a reminder is something new beside its message, and so is the next one about the same message", async () => {
+  // The device knows the message, which is unread and in the list as well.
+  const routes = {
+    [LIST]: { items: [reminder(1, 9), note(1)] },
+    [detail(1)]: note(1),
+    // As the API writes it: the same shape as every notification, with the sequence number of the message.
+    [reminderDetail(1)]: { ...reminder(1, 9), seq: 4, threadRootId: null },
+  };
+  const worker = world({ state: knowing([1]), routes, maxActions: 2 });
+  await worker.dispatch("push");
+  assert.equal(worker.made.shown.length, 1);
+  assert.equal(worker.made.shown[0].title, "Reminder (1)");
+  assert.equal(worker.made.shown[0].tag, reminderKey(1, 9));
+  // Reading the message would change nothing about the reminder: no "Mark as read".
+  assert.equal(worker.made.shown[0].actions, undefined);
+  assert.equal(worker.made.shown[0].data.seq, undefined);
+  assert.deepEqual(worker.known(), [n(1), reminderKey(1, 9)]);
+
+  // A new time, a new reminder: it is shown again, and not in place of the old one, which would not alert.
+  routes[LIST] = { items: [reminder(1, 20), note(1)] };
+  await worker.dispatch("push");
+  assert.deepEqual(tags(worker), [reminderKey(1, 9), reminderKey(1, 20)]);
+  assert.deepEqual(worker.known(), [n(1), reminderKey(1, 9), reminderKey(1, 20)]);
+});
+
+test("a reminder an open page heard of is shown once, and no push shows it as new", async () => {
+  const heard = { kind: "reminder", createdAt: at(9) };
+  const worker = world({
+    state: knowing([1]),
+    routes: {
+      [LIST]: { items: [note(2), reminder(1, 9), note(1)] },
+      [ACCOUNT]: account(),
+      [detail(2)]: note(2),
+      [reminderDetail(1)]: reminder(1, 9),
+    },
+  });
+  // Its message is known to the device; the reminder is not.
+  const [first, second] = [worker.hand(1, channel(), heard), worker.hand(1, channel(), heard)];
+  await Promise.all([first.done, second.done]);
+  assert.deepEqual(first.port.answers, [SHOWN]);
+  assert.deepEqual(second.port.answers, [QUIET]);
+  assert.deepEqual(tags(worker), [reminderKey(1, 9)]);
+  await worker.dispatch("push");
+  assert.deepEqual(tags(worker), [reminderKey(1, 9), n(2)]);
+
+  // Where the browser shows nothing, the page only reports it.
+  const told = world({
+    state: knowing([1]),
+    routes: { [LIST]: { items: [note(2), reminder(1, 9), note(1)] }, [detail(2)]: note(2) },
+  });
+  await told.dispatch("message", { data: { type: "seen", messageId: n(1), ...heard } });
+  await told.dispatch("push");
+  assert.deepEqual(tags(told), [n(2)]);
+
+  // Dealt with in the meantime: nothing is shown.
+  const done = world({ state: knowing([1]), routes: { [ACCOUNT]: account(), [reminderDetail(1)]: 404 } });
+  const late = done.hand(1, channel(), heard);
+  await late.done;
+  assert.deepEqual([done.made.shown, late.port.answers], [[], [QUIET]]);
 });
 
 test("what is in storage without a valid shape does not count", async () => {
@@ -667,6 +734,25 @@ test("what was marked as read on some device closes here; what is unread stays",
   const idle = world();
   await idle.dispatch("message", { data: { type: "read" } });
   assert.deepEqual(idle.made.fetched, []);
+});
+
+test("a reminder closes when it is dealt with, and its message when that is read: neither takes the other along", async () => {
+  const shown = async (unread) => {
+    const routes = {
+      [LIST]: { items: [reminder(1, 9), note(1)] },
+      [detail(1)]: note(1),
+      [reminderDetail(1)]: { ...reminder(1, 9), seq: 4, threadRootId: null },
+      [UNREAD]: { items: unread, nextCursor: null },
+    };
+    const worker = world({ state: knowing([]), routes });
+    await worker.dispatch("push");
+    assert.deepEqual(tags(worker), [n(1), reminderKey(1, 9)]);
+    await worker.dispatch("message", { data: { type: "read" } });
+    return worker.made.closed;
+  };
+  assert.deepEqual(await shown([reminder(1, 9)]), [n(1)]);
+  assert.deepEqual(await shown([note(1)]), [reminderKey(1, 9)]);
+  assert.deepEqual(await shown([reminder(1, 9), note(1)]), []);
 });
 
 test("the worker reads on where one page does not hold all that is unread, up to a limit", async () => {

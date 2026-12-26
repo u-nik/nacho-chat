@@ -21,7 +21,7 @@ export async function announceInDesktopApp(queryClient: QueryClient, event: Noti
   if (!switches.browser) {
     return;
   }
-  const notice = desktopNoticeText(await ask(readNotificationText(event.spaceId, event.messageId)));
+  const notice = desktopNoticeText(await ask(readNotificationText(event)));
   if (!notice.show) {
     return;
   }

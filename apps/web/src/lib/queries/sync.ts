@@ -1,4 +1,10 @@
-import { isCancelledError, type Query, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  type InfiniteData,
+  isCancelledError,
+  type Query,
+  type QueryClient,
+  type QueryKey,
+} from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
 import {
@@ -37,13 +43,23 @@ import { type OutgoingMessage, settled } from "@/lib/outbox";
 import { seesWholeSpace } from "@/lib/permissions";
 import { withPinnedMessage } from "@/lib/pins";
 import { withOwnChange } from "@/lib/reactions";
-import type { Conversation, ConversationList, Message, NotificationLevel, ReactionChange, Thread } from "@/types";
+import { withSavedMessage } from "@/lib/saved";
+import type {
+  Conversation,
+  ConversationList,
+  Message,
+  NotificationLevel,
+  ReactionChange,
+  SavedMessageList,
+  Thread,
+} from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
 import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
+import { savedKeys } from "./saved";
 import { ownMemberIdIn, ownRoleIn } from "./spaces";
 import { threadKeys, threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
@@ -229,6 +245,18 @@ function applyPinned(queryClient: QueryClient, spaceId: string, message: Message
   }
 }
 
+// A changed message may be one the person saved: the "Saved" view shows it as it is now.
+function applySaved(queryClient: QueryClient, spaceId: string, message: Message): void {
+  for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: savedKeys.listsOf(spaceId) })) {
+    const listed = queryClient.getQueryData<InfiniteData<SavedMessageList>>(queryKey);
+    const next = withSavedMessage(listed, message);
+    if (next !== undefined && next !== listed) {
+      writeKeepingStale(queryClient, queryKey, () => queryClient.setQueryData(queryKey, next));
+      reloadAfterFetch(queryClient, queryKey);
+    }
+  }
+}
+
 // What is pinned has changed: the list reloads where shown, otherwise the next time it is.
 export function pinsChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
@@ -350,6 +378,7 @@ export function applyMessage(
   const own = message.author.id === ownMemberId;
   if (!created) {
     applyPinned(queryClient, spaceId, message);
+    applySaved(queryClient, spaceId, message);
   }
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
