@@ -135,8 +135,9 @@ export function SearchForm({ space }: { space: Space }) {
           </div>
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-            <div className="flex items-center gap-2">
+          {/* On a touch screen each row is a touch target high, so that the areas of two wrapped rows do not overlap. */}
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3 pointer-coarse:gap-y-0">
+            <div className="flex items-center gap-2 pointer-coarse:min-h-touch">
               <Checkbox
                 id={`${id}-files`}
                 checked={address.files === true}
@@ -145,7 +146,7 @@ export function SearchForm({ space }: { space: Space }) {
               />
               <Label htmlFor={`${id}-files`}>{texts.filters.hasFile}</Label>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pointer-coarse:min-h-touch">
               <Checkbox
                 id={`${id}-links`}
                 checked={address.links === true}
@@ -154,7 +155,7 @@ export function SearchForm({ space }: { space: Space }) {
               />
               <Label htmlFor={`${id}-links`}>{texts.filters.hasLink}</Label>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 pointer-coarse:min-h-touch">
               <Checkbox
                 id={`${id}-threads`}
                 checked={address.threads === true}

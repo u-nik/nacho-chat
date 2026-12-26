@@ -397,6 +397,7 @@ func (s *Service) SearchMessages(ctx context.Context, who tenant.Principal, spac
 			Query:          text,
 			MarkStart:      markStart,
 			MarkEnd:        markEnd,
+			MemberID:       scope.Member.ID,
 			SpaceID:        spaceID,
 			Ids:            hits.ids,
 		})

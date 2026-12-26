@@ -233,6 +233,20 @@ async function expectTouchTargets(scope: Locator): Promise<void> {
   expect(small).toEqual([]);
 }
 
+/** How high the area is in which a finger reaches the control and not another one whose area covers it. */
+async function reachableHeight(control: Locator): Promise<number> {
+  await control.scrollIntoViewIfNeeded();
+  return await control.evaluate((element) => {
+    const box = element.getBoundingClientRect();
+    const x = box.left + box.width / 2;
+    let height = 0;
+    for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
+      height += element.contains(document.elementFromPoint(x, y)) ? 0.5 : 0;
+    }
+    return height;
+  });
+}
+
 test("on a phone, writing, a thread, a reaction and an edit work by touch", async ({
   page,
   context,
@@ -570,6 +584,10 @@ test("on a phone, the drawer switches Spaces and leads to the search, and back c
   // The search, reached through the drawer, leads to the message.
   await (await openDrawer(page)).getByTestId("nav-search").tap();
   await expect(page.getByTestId("search")).toBeVisible();
+  // The filters stand in rows of their own: each takes a finger over the whole 44 px.
+  for (const filter of ["search-has-file", "search-has-link", "search-in-threads"]) {
+    expect(await reachableHeight(page.getByTestId(filter))).toBeGreaterThanOrEqual(43.5);
+  }
   await expect(page.getByTestId("navigation-drawer")).toBeHidden();
   await page.getByTestId("search-input").fill("bericht");
   await page.getByTestId("search-input").press("Enter");
@@ -1080,16 +1098,7 @@ test("on a phone, the second step of the sign-in takes a finger", async ({ page,
     await expectNoSidewaysScroll(page);
     // The links lie close together: each takes a finger over the whole 44 px, not covered by the next one's area.
     for (const link of await form.getByRole("link").all()) {
-      const reachable = await link.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        const x = box.left + box.width / 2;
-        let hits = 0;
-        for (let y = box.top - 44; y < box.bottom + 44; y += 0.5) {
-          hits += document.elementFromPoint(x, y)?.closest("a") === element ? 0.5 : 0;
-        }
-        return hits;
-      });
-      expect(reachable).toBeGreaterThanOrEqual(43.5);
+      expect(await reachableHeight(link)).toBeGreaterThanOrEqual(43.5);
     }
   }
 });

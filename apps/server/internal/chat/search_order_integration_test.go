@@ -16,6 +16,8 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apptest"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // The order by relevance and the filters for links and replies (docs/specification.md 3.12, 5.11). What the search finds
@@ -235,6 +237,42 @@ func TestWhatSomebodyMayNotReadDoesNotShowInTheRankedList(t *testing.T) {
 	if got, truncated := bobs.all(t, d, 100); len(got) != most+1 || truncated {
 		t.Errorf("by time bob finds %d messages, truncated %t; want %d", len(got), truncated, most+1)
 	}
+}
+
+// Somebody is taken out of a channel between the statement that finds the messages and the one that reads them: what is
+// said there from then on is not theirs to read, not even the new text of a message they had found.
+func TestTheHitsOfAPageAreReadOnlyByWhoStillBelongsThere(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada, bob := d.Person(t, "ada"), d.Person(t, "bob")
+	acme := d.Space(t, ada, "acme")
+	bobMember := d.Join(t, ada, acme, bob)
+	general, town := d.MainChannel(t, ada, acme), d.Channel(t, ada, acme, "town")
+	d.SQL(t, "insert into conversation_members (space_id, conversation_id, member_id) values ($1, $2, $3)", acme.Id, town.Id, bobMember.Id)
+	kept, lost := d.Say(t, ada, acme, general.Id, "budget"), d.Say(t, ada, acme, town.Id, "budget")
+	reads := func(when string, want ...uuid.UUID) {
+		t.Helper()
+		var got []uuid.UUID
+		err := d.Tenants.InSpace(t.Context(), bob.Principal(), acme.Id, tenant.Live, func(scope *tenant.Scope) error {
+			rows, err := scope.Queries.ListSearchHits(t.Context(), dbgen.ListSearchHitsParams{
+				SearchLanguage: scope.Space.SearchLanguage, Query: "budget", MarkStart: "<", MarkEnd: ">",
+				MemberID: scope.Member.ID, SpaceID: acme.Id, Ids: []uuid.UUID{lost.Id, kept.Id},
+			})
+			for _, row := range rows {
+				got = append(got, row.Message.ID)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s bob reads %v, want %v", when, got, want)
+		}
+	}
+	reads("as a member of both", lost.Id, kept.Id)
+	d.SQL(t, "delete from conversation_members where conversation_id = $1 and member_id = $2", town.Id, bobMember.Id)
+	reads("taken out of one", kept.Id)
 }
 
 // The pages of the ranked list belong to the search somebody began: what is written in between, however well it matches,

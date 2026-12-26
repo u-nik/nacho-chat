@@ -150,6 +150,9 @@ select m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.b
                    websearch_to_tsquery(nacho_search_config($1), $2),
                    'HighlightAll=true, StartSel=' || $3::text || ', StopSel=' || $4::text)::text as marked
 from messages m
+join conversations c on c.space_id = m.space_id and c.id = m.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = m.space_id and cm.conversation_id = m.conversation_id and cm.member_id = $5
 left join message_forwards w
   on w.space_id = m.space_id and w.message_id = m.id
  and (w.original_id is null or exists (
@@ -158,10 +161,10 @@ left join message_forwards w
      left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
      where o.space_id = w.space_id and o.id = w.original_id and o.deleted_at is null
        and (w.author_id is not null or b.cleared_at is null)))
-where m.space_id = $5
-  and m.id = any ($6::uuid[])
+where m.space_id = $6
+  and m.id = any ($7::uuid[])
   and m.deleted_at is null
-order by array_position($6::uuid[], m.id)
+order by array_position($7::uuid[], m.id)
 `
 
 type ListSearchHitsParams struct {
@@ -169,6 +172,7 @@ type ListSearchHitsParams struct {
 	Query          string
 	MarkStart      string
 	MarkEnd        string
+	MemberID       uuid.UUID
 	SpaceID        uuid.UUID
 	Ids            []uuid.UUID
 }
@@ -178,7 +182,8 @@ type ListSearchHitsRow struct {
 	Marked  string
 }
 
-// The given messages of a page of a search, in the order they are given; the member finds each. marked is the text, and
+// The given messages of a page of a search, in the order they are given, without those of conversations the member does
+// not belong to any more: this statement sees what was written since the one that found them. marked is the text, and
 // that of a message it forwards, with the words that matched between the two characters from mark_start and mark_end;
 // the text of a message that is gone is left out, whether or not a job has cleared the copy (ForwardGone).
 func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) ([]ListSearchHitsRow, error) {
@@ -187,6 +192,7 @@ func (q *Queries) ListSearchHits(ctx context.Context, arg ListSearchHitsParams) 
 		arg.Query,
 		arg.MarkStart,
 		arg.MarkEnd,
+		arg.MemberID,
 		arg.SpaceID,
 		arg.Ids,
 	)

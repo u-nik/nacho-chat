@@ -166,7 +166,8 @@ where x.space_id = @space_id
 order by relevance desc, x.message_id desc;
 
 -- name: ListSearchHits :many
--- The given messages of a page of a search, in the order they are given; the member finds each. marked is the text, and
+-- The given messages of a page of a search, in the order they are given, without those of conversations the member does
+-- not belong to any more: this statement sees what was written since the one that found them. marked is the text, and
 -- that of a message it forwards, with the words that matched between the two characters from mark_start and mark_end;
 -- the text of a message that is gone is left out, whether or not a job has cleared the copy (ForwardGone).
 select sqlc.embed(m),
@@ -175,6 +176,9 @@ select sqlc.embed(m),
                    websearch_to_tsquery(nacho_search_config(@search_language), @query),
                    'HighlightAll=true, StartSel=' || @mark_start::text || ', StopSel=' || @mark_end::text)::text as marked
 from messages m
+join conversations c on c.space_id = m.space_id and c.id = m.conversation_id and c.deleted_at is null
+join conversation_members cm
+  on cm.space_id = m.space_id and cm.conversation_id = m.conversation_id and cm.member_id = @member_id
 left join message_forwards w
   on w.space_id = m.space_id and w.message_id = m.id
  and (w.original_id is null or exists (
