@@ -18,6 +18,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/mcpserver"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/pictures"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 	"github.com/u-nik/nacho-chat/apps/server/internal/ratelimit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/realtime"
 	"github.com/u-nik/nacho-chat/apps/server/internal/spaces"
@@ -233,6 +234,7 @@ func TestLimitsMatchTheDescription(t *testing.T) {
 		"savedMessagesPerMember":         chat.MaxSavedMessagesPerMember,
 		"scheduleMinSeconds":             chat.ScheduleMinSeconds,
 		"scheduleMaxDays":                chat.ScheduleMaxDays,
+		"notificationPauseMaxDays":       quiet.MaxPauseDays,
 		"pictureBytes":                   pictures.MaxBytes,
 		"pictureSourceSide":              pictures.MaxSourceSide,
 		"pictureSide":                    pictures.Side,

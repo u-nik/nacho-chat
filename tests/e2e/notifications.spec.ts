@@ -16,7 +16,7 @@ import {
 } from "./support/chat.ts";
 import { expectField } from "./support/composer.ts";
 import { expect, test } from "./support/fixtures.ts";
-import { openThread, replyInThread } from "./support/interaction.ts";
+import { openThread, replyInThread, suggestion } from "./support/interaction.ts";
 import { newPerson } from "./support/sign-in.ts";
 import {
   accountOf,
@@ -307,6 +307,47 @@ test("what a fetch of the conversation brings is not lost with the person's own 
   await expect(topic).toHaveText("Zweites Thema");
   release();
   await bensPage.unrouteAll({ behavior: "ignoreErrors" });
+});
+
+test("/pause offers its times in the suggestion list, /resume ends the pause", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await openConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  const notice = page.getByTestId("quiet-notice");
+
+  // Enter completes the name first and goes on with the times.
+  await input.pressSequentially("/paus");
+  await expect(suggestion(page, "command:pause")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(page.getByTestId("suggestions")).toHaveAttribute("data-kind", "choice");
+  await expect(suggestion(page, "choice:30m")).toHaveAttribute("aria-selected", "true");
+  await input.press("ArrowDown");
+  await expect(suggestion(page, "choice:1h")).toHaveAttribute("aria-selected", "true");
+  await input.press("Enter");
+  await expect(page.getByTestId("suggestions")).toHaveCount(0);
+  await expectField(input).toHaveValue("/pause 1h ");
+  await input.press("Enter");
+  await expectField(input).toHaveValue("");
+  await page.getByTestId("account-menu").click();
+  await expect(notice).toHaveAttribute("data-kind", "paused");
+  await page.keyboard.press("Escape");
+
+  // Typed out in full, a command runs with the first Enter.
+  await input.fill("/resume");
+  await input.press("Enter");
+  await expectField(input).toHaveValue("");
+  await page.getByTestId("account-menu").click();
+  await expect(page.getByTestId("quiet-pause")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await input.fill("/pause morgen");
+  await input.press("Enter");
+  await expectField(input).toHaveValue("");
+  await page.getByTestId("account-menu").click();
+  await expect(notice).toHaveAttribute("data-kind", "paused");
+  await expect(page.getByTestId("message")).toHaveCount(0);
 });
 
 test("/mute mutes the conversation, /unmute gives it back the level of its kind", async ({ page }) => {

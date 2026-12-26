@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const deleteAccountAvatar = `-- name: DeleteAccountAvatar :exec
@@ -124,7 +125,7 @@ set avatar_id  = $1,
     updated_at = now()
 where id = $2
 returning id, email, name, locale, version, created_at, notify_browser, notify_push, notify_email, avatar_id,
-          emoji_skin_tone, notify_sound, color_scheme
+          emoji_skin_tone, notify_sound, color_scheme, time_zone, time_zone_chosen, quiet
 `
 
 type NoteAccountAvatarParams struct {
@@ -133,19 +134,22 @@ type NoteAccountAvatarParams struct {
 }
 
 type NoteAccountAvatarRow struct {
-	ID            uuid.UUID
-	Email         string
-	Name          string
-	Locale        string
-	Version       int32
-	CreatedAt     time.Time
-	NotifyBrowser bool
-	NotifyPush    bool
-	NotifyEmail   bool
-	AvatarID      *uuid.UUID
-	EmojiSkinTone string
-	NotifySound   bool
-	ColorScheme   string
+	ID             uuid.UUID
+	Email          string
+	Name           string
+	Locale         string
+	Version        int32
+	CreatedAt      time.Time
+	NotifyBrowser  bool
+	NotifyPush     bool
+	NotifyEmail    bool
+	AvatarID       *uuid.UUID
+	EmojiSkinTone  string
+	NotifySound    bool
+	ColorScheme    string
+	TimeZone       string
+	TimeZoneChosen bool
+	Quiet          quiet.Rules
 }
 
 // Records on the account which image applies, or that none does. The version of the profile does not count
@@ -167,6 +171,9 @@ func (q *Queries) NoteAccountAvatar(ctx context.Context, arg NoteAccountAvatarPa
 		&i.EmojiSkinTone,
 		&i.NotifySound,
 		&i.ColorScheme,
+		&i.TimeZone,
+		&i.TimeZoneChosen,
+		&i.Quiet,
 	)
 	return i, err
 }

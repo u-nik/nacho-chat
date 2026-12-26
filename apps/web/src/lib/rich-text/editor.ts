@@ -826,15 +826,25 @@ export function $insertAtCaret(
     return $replaceAcross(anchor, end, range.start, inserted, pick);
   }
   const format = anchor.getFormat();
-  const parts = anchor.splitText(start, end);
-  const target = parts.find((part) => part.getTextContent() === anchor.getTextContent().slice(start, end)) ?? parts[0];
-  const replaced = start === 0 ? parts[0] : parts[1];
-  const node = replaced ?? target;
-  if (node === undefined) {
-    return false;
-  }
   const put = pick === null ? $createTextNode(inserted).setFormat(format) : $createMentionNode(pick, format);
-  node.replace(put);
+  if (start === end) {
+    // Nothing is typed yet, as right behind the name of a command: it goes in at the caret, and nothing makes way.
+    if (end === 0) {
+      anchor.insertBefore(put);
+    } else {
+      (anchor.splitText(end)[0] ?? anchor).insertAfter(put);
+    }
+  } else {
+    const parts = anchor.splitText(start, end);
+    const target =
+      parts.find((part) => part.getTextContent() === anchor.getTextContent().slice(start, end)) ?? parts[0];
+    const replaced = start === 0 ? parts[0] : parts[1];
+    const node = replaced ?? target;
+    if (node === undefined) {
+      return false;
+    }
+    node.replace(put);
+  }
   const next = put.getNextSibling();
   if ($isTextNode(next) && !$isMentionNode(next) && next.getTextContent().startsWith(" ")) {
     next.select(1, 1);

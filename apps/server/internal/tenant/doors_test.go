@@ -64,7 +64,7 @@ var doors = map[string][]string{
 		"internal/chat/purge.go: MessagePurge.step",
 		"internal/chat/purge.go: PurgeWorker.remove",
 		"internal/chat/reaction_keys.go: keyReactions",
-		"internal/chat/saved_jobs.go: SavedReminderWorker.recipient",
+		"internal/chat/saved_jobs.go: SavedReminderWorker.due",
 		"internal/chat/saved_jobs.go: SavedReminderWorker.remind",
 		"internal/chat/scheduled.go: failScheduled",
 		"internal/chat/search.go: SearchIndexWorker.Work",

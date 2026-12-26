@@ -17,6 +17,7 @@ export type RealtimeEvent =
   | Schemas["MembershipsChangedEvent"]
   | Schemas["TypingEvent"]
   | Schemas["PresenceEvent"]
+  | Schemas["QuietChangedEvent"]
   | Schemas["NotificationEvent"]
   | Schemas["FileBlockedEvent"]
   | Schemas["ScheduledChangedEvent"]
@@ -436,7 +437,12 @@ function parsePresence(value: unknown): Schemas["MemberPresence"][] | null {
   for (const entry of value) {
     const status = isRecord(entry) ? PRESENCE_STATUSES.find((candidate) => candidate === entry.status) : undefined;
     if (isRecord(entry) && isId(entry.memberId) && status !== undefined) {
-      members.push({ memberId: entry.memberId, status });
+      const paused = entry.notificationsPaused;
+      members.push({
+        memberId: entry.memberId,
+        status,
+        ...(typeof paused === "boolean" ? { notificationsPaused: paused } : {}),
+      });
     }
   }
   return members;
@@ -449,6 +455,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
       return typeof record.build === "string" ? { type, build: record.build } : null;
     case "resync":
     case "memberships.changed":
+    case "quiet.changed":
       return { type };
     case "message.created":
     case "message.updated": {

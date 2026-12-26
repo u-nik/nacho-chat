@@ -392,6 +392,39 @@ picture("account/notifications", async ({ as }) => {
   return { page, parts: [section] };
 });
 
+picture("account/pause", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.website);
+  await page.getByTestId("account-menu").click();
+  await page.getByTestId("quiet-pause").click();
+  await expect(page.getByTestId("quiet-choices")).toBeVisible();
+  const parts = ["account-menu", "account-menu-content", "quiet-choices"].map((testId) => page.getByTestId(testId));
+  return { parts };
+});
+
+picture("account/working-hours", async ({ as }) => {
+  const page = await as("clara", TALL);
+  // The pictures are taken in whichever zone has working hours right now; the profile shows one people know.
+  await page.addInitScript(() => {
+    const options = Intl.DateTimeFormat.prototype.resolvedOptions;
+    const own = options.call(new Intl.DateTimeFormat()).timeZone;
+    Intl.DateTimeFormat.prototype.resolvedOptions = function resolvedOptions() {
+      const given = options.call(this);
+      return given.timeZone === own ? { ...given, timeZone: "Europe/Berlin" } : given;
+    };
+  });
+  await page.goto("/account");
+  const section = page.getByTestId("profile-hours");
+  await expect(section).toBeVisible();
+  await expect(section.getByTestId("profile-time-zone").locator("option:checked")).toContainText("Europe/Berlin");
+  // Switched on in the form only, and never saved.
+  await section.getByTestId("profile-hours-enabled").click();
+  await expect(section.getByTestId("profile-hours-weekdays")).toBeVisible();
+  // In the middle: at the edge of the window, the picture would end with the section.
+  await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
+  return { page, parts: [section] };
+});
+
 picture("account/notification-level", async (stage) => {
   const { page, demo } = stage;
   await openChannel(page, stage, demo.channels.website);
