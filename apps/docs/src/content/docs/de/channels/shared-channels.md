@@ -29,7 +29,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 ## So funktioniert es
 
 - Kopiert werden Nachrichten, Antworten, Änderungen, Löschungen, Dateien und Reaktionen, in beide Richtungen.
-- Nicht kopiert werden angeheftete Nachrichten, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, Reaktionen mit einem Emoji des Space und die Buttons von Workflows.
+- Nicht kopiert werden angeheftete Nachrichten, die [Links](../messages/links.md) unter der Kopfzeile, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, Reaktionen mit einem Emoji des Space und die Buttons von Workflows.
 - Eine [weitergeleitete Nachricht](../messages/forward.md) kommt mit dem an, was sie weiterleitet. Statt ihrer Herkunft steht dort **aus einem anderen Space**.
 - Löschen Owner oder Admins eine Nachricht des anderen Space, ist sie nur auf ihrer eigenen Seite weg.
 - Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.

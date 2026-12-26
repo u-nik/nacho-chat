@@ -100,6 +100,13 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   the sidebar holds for as long as the Space shows, and `useSavedMarks` hands them to the rows. While it has not loaded,
   no message counts as saved; `nav-saved` says with `data-count` that it has, and a browser test waits for that. Whoever
   changes an entry puts the answer into every query that holds it and reloads them (`adoptSaved`, `dropSaved`).
+- The activity (`src/lib/queries/activity.ts`) has no event of its own. Whatever may change it calls
+  `reloadActivitySoon`, which gathers what arrives and reloads the lists on screen once, within a second and at a
+  different moment in every browser. Its counter in the sidebar counts mentions alone: it reloads only if one may have
+  come or gone (`mentions`, `mentionsMayBeGone`), so that a reaction costs a request only while somebody looks at the
+  list. `nav-activity` says with `data-unread` that the counter has loaded; a browser test waits for that. An entry has
+  the time at which it was reported, a moment after its message: a test that expects an order waits for each entry
+  before it causes the next.
 - Whatever is read from the virtualizer or from the DOM (such as "at the end", the visible range, a scroll position) is
   not an effect dependency: React learns nothing about a change there, and the effect would run with the old value or
   not at all. Such values go into React state (`useState`) in the scroll or measure handler and only from there into

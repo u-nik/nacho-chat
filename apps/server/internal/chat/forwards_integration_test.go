@@ -114,8 +114,8 @@ func fileNames(files []openapi.File) []string {
 }
 
 // From the moment the original goes with its channel, nobody finds or reads anything of the copy, although the job that
-// clears it has not come by: neither its text, nor the names of its files, nor where its links lead. The comment and
-// what belongs to it stay.
+// clears it has not come by: neither its text, nor the names of its files, in the search or among the files of the
+// conversation, nor where its links lead. The comment and what belongs to it stay.
 func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 	t.Parallel()
 	d := apptest.NewDomain(t)
@@ -128,6 +128,9 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 	sent := forward(t, d, ada, acme, general.Id, original.Id, "remember https://example.com/market")
 	d.SQL(t, `update link_previews set state = 'ready', title = url, image_key = 'previews/' || position || '-preview.png', image_width = 1, image_height = 1
 		where message_id = $1`, sent.Id)
+
+	// The job that copies the file has come by.
+	d.SQL(t, "update files set status = 'released' where message_id = $1", sent.Id)
 
 	finds := func(when, query string, withFile bool, want ...string) {
 		t.Helper()
@@ -157,6 +160,10 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 		t.Errorf("while the original is there, the message previews %q, with the pictures %v and %v", got, image(0), image(1))
 	}
 
+	if got := namesOf(filesOf(t, d, ada, acme, general.Id, openapi.ListConversationFilesParams{})); !slices.Equal(got, []string{"cellar.txt"}) {
+		t.Errorf("while the original is there, the conversation lists the files %q, want the copy", got)
+	}
+
 	if err := d.Chat.DeleteConversation(t.Context(), ada.Principal(), acme.Id, doomed.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -171,6 +178,9 @@ func TestNothingIsShownOfACopyWhoseOriginalIsGone(t *testing.T) {
 	finds(after, "remember or harvest", false, id+" remember")
 	if got := leads(); !slices.Equal(got, []string{"https://example.com/market"}) {
 		t.Errorf("the message previews %q, want only the link of the comment", got)
+	}
+	if got := namesOf(filesOf(t, d, ada, acme, general.Id, openapi.ListConversationFilesParams{})); len(got) != 0 {
+		t.Errorf("without the original, the conversation lists the files %q, want none", got)
 	}
 	if err := image(1); !apptest.Refused(err, apierror.CodeNotFound) {
 		t.Errorf("the picture of a link of the original: %v", err)

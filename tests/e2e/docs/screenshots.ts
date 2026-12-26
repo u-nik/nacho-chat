@@ -80,7 +80,7 @@ picture("start/interface", async (stage) => {
     ].map(at);
     const places = [
       rail && [rail.left + rail.width / 2, 250],
-      side && [side.right - 16, 262],
+      side && [side.right - 16, 328],
       header && [header.left + header.width * 0.62, header.top + header.height / 2],
       list && [list.right - 40, list.top + 120],
       composer && [composer.left + composer.width * 0.62, composer.top + 20],
@@ -195,6 +195,13 @@ picture("messages/reactions", async (stage) => {
   return { parts: [message, page.getByTestId("emoji-picker")] };
 });
 
+picture("messages/activity", async (stage) => {
+  const page = await stage.as("clara");
+  await openView(page, stage, "activity", "activity");
+  await expect(page.getByTestId("activity-entry").first()).toBeVisible();
+  return { page };
+});
+
 picture("messages/files", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.social);
@@ -221,6 +228,28 @@ picture("messages/pins", async (stage) => {
   await openChannel(page, stage, demo.channels.website);
   await page.getByTestId("conversation-pins").click();
   await expect(page.getByTestId("pin-list")).toBeVisible();
+  return undefined;
+});
+
+picture("messages/links", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.website);
+  await expect(page.getByTestId("link-entry")).toHaveCount(stage.content.website.links.length);
+  const entry = page.getByTestId("link-entry").nth(1);
+  await entry.hover();
+  await entry.getByTestId("link-menu").click();
+  await expect(page.getByTestId("link-menu-content")).toBeVisible();
+  return {
+    parts: [page.getByTestId("conversation-header"), page.getByTestId("links"), page.getByTestId("link-menu-content")],
+  };
+});
+
+picture("messages/all-files", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  await page.getByTestId("conversation-files").click();
+  // Three on one message, and the picture that was forwarded here.
+  await expect(page.getByTestId("file-row")).toHaveCount(4);
   return undefined;
 });
 

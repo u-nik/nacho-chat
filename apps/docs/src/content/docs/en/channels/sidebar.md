@@ -35,7 +35,7 @@ After a vacation, one step empties the counters. You choose how far it goes:
 
 | What | Where |
 | --- | --- |
-| A channel | Open it, then the menu with the three dots in its header, and choose **Mark as read**. |
+| A conversation | Open it, then the menu with the three dots in its header, and choose **Mark as read**. |
 | A section | Point at the heading of a group, open its menu with the three dots and choose **Mark as read**. **Channels** and **Direct messages** show this menu too while something in them is unread. |
 | The whole space | Click the name of the space and choose **Mark all as read**, or press <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. |
 
@@ -43,10 +43,11 @@ After a vacation, one step empties the counters. You choose how far it goes:
 
 - For a section and the space, Nacho asks first, because there is no way back.
 - Muted conversations are included, with the messages that mention you, and so are the [threads](../messages/threads.md) you follow there.
+- The mentions in your [activity](../messages/activity.md) no longer count as unread. They stay in the list.
 - What arrives afterwards is unread as usual.
 - Your [reminders](../messages/saved.md#be-reminded) stay.
 - It applies to you alone, on all your devices, and only to the space you have open. Nobody else learns of it.
-- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the channel offers it then, and for a direct message the menu of the space.
+- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the conversation offers it then.
 
 ## Move with the keyboard
 

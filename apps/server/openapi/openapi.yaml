@@ -145,11 +145,11 @@ info:
     reading it.
 
     The API rate-limits frequent actions (sending, commands and what calls the address of an event subscription,
-    searching, reactions and pins, member list, audit log, pictures, notifications, starting workflows by hand) per
+    searching, reactions, pins and the links of a conversation, member list, audit log, files of a conversation, pictures, notifications, starting workflows by hand) per
     account, and per token with half the burst a person has. Whoever
     sends too many in a short time gets `429 rate_limited` and, in the header `Retry-After`, the number of seconds after which the next one is
-    accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list and of the audit log
-    after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
+    accepted. Unlike with `limit_reached`, waiting helps here. The pages of the member list, of the audit log and
+    of the files of a conversation after the first are counted separately: reading a list to the end counts as looking at it once. Registering a
     file beyond `uploadsPerMemberAndHour` gets the same answer.
 servers:
   - url: /
@@ -159,7 +159,7 @@ x-error-codes: [internal, invalid_request, not_found, temporarily_unavailable]
 # "PerDay" counts the last 24 hours, not the calendar day. `limit_reached` means one of them, depending on the
 # route: the account's Spaces when creating, accepting and restoring; the Space's invitations when inviting; the
 # Space's channels when creating a channel; the Space's groups when creating a group and a group's members when
-# adding one; the Space's emoji when adding one; the quota when registering a file; the member's scheduled messages when
+# adding one; the Space's emoji when adding one; the links of a conversation when adding one; the quota when registering a file; the member's scheduled messages when
 # scheduling one; the messages the member saved in the Space when saving one; the Space's workflows when creating one, a
 # workflow's channels and a channel's workflows when switching one on; the account's client settings when storing a new
 # key. The uploads per hour answer with `rate_limited`: there, waiting helps.
@@ -181,6 +181,10 @@ x-limits:
   mentionsPerMessage: 50
   reactionsPerMessage: 20
   pinsPerConversation: 100
+  # The links below the header of a conversation: how many it has, the length of a title and of an address.
+  linksPerConversation: 25
+  linkTitleLength: 80
+  linkUrlLength: 2000
   presenceWatchMembers: 200
   fileSize: 104857600
   fileNameLength: 255
@@ -1363,7 +1367,7 @@ paths:
         the web client keeps with the account, and for each Space in which the
         person is an active member, including a deleted one as long as it can be restored: the membership, the
         conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-        their own reactions and pins, their scheduled messages that have not been sent yet and the messages they saved
+        their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet and the messages they saved
         for later. Deleted messages and conversations are missing. What others wrote is in the
         export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
         original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
@@ -2007,7 +2011,7 @@ paths:
         Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
         then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
         the public channels and the private channels and direct messages the owner belongs to, each with
-        members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+        members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
         messages and channels are missing. Whoever needs the files themselves downloads them through
         `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
         export is recorded in the audit log (`space.exported`).
@@ -5741,6 +5745,209 @@ paths:
           description: The message is not pinned.
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/links:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listConversationLinks
+      x-scope: "conversations:read"
+      tags: [conversations]
+      summary: The links of a conversation
+      description: |
+        The links below the header of the conversation (specification 3.33), in the order its members gave them. Only
+        for members of the conversation; an archived channel keeps its links. At most `linksPerConversation`, so the
+        list has no pages.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, forbidden, insufficient_scope, internal]
+      responses:
+        "200":
+          description: All links of the conversation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationLinkList"
+        default:
+          $ref: "#/components/responses/Error"
+    post:
+      operationId: createConversationLink
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Add a link to a conversation
+      description: |
+        Every member of the conversation adds a link; it goes after the others. A conversation has at most
+        `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
+        title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
+        field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
+        most `linkUrlLength` characters: any other scheme, `javascript:` among them, is `invalid` on the field `url`.
+        `emoji` is one emoji that stands before the title. Nacho calls the address for nothing. Adding a link posts
+        nothing and notifies nobody: the conversation hears `conversation-links.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - limit_reached
+        - rate_limited
+        - insufficient_scope
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationLinkCreate"
+      responses:
+        "201":
+          description: The new link
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationLink"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/LinkId"
+    get:
+      operationId: getConversationLink
+      x-scope: "conversations:read"
+      tags: [conversations]
+      summary: A link of a conversation
+      description: One of the links, as `listConversationLinks` names it. Only for members of the conversation.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, forbidden, insufficient_scope, internal]
+      responses:
+        "200":
+          description: The link
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationLink"
+        default:
+          $ref: "#/components/responses/Error"
+    patch:
+      operationId: updateConversationLink
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Change a link of a conversation
+      description: |
+        Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
+        the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
+        conversation changes every link, whoever added it; in an archived channel the links stay as they are
+        (`conversation_archived`). The conversation hears `conversation-links.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - precondition_required
+        - precondition_failed
+        - conversation_archived
+        - rate_limited
+        - insufficient_scope
+        - internal
+      parameters:
+        - $ref: "#/components/parameters/IfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationLinkUpdate"
+      responses:
+        "200":
+          description: The changed link
+          headers:
+            ETag:
+              $ref: "#/components/headers/ETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationLink"
+        default:
+          $ref: "#/components/responses/Error"
+    delete:
+      operationId: deleteConversationLink
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Remove a link from a conversation
+      description: |
+        Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+        as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
+        `conversation-links.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - conversation_archived
+        - rate_limited
+        - insufficient_scope
+        - internal
+      responses:
+        "204":
+          description: The link is gone.
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+      - $ref: "#/components/parameters/ConversationId"
+      - $ref: "#/components/parameters/LinkId"
+    put:
+      operationId: putConversationLinkPosition
+      x-scope: "conversations:write"
+      tags: [conversations]
+      summary: Move a link of a conversation
+      description: |
+        Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
+        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+        The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
+        channel the links stay as they are (`conversation_archived`). The conversation hears
+        `conversation-links.changed`.
+      x-guest: allowed
+      x-error-codes:
+        - unauthenticated
+        - origin_rejected
+        - not_found
+        - forbidden
+        - invalid_request
+        - conversation_archived
+        - rate_limited
+        - insufficient_scope
+        - internal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConversationLinkPosition"
+      responses:
+        "200":
+          description: All links of the conversation in their new order
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationLinkList"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/conversations/{conversationId}/calls:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -5907,6 +6114,43 @@ paths:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
       - $ref: "#/components/parameters/ConversationId"
+    get:
+      operationId: listConversationFiles
+      x-scope: "files:read"
+      tags: [files]
+      summary: All files of a conversation
+      description: |
+        The files on the messages and replies of the conversation, the newest message first and the files of one
+        message in the order they were attached. Only what everybody there can fetch: a file is missing until the virus
+        scan has cleared it, when it was blocked, and once it or its message is deleted. Only for members of the
+        conversation, as its history is. `kind` picks images or everything else, `query` files with this part in their
+        name, without regard to case.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, forbidden, invalid_request, rate_limited, insufficient_scope, internal]
+      parameters:
+        - name: kind
+          in: query
+          description: |
+            `image` for what the server recognized as an image, `other` for every other file; without it, all of them.
+          schema:
+            $ref: "#/components/schemas/FileKind"
+        - name: query
+          in: query
+          description: A part of the file name.
+          schema:
+            type: string
+            maxLength: 255
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: One page of the files
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConversationFileList"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       operationId: createFile
       x-scope: "files:write"
@@ -7191,6 +7435,116 @@ paths:
                 $ref: "#/components/schemas/ThreadList"
         default:
           $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: listActivity
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: What concerned the member in the last 30 days
+      description: |
+        In one list, the latest first: every notification of the member in the Space (a message that mentions them, a
+        reply in a thread they follow, a direct message, a message in a conversation in which they want to hear
+        everything) and the messages of theirs that others reacted to, one entry per message with the time of the latest
+        reaction. The reminders of saved messages are not in it.
+        Only what the member can still read: nothing of a deleted message, and nothing from a conversation they have left
+        or muted. Nobody is notified about a reaction; it appears here alone.
+        A reaction that arrives after the first page was read moves no entry of the pages that follow: the message appears
+        at its new place when the list is read again from the start. If the latest reaction to a message is withdrawn
+        between two pages, a later page may list that message again, at the time of the reaction before; a client that
+        already has an entry for it keeps that one.
+      x-guest: filtered
+      x-error-codes: [unauthenticated, not_found, invalid_request, forbidden, internal]
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: kind
+          in: query
+          description: |
+            Only entries of these kinds, for example `kind=mention&kind=thread`; without it, all of them. A cursor applies
+            only with the kinds and the value of `unread` it was given with.
+          style: form
+          explode: true
+          schema:
+            type: array
+            maxItems: 5
+            items:
+              $ref: "#/components/schemas/ActivityKind"
+        - name: unread
+          in: query
+          description: |
+            `true` lists only the notifications whose message the member has not read, and no reactions: they have no read
+            state. Without it or with `false`, everything.
+          schema:
+            type: boolean
+      responses:
+        "200":
+          description: One page of the activity
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityList"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity/unread:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    get:
+      operationId: getActivityUnread
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: How many mentions in the activity are unread
+      description: |
+        The counter of the activity. It counts what `listActivity` lists with `kind=mention&unread=true`, also mentions in
+        replies; `Membership.mentionCount` of a conversation and `UnreadCount.mentionCount` count the messages of the
+        conversations instead, also of muted ones.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, not_found, forbidden, internal]
+      responses:
+        "200":
+          description: The counter
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityUnread"
+        default:
+          $ref: "#/components/responses/Error"
+  /api/v1/spaces/{spaceId}/activity/visit:
+    parameters:
+      - $ref: "#/components/parameters/SpaceId"
+    put:
+      operationId: putActivityVisit
+      x-token: forbidden
+      security:
+        - session: []
+      tags: [notifications]
+      summary: Say up to where one has seen the activity
+      description: |
+        `visitedAt` is the time (`at`) of the latest entry the member has seen. It applies on all their devices: a reaction
+        after it counts as new (`ActivityList.visitedAt`). It never goes back: an earlier one changes nothing, and one in
+        the future counts as now. The answer says what applies. It changes no read state.
+      x-guest: allowed
+      x-error-codes: [unauthenticated, origin_rejected, not_found, invalid_request, forbidden, internal]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ActivityVisit"
+      responses:
+        "200":
+          description: Up to where the member has seen it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ActivityVisit"
+        default:
+          $ref: "#/components/responses/Error"
   /api/v1/spaces/{spaceId}/notifications/{messageId}:
     parameters:
       - $ref: "#/components/parameters/SpaceId"
@@ -7347,6 +7701,13 @@ components:
         format: uuid
     ConversationId:
       name: conversationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    LinkId:
+      name: linkId
       in: path
       required: true
       schema:
@@ -8491,6 +8852,91 @@ components:
         Why the message concerns the member: a direct message, a message that names the member or addresses
         everyone, a reply in a thread the member follows, a message in a conversation in which the member
         wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
+    ActivityKind:
+      type: string
+      enum: [direct, mention, thread, message, reaction]
+      x-enum-varnames: [ActivityDirect, ActivityMention, ActivityThread, ActivityMessage, ActivityReaction]
+      description: |
+        Why an entry of the activity concerns the member: the first four as in `NotificationKind`; for `reaction`, others
+        reacted to a message of the member. A reply that mentions the member is a `mention`.
+    ActivityEntry:
+      type: object
+      required: [kind, at, unread, message, reactions]
+      properties:
+        kind:
+          $ref: "#/components/schemas/ActivityKind"
+        at:
+          type: string
+          format: date-time
+          description: When the member was notified, or the time of the latest reaction. The list goes by it.
+        unread:
+          type: boolean
+          description: |
+            Whether the member has not read the message yet, by the read state of its conversation or its thread. Always
+            `false` for a reaction, which has none: whether it is new follows from `ActivityList.visitedAt`.
+        message:
+          allOf:
+            - $ref: "#/components/schemas/Message"
+          description: The message that concerns the member, or theirs that others reacted to, as it is now.
+        reactions:
+          nullable: true
+          allOf:
+            - $ref: "#/components/schemas/ActivityReactions"
+          description: For the kind `reaction`, who reacted and how; `null` for every other.
+    ActivityReactions:
+      type: object
+      description: |
+        The reactions of others to a message of the member in the last 30 days. Those of the member themselves and earlier
+        ones are not in it, unlike in `Message.reactions`.
+      required: [emoji, members, memberCount]
+      properties:
+        emoji:
+          type: array
+          description: The different emoji, in the order in which they first came; at most `reactionsPerMessage`.
+          items:
+            type: string
+        members:
+          type: array
+          description: Who reacted, whoever did so last first; at most 3.
+          items:
+            $ref: "#/components/schemas/MemberRef"
+        memberCount:
+          type: integer
+          format: int64
+          description: How many reacted altogether.
+    ActivityList:
+      type: object
+      required: [items, nextCursor, visitedAt]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ActivityEntry"
+        nextCursor:
+          type: string
+          nullable: true
+        visitedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: |
+            Up to where the member had seen their activity when this page was read (`putActivityVisit`), on whichever
+            device; `null` before their first visit. A reaction after it is new to them.
+    ActivityUnread:
+      type: object
+      required: [mentionCount]
+      properties:
+        mentionCount:
+          type: integer
+          format: int64
+          description: Unread mentions the member was notified about, counted up to 100.
+    ActivityVisit:
+      type: object
+      required: [visitedAt]
+      properties:
+        visitedAt:
+          type: string
+          format: date-time
     NotificationRef:
       type: object
       required: [spaceId, conversationId, messageId, kind, createdAt]
@@ -9082,6 +9528,13 @@ components:
             did not know saved messages yet.
           items:
             $ref: "#/components/schemas/ExportedSavedMessage"
+        links:
+          type: array
+          description: |
+            The links the account added below the headers of conversations that still exist. Missing in a file of a
+            server that did not know them yet.
+          items:
+            $ref: "#/components/schemas/ExportedOwnLink"
         workflowRuns:
           type: array
           description: |
@@ -9176,6 +9629,24 @@ components:
         pinnedAt:
           type: string
           format: date-time
+    ExportedOwnLink:
+      type: object
+      description: A link the account added below the header of a conversation, as it is now; others may have changed it.
+      required: [conversationId, title, url, emoji, addedAt]
+      properties:
+        conversationId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        url:
+          type: string
+        emoji:
+          type: string
+          nullable: true
+        addedAt:
+          type: string
+          format: date-time
     ExportedSavedMessage:
       type: object
       required: [messageId, conversationId, savedAt, remindAt]
@@ -9235,7 +9706,7 @@ components:
           description: As in `ScheduledMessage`. Missing in a file of a pod of an earlier release.
     ExportedMembership:
       type: object
-      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, joinedAt]
+      required: [memberId, role, displayName, avatar, away, colors, channelGroups, sidebarSections, activityVisitedAt, joinedAt]
       properties:
         memberId:
           type: string
@@ -9267,6 +9738,11 @@ components:
           description: Both sections of the sidebar below the groups, each with whether the account has collapsed it.
           items:
             $ref: "#/components/schemas/SidebarSection"
+        activityVisitedAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: Up to where the account has seen its activity in the Space (`putActivityVisit`); empty before the first visit.
         joinedAt:
           type: string
           format: date-time
@@ -9693,6 +10169,31 @@ components:
           description: The pinned messages and replies of the conversation, the newest pin first.
           items:
             $ref: "#/components/schemas/ExportedPin"
+        links:
+          type: array
+          description: |
+            The links below the header of the conversation, in their order. Missing in a file of a server that did not
+            know them yet.
+          items:
+            $ref: "#/components/schemas/ExportedLink"
+    ExportedLink:
+      type: object
+      required: [title, url, emoji, addedBy, addedAt]
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        emoji:
+          type: string
+          nullable: true
+        addedBy:
+          type: string
+          format: uuid
+          description: Member ID of whoever added the link.
+        addedAt:
+          type: string
+          format: date-time
     ExportedPin:
       type: object
       required: [messageId, pinnedBy, pinnedAt]
@@ -13695,6 +14196,72 @@ components:
         nextCursor:
           type: string
           nullable: true
+    ConversationLink:
+      type: object
+      description: A link below the header of a conversation (specification 3.33).
+      required: [id, etag, title, url, emoji, createdBy, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        etag:
+          $ref: "#/components/schemas/ETag"
+        title:
+          type: string
+        url:
+          type: string
+          description: An address with `https` or `http`, as it was given.
+        emoji:
+          type: string
+          nullable: true
+          description: The emoji before the title; `null` without one.
+        createdBy:
+          type: string
+          format: uuid
+          description: The member who added the link; every member of the conversation may change it.
+        createdAt:
+          type: string
+          format: date-time
+    ConversationLinkList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: In the order the members of the conversation gave them.
+          items:
+            $ref: "#/components/schemas/ConversationLink"
+    ConversationLinkCreate:
+      type: object
+      required: [title, url]
+      properties:
+        title:
+          type: string
+          description: 1 to `linkTitleLength` characters.
+        url:
+          type: string
+          description: Starts with `https://` or `http://`; at most `linkUrlLength` characters.
+        emoji:
+          type: string
+          description: One emoji; empty or missing for none.
+    ConversationLinkUpdate:
+      type: object
+      description: Only what is named changes.
+      properties:
+        title:
+          type: string
+        url:
+          type: string
+        emoji:
+          type: string
+          description: One emoji; empty for none.
+    ConversationLinkPosition:
+      type: object
+      properties:
+        position:
+          type: integer
+          minimum: 0
+          description: The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last.
     LinkPreview:
       type: object
       description: What a page says about itself, fetched by the server once (specification 3.20).
@@ -14095,6 +14662,47 @@ components:
         createdAt:
           type: string
           format: date-time
+    FileKind:
+      type: string
+      enum: [image, other]
+      x-enum-varnames: [FileKindImage, FileKindOther]
+    ConversationFile:
+      type: object
+      description: A file on a message or a reply of a conversation, and where it was sent.
+      required: [file, messageId, threadRootId, author, sentAt]
+      properties:
+        file:
+          allOf:
+            - $ref: "#/components/schemas/File"
+          description: Always cleared (`released`).
+        messageId:
+          type: string
+          format: uuid
+          description: The message or reply the file is on.
+        threadRootId:
+          type: string
+          format: uuid
+          nullable: true
+          description: For a file on a reply, the message it replies to.
+        author:
+          allOf:
+            - $ref: "#/components/schemas/MemberRef"
+          description: Who sent the message.
+        sentAt:
+          type: string
+          format: date-time
+          description: When the message was sent.
+    ConversationFileList:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConversationFile"
+        nextCursor:
+          type: string
+          nullable: true
     FileCreate:
       type: object
       required: [name, size]
@@ -14835,7 +15443,7 @@ components:
           description: |
             For a member who does not follow the thread: the latest reply that notified them through a group
             and that they have not read yet, `null` if there is none. Reporting a read state up to it
-            (`putThreadReadState`) marks it read; the member still does not follow.
+            (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
     SearchResult:
       type: object
       description: A hit of the search.
@@ -15172,6 +15780,22 @@ components:
         type:
           type: string
           enum: [workflows.changed]
+        spaceId:
+          type: string
+          format: uuid
+        conversationId:
+          type: string
+          format: uuid
+    ConversationLinksChangedEvent:
+      type: object
+      description: |
+        The links below the header of a conversation have changed: one is new, changed, moved or gone. The client
+        reloads them (`listConversationLinks`). Carries no data. Goes to the members of the conversation.
+      required: [type, spaceId, conversationId]
+      properties:
+        type:
+          type: string
+          enum: [conversation-links.changed]
         spaceId:
           type: string
           format: uuid

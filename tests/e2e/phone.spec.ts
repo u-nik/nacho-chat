@@ -18,15 +18,19 @@ import {
   call,
   createChannel,
   history,
+  type Message,
   mainChannel,
   messageAt,
   ownMemberId,
   postMessages,
+  postReply,
   readState,
 } from "./support/chat.ts";
 import { chooseComposer, expectField, fieldText, projectComposer } from "./support/composer.ts";
+import { addLink, expectFiles, expectLinks, fileRow, linkEntry } from "./support/conversation.ts";
 import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { addToGroup, createGroup } from "./support/groups.ts";
 import {
   alsoChoice,
   inHistory,
@@ -155,16 +159,19 @@ async function expectNoThreadToCome(page: Page, message: Locator): Promise<void>
 }
 
 /** Nothing on the page reaches past the right edge of the window. */
-async function expectNoSidewaysScroll(page: Page): Promise<void> {
-  const overflow = await page.evaluate(() => ({
-    page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    view: Math.max(
-      0,
-      ...[...document.querySelectorAll('[data-testid="app-shell"] *')].map(
-        (element) => element.getBoundingClientRect().right - document.documentElement.clientWidth,
+async function expectNoSidewaysScroll(page: Page, area = "app-shell"): Promise<void> {
+  const overflow = await page.evaluate(
+    (testId) => ({
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      view: Math.max(
+        0,
+        ...[...document.querySelectorAll(`[data-testid="${testId}"] *`)].map(
+          (element) => element.getBoundingClientRect().right - document.documentElement.clientWidth,
+        ),
       ),
-    ),
-  }));
+    }),
+    area,
+  );
   expect(overflow).toEqual({ page: 0, view: 0 });
 }
 
@@ -231,6 +238,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   context,
   baseURL,
   browserName,
+  guard,
 }) => {
   await signUpOnPhone(page, newPerson());
   const { mainName } = await createSpaceOnPhone(page);
@@ -423,6 +431,9 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await editor.fill("Frage, genauer");
   await editor.press("Enter");
   await expectField(editor).toHaveValue("Frage, genauer\n");
+  // The list measures the row, which grows while the edit is saved, and renders right there: if the response is in by then,
+  // the field closes and the row changes again. The browser reports that and tells the list in the next frame.
+  guard.allowConsole(/^ResizeObserver loop completed with undelivered notifications\.$/);
   await question.getByTestId("message-editor-save").tap();
   await expect(question.getByTestId("message-editor")).toHaveCount(0);
   await expect(question.getByTestId("message-body")).toHaveText("Frage, genauer");
@@ -995,6 +1006,70 @@ test("on a phone, a message is saved with a reminder and done by touch", async (
   await expect(page.getByTestId("saved-empty")).toBeVisible();
 });
 
+test("on a phone, the activity is a page of its own, and its entries lead to their message by touch", async ({
+  page,
+  newSession,
+}) => {
+  // Anna at her desk mentions Ben and reacts to his message; he sees both on his phone.
+  const annasPage = await newSession();
+  await annasPage.setViewportSize({ width: 1280, height: 900 });
+  await signUp(annasPage, newPerson());
+  const space = await createSpace(annasPage);
+  const main = await mainChannel(annasPage, space);
+  await openView(annasPage, "invitations");
+  const link = await createInvitationLink(annasPage);
+  await signUpOnPhone(page, newPerson());
+  await page.goto(link);
+  await page.getByTestId("invitation-accept").tap();
+  await expectConversation(page, main.name);
+  const [bens] = await postMessages(page, main, ["Ich bringe den Kuchen mit"]);
+
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  const [mention] = await postMessages(annasPage, main, [`<@${await ownMemberId(page, space)}> schaust du mal?`]);
+  const entries = page.getByTestId("activity-entry");
+  await expect(entries).toHaveCount(1);
+  const reactions = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${bens?.id}/reactions`;
+  await call(annasPage, "PUT", `${reactions}/${encodeURIComponent("🎉")}`);
+  await expect(entries).toHaveCount(2);
+  await expectTouchTargets(page.getByTestId("activity"));
+  await expectNoSidewaysScroll(page);
+
+  await page.getByTestId("activity-tab-mentions").tap();
+  await expect(entries).toHaveCount(1);
+  await entries.tap();
+  await expectConversation(page, main.name);
+  await expect(messageAt(page, mention?.seq ?? 0)).toHaveAttribute("data-anchor", "true");
+
+  // A mention through a group, in a thread he does not follow, counts in the activity alone: the button of the drawer,
+  // which has the counter in it, says so.
+  const [root] = await postMessages(annasPage, main, ["Wer deckt den Tisch?"]);
+  const button = page.getByTestId("conversation").getByTestId("navigation-open");
+  await expect.poll(async () => (await readState(page, main)).lastReadSeq).toBe(root?.seq);
+  await expect(button).toHaveAttribute("data-waiting", "false");
+  const kitchen = await createGroup(annasPage, main.spaceId, "kueche", "Küche");
+  await addToGroup(annasPage, kitchen, await ownMemberId(page, space));
+  await postReply(annasPage, main, root as Message, `<@&${kitchen.id}> ihr?`);
+  await expect(button).toHaveAttribute("data-waiting", "true");
+  await expect(button).toHaveAttribute("aria-label", /, 1 Erwähnung$/);
+
+  // Muted on another device while the activity is open: it is empty, and nothing waits any more, until the conversation is
+  // no longer muted.
+  await (await openDrawer(page)).getByTestId("nav-activity").tap();
+  await expect(page.getByTestId("navigation-drawer")).toBeHidden();
+  await expect(entries).toHaveCount(3);
+  const inActivity = page.getByTestId("activity").getByTestId("navigation-open");
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
+  const level = `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/notification-level`;
+  await call(page, "PUT", level, { level: "muted" });
+  await expect(page.getByTestId("activity-empty")).toBeVisible();
+  await expect(inActivity).toHaveAttribute("data-waiting", "false");
+  await call(page, "PUT", level, { level: "mentions" });
+  await expect(entries).toHaveCount(3);
+  await expect(inActivity).toHaveAttribute("data-waiting", "true");
+});
+
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {
   guard.allowSignedOut();
   for (const step of ["passkey", "code"]) {
@@ -1204,4 +1279,46 @@ test("on a phone, the composer is one line high until someone writes in it, and 
   await expect(history(page).getByTestId("message")).toHaveCount(3);
   await expect(input).not.toBeFocused();
   await expect(composer).toHaveAttribute("data-active", "false");
+});
+
+test("on a phone, links scroll in their row and the files open from the conversation's menu, by touch", async ({
+  page,
+}) => {
+  await signUpOnPhone(page, newPerson());
+  const { space, mainName } = await createSpaceOnPhone(page);
+  const main = await mainChannel(page, space);
+  for (const title of ["Handbuch", "Wiki der Entwicklung", "Kalender", "Dienstplan"]) {
+    await addLink(page, main, title, "📘");
+  }
+  await expectLinks(page, ["Handbuch", "Wiki der Entwicklung", "Kalender", "Dienstplan"]);
+  const row = page.getByTestId("links");
+  await expectTouchTargets(row);
+  // The row scrolls by itself, the page does not; "Add link" stays in view.
+  expect(await page.getByTestId("link-list").evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(
+    0,
+  );
+  await expect(page.getByTestId("link-add")).toBeInViewport({ ratio: 1 });
+  // Without a pointer that hovers, a link's menu always stands beside it.
+  await linkEntry(page, "Handbuch").getByTestId("link-menu").tap();
+  await page.getByTestId("link-move-right").tap();
+  await expectLinks(page, ["Wiki der Entwicklung", "Handbuch", "Kalender", "Dienstplan"]);
+
+  await attach(page, [textFile("Notizen.txt", "Montag\n")]);
+  await expect(pending(page, "Notizen.txt")).toHaveAttribute("data-status", "ready");
+  await sendByButton(page, "Hier");
+  // The header has no room for another button: the menu opens the files, over the conversation.
+  await expect(page.getByTestId("conversation-files")).toHaveCount(0);
+  await page.getByTestId("conversation-menu").tap();
+  await page.getByTestId("conversation-menu-files").tap();
+  await expect(page.getByTestId("conversation")).toHaveAttribute("data-covered", "true");
+  await expectFiles(page, ["Notizen.txt"]);
+  await expectTouchTargets(page.getByTestId("files"));
+  // Beneath the column, the links reach past the window inside their row.
+  await expectNoSidewaysScroll(page, "files");
+  // "Show message" makes room for the message.
+  await fileRow(page, "Notizen.txt").getByTestId("file-message").tap();
+  await expect(page.getByTestId("files")).toHaveCount(0);
+  await expectConversation(page, mainName);
+  await expect(messageAt(page, 1)).toHaveAttribute("data-anchor", "true");
 });

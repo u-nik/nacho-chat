@@ -53,6 +53,7 @@ Owner und Admins haben diese Rechte in öffentlichen Channels und in den private
 | Nachrichten anderer löschen, ihre Dateien entfernen | ja | ja | nein | nein |
 | Nachrichten anheften und lösen, auch die anderer | ja | ja | ja | ja |
 | Nachrichten, die sie lesen können, dorthin weiterleiten, wo sie schreiben dürfen | ja | ja | ja | ja |
+| Links einer Unterhaltung hinzufügen, ändern, verschieben und entfernen, auch die anderer | ja | ja | ja | ja |
 | Nachrichten planen | ja | ja | ja | ja |
 | Nachrichten für später speichern, mit Erinnerung | ja | ja | ja | ja |
 | `@channel` und `@here` verwenden | ja | ja | Einstellung | Einstellung |

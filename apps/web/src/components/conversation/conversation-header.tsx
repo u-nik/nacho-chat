@@ -2,7 +2,9 @@ import { Archive, Ban } from "lucide-react";
 import { CallButton } from "@/components/call/call-button";
 import type { ChannelActions } from "@/components/channel/use-channel-actions";
 import { DrawerButton } from "@/components/layout/drawer-button";
+import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { usePageTitle } from "@/components/layout/use-page-title";
+import { useWideLayout } from "@/components/layout/use-wide-layout";
 import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
@@ -14,9 +16,12 @@ import { directPeer, inactiveParticipants, isChannel, otherParticipants, withBot
 import { externalSpaceOf } from "@/lib/members";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import type { ColumnControl } from "./column-control";
 import { ConversationIcon } from "./conversation-icon";
 import { ConversationMenu } from "./conversation-menu";
-import { PinsButton, type PinsControl } from "./pins-button";
+import { DirectMenu } from "./direct-menu";
+import { FilesButton } from "./files-button";
+import { PinsButton } from "./pins-button";
 import { SharedMark } from "./shared-mark";
 import { useConversationName } from "./use-conversation-name";
 
@@ -24,16 +29,21 @@ interface ConversationHeaderProps {
   space: Space;
   conversation: Conversation;
   actions: ChannelActions;
-  pins: PinsControl;
+  pins: ColumnControl;
+  files: ColumnControl;
 }
 
 // A conversation's header: name, member count, how many of them are guests, and topic, what is special about it, for its
-// members the pinned messages and the notification level, and for channels the menu. It sets the window title.
-export function ConversationHeader({ space, conversation, actions, pins }: ConversationHeaderProps) {
+// members the pinned messages, the files and the notification level, and the menu. In a narrow window the menu opens the
+// files. It sets the window title.
+export function ConversationHeader({ space, conversation, actions, pins, files }: ConversationHeaderProps) {
   const messages = useMessages();
   const texts = messages.conversation;
   const name = useConversationName(space)(conversation);
   const channel = isChannel(conversation);
+  const member = conversation.membership !== null;
+  const wide = useWideLayout();
+  const filesInMenu = wide || !member ? null : files;
   const inactive = inactiveParticipants(conversation, space.membership.memberId);
   const lone = inactive.length === 1 && conversation.kind === "dm" ? inactive[0] : undefined;
   const peer = directPeer(conversation, space.membership.memberId);
@@ -108,12 +118,23 @@ export function ConversationHeader({ space, conversation, actions, pins }: Conve
           )}
         </p>
       </div>
-      <div className="flex shrink-0 items-center gap-1">
+      <FocusKeeper className="shrink-0 flex-row items-center gap-1">
         <CallButton space={space} conversation={conversation} />
-        {conversation.membership !== null && <PinsButton conversation={conversation} control={pins} />}
+        {member && <PinsButton conversation={conversation} control={pins} />}
+        {member && wide && <FilesButton control={files} />}
         <NotificationLevelMenu space={space} conversation={conversation} />
-        {menu !== null && <ConversationMenu space={space} conversation={conversation} menu={menu} actions={actions} />}
-      </div>
+        {menu !== null ? (
+          <ConversationMenu
+            space={space}
+            conversation={conversation}
+            menu={menu}
+            actions={actions}
+            files={filesInMenu}
+          />
+        ) : (
+          member && <DirectMenu space={space} conversation={conversation} name={name} files={filesInMenu} />
+        )}
+      </FocusKeeper>
     </header>
   );
 }

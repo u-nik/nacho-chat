@@ -30,6 +30,7 @@ import { Route as AppChannelInvitationsTokenRouteImport } from './routes/_app/ch
 import { Route as AppInvitationsTokenRouteImport } from './routes/_app/invitations.$token'
 import { Route as AppSSlugRouteRouteImport } from './routes/_app/s/$slug/route'
 import { Route as AppSSlugIndexRouteImport } from './routes/_app/s/$slug/index'
+import { Route as AppSSlugActivityRouteImport } from './routes/_app/s/$slug/activity'
 import { Route as AppSSlugAuditLogRouteImport } from './routes/_app/s/$slug/audit-log'
 import { Route as AppSSlugChannelsRouteImport } from './routes/_app/s/$slug/channels'
 import { Route as AppSSlugEmojiRouteImport } from './routes/_app/s/$slug/emoji'
@@ -154,6 +155,11 @@ const AppSSlugIndexRoute = AppSSlugIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppSSlugRouteRoute,
 } as any)
+const AppSSlugActivityRoute = AppSSlugActivityRouteImport.update({
+  id: '/activity',
+  path: '/activity',
+  getParentRoute: () => AppSSlugRouteRoute,
+} as any)
 const AppSSlugAuditLogRoute = AppSSlugAuditLogRouteImport.update({
   id: '/audit-log',
   path: '/audit-log',
@@ -269,6 +275,7 @@ export interface FileRoutesByFullPath {
   '/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -308,6 +315,7 @@ export interface FileRoutesByTo {
   '/': typeof AppIndexRoute
   '/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/invitations/$token': typeof AppInvitationsTokenRoute
+  '/s/$slug/activity': typeof AppSSlugActivityRoute
   '/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -349,6 +357,7 @@ export interface FileRoutesById {
   '/_app/s/$slug': typeof AppSSlugRouteRouteWithChildren
   '/_app/channel-invitations/$token': typeof AppChannelInvitationsTokenRoute
   '/_app/invitations/$token': typeof AppInvitationsTokenRoute
+  '/_app/s/$slug/activity': typeof AppSSlugActivityRoute
   '/_app/s/$slug/audit-log': typeof AppSSlugAuditLogRoute
   '/_app/s/$slug/channels': typeof AppSSlugChannelsRoute
   '/_app/s/$slug/emoji': typeof AppSSlugEmojiRoute
@@ -391,6 +400,7 @@ export interface FileRouteTypes {
     | '/s/$slug'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
@@ -430,6 +440,7 @@ export interface FileRouteTypes {
     | '/'
     | '/channel-invitations/$token'
     | '/invitations/$token'
+    | '/s/$slug/activity'
     | '/s/$slug/audit-log'
     | '/s/$slug/channels'
     | '/s/$slug/emoji'
@@ -470,6 +481,7 @@ export interface FileRouteTypes {
     | '/_app/s/$slug'
     | '/_app/channel-invitations/$token'
     | '/_app/invitations/$token'
+    | '/_app/s/$slug/activity'
     | '/_app/s/$slug/audit-log'
     | '/_app/s/$slug/channels'
     | '/_app/s/$slug/emoji'
@@ -658,6 +670,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSSlugIndexRouteImport
       parentRoute: typeof AppSSlugRouteRoute
     }
+    '/_app/s/$slug/activity': {
+      id: '/_app/s/$slug/activity'
+      path: '/activity'
+      fullPath: '/s/$slug/activity'
+      preLoaderRoute: typeof AppSSlugActivityRouteImport
+      parentRoute: typeof AppSSlugRouteRoute
+    }
     '/_app/s/$slug/audit-log': {
       id: '/_app/s/$slug/audit-log'
       path: '/audit-log'
@@ -805,6 +824,7 @@ const AppSSlugCConversationIdRouteRouteWithChildren =
   )
 
 interface AppSSlugRouteRouteChildren {
+  AppSSlugActivityRoute: typeof AppSSlugActivityRoute
   AppSSlugAuditLogRoute: typeof AppSSlugAuditLogRoute
   AppSSlugChannelsRoute: typeof AppSSlugChannelsRoute
   AppSSlugEmojiRoute: typeof AppSSlugEmojiRoute
@@ -825,6 +845,7 @@ interface AppSSlugRouteRouteChildren {
 }
 
 const AppSSlugRouteRouteChildren: AppSSlugRouteRouteChildren = {
+  AppSSlugActivityRoute: AppSSlugActivityRoute,
   AppSSlugAuditLogRoute: AppSSlugAuditLogRoute,
   AppSSlugChannelsRoute: AppSSlugChannelsRoute,
   AppSSlugEmojiRoute: AppSSlugEmojiRoute,

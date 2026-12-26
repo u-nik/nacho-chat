@@ -501,6 +501,9 @@ test("in the Space rail the shown Space counts its list, the others the counter;
     { kind: "threads", count: 3 },
     { kind: "mentions", count: 3 },
   ]);
+  // The activity of the Space shown counts the mentions in its threads as well; those of its channels are not added twice.
+  assert.deepEqual(waitingAcross([s1, s2], counts, "s1", listed, 1).at(-1), { kind: "mentions", count: 3 });
+  assert.deepEqual(waitingAcross([s1, s2], counts, "s1", listed, 4).at(-1), { kind: "mentions", count: 6 });
   assert.deepEqual(waitingAcross([gone], counts, null, undefined), []);
 });
 

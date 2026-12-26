@@ -79,6 +79,7 @@ var Order = Rules{
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
 		{Table: "shared_conversations", Under: "conversations", By: "conversation_id"},
+		{Table: "conversation_links", Under: "conversations", By: "conversation_id"},
 		{Table: "calls"},
 		{Table: "call_participants", Under: "calls", By: "call_id"},
 		{Table: "invitations", Under: "spaces", By: "space_id"},
@@ -287,7 +288,7 @@ var ofOurs = []Exception{
 		After: []string{
 			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
-			"SetMemberColors", "UpdateMembership",
+			"ForgetActivityVisited", "SetMemberColors", "UpdateMembership",
 		},
 		Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",

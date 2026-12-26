@@ -44,12 +44,23 @@ export type {
   ReadState,
   UnreadCounts,
 } from "./conversation";
+export type { ConversationLink, ConversationLinkList } from "./conversation-link";
 export type { CustomEmoji, CustomEmojiList, CustomEmojiRef } from "./emoji";
-export type { FileAttachment, FileStatus, FileUpload, UploadTarget } from "./file";
+export type {
+  ConversationFile,
+  ConversationFileList,
+  FileAttachment,
+  FileKind,
+  FileStatus,
+  FileUpload,
+  UploadTarget,
+} from "./file";
 export type { Group, GroupDraft, GroupList, GroupMember, GroupMemberList, GroupRef } from "./group";
 export type { Invitation, InvitationKind, InvitationPreview, InvitedRole } from "./invitation";
 export type { Member, MemberKind, MemberStatus, PresenceStatus } from "./member";
 export type {
+  ActivityEntry,
+  ActivityList,
   Command,
   CommandReply,
   CommandResult,

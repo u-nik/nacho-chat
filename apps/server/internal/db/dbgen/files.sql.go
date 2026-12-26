@@ -429,6 +429,115 @@ func (q *Queries) ListAttachments(ctx context.Context, arg ListAttachmentsParams
 	return items, nil
 }
 
+const listFilesOfConversation = `-- name: ListFilesOfConversation :many
+select f.space_id, f.id, f.conversation_id, f.uploader_id, f.name, f.size, f.media_type, f.object_key, f.status, f.unscanned, f.width, f.height, f.thumbnail_key, f.thumbnail_width, f.thumbnail_height, f.message_id, f.position, f.deleted_at, f.created_at, f.scheduled_message_id, f.original_id, f.arrived, f.thumbnail_size, m.author_id, m.thread_root_id, m.created_at as sent_at
+from files f
+join messages m on m.space_id = f.space_id and m.id = f.message_id
+where f.space_id = $1
+  and f.conversation_id = $2
+  and f.message_id is not null
+  and f.status = 'released'
+  and f.deleted_at is null
+  and m.deleted_at is null
+  and (f.original_id is null or not exists (
+      select 1 from message_forwards g
+      where g.space_id = f.space_id and g.message_id = f.message_id
+        and (g.cleared_at is not null
+             or (g.original_id is not null and not exists (
+                 select 1 from messages o
+                 join conversations c on c.space_id = o.space_id and c.id = o.conversation_id and c.deleted_at is null
+                 left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                 where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                   and (g.author_id is not null or b.cleared_at is null))))))
+  and f.message_id <= $3::uuid
+  and (f.message_id < $3::uuid or f.position > $4::integer)
+  and ($5::boolean is null or (f.media_type like 'image/%') = $5::boolean)
+  and ($6::text = ''
+       or position(lower(normalize($6::text, NFC) collate "pg_c_utf8")
+                   in lower(normalize(f.name, NFC) collate "pg_c_utf8")) > 0)
+order by f.message_id desc, f.position
+limit $7
+`
+
+type ListFilesOfConversationParams struct {
+	SpaceID        uuid.UUID
+	ConversationID *uuid.UUID
+	BeforeMessage  uuid.UUID
+	AfterPosition  int32
+	Images         *bool
+	Search         string
+	MaxRows        int32
+}
+
+type ListFilesOfConversationRow struct {
+	File         File
+	AuthorID     uuid.UUID
+	ThreadRootID *uuid.UUID
+	SentAt       time.Time
+}
+
+// One page of the files on the messages and replies of a conversation, the newest message first and the files of one
+// message in the order they were attached: files_conversation_sent_idx has them so. Only cleared files that nobody
+// deleted. before_message and after_position are the last entry of the previous page. images picks images, by what the
+// server recognized at the start of the file, or everything else. search is a part of the name, without regard to case
+// and to how an accented letter is put together: macOS hands over names with the accent as a character of its own.
+// A file that a forwarded message brought goes with the message it was copied from, at once and not only when the job
+// comes by (ForwardGone; specification 3.32).
+func (q *Queries) ListFilesOfConversation(ctx context.Context, arg ListFilesOfConversationParams) ([]ListFilesOfConversationRow, error) {
+	rows, err := q.db.Query(ctx, listFilesOfConversation,
+		arg.SpaceID,
+		arg.ConversationID,
+		arg.BeforeMessage,
+		arg.AfterPosition,
+		arg.Images,
+		arg.Search,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListFilesOfConversationRow
+	for rows.Next() {
+		var i ListFilesOfConversationRow
+		if err := rows.Scan(
+			&i.File.SpaceID,
+			&i.File.ID,
+			&i.File.ConversationID,
+			&i.File.UploaderID,
+			&i.File.Name,
+			&i.File.Size,
+			&i.File.MediaType,
+			&i.File.ObjectKey,
+			&i.File.Status,
+			&i.File.Unscanned,
+			&i.File.Width,
+			&i.File.Height,
+			&i.File.ThumbnailKey,
+			&i.File.ThumbnailWidth,
+			&i.File.ThumbnailHeight,
+			&i.File.MessageID,
+			&i.File.Position,
+			&i.File.DeletedAt,
+			&i.File.CreatedAt,
+			&i.File.ScheduledMessageID,
+			&i.File.OriginalID,
+			&i.File.Arrived,
+			&i.File.ThumbnailSize,
+			&i.AuthorID,
+			&i.ThreadRootID,
+			&i.SentAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFilesToRemove = `-- name: ListFilesToRemove :many
 select id, object_key, media_type, thumbnail_key
 from files

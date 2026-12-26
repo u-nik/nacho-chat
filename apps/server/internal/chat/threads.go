@@ -201,13 +201,13 @@ func notice(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID) (*int64,
 
 // readNotices marks read what notified the acting member in a thread they do not follow, up to seq.
 func readNotices(ctx context.Context, scope *tenant.Scope, rootID uuid.UUID, seq int64) (bool, error) {
-	removed, err := scope.Queries.DeleteThreadNotices(ctx, dbgen.DeleteThreadNoticesParams{
+	settled, err := scope.Queries.SettleThreadNotices(ctx, dbgen.SettleThreadNoticesParams{
 		SpaceID: scope.Space.ID, MemberID: scope.Member.ID, RootID: &rootID, Seq: seq,
 	})
 	if err != nil {
 		return false, fmt.Errorf("mark notices of thread read: %w", err)
 	}
-	return removed > 0, nil
+	return settled > 0, nil
 }
 
 // subscription returns the read state of the acting member in a thread, nil if they do not follow it.

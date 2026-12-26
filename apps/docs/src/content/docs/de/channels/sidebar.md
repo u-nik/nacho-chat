@@ -35,7 +35,7 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 
 | Was | Wo |
 | --- | --- |
-| Ein Channel | Öffne ihn, dann das Menü mit den drei Punkten in seiner Kopfzeile, und wähle **Als gelesen markieren**. |
+| Eine Unterhaltung | Öffne sie, dann das Menü mit den drei Punkten in ihrer Kopfzeile, und wähle **Als gelesen markieren**. |
 | Ein Bereich | Zeig auf die Überschrift einer Gruppe, öffne ihr Menü mit den drei Punkten und wähle **Als gelesen markieren**. **Channels** und **Direktnachrichten** zeigen dieses Menü auch, solange darin etwas ungelesen ist. |
 | Der ganze Space | Klick auf den Namen des Space und wähle **Alles als gelesen markieren**, oder drück <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Umschalt</kbd>+<kbd>R</kbd>. |
 
@@ -43,10 +43,11 @@ Nach dem Urlaub leert ein Schritt die Zähler. Du bestimmst, wie weit er reicht:
 
 - Bei einem Bereich und beim Space fragt Nacho vorher nach, denn rückgängig machen lässt es sich nicht.
 - Stumme Unterhaltungen gehören dazu, mit den Nachrichten, in denen du erwähnt wirst, ebenso die [Threads](../messages/threads.md), denen du dort folgst.
+- Die Erwähnungen in deiner [Aktivität](../messages/activity.md) zählen nicht mehr als ungelesen. In der Liste bleiben sie.
 - Was danach ankommt, ist wie gewohnt ungelesen.
 - Deine [Erinnerungen](../messages/saved.md#dich-erinnern-lassen) bleiben.
 - Es gilt nur für dich, auf allen deinen Geräten, und nur für den Space, den du offen hast. Sonst erfährt niemand davon.
-- Ist nichts ungelesen, bieten die Menüs es nicht an. Bei einem Bereich zählen nur Nachrichten, nicht neue Antworten in einem Thread, dem du folgst: Dann bietet es das Menü des Channels an, bei einer Direktnachricht das Menü des Space.
+- Ist nichts ungelesen, bieten die Menüs es nicht an. Bei einem Bereich zählen nur Nachrichten, nicht neue Antworten in einem Thread, dem du folgst: Dann bietet es das Menü der Unterhaltung an.
 
 ## Mit der Tastatur wechseln
 

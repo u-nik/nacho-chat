@@ -132,33 +132,6 @@ func (q *Queries) ClaimNotificationMails(ctx context.Context, arg ClaimNotificat
 	return err
 }
 
-const deleteNotices = `-- name: DeleteNotices :exec
-delete from notifications d
-where d.space_id = $1
-  and d.member_id = $2
-  and not d.reminder
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = $1
-                         and l.member_id = $2
-                         and l.message_id = any ($3::uuid[])
-                         and not l.reminder
-                       order by l.message_id, l.reminder
-                       for update)
-`
-
-type DeleteNoticesParams struct {
-	SpaceID    uuid.UUID
-	MemberID   uuid.UUID
-	MessageIds []uuid.UUID
-}
-
-// The member has read these messages, which notified them in threads they do not follow. A reminder of one stays.
-func (q *Queries) DeleteNotices(ctx context.Context, arg DeleteNoticesParams) error {
-	_, err := q.db.Exec(ctx, deleteNotices, arg.SpaceID, arg.MemberID, arg.MessageIds)
-	return err
-}
-
 const deleteNotificationsLeftIn = `-- name: DeleteNotificationsLeftIn :exec
 delete from notifications d
 where d.space_id = $1
@@ -264,45 +237,6 @@ where session_id = $1
 func (q *Queries) DeletePushSubscription(ctx context.Context, sessionID uuid.UUID) error {
 	_, err := q.db.Exec(ctx, deletePushSubscription, sessionID)
 	return err
-}
-
-const deleteThreadNotices = `-- name: DeleteThreadNotices :execrows
-delete from notifications d
-where d.space_id = $1
-  and d.member_id = $2
-  and not d.reminder
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = $1
-                         and l.member_id = $2
-                         and l.thread_root_id = $3
-                         and l.not_following
-                         and not l.reminder
-                         and l.seq <= $4
-                       order by l.message_id, l.reminder
-                       for update)
-`
-
-type DeleteThreadNoticesParams struct {
-	SpaceID  uuid.UUID
-	MemberID uuid.UUID
-	RootID   *uuid.UUID
-	Seq      int64
-}
-
-// The member has read the thread up to seq without following it: what notified them there through a group is
-// read. Unfollowing passes a seq beyond every reply: what came before following is read as well.
-func (q *Queries) DeleteThreadNotices(ctx context.Context, arg DeleteThreadNoticesParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteThreadNotices,
-		arg.SpaceID,
-		arg.MemberID,
-		arg.RootID,
-		arg.Seq,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
 
 const dropPushSubscription = `-- name: DropPushSubscription :exec
@@ -925,13 +859,18 @@ func (q *Queries) ListPushSubscriptions(ctx context.Context, arg ListPushSubscri
 }
 
 const listThreadNoticesOfMember = `-- name: ListThreadNoticesOfMember :many
-select message_id
-from notifications
-where space_id = $1
-  and member_id = $2
-  and not_following
-  and ($3::boolean or conversation_id = any ($4::uuid[]))
-order by message_id
+select n.message_id
+from notifications n
+where n.space_id = $1
+  and n.member_id = $2
+  and n.not_following
+  and ($3::boolean or n.conversation_id = any ($4::uuid[]))
+  and not exists (select
+                  from thread_subscriptions ts
+                  where ts.space_id = n.space_id
+                    and ts.root_id = n.thread_root_id
+                    and ts.member_id = n.member_id)
+order by n.message_id
 `
 
 type ListThreadNoticesOfMemberParams struct {
@@ -942,7 +881,7 @@ type ListThreadNoticesOfMemberParams struct {
 }
 
 // What notified the member in threads they do not follow, through a group, and is unread: in the Space, or with
-// conversation_ids in these conversations.
+// conversation_ids in these conversations. In a thread they have followed since, the read state of following counts.
 func (q *Queries) ListThreadNoticesOfMember(ctx context.Context, arg ListThreadNoticesOfMemberParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, listThreadNoticesOfMember,
 		arg.SpaceID,
@@ -1214,6 +1153,36 @@ func (q *Queries) SetPushSubscription(ctx context.Context, arg SetPushSubscripti
 	return i, err
 }
 
+const settleNotices = `-- name: SettleNotices :exec
+update notifications d
+set not_following = false
+where d.space_id = $1
+  and d.member_id = $2
+  and not d.reminder
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.message_id = any ($3::uuid[])
+                         and l.not_following
+                         and not l.reminder
+                       order by l.message_id, l.reminder
+                       for no key update)
+`
+
+type SettleNoticesParams struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+// The member has read these messages, which notified them in threads they do not follow. The rows stay without their
+// mark, as with SettleThreadNotices. A reminder of one is left alone.
+func (q *Queries) SettleNotices(ctx context.Context, arg SettleNoticesParams) error {
+	_, err := q.db.Exec(ctx, settleNotices, arg.SpaceID, arg.MemberID, arg.MessageIds)
+	return err
+}
+
 const settleNotificationMails = `-- name: SettleNotificationMails :exec
 update notifications d
 set mail_pending = false,
@@ -1242,6 +1211,47 @@ type SettleNotificationMailsParams struct {
 func (q *Queries) SettleNotificationMails(ctx context.Context, arg SettleNotificationMailsParams) error {
 	_, err := q.db.Exec(ctx, settleNotificationMails, arg.SpaceID, arg.MemberID, arg.JobID)
 	return err
+}
+
+const settleThreadNotices = `-- name: SettleThreadNotices :execrows
+update notifications d
+set not_following = false
+where d.space_id = $1
+  and d.member_id = $2
+  and not d.reminder
+  and d.message_id in (select l.message_id
+                       from notifications l
+                       where l.space_id = $1
+                         and l.member_id = $2
+                         and l.thread_root_id = $3
+                         and l.not_following
+                         and not l.reminder
+                         and l.seq <= $4
+                       order by l.message_id, l.reminder
+                       for no key update)
+`
+
+type SettleThreadNoticesParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+	RootID   *uuid.UUID
+	Seq      int64
+}
+
+// The member has read the thread up to seq without following it: what notified them there through a group is
+// read. Unfollowing passes a seq beyond every reply: what came before following is read as well. The row stays, without
+// its mark, as every other notification does once its message is read: the activity lists it (ListActivity).
+func (q *Queries) SettleThreadNotices(ctx context.Context, arg SettleThreadNoticesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, settleThreadNotices,
+		arg.SpaceID,
+		arg.MemberID,
+		arg.RootID,
+		arg.Seq,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const trimPushSubscriptions = `-- name: TrimPushSubscriptions :exec

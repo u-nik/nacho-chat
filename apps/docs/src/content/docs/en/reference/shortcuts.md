@@ -16,6 +16,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Y</kbd> | Open threads |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>F</kbd> | Open search |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Show or close pinned messages |
+| <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> | Show or close the [files of the conversation](../messages/files.md#find-all-files-of-a-conversation) |
 | <kbd>Mod</kbd>+<kbd>/</kbd> | Show keyboard shortcuts |
 
 ## Write

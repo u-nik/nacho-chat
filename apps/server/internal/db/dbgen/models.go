@@ -284,6 +284,19 @@ type Conversation struct {
 	UpdatedAt   time.Time
 }
 
+type ConversationLink struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Title          string
+	Url            string
+	Emoji          string
+	Position       int32
+	Version        int32
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
 type ConversationMember struct {
 	SpaceID           uuid.UUID
 	ConversationID    uuid.UUID
@@ -509,21 +522,22 @@ type MemberAvatar struct {
 }
 
 type Membership struct {
-	SpaceID       uuid.UUID
-	ID            uuid.UUID
-	AccountID     *uuid.UUID
-	Role          string
-	Status        string
-	DisplayName   string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Away          bool
-	AvatarID      *uuid.UUID
-	Kind          string
-	Colors        *string
-	GuestUntil    *time.Time
-	ExternalSpace *string
-	EndedAt       *time.Time
+	SpaceID           uuid.UUID
+	ID                uuid.UUID
+	AccountID         *uuid.UUID
+	Role              string
+	Status            string
+	DisplayName       string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Away              bool
+	AvatarID          *uuid.UUID
+	Kind              string
+	Colors            *string
+	GuestUntil        *time.Time
+	ExternalSpace     *string
+	EndedAt           *time.Time
+	ActivityVisitedAt *time.Time
 }
 
 type Mention struct {
@@ -669,12 +683,13 @@ type PushSubscription struct {
 }
 
 type Reaction struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-	Emoji     string
-	MemberID  uuid.UUID
-	CreatedAt time.Time
-	EmojiKey  *string
+	SpaceID         uuid.UUID
+	MessageID       uuid.UUID
+	Emoji           string
+	MemberID        uuid.UUID
+	CreatedAt       time.Time
+	EmojiKey        *string
+	MessageAuthorID *uuid.UUID
 }
 
 type SavedMessage struct {

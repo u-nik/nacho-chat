@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	// ReactionKeysInterval is how often worker looks for reactions that carry no key yet.
+	// ReactionKeysInterval is how often worker looks for reactions that carry no key or no author of their message yet.
 	ReactionKeysInterval = 15 * time.Minute
 	reactionKeysBatch    = 500
 	// reactionKeysRounds bounds how much of a space one run writes; what is left follows in the next.
@@ -42,7 +42,8 @@ func mergeReactions(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 	return nil
 }
 
-// keyReactions merges the reactions of a space that carry no key yet (mergeReactions), a batch of messages
+// keyReactions merges the reactions of a space that carry no key yet (mergeReactions) and writes the author of the
+// message into those that lack it and are young enough for the activity (ListActivity), a batch of messages
 // per transaction in the order of their ids. It returns how many messages it wrote; what rounds batches do
 // not reach is left for the next run.
 //
@@ -58,10 +59,10 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 			listed, batch = nil, nil
 			var err error
 			listed, err = scope.Queries.ListMessagesWithUnkeyedReactions(ctx, dbgen.ListMessagesWithUnkeyedReactionsParams{
-				SpaceID: spaceID, After: after, MaxRows: reactionKeysBatch,
+				SpaceID: spaceID, Since: s.activitySince(), After: after, MaxRows: reactionKeysBatch,
 			})
 			if err != nil {
-				return fmt.Errorf("list messages with reactions without a key: %w", err)
+				return fmt.Errorf("list messages with reactions without a key or an author: %w", err)
 			}
 			if len(listed) == 0 {
 				return nil
@@ -74,7 +75,13 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 			if len(batch) == 0 {
 				return nil
 			}
-			return mergeReactions(ctx, scope.Queries, spaceID, batch)
+			if err := mergeReactions(ctx, scope.Queries, spaceID, batch); err != nil {
+				return err
+			}
+			if _, err := scope.Queries.AttributeReactions(ctx, dbgen.AttributeReactionsParams{SpaceID: spaceID, MessageIds: batch}); err != nil {
+				return fmt.Errorf("write authors of messages into reactions: %w", err)
+			}
+			return nil
 		})
 		if errors.Is(err, tenant.ErrSpaceGone) {
 			return written, nil
@@ -91,8 +98,9 @@ func (s *Service) keyReactions(ctx context.Context, spaceID uuid.UUID, rounds in
 	return written, nil
 }
 
-// ReactionKeysArgs gives a key to the reactions that carry none: those from before the key existed, and
-// what a pod of the release before stores while a rollout runs (docs/specification.md 3.9, 5.9). The job
+// ReactionKeysArgs gives a key to the reactions that carry none, and the author of their message to those of the last
+// 30 days that lack it: those from before the columns existed, and what a pod of the release before stores while a
+// rollout runs (docs/specification.md 3.9, 3.14, 5.9). The job
 // is periodic and carries nothing. The release that makes the key required stops scheduling it and keeps this
 // worker for the jobs a worker of this release still queues during that rollout (docs/specification.md 5.6).
 type ReactionKeysArgs struct{}
@@ -126,12 +134,12 @@ func (w *ReactionKeysWorker) Work(ctx context.Context, _ *river.Job[ReactionKeys
 		return err
 	})
 	if err != nil {
-		return fmt.Errorf("list spaces with reactions without a key: %w", err)
+		return fmt.Errorf("list spaces with reactions without a key or an author: %w", err)
 	}
 	var failed []error
 	messages := 0
 	for _, spaceID := range due {
-		// What one run does not reach is still without a key at the next.
+		// What one run does not reach is still without them at the next.
 		written, err := s.keyReactions(ctx, spaceID, reactionKeysRounds)
 		messages += written
 		if err != nil {
@@ -142,7 +150,7 @@ func (w *ReactionKeysWorker) Work(ctx context.Context, _ *river.Job[ReactionKeys
 		}
 	}
 	if messages > 0 {
-		slog.InfoContext(ctx, "reactions given their key", "spaces", len(due)-len(failed), "messages", messages)
+		slog.InfoContext(ctx, "reactions given their key and author", "spaces", len(due)-len(failed), "messages", messages)
 	}
 	// What failed is tried again with the next run; it did not hold up the others.
 	return errors.Join(failed...)

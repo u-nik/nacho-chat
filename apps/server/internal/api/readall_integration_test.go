@@ -4,6 +4,7 @@ package api_test
 
 import (
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -59,8 +60,42 @@ func TestMarkingAllAsReadReachesTheDevicesOfTheMemberOnce(t *testing.T) {
 	l.quiet(t, adaTab, bobTab, bobPhone)
 }
 
+// A group mentions the member in a thread, and they follow it: everything in it is read by that. There is no news then
+// either.
+func TestMarkingAllAsReadTellsNothingOfAMentionInAThreadFollowedSince(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	a.startWorker(t)
+	general := a.mainChannel(t, ada, acme)
+	design := a.group(t, ada, acme, "design", nil)
+	a.addToGroup(t, ada, acme, design.Id, bobMember.Id)
+	root := a.say(t, ada, acme, general.Id, "the new logo")
+	answered := a.reply(t, ada, acme, general.Id, root.Id, groupMention(design.Id)+" what do you think?")
+	a.told(t)
+	a.readAll(t, bob, acme, object{"conversationIds": []uuid.UUID{general.Id}})
+	again := a.reply(t, ada, acme, general.Id, root.Id, groupMention(design.Id)+" and now?")
+	a.told(t)
+	a.hears(t, bob, map[uuid.UUID]openapi.NotificationKind{again.Id: openapi.NotificationKindMention})
+	if got := a.call(t, bob, http.MethodPut, threadPath(acme, general.Id, root.Id, "/subscription"), nil); got.status != http.StatusOK {
+		t.Fatalf("follow: status %d, body %q", got.status, got.body)
+	}
+	a.hears(t, bob, nil)
+
+	l := a.startRealtime(t)
+	bobTab := l.open(t, bob)
+	a.readAll(t, bob, acme, object{})
+	l.quiet(t, bobTab)
+	if got := activityMessages(a.activityOf(t, bob, acme, "")); !slices.Equal(got, []uuid.UUID{again.Id, answered.Id}) {
+		t.Errorf("bob's activity = %v, want both mentions", got)
+	}
+}
+
 // What notified the member is read with the messages: in conversations, in threads they follow and, through a group,
-// in threads they do not follow. The reminder of a message they saved stays: it has nothing to do with reading.
+// in threads they do not follow. All of it stays in their activity. The reminder of a message they saved stays as well: it
+// has nothing to do with reading.
 func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	t.Parallel()
 	a := newApp(t)
@@ -93,10 +128,28 @@ func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	a.told(t)
 	a.hears(t, bob, mentioned)
 	a.hears(t, cy, mentioned)
+	// The activity lists every mention, read or not, and its counter the unread ones.
+	listed := func(who *person, unread map[uuid.UUID]openapi.NotificationKind) {
+		t.Helper()
+		entries := a.activityOf(t, who, acme, "").Items
+		if len(entries) != len(mentioned) {
+			t.Errorf("%s's activity has %d entries, want %d", who.name, len(entries), len(mentioned))
+		}
+		for _, entry := range entries {
+			if _, want := unread[entry.Message.Id]; entry.Unread != want {
+				t.Errorf("%s's activity has %q unread: %t, want %t", who.name, entry.Message.Body, entry.Unread, want)
+			}
+		}
+		if got := a.activityCounter(t, who, acme); got != int64(len(unread)) {
+			t.Errorf("%s's activity counts %d, want %d", who.name, got, len(unread))
+		}
+	}
+	listed(bob, mentioned)
 
 	// Of one conversation, what is in it.
 	a.readAll(t, bob, acme, object{"conversationIds": []uuid.UUID{general.Id}})
 	a.hears(t, bob, inTeam)
+	listed(bob, inTeam)
 
 	for message := range remindedOf {
 		a.saves(t, bob, acme, message, object{"remindAt": time.Now().Add(time.Hour)})
@@ -108,5 +161,7 @@ func TestMarkingAllAsReadEndsTheNotifications(t *testing.T) {
 	eventually(t, "the reminders", func() bool { return told() == len(remindedOf) })
 	a.readAll(t, bob, acme, object{})
 	a.hears(t, bob, remindedOf)
+	listed(bob, nil)
 	a.hears(t, cy, mentioned)
+	listed(cy, mentioned)
 }

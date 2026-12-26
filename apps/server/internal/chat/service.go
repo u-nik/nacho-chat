@@ -41,6 +41,9 @@ const (
 	MaxMentionsPerMessage        = 50
 	MaxReactionsPerMessage       = 20
 	MaxPinsPerConversation       = 100
+	MaxLinksPerConversation      = 25
+	MaxLinkTitleLength           = 80
+	MaxLinkURLLength             = 2000
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
 	// MaxReadAllConversations bounds the list of MarkAllRead; without a list, it is the whole space.

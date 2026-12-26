@@ -69,6 +69,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} ungelesene Erwähnung` : `${count} ungelesene Erwähnungen`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
@@ -687,7 +689,7 @@ export const de = {
     },
     space: {
       title: (name: string) => `Alles in ${name} als gelesen markieren?`,
-      text: "Alle Unterhaltungen gelten dann als gelesen, auch stumme, und alle Threads, denen du folgst. Rückgängig machen lässt sich das nicht.",
+      text: "Alle Unterhaltungen gelten dann als gelesen, auch stumme, samt allen Threads, denen du folgst, und allen Erwähnungen. Rückgängig machen lässt sich das nicht.",
     },
     failed: "Das Markieren als gelesen hat nicht geklappt",
   },
@@ -701,6 +703,7 @@ export const de = {
     } satisfies Record<ConversationKind, string>,
     members,
     guests,
+    actionsFor: (name: string) => `Aktionen für ${name}`,
     archived: "Archiviert",
     inactive: "Nicht mehr alle sind im Space aktiv",
     archivedNotice: {
@@ -1247,6 +1250,51 @@ export const de = {
       newer: "Neuere Antworten anzeigen",
     },
   },
+  activity: {
+    title: "Aktivität",
+    description:
+      "Was dich in den letzten 30 Tagen betraf: Erwähnungen, Antworten, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+    unreadTotal: unreadMentions,
+    filter: "Aktivität filtern",
+    tabs: { all: "Alle", mentions: "Erwähnungen", threads: "Threads", reactions: "Reaktionen" },
+    onlyUnread: "Nur Ungelesenes",
+    // Was jemand getan hat, hinter dem Namen.
+    mentioned: "hat dich erwähnt",
+    mentionedInThread: "hat dich in einem Thread erwähnt",
+    replied: "hat in einem Thread geantwortet, dem du folgst",
+    wroteToYou: "hat dir geschrieben",
+    wrote: "hat geschrieben",
+    // Dazwischen stehen die Emoji.
+    reacted: (count: number) => ({
+      before: plural.select(count) === "one" ? "hat mit" : "haben mit",
+      after: "reagiert",
+    }),
+    others: (count: number) => (plural.select(count) === "one" ? `${count} weitere Person` : `${count} weitere`),
+    unread: "Ungelesen",
+    new: "Neu",
+    empty: {
+      all: {
+        title: "Hier ist noch nichts",
+        text: "Hier stehen Erwähnungen, Antworten in Threads, denen du folgst, Direktnachrichten und Reaktionen auf deine Nachrichten.",
+      },
+      mentions: {
+        title: "Niemand hat dich erwähnt",
+        text: "Hier stehen Nachrichten, die dich mit @ erwähnen.",
+      },
+      threads: {
+        title: "Keine Antworten",
+        text: "Hier stehen neue Antworten in den Threads, denen du folgst.",
+      },
+      reactions: {
+        title: "Keine Reaktionen",
+        text: "Hier stehen deine Nachrichten, auf die andere reagiert haben.",
+      },
+    },
+    nothingUnread: {
+      title: "Nichts Ungelesenes",
+      text: "Du hast alles gelesen, was hier steht.",
+    },
+  },
   threads: {
     title: "Threads",
     description: "Die Threads, denen du folgst; der mit der jüngsten Antwort steht oben.",
@@ -1337,6 +1385,68 @@ export const de = {
     pinFailed: "Die Nachricht wurde nicht angeheftet",
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
+  },
+  // The links below a conversation's header (specification 3.33).
+  conversationLinks: {
+    label: "Links",
+    add: "Link hinzufügen",
+    addDescription: "Der Link steht unter dem Kopf der Konversation, für alle darin.",
+    title: "Titel",
+    titlePlaceholder: "Handbuch",
+    url: "Adresse",
+    urlPlaceholder: "https://…",
+    urlInvalid: "Nur gültige Adressen mit https:// oder http://, ohne Benutzername und Passwort.",
+    tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
+    chooseEmoji: "Emoji vor dem Titel wählen",
+    changeEmoji: (emoji: string) => `Emoji ${emoji} ändern`,
+    removeEmoji: "Emoji entfernen",
+    submit: "Hinzufügen",
+    submitting: "Wird hinzugefügt …",
+    added: (title: string) => `„${title}“ steht jetzt unter dem Kopf der Konversation.`,
+    limitReached: (max: number) => `Eine Konversation hat höchstens ${max} Links. Entferne zuerst einen davon.`,
+    actionsFor: (title: string) => `Aktionen für ${title}`,
+    edit: "Bearbeiten",
+    editTitle: "Link bearbeiten",
+    editDescription: "Die Änderung gilt für alle in der Konversation.",
+    saved: "Der Link ist gespeichert.",
+    gone: "Diesen Link gibt es nicht mehr. Jemand hat ihn entfernt.",
+    moveLeft: "Nach links",
+    moveRight: "Nach rechts",
+    moveFailed: "Der Link wurde nicht verschoben",
+    remove: "Entfernen",
+    removeFailed: "Der Link wurde nicht entfernt",
+    confirmRemove: {
+      title: (title: string) => `„${title}“ entfernen?`,
+      text: "Der Link verschwindet für alle in der Konversation. Die Seite selbst bleibt, wie sie ist.",
+      confirm: "Entfernen",
+    },
+    failed: "Die Links wurden nicht geladen.",
+  },
+  // The column with a conversation's files (specification 3.33).
+  conversationFiles: {
+    title: "Dateien",
+    // The button in a conversation's header and the entry in its menu.
+    button: "Dateien",
+    close: "Dateien schließen",
+    label: (name: string) => `Dateien in ${name}`,
+    resize: "Breite der Spalte mit den Dateien",
+    kinds: {
+      label: "Welche Dateien",
+      all: "Alle",
+      image: "Bilder",
+      other: "Andere Dateien",
+    },
+    search: "Dateien nach Namen suchen",
+    searchPlaceholder: "Name der Datei",
+    showMessage: (name: string) => `Nachricht mit ${name} zeigen`,
+    empty: {
+      title: "Noch keine Dateien",
+      text: "Was jemand in dieser Konversation mit einer Nachricht oder Antwort schickt, steht hier.",
+    },
+    noMatch: {
+      title: "Keine Datei gefunden",
+      text: "Versuche einen anderen Teil des Namens oder zeige alle Dateien.",
+    },
   },
   saved: {
     title: "Gespeichert",
@@ -1629,6 +1739,7 @@ export const de = {
       "threads.open": "Threads öffnen",
       "search.open": "Suche öffnen",
       "emoji.skinTones": "Hautfarben eines Emoji zeigen",
+      "files.toggle": "Dateien der Konversation zeigen oder schließen",
       "pins.toggle": "Angeheftete Nachrichten zeigen oder schließen",
       "call.microphone": "Im Anruf das Mikrofon ein- oder ausschalten",
       "message.sendLater": "Nachricht später senden",
@@ -2812,15 +2923,15 @@ export const de = {
       scope: {
         "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
-        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, wer darin ist und ihre Links",
         "conversations:write":
-          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
+          "Channels und die Links von Unterhaltungen anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
         "messages:read":
           "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
         "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",
         "reactions:write": "Reagieren",
         "pins:write": "Nachrichten anheften und lösen",
-        "files:read": "Dateien herunterladen",
+        "files:read": "Dateien herunterladen und die einer Unterhaltung auflisten",
         "files:write": "Dateien hochladen und löschen",
       },
       created: {

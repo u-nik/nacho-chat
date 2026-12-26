@@ -1640,6 +1640,19 @@ PostgreSQL whose `max_connections` was set to exactly what the formula gives, ra
 a rollout adds included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to
 it; otherwise `worker` says at its start that its pool is smaller than its queues need.
 
+The release that brings the activity (its release notes say "the activity"; specification 3.14) needs no change of the
+values. Its migration `00079` builds two indexes and reads all reactions and all notifications for them, while the pods
+that run keep working; it waits and gives way as that of `00069` does. The reactions of the last 30 days that were there
+before appear in the activity once the job `reaction_keys` of a new `worker` has run, usually within minutes of its
+start; it takes at most 100 Spaces per run, one run every 15 minutes, so an installation with more waits longer
+(specification, section 9).
+
+The release that brings links below a conversation's header and the list of its files (its release notes say "links below
+a conversation's header"; specification 3.33) needs no change of the values. Its migration `00081` builds an index and
+reads the table of files once for it, which waits and gives way as that of `00069` does. Until the rollout of `api` has
+finished, a conversation can show no links and the list of files an error, because a pod of the release before knows
+neither (specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1916,9 +1929,9 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00072`) are written so that every statement can run
-again: what went through before the failure stays. If a release has several migrations, those before the failed one
-stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079` and `00081`) are written so
+that every statement can run again: what went through before the failure stays. If a release has several migrations,
+those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 
 **Decision.**

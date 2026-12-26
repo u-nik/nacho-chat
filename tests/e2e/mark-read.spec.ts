@@ -27,12 +27,14 @@ import {
   spaceWithTwo,
 } from "./support/chat.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { addToGroup, createGroup } from "./support/groups.ts";
 import { recordIn, shownIn, stillShownIn, wake, workerOf } from "./support/notifications.ts";
 
 // Marking as read without opening (docs/specification.md 3.13): the whole Space, a section of the sidebar, a
 // conversation.
 
 const READ_ALL_PATH = /^\/api\/v1\/spaces\/[^/]+\/read-all$/;
+const LINKS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/links$/;
 
 /** The counters of a conversation in the sidebar: unread messages and mentions. */
 async function expectCounted(page: Page, name: string, unread: number, mentions: number): Promise<void> {
@@ -45,6 +47,11 @@ async function expectRail(item: Locator, unread: number, mentions: number, threa
   await expect(item).toHaveAttribute("data-unread", String(unread));
   await expect(item).toHaveAttribute("data-mentions", String(mentions));
   await expect(item).toHaveAttribute("data-threads", String(threads));
+}
+
+/** The counter of "Activity" in the sidebar: the unread mentions in it. */
+async function expectInActivity(page: Page, mentions: number): Promise<void> {
+  await expect(page.getByTestId("nav-activity")).toHaveAttribute("data-unread", String(mentions));
 }
 
 test("one confirmed step, by keyboard, takes every counter of the Space to zero in every tab, a muted channel with a mention included", async ({
@@ -68,12 +75,13 @@ test("one confirmed step, by keyboard, takes every counter of the Space to zero 
     throw new Error("the root message was not stored");
   }
   await postReply(page, main, root, "Ich");
-  await postMessages(page, main, ["eins", "zwei"]);
+  await postMessages(page, main, ["eins", `<@${bensId}> zwei`]);
   await postMessages(page, quiet, ["leise", `<@${bensId}> schau mal`]);
   for (const each of tabs) {
-    await expectCounted(each, main.name, 2, 0);
+    await expectCounted(each, main.name, 2, 1);
     await expectCounted(each, "quiet", 0, 1);
-    await expectRail(railItem(each, space.slug), 2, 1, 1);
+    await expectRail(railItem(each, space.slug), 2, 2, 1);
+    await expectInActivity(each, 1);
   }
 
   // The prompt starts on "Cancel": Enter there changes nothing, and focus goes back to the button of the menu.
@@ -91,7 +99,7 @@ test("one confirmed step, by keyboard, takes every counter of the Space to zero 
   await bensPage.keyboard.press("Enter");
   await expect(prompt).toBeHidden();
   await expect(menu).toBeFocused();
-  await expectRail(railItem(bensPage, space.slug), 2, 1, 1);
+  await expectRail(railItem(bensPage, space.slug), 2, 2, 1);
 
   await choose();
   await bensPage.keyboard.press("Tab");
@@ -104,6 +112,7 @@ test("one confirmed step, by keyboard, takes every counter of the Space to zero 
     await expectCounted(each, "quiet", 0, 0);
     await expectRail(railItem(each, space.slug), 0, 0, 0);
     await expect(each.getByTestId("nav-threads")).toHaveAttribute("data-unread", "0");
+    await expectInActivity(each, 0);
   }
   await expect.poll(async () => (await readState(bensPage, quiet)).unreadCount).toBe(0);
 
@@ -352,6 +361,114 @@ test("a channel in which only a followed thread is unread offers to be marked as
   await openChannelMenu(bensPage);
   await expect(bensPage.getByTestId("conversation-menu-members")).toBeVisible();
   await expect(bensPage.getByTestId("conversation-menu-mark-read")).toHaveCount(0);
+});
+
+test("a mention that only the activity counts goes with the Space, at once, and stays listed there", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  const design = await createGroup(page, main.spaceId, "design", "Design");
+  await addToGroup(page, design, await ownMemberId(bensPage, space));
+  const line = await controlEvents(bensPage);
+  await openView(bensPage, "members");
+  await bensPage.reload();
+  const status = bensPage.getByTestId("connection-status");
+  await expect(status).toHaveAttribute("data-status", "open");
+  // A mention through a group in a thread Ben does not follow: neither the conversation nor "Threads" counts it.
+  const [root] = await postMessages(page, main, ["Das neue Logo"]);
+  if (root === undefined) {
+    throw new Error("the root message was not stored");
+  }
+  const reply = await postReply(page, main, root, `<@&${design.id}> was meint ihr?`);
+  await call(bensPage, "PUT", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/read-state`, {
+    lastReadSeq: root.seq,
+  });
+  await expectRail(railItem(bensPage, space.slug), 0, 0, 0);
+  await expectInActivity(bensPage, 1);
+
+  const entry = bensPage.getByTestId("space-mark-read");
+  const markAll = async () => {
+    await openSpaceMenu(bensPage);
+    await entry.click();
+    await confirmAlert(bensPage);
+  };
+  // The server refuses it: the counter went at once and comes back.
+  guard.allowStatus(500, READ_ALL_PATH);
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  const refused = (url: URL) => READ_ALL_PATH.test(url.pathname);
+  await bensPage.route(refused, async (route) => {
+    await answered;
+    await route.fulfill(apiError(500, "internal"));
+  });
+  await markAll();
+  await expectInActivity(bensPage, 0);
+  answer();
+  await expect(errorToast(bensPage, "internal")).toBeVisible();
+  await expectInActivity(bensPage, 1);
+  await bensPage.unroute(refused);
+
+  // Without the connection that would bring the event, the list in view follows as well.
+  await bensPage.getByTestId("nav-activity").click();
+  const listed = bensPage.locator(`[data-testid="activity-entry"][data-message-id="${reply.id}"]`);
+  await expect(listed).toHaveAttribute("data-unread", "true");
+  await line.cut();
+  await expect(status).not.toHaveAttribute("data-status", "open");
+  await markAll();
+  await expectInActivity(bensPage, 0);
+  await expect(listed).toHaveAttribute("data-unread", "false");
+  await openSpaceMenu(bensPage);
+  await expect(bensPage.getByTestId("space-menu-content")).toBeVisible();
+  await expect(entry).toHaveCount(0);
+});
+
+test("a direct message is marked as read from its menu, also when its links do not load", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await postMessages(page, direct, ["eins", "zwei"]);
+  const link = conversationLink(bensPage, anna.name);
+  const menu = bensPage.getByTestId("conversation-menu");
+  await link.click();
+  await expect(bodyAt(bensPage, 2)).toHaveText("zwei");
+  await expect(link).toHaveAttribute("data-unread", "0");
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(link).toHaveAttribute("data-unread", "2");
+
+  await openChannelMenu(bensPage);
+  await bensPage.getByTestId("conversation-menu-mark-read").click();
+  await expect(link).toHaveAttribute("data-unread", "0");
+  await expect.poll(async () => (await readState(bensPage, direct)).unreadCount).toBe(0);
+  await openChannelMenu(bensPage);
+  await expect(bensPage.getByTestId("conversation-menu-add-link")).toBeVisible();
+  await expect(bensPage.getByTestId("conversation-menu-mark-read")).toHaveCount(0);
+  await bensPage.keyboard.press("Escape");
+
+  // Without the links, the menu is there only for this entry: the button goes with it, and focus stays in the header.
+  guard.allowStatus(500, LINKS_PATH);
+  await bensPage.route(
+    (url) => LINKS_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(500, "internal")),
+  );
+  await bensPage.reload();
+  await expect(bodyAt(bensPage, 2)).toHaveText("zwei");
+  await expect(menu).toHaveCount(0);
+  await openMessageMenu(bensPage, messageAt(bensPage, 1));
+  await bensPage.getByTestId("message-mark-unread").click();
+  await expect(link).toHaveAttribute("data-unread", "2");
+  await menu.press("Enter");
+  await bensPage.getByTestId("conversation-menu-mark-read").press("Enter");
+  await expect(link).toHaveAttribute("data-unread", "0");
+  await expect(menu).toHaveCount(0);
+  await expect(bensPage.getByTestId("conversation-header").locator(":focus")).toHaveCount(1);
 });
 
 test("the notifications of what was marked as read on another device close, the others stay", async ({

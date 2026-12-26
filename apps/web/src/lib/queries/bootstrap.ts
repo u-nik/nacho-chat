@@ -3,7 +3,10 @@ import { $api } from "@/lib/api/client";
 import { shownSpace } from "@/lib/spaces";
 import type { Account, ConversationList, SpaceList } from "@/types";
 import { accountQueries } from "./account";
+import { catchUpActivity } from "./activity";
 import { reloadAfterFetch, reloadShownOrDrop } from "./changes";
+import { conversationFileKeys } from "./conversation-files";
+import { conversationLinkKeys } from "./conversation-links";
 import { conversationQueries, fetchConversations } from "./conversations";
 import { messageKeys } from "./messages";
 import { fetchSpaces, spaceQueries } from "./spaces";
@@ -95,20 +98,22 @@ export async function reloadStart(queryClient: QueryClient, slug: string | null)
       reload(queryClient, otherKey);
     }
   }
-  // Startup does not bring histories: what is visible reloads, the rest is dropped. Otherwise a message that was edited
-  // or deleted in the gap would still show as before.
-  const histories = { queryKey: messageKeys.histories() };
-  queryClient.removeQueries({ ...histories, type: "inactive" });
-  for (const query of queryClient.getQueryCache().findAll(histories)) {
-    // A first fetch that is still in flight went out before the hello.
-    reloadAfterFetch(queryClient, query.queryKey);
+  // Startup does not bring histories, nor the links and files of a conversation: what is visible reloads, the rest is
+  // dropped. Otherwise a message that was edited or deleted in the gap would still show as before.
+  for (const queryKey of [messageKeys.histories(), conversationLinkKeys.all(), conversationFileKeys.all()]) {
+    queryClient.removeQueries({ queryKey, type: "inactive" });
+    for (const query of queryClient.getQueryCache().findAll({ queryKey })) {
+      // A first fetch that is still in flight went out before the hello.
+      reloadAfterFetch(queryClient, query.queryKey);
+    }
+    void queryClient.invalidateQueries({ queryKey }, { cancelRefetch: false });
   }
-  void queryClient.invalidateQueries(histories, { cancelRefetch: false });
   // Likewise the followed threads per conversation, from which a history marks unread replies: a reply in the gap
   // would otherwise stay unmarked.
   for (const query of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations() })) {
     reloadShownOrDrop(queryClient, query.queryKey);
   }
+  catchUpActivity(queryClient);
   const listKey = shown === null ? null : conversationQueries.list(shown.id).queryKey;
   const sentAt = Date.now();
   try {

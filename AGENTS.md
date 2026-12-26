@@ -202,7 +202,7 @@ findings:
   | 2 | the account, then what it signs in with |
   | 3 | the Space, with its groups |
   | 4 | slash commands and their answer addresses |
-  | 5 | conversations, with their links to other Spaces; then calls and invitations |
+  | 5 | conversations, with the links below their header and those to other Spaces; then calls and invitations |
   | 6 | sessions, then connected applications |
   | 7 | messages, with what belongs to one: reactions, mentions, pins, what it forwards, buttons, previews |
   | 8 | workflows, then their runs |

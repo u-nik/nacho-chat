@@ -117,7 +117,7 @@ func (s *Service) MarkAllRead(ctx context.Context, who tenant.Principal, spaceID
 			}
 		}
 		if len(notices) > 0 {
-			if err := scope.Queries.DeleteNotices(ctx, dbgen.DeleteNoticesParams{SpaceID: spaceID, MemberID: memberID, MessageIds: notices}); err != nil {
+			if err := scope.Queries.SettleNotices(ctx, dbgen.SettleNoticesParams{SpaceID: spaceID, MemberID: memberID, MessageIds: notices}); err != nil {
 				return fmt.Errorf("mark notices of threads read: %w", err)
 			}
 		}

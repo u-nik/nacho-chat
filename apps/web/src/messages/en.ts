@@ -35,6 +35,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
@@ -634,7 +636,7 @@ export const en: Messages = {
     },
     space: {
       title: (name) => `Mark everything in ${name} as read?`,
-      text: "Every conversation counts as read, muted ones too, and every thread you follow. There is no way back.",
+      text: "Every conversation counts as read, muted ones too, with every thread you follow and every mention. There is no way back.",
     },
     failed: "Marking as read did not work",
   },
@@ -648,6 +650,7 @@ export const en: Messages = {
     },
     members,
     guests,
+    actionsFor: (name) => `Actions for ${name}`,
     archived: "Archived",
     inactive: "Not everyone is still active in the space",
     archivedNotice: {
@@ -1162,6 +1165,46 @@ export const en: Messages = {
       newer: "Show newer replies",
     },
   },
+  activity: {
+    title: "Activity",
+    description:
+      "What concerned you in the last 30 days: mentions, replies, direct messages and reactions to your messages.",
+    unreadTotal: unreadMentions,
+    filter: "Filter activity",
+    tabs: { all: "All", mentions: "Mentions", threads: "Threads", reactions: "Reactions" },
+    onlyUnread: "Unread only",
+    mentioned: "mentioned you",
+    mentionedInThread: "mentioned you in a thread",
+    replied: "replied in a thread you follow",
+    wroteToYou: "wrote to you",
+    wrote: "wrote",
+    reacted: () => ({ before: "reacted with", after: "" }),
+    others: (count) => (plural.select(count) === "one" ? `${count} other` : `${count} others`),
+    unread: "Unread",
+    new: "New",
+    empty: {
+      all: {
+        title: "Nothing here yet",
+        text: "Mentions, replies in threads you follow, direct messages and reactions to your messages appear here.",
+      },
+      mentions: {
+        title: "Nobody has mentioned you",
+        text: "Messages that mention you with @ appear here.",
+      },
+      threads: {
+        title: "No replies",
+        text: "New replies in the threads you follow appear here.",
+      },
+      reactions: {
+        title: "No reactions",
+        text: "Your messages that others reacted to appear here.",
+      },
+    },
+    nothingUnread: {
+      title: "Nothing unread",
+      text: "You have read everything that is listed here.",
+    },
+  },
   threads: {
     title: "Threads",
     description: "The threads you follow; the one with the latest reply comes first.",
@@ -1248,6 +1291,65 @@ export const en: Messages = {
     pinFailed: "The message was not pinned",
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
+  },
+  conversationLinks: {
+    label: "Links",
+    add: "Add link",
+    addDescription: "The link stands below the header of the conversation, for everybody in it.",
+    title: "Title",
+    titlePlaceholder: "Handbook",
+    url: "Address",
+    urlPlaceholder: "https://…",
+    urlInvalid: "Only valid addresses with https:// or http://, without a user name and password.",
+    tooLong: (max) => `At most ${max} characters.`,
+    chooseEmoji: "Choose an emoji in front of the title",
+    changeEmoji: (emoji) => `Change the emoji ${emoji}`,
+    removeEmoji: "Remove emoji",
+    submit: "Add",
+    submitting: "Adding …",
+    added: (title) => `“${title}” is now below the header of the conversation.`,
+    limitReached: (max) => `A conversation has at most ${max} links. Remove one of them first.`,
+    actionsFor: (title) => `Actions for ${title}`,
+    edit: "Edit",
+    editTitle: "Edit link",
+    editDescription: "The change applies to everybody in the conversation.",
+    saved: "The link is saved.",
+    gone: "This link no longer exists. Somebody removed it.",
+    moveLeft: "Move left",
+    moveRight: "Move right",
+    moveFailed: "The link was not moved",
+    remove: "Remove",
+    removeFailed: "The link was not removed",
+    confirmRemove: {
+      title: (title) => `Remove “${title}”?`,
+      text: "The link disappears for everybody in the conversation. The page itself stays as it is.",
+      confirm: "Remove",
+    },
+    failed: "The links could not be loaded.",
+  },
+  conversationFiles: {
+    title: "Files",
+    button: "Files",
+    close: "Close files",
+    label: (name) => `Files in ${name}`,
+    resize: "Width of the column with the files",
+    kinds: {
+      label: "Which files",
+      all: "All",
+      image: "Images",
+      other: "Other files",
+    },
+    search: "Search files by name",
+    searchPlaceholder: "Name of the file",
+    showMessage: (name) => `Show the message with ${name}`,
+    empty: {
+      title: "No files yet",
+      text: "Whatever somebody sends in this conversation with a message or a reply is listed here.",
+    },
+    noMatch: {
+      title: "No file found",
+      text: "Try another part of the name, or show all files.",
+    },
   },
   saved: {
     title: "Saved",
@@ -1526,6 +1628,7 @@ export const en: Messages = {
       "threads.open": "Open threads",
       "search.open": "Open search",
       "emoji.skinTones": "Show the skin tones of an emoji",
+      "files.toggle": "Show or close the files of the conversation",
       "pins.toggle": "Show or close pinned messages",
       "call.microphone": "Turn the microphone on or off in a call",
       "message.sendLater": "Send a message later",
@@ -2674,13 +2777,14 @@ export const en: Messages = {
       scope: {
         "spaces:read": "Read the space: name, icon, settings and its emoji",
         "members:read": "Read the member list, the status of members and the groups",
-        "conversations:read": "See the conversations it belongs to and who is in them",
-        "conversations:write": "Create and change channels, add members and groups, leave, open direct messages",
+        "conversations:read": "See the conversations it belongs to, who is in them and their links",
+        "conversations:write":
+          "Create and change channels and the links of conversations, add members and groups, leave, open direct messages",
         "messages:read": "Read and search messages, threads and pins, receive events over the real-time connection",
         "messages:write": "Write, edit and delete messages, show typing",
         "reactions:write": "React",
         "pins:write": "Pin and unpin messages",
-        "files:read": "Download files",
+        "files:read": "Download files and list those of a conversation",
         "files:write": "Upload and delete files",
       },
       created: {
