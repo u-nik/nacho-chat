@@ -66,6 +66,8 @@ interface Composer {
   attachments: Attachments;
   // The clip the person records for it.
   clip: ClipControls;
+  // The clip is what keeps the message from going out. A command takes neither files nor a clip along and does not wait.
+  heldBackByClip: boolean;
   // Nothing empty or too long goes out, and nothing while a file is still uploading or a clip waits for a decision.
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
@@ -173,13 +175,14 @@ export function useComposer(
   );
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
-  // A command carries no files: they stay on the field and do not hold it up.
+  // A command carries no files and no clip: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
   const alsoInConversation = alsoChecked && threadRootId !== null && !isCommand;
+  const heldBackByClip = clip.pending && !isCommand;
   const canSend = isCommand
     ? bodyProblem(body) === null && !running
-    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !clip.pending && !running;
+    : bodyProblem(body, attachments.items.length > 0) === null && attachments.ready && !heldBackByClip && !running;
 
   const mode = useComposerMode();
   const rich = useRichField({
@@ -399,6 +402,7 @@ export function useComposer(
     },
     attachments,
     clip,
+    heldBackByClip,
     canSend,
     broadcast,
     also: {

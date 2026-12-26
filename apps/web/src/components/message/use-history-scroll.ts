@@ -13,6 +13,7 @@ import {
   MESSAGE_HIGHLIGHT_MS,
   USER_SCROLL_WINDOW_MS,
 } from "@/constants/chat";
+import { carriedFiles } from "@/lib/conversation-files";
 import { focusPermalink } from "@/lib/focus";
 import { withPlayingRow } from "@/lib/media";
 import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
@@ -91,7 +92,7 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
     playingFile === null
       ? -1
       : rows.findIndex(
-          (row) => row.kind === "message" && row.message.attachments.some((file) => file.id === playingFile),
+          (row) => row.kind === "message" && carriedFiles(row.message).some((file) => file.id === playingFile),
         );
 
   const rangeExtractor = useCallback(

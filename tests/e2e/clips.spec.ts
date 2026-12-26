@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
 import { devices, type Locator, type Page } from "@playwright/test";
 import { createSpace, expectShell, openView, signOut, signUp } from "./support/app.ts";
 import {
   archiveChannel,
+  call,
   createChannel,
   expectConversation,
   mainChannel,
@@ -123,6 +125,12 @@ test("a recorded clip is listened to, goes out with a text and plays for another
   await expect(send).toBeDisabled();
   await expect(hint).toBeVisible();
   await expect(send).toHaveAccessibleDescription((await hint.textContent()) ?? "");
+  // A command takes no clip along and does not wait for it.
+  await input.fill("/me hört zu");
+  await expect(send).toBeEnabled();
+  await expect(hint).toHaveCount(0);
+  await input.fill("Hör mal");
+  await expect(hint).toBeVisible();
   await input.press("Enter");
   await expectField(input).toHaveValue("Hör mal");
   await panel.getByTestId("clip-stop").click();
@@ -579,6 +587,37 @@ test("what plays goes on while the history is scrolled, and once more after an a
   await expectPlays(clip);
   await expect(clip.getByTestId("media-failed")).toHaveCount(0);
   expect(reads()).toBe(2);
+});
+
+test("a forwarded clip says how long it is, plays in its block and goes on while the history is scrolled", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await attachClip(page, "audio");
+  await expect(page.getByTestId("pending-attachment")).toHaveAttribute("data-status", "ready");
+  const sent = await sendMessage(page, "Für alle");
+  await expect(player(sent)).toBeVisible();
+  const messageId = await sent.getAttribute("data-message-id");
+  await call(page, "POST", `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages`, {
+    body: "",
+    clientId: randomUUID(),
+    forward: { messageId },
+  });
+  // The file arrives as a copy of its own, a moment after the message.
+  const clip = player(messageAt(page, 2).getByTestId("forwarded"));
+  await expect(clip.getByTestId("media-clock")).toHaveText(/^0:00 von 0:0[12]$/, { timeout: 20_000 });
+  await repeat(clip);
+  await clip.getByTestId("media-toggle").click();
+  await expectPlays(clip);
+
+  const texts = Array.from({ length: 45 }, (_, index) => `Nachricht ${index + 1}\nmit\nvier\nZeilen`);
+  await postMessages(page, main, texts);
+  await expect(inHistory(page, 47)).toBeVisible();
+  await expect(inHistory(page, 4)).toHaveCount(0);
+  await expect(clip).toHaveAttribute("data-playing", "true");
+  await expect(clip).not.toBeInViewport();
 });
 
 test("a clip that nothing has scanned plays and says so", async ({ page }) => {

@@ -95,7 +95,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
   // What a screen reader says about the field: how to send, why nothing goes out now, how much room is left.
-  const describedBy = [hintId, clip.pending ? clipHintId : null, remaining === null ? null : counterId]
+  const describedBy = [hintId, composer.heldBackByClip ? clipHintId : null, remaining === null ? null : counterId]
     .filter((part) => part !== null)
     .join(" ");
   const scheduleErrorTexts = useScheduleErrorTexts(schedule.error, inThread);
@@ -378,7 +378,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
               <div className="ms-auto">
                 <SendButton
                   ready={composer.canSend}
-                  blockedBy={clip.pending ? clipHintId : null}
+                  blockedBy={composer.heldBackByClip ? clipHintId : null}
                   schedulable={schedule.available}
                   form={form}
                   onPick={(at) => {
@@ -401,7 +401,7 @@ export function Composer({ space, conversation, threadRootId = null, onEditLast 
           {composer.enterSends ? texts.hint : texts.hintTouch}
         </p>
         {/* For whoever overlooks the clip above the field: Enter and Send do nothing until it is decided on. */}
-        {clip.pending && (
+        {composer.heldBackByClip && (
           <p id={clipHintId} className="text-caption text-muted" data-testid="composer-clip-hint">
             {messages.clip.holdsBack}
           </p>
