@@ -42,6 +42,8 @@ export interface Content {
   support: string[];
   direct: string[];
   search: string;
+  /** What Anna wants to be notified about; the first is in `support`. */
+  keywords: string[];
   scheduled: [string, string];
   composer: { bold: string; rest: string };
   offerName: string;
@@ -131,6 +133,7 @@ const en: Content = {
     "Great, the draft is in the folder.",
   ],
   search: "header",
+  keywords: ["invoice", "landing page", "Harbor Print"],
   scheduled: [
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
@@ -225,6 +228,7 @@ const de: Content = {
     "Super, der Entwurf liegt im Ordner.",
   ],
   search: "Kopf",
+  keywords: ["Rechnung", "Landingpage", "Hafendruck"],
   scheduled: [
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",

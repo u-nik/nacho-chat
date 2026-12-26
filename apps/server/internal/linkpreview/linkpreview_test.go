@@ -59,6 +59,28 @@ func TestLinks(t *testing.T) {
 	}
 }
 
+// What readers see of a text, with a gap where code or an address stood. More cases, down to the words, are in
+// internal/chat/testdata/keywords.json.
+func TestText(t *testing.T) {
+	for text, want := range map[string][]string{
+		"":                                     nil,
+		"one\ntwo":                             {"one\ntwo"},
+		"one\n\ntwo":                           {"one", "two"},
+		"a `b c` d":                            {"a " + strings.Repeat(Gap, 5) + " d"},
+		"~~~\nb\n~~~":                          nil,
+		"a [b](https://example.com/c \"d\") e": {"a [b e"},
+		"a https://example.com/b. c":           {"a " + Gap + ". c"},
+		"a <https://example.com/b> c":          {"a " + Gap + " c"},
+		"a b@example.com c <d@example.com>":    {"a " + Gap + " c " + Gap},
+		"- a\n- b":                             {Gap + "a\n" + Gap + "b"},
+		"a &amp; b &nothing; c":                {"a & b &nothing; c"},
+	} {
+		if got := Text(text); !slices.Equal(got, want) {
+			t.Errorf("Text(%q) = %q, want %q", text, got, want)
+		}
+	}
+}
+
 func TestALinkTooLongGetsNoPreview(t *testing.T) {
 	long := "https://example.com/" + strings.Repeat("a", MaxURLLength)
 	if got := Links(long+" https://short.example", own, 3); !slices.Equal(got, []string{"https://short.example"}) {

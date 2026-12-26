@@ -22,6 +22,7 @@ Terms are sorted by the alphabet.
 | Group | Several members under one name, to mention them together. [Groups](../space/groups.md) – not to be confused with the groups in your [sidebar](../channels/sidebar.md) |
 | Guest | A person from outside who sees only the channels chosen for them. [Guests](../space/guests.md) |
 | Installation | One Nacho server with its own address, on which there can be many spaces. |
+| Keyword | A word of your own that notifies you when somebody writes it. [Notifications](../account/notifications.md#be-notified-about-words-of-your-own) |
 | Main channel | The channel to which every member belongs and in which the space opens. [Manage a channel](../channels/manage.md#default-channels-and-the-main-channel) |
 | Member | Everybody in a space; also the name of the usual role. [Members and roles](../space/members-and-roles.md) |
 | Mention | A name with `@` in a message that notifies the person. [Mentions](../messages/mentions.md) |

@@ -575,6 +575,7 @@ export const en: Messages = {
     menu: (name) => `${name}, Space menu`,
     nav: {
       colors: "Your colors in this space",
+      notifications: "Notifications",
       members: "Members",
       groups: "Groups",
       emoji: "Emoji",
@@ -3788,6 +3789,27 @@ export const en: Messages = {
     accept: "Join",
     acceptSpace: (space) => `Join ${space}`,
   },
+  keywords: {
+    title: "Notifications",
+    description:
+      "What you are notified about in this space. How much you hear from a conversation, you choose at the conversation.",
+    section: "Keywords",
+    sectionText:
+      "You are notified when somebody writes one of them in a conversation you are in, even where you otherwise only hear about mentions, but not in muted ones. They are highlighted in the messages. Only you see them.",
+    label: "Your keywords",
+    placeholder: "invoice\nrelease notes",
+    hint: (perMember, maxWords) =>
+      `One per line, at most ${perMember}: a word, or up to ${maxWords} words in a row. Only whole words match, in upper or lower case: “release” does not match “releases”. Code, the addresses of links and mentions do not count.`,
+    tooMany: (perMember) => `You can have at most ${perMember} keywords.`,
+    problems: (entry, rules) => ({
+      too_short: `“${entry}” is too short: at least ${rules.minLength} letters or digits.`,
+      too_long: `“${entry}” is too long: at most ${rules.maxLength} characters.`,
+      no_word: `“${entry}” contains no word.`,
+      too_many_words: `“${entry}” has more than ${rules.maxWords} words; a hyphen separates words.`,
+      refused: `“${entry}” is not possible.`,
+    }),
+    saved: "Your keywords are saved",
+  },
   notify: {
     level: {
       label: (level) => `Notifications of this conversation: ${level}`,
@@ -3799,15 +3821,15 @@ export const en: Messages = {
       },
       hints: {
         all: "Every new message notifies you.",
-        mentions: "When somebody mentions you, and for replies in threads you follow.",
-        muted: "No notifications, not even for mentions. Unread messages do not count.",
+        mentions: "When somebody mentions you or writes one of your keywords, and for replies in threads you follow.",
+        muted: "No notifications, not even for mentions and keywords. Unread messages do not count.",
       },
       failed: "The notifications were not changed",
       muted: "Muted",
     },
     profile: {
       title: "Notifications",
-      text: "The ways Nacho reaches you. What it notifies you about, you choose at each conversation.",
+      text: "The ways Nacho reaches you. What it notifies you about, you choose at each conversation, and your keywords under “Notifications” in the menu of each space.",
       browser: "In the browser",
       browserHint: "A notification while Nacho is open in a tab and you are not looking at it.",
       push: "Web push",

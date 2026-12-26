@@ -1,6 +1,7 @@
 // Package linkpreview reads what a link preview needs: the links of a message (outside of code) and what
 // a page says about itself (docs/specification.md 3.20). It calls nothing itself; internal/outbound does
-// that.
+// that. The same reading says what a message says besides its code and its addresses (Text), for the keywords of
+// members (docs/specification.md 3.14).
 package linkpreview
 
 import (
@@ -174,7 +175,7 @@ var (
 // linksIn returns the links of a paragraph in the order they stand, without those in inline code. A link
 // with markup covers what it stands on: no link is found inside another.
 func linksIn(paragraph string) []string {
-	text := []byte(withoutInlineCode(paragraph))
+	text := []byte(blankInlineCode(paragraph, ' '))
 	type link struct {
 		at      int
 		address string
@@ -252,9 +253,9 @@ func trimLiteral(address string) string {
 	}
 }
 
-// withoutInlineCode returns a paragraph with its inline code replaced by spaces, of the same length: a
+// blankInlineCode returns a paragraph with its inline code replaced by the byte with, of the same length: a
 // run of backticks opens code up to the next run of exactly as many.
-func withoutInlineCode(paragraph string) string {
+func blankInlineCode(paragraph string, with byte) string {
 	text := []byte(paragraph)
 	for i := 0; i < len(text); {
 		if text[i] != '`' || (i > 0 && text[i-1] == '\\') {
@@ -272,7 +273,7 @@ func withoutInlineCode(paragraph string) string {
 		}
 		for j := i; j < end; j++ {
 			if text[j] != '\n' {
-				text[j] = ' '
+				text[j] = with
 			}
 		}
 		i = end

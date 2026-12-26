@@ -1,7 +1,7 @@
 import { expect, type Locator, type Page, type Request, type Route, type WebSocketRoute } from "@playwright/test";
 import { chooseComposer, projectComposer } from "./composer.ts";
-import { type Person, register } from "./sign-in.ts";
 import { linkIn, mailsWithLinkTo, mailWithLinkTo } from "./mailbox.ts";
+import { type Person, register } from "./sign-in.ts";
 import { unique } from "./unique.ts";
 
 const APP_ORIGIN = process.env.NACHO_E2E_ORIGIN ?? "https://app.nacho.localhost:8443";
@@ -23,6 +23,7 @@ export type SpaceView =
   | "integrations"
   | "workflows"
   | "settings"
+  | "notifications"
   | "channels"
   | "search"
   | "audit-log";
@@ -138,6 +139,7 @@ const MENU_VIEWS: ReadonlySet<SpaceView> = new Set([
   "integrations",
   "workflows",
   "settings",
+  "notifications",
 ]);
 
 /** Opens the Space menu at the top of the sidebar. */

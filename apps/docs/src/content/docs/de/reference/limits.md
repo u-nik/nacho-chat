@@ -18,6 +18,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
+| [Schlüsselwörter](../account/notifications.md#über-eigene-schlüsselwörter-benachrichtigt-werden) je Person und Space | 20 |
+| Länge eines Schlüsselworts | 2 bis 50 Zeichen, höchstens 3 Wörter |
 | Länge eines Suchbegriffs | 200 Zeichen |
 
 ## Dateien und Bilder

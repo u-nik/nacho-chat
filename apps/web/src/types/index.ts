@@ -77,7 +77,13 @@ export type {
   Thread,
   ThreadList,
 } from "./message";
-export type { NotificationChannels, NotificationKind, NotificationLevel, NotificationRef } from "./notification";
+export type {
+  KeywordList,
+  NotificationChannels,
+  NotificationKind,
+  NotificationLevel,
+  NotificationRef,
+} from "./notification";
 export type { Schema } from "./schema";
 export type { ChannelInvitation, ChannelInvitationPreview, ConversationShare, SharedChannel } from "./shared-channel";
 export type {

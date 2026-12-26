@@ -44,8 +44,19 @@ func TestWhyAMessageConcernsAMember(t *testing.T) {
 		{"wants everything in a channel", plain, candidate{all: true}, noteMessage},
 		{"wants everything in a direct message", direct, candidate{all: true}, noteDirect},
 		{"a direct message turned down to mentions", direct, candidate{}, ""},
-		// The query hands out only those who follow the thread or are named.
-		{"an answer for a follower", reply, candidate{}, noteThread},
+		{"a word", plain, candidate{keyword: "invoice"}, noteKeyword},
+		{"a word and named", plain, candidate{named: true, keyword: "invoice"}, noteMention},
+		{"a word and wants everything", plain, candidate{all: true, keyword: "invoice"}, noteKeyword},
+		// It would otherwise lose its place in the badge of the icon.
+		{"a word in a direct message", direct, candidate{all: true, keyword: "invoice"}, noteDirect},
+		{"a word in a direct message turned down to mentions", direct, candidate{keyword: "invoice"}, noteKeyword},
+		{"a word and <@channel>", everybody, candidate{status: openapi.Offline, keyword: "invoice"}, noteMention},
+		{"a word and <@here> for somebody offline", here, candidate{status: openapi.Offline, keyword: "invoice"}, noteKeyword},
+		// The queries hand out only those who follow the thread, are named or listen for a word.
+		{"an answer for a follower", reply, candidate{follows: true}, noteThread},
+		{"an answer with a word for a follower", reply, candidate{follows: true, keyword: "invoice"}, noteThread},
+		{"an answer with a word for somebody else", reply, candidate{keyword: "invoice"}, noteKeyword},
+		{"an answer that names and has a word", reply, candidate{named: true, keyword: "invoice"}, noteMention},
 		{"an answer also in the conversation, mentions only", also, candidate{}, ""},
 		{"an answer also in the conversation for who wants everything", also, candidate{all: true}, noteMessage},
 		{"an answer that names", reply, candidate{named: true}, noteMention},
@@ -203,6 +214,28 @@ func TestTheEmailSaysWhatAReminderIs(t *testing.T) {
 		reminds := strings.Contains(notes, "“Saved”") || strings.Contains(notes, "„Gespeichert“")
 		if letter.Subject != test.subject || letter.List[0] != test.line || unread != test.unread || reminds != test.reminds {
 			t.Errorf("%s with %+v: %+v", test.language, test.lines, letter)
+		}
+	}
+}
+
+// The e-mail counts messages with a keyword, says where one changes them, and does not name the word.
+func TestTheEmailCountsMessagesWithAKeyword(t *testing.T) {
+	for _, test := range []struct {
+		language, line string
+		count          int64
+		note           string
+	}{
+		{"en", "#general: 1 message with a keyword", 1, "You change your keywords under “Notifications”"},
+		{"en", "#general: 2 messages with keywords", 2, "You change your keywords under “Notifications”"},
+		{"de", "#general: 1 Nachricht mit einem Schlüsselwort", 1, "Deine Schlüsselwörter änderst du unter „Benachrichtigungen“"},
+		{"de", "#general: 2 Nachrichten mit Schlüsselwörtern", 2, "Deine Schlüsselwörter änderst du unter „Benachrichtigungen“"},
+	} {
+		letter := digestLetter(test.language, "Acme", "https://nacho.example/s/acme", []digestLine{{place: "#general", kind: noteKeyword, count: test.count}}, false)
+		if letter.List[0] != test.line || !strings.Contains(strings.Join(letter.Notes, " "), test.note) {
+			t.Errorf("%s: %+v", test.language, letter)
+		}
+		if other := digestLetter(test.language, "Acme", "https://nacho.example/s/acme", []digestLine{{place: "#general", kind: noteMention, count: 1}}, false); strings.Contains(strings.Join(other.Notes, " "), test.note) {
+			t.Errorf("%s without a keyword: %+v", test.language, other)
 		}
 	}
 }

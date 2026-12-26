@@ -605,6 +605,15 @@ type Notification struct {
 	CreatedAt      time.Time
 	NotFollowing   bool
 	Reminder       bool
+	Keyword        *string
+}
+
+type NotificationKeyword struct {
+	SpaceID    uuid.UUID
+	MemberID   uuid.UUID
+	Normalized string
+	Keyword    string
+	Position   int16
 }
 
 type OwnConversation struct {

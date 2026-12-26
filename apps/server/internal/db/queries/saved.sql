@@ -176,8 +176,8 @@ returning created_at;
 
 -- name: GetReminderNotification :one
 -- GetNotification for the reminder. The kind is said here: a pod of the previous release that knows no reminders can have
--- written another one into the row (ForgetMentionNotifications).
-select 'reminder'::text as kind, conversation_id, thread_root_id, seq, created_at
+-- written another one into the row (SettleNotificationsAfterEdit).
+select 'reminder'::text as kind, conversation_id, thread_root_id, seq, created_at, ''::text as keyword
 from notifications
 where space_id = @space_id
   and member_id = @member_id
