@@ -141,7 +141,7 @@ func (s *Service) AddConversationMember(ctx context.Context, who tenant.Principa
 		}
 		// Whoever comes back follows nothing in the channel. Leaving sees to that; this covers what a
 		// member left behind before leaving removed it and left_channel_cleanup has not reached.
-		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+		if err := s.forgetChannel(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID, memberID); err != nil {
 			return err
 		}
 		if added, err = addMember(ctx, scope.Queries, &conversation, memberID); err != nil {
@@ -232,7 +232,7 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 		if err != nil {
 			return err
 		}
-		if err := forgetChannel(ctx, scope.Queries, spaceID, conversationID, memberID); err != nil {
+		if err := s.forgetChannel(ctx, scope.Tx, scope.Queries, scope.Outbox, spaceID, conversationID, memberID); err != nil {
 			return err
 		}
 		_, err = scope.Queries.RemoveConversationMember(ctx, dbgen.RemoveConversationMemberParams{
@@ -278,18 +278,27 @@ func (s *Service) RemoveConversationMember(ctx context.Context, who tenant.Princ
 	})
 }
 
-// forgetChannel removes what only the member saw of a channel: the threads they followed there and their
-// notifications from it. Whoever leaves loses both, and whoever comes back starts afresh, as after leaving
-// the space (ForgetMember). The caller holds the lock of the conversation, behind the one of the space:
-// everything that makes somebody follow a thread or notifies them about a message takes that lock or holds
-// the conversation against it (HoldConversation), so nothing of the member's is written next to this and
-// left behind.
-func forgetChannel(ctx context.Context, queries *dbgen.Queries, spaceID, conversationID, memberID uuid.UUID) error {
+// forgetChannel removes what only the member saw of a channel: the threads they followed there, the messages
+// they saved from it with their reminders, and their notifications from it. Whoever leaves loses all of it,
+// and whoever comes back starts afresh, as after leaving the space (ForgetMember). The caller holds the lock
+// of the conversation, behind the one of the space: everything that makes somebody follow a thread, saves a
+// message for them or notifies them about one takes that lock or holds the conversation against it
+// (HoldConversation), so nothing of the member's is written next to this and left behind.
+func (s *Service) forgetChannel(ctx context.Context, tx pgx.Tx, queries *dbgen.Queries, outbox *tenant.Outbox, spaceID, conversationID, memberID uuid.UUID) error {
 	err := queries.DeleteThreadSubscriptionsOfMemberIn(ctx, dbgen.DeleteThreadSubscriptionsOfMemberInParams{
 		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,
 	})
 	if err != nil {
 		return fmt.Errorf("forget threads of member in channel: %w", err)
+	}
+	saved, err := queries.DeleteSavedMessagesOfMemberIn(ctx, dbgen.DeleteSavedMessagesOfMemberInParams{
+		SpaceID: spaceID, MemberID: memberID, ConversationID: conversationID,
+	})
+	if err != nil {
+		return fmt.Errorf("forget saved messages of member in channel: %w", err)
+	}
+	if err := s.savedGone(ctx, tx, outbox, spaceID, saved); err != nil {
+		return err
 	}
 	err = queries.DeleteNotificationsOfMemberIn(ctx, dbgen.DeleteNotificationsOfMemberInParams{
 		SpaceID: spaceID, ConversationID: conversationID, MemberID: memberID,

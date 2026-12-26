@@ -269,7 +269,8 @@ export function waitingAcross(
 }
 
 export interface Waiting {
-  kind: "unread" | "threads" | "mentions";
+  // `due`: reminders of saved messages, in the Space shown.
+  kind: "unread" | "threads" | "mentions" | "due";
   count: number;
 }
 

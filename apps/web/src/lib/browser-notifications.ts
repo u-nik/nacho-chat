@@ -6,6 +6,7 @@ import {
   isWorkerGo,
   isWorkerTaken,
   type NotificationAccess,
+  noticeSubject,
   parseWorkerRequest,
   parseWorkerVerdict,
   QUIET_VERDICT,
@@ -146,7 +147,7 @@ export async function handToWorker(notice: HeardNotice): Promise<WorkerVerdict> 
       try {
         (registration.active ?? worker).postMessage({
           type: "seen",
-          messageId: notice.messageId,
+          ...noticeSubject(notice),
         } satisfies WorkerNotice);
       } catch {
         // The worker has been replaced in the meantime and takes no more messages.

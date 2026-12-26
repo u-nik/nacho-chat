@@ -16,6 +16,8 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Angeheftete Nachrichten je Unterhaltung | 100 |
 | Geplante Nachrichten je Person und Space | 100 |
 | Wie weit im Voraus sich eine Nachricht planen lässt | 1 Minute bis 120 Tage |
+| [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
+| Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
 | Länge eines Suchbegriffs | 200 Zeichen |
 
 ## Dateien und Bilder

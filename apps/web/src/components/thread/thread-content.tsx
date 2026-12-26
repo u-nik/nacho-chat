@@ -14,6 +14,8 @@ import { OutgoingMessage } from "@/components/message/outgoing-message";
 import { ReactionsDialog } from "@/components/message/reactions-dialog";
 import { UnreadDivider } from "@/components/message/unread-divider";
 import { useMessageActions } from "@/components/message/use-message-actions";
+import { ReminderDialog } from "@/components/saved/reminder-dialog";
+import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
 import { lastAuthor, type MessageRow as MessageRowData } from "@/lib/messages";
@@ -84,6 +86,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     onDeleted: () => scrollerRef.current?.focus({ preventScroll: true }),
   });
   const outgoing = useSendMessage(space.id, conversation.id, rootId);
+  const savedMarks = useSavedMarks(space.id);
   const rootRow = useMemo<MessageRowData>(
     () => ({
       kind: "message",
@@ -108,6 +111,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     archived,
     // The thread itself shows what is new in it; a reply has no thread of its own.
     unreadReplies: 0,
+    saved: savedMarks.get(messageId) ?? null,
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editMentions: actions.edit?.messageId === messageId ? actions.edit.mentions : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
@@ -275,6 +279,15 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
           open={actions.form.open}
           onClose={actions.closeForm}
           list={() => scrollerRef.current}
+        />
+      )}
+      {actions.reminder !== null && (
+        <ReminderDialog
+          spaceId={space.id}
+          messageId={actions.reminder.messageId}
+          open={actions.reminder.open}
+          onOpenChange={actions.setReminderOpen}
+          fallbackFocus={() => scrollerRef.current}
         />
       )}
     </>

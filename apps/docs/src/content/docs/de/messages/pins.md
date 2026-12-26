@@ -13,6 +13,8 @@ Angeheftet wird, was alle in einer Unterhaltung immer wieder brauchen: der Zeitp
 
 Das Anheften benachrichtigt niemanden. Sollen andere davon wissen, schreib eine Nachricht.
 
+Willst du eine Nachricht nur für dich aufheben, [speichere sie für später](./saved.md).
+
 ## Die angehefteten Nachrichten öffnen
 
 Klick auf die Nadel in der Kopfzeile der Unterhaltung oder drück <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>L</kbd>. Die Zahl daneben sagt, wie viele es sind. Ein Klick auf einen Eintrag führt zur Nachricht.

@@ -22,7 +22,7 @@ export async function announceInDesktopApp(queryClient: QueryClient, event: Noti
     return;
   }
   const quietTime = "data" in account ? account.data.quietTime : known?.quietTime;
-  const notice = desktopNoticeText(await ask(readNotificationText(event.spaceId, event.messageId)), quietTime);
+  const notice = desktopNoticeText(await ask(readNotificationText(event)), quietTime);
   if (!notice.show) {
     return;
   }

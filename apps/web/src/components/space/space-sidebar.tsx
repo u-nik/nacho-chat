@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Area } from "@/components/layout/area";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { ConversationNav } from "@/components/sidebar/conversation-nav";
+import { SavedLink } from "@/components/sidebar/saved-link";
 import { ScheduledLink } from "@/components/sidebar/scheduled-link";
 import { SearchLink } from "@/components/sidebar/search-link";
 import { SidebarFailure } from "@/components/sidebar/sidebar-failure";
@@ -51,6 +52,7 @@ export function SpaceSidebar({ space }: { space: Space }) {
           <SwitcherButton />
           <SearchLink space={space} />
           <ThreadsLink space={space} />
+          <SavedLink space={space} />
           <ScheduledLink space={space} />
         </div>
         <Area

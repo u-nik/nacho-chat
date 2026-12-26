@@ -98,16 +98,16 @@ set mail_claim = $1,
     mail_claimed_at = now()
 where d.space_id = $2
   and d.member_id = $3
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = $2
-                         and l.member_id = $3
-                         and l.mail_pending
-                         and (l.mail_claim is null
-                              or l.mail_claim = $1
-                              or l.mail_claimed_at < now() - make_interval(secs => $4::float8))
-                       order by l.message_id
-                       for no key update)
+  and (d.message_id, d.reminder) in (select l.message_id, l.reminder
+                                     from notifications l
+                                     where l.space_id = $2
+                                       and l.member_id = $3
+                                       and l.mail_pending
+                                       and (l.mail_claim is null
+                                            or l.mail_claim = $1
+                                            or l.mail_claimed_at < now() - make_interval(secs => $4::float8))
+                                     order by l.message_id, l.reminder
+                                     for no key update)
 `
 
 type ClaimNotificationMailsParams struct {
@@ -143,7 +143,7 @@ where d.space_id = $1
                                                         where cm.space_id = n.space_id
                                                           and cm.conversation_id = n.conversation_id
                                                           and cm.member_id = n.member_id)
-                                      order by n.member_id, n.message_id
+                                      order by n.member_id, n.message_id, n.reminder
                                       for update of n)
 `
 
@@ -167,7 +167,7 @@ where d.space_id = $1
                        from notifications l
                        where l.space_id = $1
                          and l.member_id = $2
-                       order by l.message_id
+                       order by l.message_id, l.reminder
                        for update)
 `
 
@@ -191,7 +191,7 @@ where d.space_id = $1
                        where l.space_id = $1
                          and l.conversation_id = $3
                          and l.member_id = $2
-                       order by l.message_id
+                       order by l.message_id, l.reminder
                        for update)
 `
 
@@ -215,7 +215,7 @@ where d.space_id = $1
                       from notifications l
                       where l.space_id = $1
                         and l.message_id = $2
-                      order by l.member_id
+                      order by l.member_id, l.reminder
                       for update)
 `
 
@@ -243,14 +243,16 @@ const deleteThreadNotices = `-- name: DeleteThreadNotices :execrows
 delete from notifications d
 where d.space_id = $1
   and d.member_id = $2
+  and not d.reminder
   and d.message_id in (select l.message_id
                        from notifications l
                        where l.space_id = $1
                          and l.member_id = $2
                          and l.thread_root_id = $3
                          and l.not_following
+                         and not l.reminder
                          and l.seq <= $4
-                       order by l.message_id
+                       order by l.message_id, l.reminder
                        for update)
 `
 
@@ -335,8 +337,9 @@ with left_over as (
     where n.space_id = $1
       and n.message_id = $2
       and n.kind = 'mention'
+      and not n.reminder
       and not (n.member_id = any ($4::uuid[]))
-    order by n.member_id
+    order by n.member_id, n.reminder
     for update of n
 ),
 dropped as (
@@ -345,6 +348,7 @@ dropped as (
     where n.space_id = $1
       and n.message_id = $2
       and n.member_id = l.member_id
+      and not n.reminder
       and l.reason is null
 )
 update notifications n
@@ -355,6 +359,7 @@ from left_over l
 where n.space_id = $1
   and n.message_id = $2
   and n.member_id = l.member_id
+  and not n.reminder
   and l.reason is not null
   and l.reason <> n.kind
 `
@@ -455,6 +460,7 @@ from notifications
 where space_id = $1
   and member_id = $2
   and message_id = $3
+  and not reminder
 `
 
 type GetNotificationParams struct {
@@ -471,6 +477,7 @@ type GetNotificationRow struct {
 	CreatedAt      time.Time
 }
 
+// What the message itself notified the member about; the reminder beside it is GetReminderNotification.
 func (q *Queries) GetNotification(ctx context.Context, arg GetNotificationParams) (GetNotificationRow, error) {
 	row := q.db.QueryRow(ctx, getNotification, arg.SpaceID, arg.MemberID, arg.MessageID)
 	var i GetNotificationRow
@@ -700,7 +707,8 @@ func (q *Queries) ListNotificationCandidates(ctx context.Context, arg ListNotifi
 }
 
 const listNotificationsToMail = `-- name: ListNotificationsToMail :many
-select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name, n.kind,
+select n.conversation_id, c.kind as conversation_kind, coalesce(c.name, '')::text as conversation_name,
+       (case when n.reminder then 'reminder' else n.kind end)::text as kind,
        count(*)::bigint as messages, min(n.created_at)::timestamptz as oldest,
        transaction_timestamp()::timestamptz as read_at
 from notifications n
@@ -714,12 +722,13 @@ where n.space_id = $1
   and n.member_id = $2
   and n.mail_pending
   and n.mail_claim = $3
-  and cm.notification_level is distinct from 'muted'
-  and case when n.thread_root_id is null then n.seq > cm.last_read_seq
-           when ts.root_id is not null then n.seq > ts.last_read_seq
-           else n.not_following end
-group by n.conversation_id, c.kind, c.name, n.kind
-order by min(n.created_at), n.conversation_id, n.kind
+  and (n.reminder
+       or (cm.notification_level is distinct from 'muted'
+           and case when n.thread_root_id is null then n.seq > cm.last_read_seq
+                    when ts.root_id is not null then n.seq > ts.last_read_seq
+                    else n.not_following end))
+group by n.conversation_id, c.kind, c.name, 4
+order by min(n.created_at), n.conversation_id, 4
 limit $4
 `
 
@@ -741,7 +750,8 @@ type ListNotificationsToMailRow struct {
 }
 
 // What the job has reserved for the email and which of it the member has not read, counted per conversation
-// by reason, the oldest first. A conversation the member has muted in the meantime does not count.
+// by reason, the oldest first. A conversation the member has muted in the meantime does not count. A reminder counts
+// also if the member has read the message or muted its conversation; its kind is said as in GetReminderNotification.
 // read_at is the moment of the query by the clock of the database: it measures how old the oldest one is.
 func (q *Queries) ListNotificationsToMail(ctx context.Context, arg ListNotificationsToMailParams) ([]ListNotificationsToMailRow, error) {
 	rows, err := q.db.Query(ctx, listNotificationsToMail,
@@ -1140,14 +1150,14 @@ set mail_pending = false,
     mail_claimed_at = null
 where d.space_id = $1
   and d.member_id = $2
-  and d.message_id in (select l.message_id
-                       from notifications l
-                       where l.space_id = $1
-                         and l.member_id = $2
-                         and l.mail_pending
-                         and l.mail_claim = $3
-                       order by l.message_id
-                       for no key update)
+  and (d.message_id, d.reminder) in (select l.message_id, l.reminder
+                                     from notifications l
+                                     where l.space_id = $1
+                                       and l.member_id = $2
+                                       and l.mail_pending
+                                       and l.mail_claim = $3
+                                     order by l.message_id, l.reminder
+                                     for no key update)
 `
 
 type SettleNotificationMailsParams struct {

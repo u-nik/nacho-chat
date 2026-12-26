@@ -30,6 +30,8 @@ const BADGE_PAGE = 100;
 const BADGE_KINDS = ["direct", "mention"];
 // The ID of a message or an account. The worker remembers only such values.
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+// The kind of a notification that reminds the person of a message they saved (3.31).
+const REMINDER = "reminder";
 
 function isId(value) {
   return typeof value === "string" && ID.test(value);
@@ -37,6 +39,35 @@ function isId(value) {
 
 function isMoment(value) {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
+}
+
+// What a notification is known by: its message. A reminder stands beside what the message itself gave, and the person
+// can be reminded of the same message again: it is known by its moment as well.
+function keyOf(notification) {
+  return isReminder(notification)
+    ? `${notification.messageId}@${Date.parse(notification.createdAt)}`
+    : notification.messageId;
+}
+
+function isReminder(notification) {
+  return notification.kind === REMINDER && isMoment(notification.createdAt);
+}
+
+function isKey(value) {
+  if (typeof value !== "string") {
+    return false;
+  }
+  const [id, moment, ...rest] = value.split("@");
+  return isId(id) && rest.length === 0 && (moment === undefined || /^\d+$/.test(moment));
+}
+
+// Where the API has what a notification shows.
+function textPath(notification) {
+  const space = `/api/v1/spaces/${encodeURIComponent(notification.spaceId)}`;
+  const message = encodeURIComponent(notification.messageId);
+  return isReminder(notification)
+    ? `${space}/saved-messages/${message}/notification`
+    : `${space}/notifications/${message}`;
 }
 
 self.addEventListener("install", () => {
@@ -49,11 +80,11 @@ self.addEventListener("activate", (event) => {
 });
 
 // What this device knows. `known`: the notifications it has shown or that an open page has reported to it, oldest
-// first, each with the moment it was created, if known. `floor`: whatever was not created later than this is old and
-// is no longer shown. `started`: a push has already read here once what there is. `account`: whom all of this belongs
-// to. `badged`: the worker has put a number on the app's icon that it has not taken away yet. Notifications do not
-// arise in the order of their messages; a single marker ("up to here") would therefore skip whatever arrives later for
-// an older message.
+// first, by their keys (keyOf), each with the moment it was created, if known. `floor`: whatever was not created later
+// than this is old and is no longer shown. `started`: a push has already read here once what there is. `account`: whom
+// all of this belongs to. `badged`: the worker has put a number on the app's icon that it has not taken away yet.
+// Notifications do not arise in the order of their messages; a single marker ("up to here") would therefore skip
+// whatever arrives later for an older message.
 function fresh() {
   return { account: null, started: false, floor: null, known: [], badged: false };
 }
@@ -63,7 +94,7 @@ function stateOf(value) {
   const given = value !== null && typeof value === "object" ? value : {};
   const known = [];
   for (const entry of Array.isArray(given.known) ? given.known : []) {
-    if (entry !== null && typeof entry === "object" && isId(entry.id)) {
+    if (entry !== null && typeof entry === "object" && isKey(entry.id)) {
       known.push({ id: entry.id, at: isMoment(entry.at) ? entry.at : null });
     }
   }
@@ -161,19 +192,19 @@ async function changeState(change) {
 // What open pages asked about while the storage failed: otherwise a second tab would have the same shown again.
 const unstored = [];
 
-// Remembers that an open page has heard of the message. true if the device did not know it yet: only then is
-// anything shown for it.
-async function note(messageId) {
+// Remembers that an open page has heard of the notification with this key. true if the device did not know it yet: only
+// then is anything shown for it.
+async function note(key) {
   let fresh = false;
   const stored = await changeState((state) => {
-    fresh = !state.known.some((entry) => entry.id === messageId);
-    remember(state, [{ id: messageId, at: null }]);
+    fresh = !state.known.some((entry) => entry.id === key);
+    remember(state, [{ id: key, at: null }]);
     return state;
   });
   if (!stored) {
-    fresh = !unstored.includes(messageId);
+    fresh = !unstored.includes(key);
     if (fresh) {
-      unstored.push(messageId);
+      unstored.push(key);
       unstored.splice(0, unstored.length - KNOWN);
     }
   }
@@ -330,7 +361,8 @@ function offersActions() {
   return typeof self.Notification === "function" && self.Notification.maxActions > 0;
 }
 
-// The notification's buttons: for the entry of a call that runs, joining it (3.29); otherwise marking as read.
+// The notification's buttons: for the entry of a call that runs, joining it (3.29); otherwise marking as read, except
+// for a reminder, which has nothing to do with whether the message is read.
 function actionsFor(notification, readable, locale) {
   if (!offersActions()) {
     return [];
@@ -342,14 +374,15 @@ function actionsFor(notification, readable, locale) {
 }
 
 // The writer's picture, from the address the API gives: only one of this origin. A pod of an earlier release names
-// none, nor the sequence number, nor a call. `locale`: the account's language, where the worker knows it.
-function show(notification, locale) {
+// none, nor the sequence number, nor a call. `about`: what is shown, as the list or the page named it. `locale`: the
+// account's language, where the worker knows it.
+function show(notification, about, locale) {
   const picture = notification.avatarUrl;
-  const readable = isSeq(notification.seq);
+  const readable = isSeq(notification.seq) && !isReminder(about);
   const actions = actionsFor(notification, readable, locale);
   return self.registration.showNotification(notification.title, {
     body: notification.body,
-    tag: notification.messageId,
+    tag: keyOf(about),
     ...(typeof picture === "string" && picture.startsWith("/") && !picture.startsWith("//") ? { icon: picture } : {}),
     badge: BADGE,
     ...(actions.length > 0 ? { actions } : {}),
@@ -372,7 +405,7 @@ function show(notification, locale) {
 function showUnknown(about, locale) {
   return self.registration.showNotification("Nacho", {
     body: texts(locale).unknown,
-    tag: about === null ? "nacho-new" : about.messageId,
+    tag: about === null ? "nacho-new" : keyOf(about),
     badge: BADGE,
     data:
       about === null
@@ -435,7 +468,7 @@ async function announce() {
   const more = typeof list.nextCursor === "string";
   const oldest = refs[refs.length - 1];
   const known = new Set(state.known.map((entry) => entry.id));
-  const news = refs.filter((ref) => !known.has(ref.messageId) && isAfter(ref.createdAt, floor));
+  const news = refs.filter((ref) => !known.has(keyOf(ref)) && isAfter(ref.createdAt, floor));
   // A device's first push shows only the newest: otherwise it would show everything unread from the last weeks at
   // once. After that, each push shows what the device does not know yet, in the order of creation.
   let picked = state.started ? news.slice(0, BATCH).reverse() : [];
@@ -445,16 +478,12 @@ async function announce() {
     // new alert.
     picked = [refs[0]];
   }
-  const texts = await Promise.allSettled(
-    picked.map((ref) =>
-      getJSON(`/api/v1/spaces/${encodeURIComponent(ref.spaceId)}/notifications/${encodeURIComponent(ref.messageId)}`),
-    ),
-  );
+  const texts = await Promise.allSettled(picked.map((ref) => getJSON(textPath(ref))));
   let failed = null;
   for (const [index, text] of texts.entries()) {
     if (text.status === "fulfilled") {
       try {
-        await show(text.value);
+        await show(text.value, picked[index]);
       } catch {
         failed = picked[index];
       }
@@ -468,7 +497,7 @@ async function announce() {
     // One for all whose text was missing, with the newest of them.
     await showUnknown(failed);
   }
-  const entries = (found) => found.map((ref) => ({ id: ref.messageId, at: ref.createdAt }));
+  const entries = (found) => found.map((ref) => ({ id: keyOf(ref), at: ref.createdAt }));
   await changeState((next) => {
     if (!next.started) {
       // The device knows what the first push found; whatever no longer fit on the page is old.
@@ -479,7 +508,7 @@ async function announce() {
     }
     next.floor = later(next.floor, since);
     // Whatever only a page knew about so far now gets its moment.
-    remember(next, entries(refs.filter((ref) => next.known.some((entry) => entry.id === ref.messageId))));
+    remember(next, entries(refs.filter((ref) => next.known.some((entry) => entry.id === keyOf(ref)))));
     remember(next, entries([...news.toReversed(), ...picked]));
     if (more && news.includes(oldest) && isAfter(oldest.createdAt, next.floor)) {
       // The new ones extend beyond the page: the device no longer shows whatever lies behind it.
@@ -550,13 +579,11 @@ async function decide(request) {
   }
   let text = null;
   try {
-    text = await getJSON(
-      `/api/v1/spaces/${encodeURIComponent(request.spaceId)}/notifications/${encodeURIComponent(request.messageId)}`,
-    );
+    text = await getJSON(textPath(request));
   } catch (error) {
     if (error instanceof Refused && (error.status === 404 || error.status === 401)) {
-      // The message has been deleted in the meantime, or the person no longer belongs to the conversation; or the
-      // session has ended since the switches were read.
+      // The message has been deleted in the meantime, the person no longer belongs to the conversation or has dealt with
+      // the reminder; or the session has ended since the switches were read.
       return QUIET;
     }
   }
@@ -569,7 +596,7 @@ async function decide(request) {
     return QUIET;
   }
   try {
-    await (text === null ? showUnknown(request, wanted.locale) : show(text, wanted.locale));
+    await (text === null ? showUnknown(request, wanted.locale) : show(text, request, wanted.locale));
   } catch {
     // The browser does not show it: the app's counters keep showing the message.
     return QUIET;
@@ -625,7 +652,7 @@ function hear(request, port) {
       resolve();
     };
     inTurn(async () => {
-      if (!(await note(request.messageId))) {
+      if (!(await note(keyOf(request)))) {
         settle(QUIET);
         return;
       }
@@ -640,12 +667,15 @@ function hear(request, port) {
 }
 
 // Nobody has checked what a page sends: only a request with the IDs it needs is read. `browser` and `sound`: what the
-// page knows of the switches in the profile; off while it knows of a quiet time.
+// page knows of the switches in the profile; off while it knows of a quiet time. A page of the previous build names no
+// kind and hands over no reminder.
 function heardOf(data) {
   if (!isId(data.spaceId) || !isId(data.conversationId) || !isId(data.messageId)) {
     return null;
   }
   return {
+    kind: data.kind,
+    createdAt: data.createdAt,
     spaceId: data.spaceId,
     conversationId: data.conversationId,
     messageId: data.messageId,
@@ -676,7 +706,7 @@ self.addEventListener("message", (event) => {
     event.waitUntil(
       inTurn(() =>
         changeState((state) => {
-          remember(state, [{ id: data.messageId, at: null }]);
+          remember(state, [{ id: keyOf(data), at: null }]);
           return state;
         }),
       ),

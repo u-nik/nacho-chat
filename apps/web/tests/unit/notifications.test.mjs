@@ -10,6 +10,7 @@ import {
   isWorkerTaken,
   knownSwitches,
   NOTIFICATION_LEVELS,
+  noticeSubject,
   parseWorkerRequest,
   parseWorkerVerdict,
   playsSound,
@@ -40,6 +41,13 @@ test("from the service worker the page reads only whether it showed the notifica
   for (const data of [null, undefined, "shown", 5, {}, { shown: false, sound: true }, { shown: "true", sound: true }]) {
     assert.deepEqual(parseWorkerVerdict(data), QUIET_VERDICT);
   }
+});
+
+test("a notification is told from another by its message, a reminder by its moment as well", () => {
+  const event = { type: "notification.created", spaceId: "s", conversationId: "c", messageId: "n1", kind: "mention" };
+  assert.deepEqual(noticeSubject(event), { messageId: "n1", kind: "mention" });
+  const reminder = { kind: "reminder", createdAt: "2030-03-05T12:00:00Z" };
+  assert.deepEqual(noticeSubject({ ...event, ...reminder }), { messageId: "n1", ...reminder });
 });
 
 test("the page recognizes the worker's confirmation that it took the notification, and only that", () => {

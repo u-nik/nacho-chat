@@ -472,17 +472,30 @@ test("quiet.changed carries nothing: the account loads again", () => {
 test("notification.created names the message and the reason; an unknown reason counts as the most general one", () => {
   const event = { type: "notification.created", spaceId: "s1", conversationId: "c1", messageId: "n1", kind: "mention" };
   assert.deepEqual(parse({ ...event, body: "geheim" }), event);
-  for (const kind of ["mention", "thread", "direct", "message"]) {
+  for (const kind of ["mention", "thread", "direct", "message", "reminder"]) {
     assert.equal(parse({ ...event, kind }).kind, kind);
   }
   // A newer server knows reasons this tab does not know: it is reported anyway.
-  assert.equal(parse({ ...event, kind: "reminder" }).kind, "message");
+  assert.equal(parse({ ...event, kind: "birthday" }).kind, "message");
   assert.equal(parse({ ...event, kind: undefined }).kind, "message");
   for (const field of ["spaceId", "conversationId", "messageId"]) {
     assert.equal(parse({ ...event, [field]: undefined }), null);
     assert.equal(parse({ ...event, [field]: "" }), null);
     assert.equal(parse({ ...event, [field]: 7 }), null);
   }
+});
+
+test("a reminder names its moment, which tells it from the next one about the same message", () => {
+  const event = {
+    type: "notification.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    messageId: "n1",
+    kind: "reminder",
+    createdAt: "2030-03-05T12:00:00Z",
+  };
+  assert.deepEqual(parse(event), event);
+  assert.equal("createdAt" in parse({ ...event, createdAt: 7 }), false);
 });
 
 test("file.blocked names the file and, where it still exists, the conversation", () => {
@@ -507,6 +520,7 @@ test("events of a Space name it", () => {
     "space.changed",
     "members.changed",
     "scheduled.changed",
+    "saved.changed",
     "groups.changed",
     "commands.changed",
     "emoji.changed",
