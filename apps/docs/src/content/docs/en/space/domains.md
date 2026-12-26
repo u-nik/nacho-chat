@@ -35,6 +35,10 @@ They arrive as members in the default channels, as through an invitation link.
 - Addresses under a subdomain: `example.com` does not cover `anna@team.example.com`. Add the subdomain as a domain of its own.
 - Everybody else. They do not learn that the space exists.
 
+:::caution
+Deactivating or removing somebody ends their access, but does not keep them out for good. If they delete their account and register again with the same address, Nacho treats them as a new person and offers them the space again. This works for as long as they receive mail at an address under the domain: when somebody leaves your company, have their mailbox closed as well.
+:::
+
 Domains of public mail providers, such as `gmail.com`, cannot be added: anybody can get an address there.
 
 The switch **Allow invitation links** does not matter here. If your installation restricts who may register, that still applies.

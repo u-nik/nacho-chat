@@ -35,6 +35,10 @@ Alle kommen als Mitglieder in die Standard-Channels, wie über einen Einladungsl
 - Adressen unter einer Subdomain: `example.com` gilt nicht für `anna@team.example.com`. Füge die Subdomain als eigene Domain hinzu.
 - Alle anderen. Sie erfahren nicht, dass es den Space gibt.
 
+:::caution
+Wenn du jemanden deaktivierst oder entfernst, endet der Zugang, aber die Person ist nicht für immer ausgeschlossen. Löscht sie ihren Account und registriert sich mit derselben Adresse neu, ist sie für Nacho eine neue Person und bekommt den Space wieder angeboten. Das geht, solange sie unter der Domain E-Mails empfängt: Verlässt jemand eure Firma, lass auch das Postfach schließen.
+:::
+
 Domains öffentlicher Mail-Anbieter, etwa `gmail.com`, lassen sich nicht hinzufügen: Dort bekommt jeder eine Adresse.
 
 Der Schalter **Einladungslinks erlauben** spielt hier keine Rolle. Schränkt eure Installation ein, wer sich registrieren darf, gilt das weiterhin.

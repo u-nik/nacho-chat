@@ -234,6 +234,40 @@ func TestSomebodyJoinsThroughTheDomainOfTheirAddress(t *testing.T) {
 	refused("again", bob, joinPath)
 }
 
+// A deleted account leaves nothing behind that its successor could be known by (specification 3.1): whoever was shut out
+// and still receives mail under the domain comes back with a new account. The specification and the user documentation
+// say so.
+func TestANewAccountIsSomebodyElseToTheSpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	a.provenDomain(t, ada, acme, "example.com")
+	joined := into[openapi.InvitationAcceptance](t, a.call(t, bob, http.MethodPost, spacePath(acme, "/join"), nil), http.StatusCreated)
+	a.setStatus(t, ada, acme, joined.Member.Id, "deactivated")
+	if got := a.joinable(t, bob); len(got) != 0 {
+		t.Fatalf("a deactivated member is offered %+v", got)
+	}
+
+	if got := a.deleteAccount(t, bob, bob.email); got.status >= http.StatusBadRequest {
+		t.Fatalf("the deletion: status %d, body %q", got.status, got.body)
+	}
+	if err := a.finishDeletion(t, bob); err != nil {
+		t.Fatal(err)
+	}
+	again := a.person(t, "bob")
+	if again.id == bob.id {
+		t.Fatal("the account is still the old one")
+	}
+	if got := a.joinable(t, again); len(got) != 1 || got[0].Id != acme.Id {
+		t.Fatalf("the new account is offered %+v", got)
+	}
+	back := into[openapi.InvitationAcceptance](t, a.call(t, again, http.MethodPost, spacePath(acme, "/join"), nil), http.StatusCreated)
+	if back.Member.Id == joined.Member.Id {
+		t.Error("the new account got the membership of the old one")
+	}
+}
+
 // The page shows both without loading again: the owners what became of their domains, the accounts of the domain what
 // they are offered. Nobody else hears anything, and the accounts not which space it is.
 func TestWhoHearsOfDomains(t *testing.T) {
