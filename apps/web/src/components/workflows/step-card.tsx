@@ -226,7 +226,7 @@ export function StepCard({
           >
             <Ellipsis aria-hidden="true" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" data-testid="workflow-step-menu-content">
+          <DropdownMenuContent align="end" className="max-w-xs" data-testid="workflow-step-menu-content">
             <DropdownMenuItem disabled={index === 0} onSelect={() => move(-1)} data-testid="workflow-step-up">
               <ArrowUp aria-hidden="true" />
               {texts.moveUp}
