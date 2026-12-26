@@ -6,6 +6,8 @@ import { botKeys } from "@/lib/queries/bots";
 import { fetchSettled, isObserved, reloadAfterFetch, reloadLaterUnder, reloadShownOrDrop } from "@/lib/queries/changes";
 import { channelGroupKeys } from "@/lib/queries/channel-groups";
 import { commandQueries } from "@/lib/queries/commands";
+import { conversationFileKeys } from "@/lib/queries/conversation-files";
+import { conversationLinkKeys } from "@/lib/queries/conversation-links";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
@@ -171,6 +173,10 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   // list, like the histories: asking for those of a conversation the person just left would only bring an error.
   queryClient.removeQueries({ queryKey: threadKeys.inConversations(spaceId), type: "inactive" });
   void queryClient.invalidateQueries({ queryKey: threadKeys.inConversations(spaceId), refetchType: "none" });
+  // Links and files are told only to those who are in the conversation: what changed while the person was not in it is
+  // missing.
+  void queryClient.invalidateQueries({ queryKey: conversationLinkKeys.ofSpace(spaceId), refetchType: "none" });
+  void queryClient.invalidateQueries({ queryKey: conversationFileKeys.ofSpace(spaceId), refetchType: "none" });
   // Which channels the person belongs to also shows under "Browse channels".
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
   // The Space's histories count as stale and load the next time they are shown. What is visible right now loads only
@@ -202,6 +208,9 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
       // Even a fetch that is already running may have started before the connection followed: it is superseded.
       const history = { queryKey: messageQueries.history(spaceId, entry.id).queryKey, exact: true };
       void queryClient.refetchQueries({ ...history, type: "active" });
+      // Likewise its links and files.
+      void queryClient.refetchQueries({ queryKey: conversationLinkKeys.list(spaceId, entry.id), type: "active" });
+      void queryClient.refetchQueries({ queryKey: conversationFileKeys.of(spaceId, entry.id), type: "active" });
       // The followed threads likewise; those whose history has closed since the event go.
       reloadShownOrDrop(queryClient, threadQueries.inConversation(spaceId, entry.id).queryKey);
     }
@@ -321,6 +330,16 @@ function customEmojiChanged(queryClient: QueryClient, spaceId: string): void {
   spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
 }
 
+// The links below a conversation's header are different now (3.33). Everybody in it hears it at the same moment: links that
+// are shown reload after their own delay, others when they are shown next.
+function linksChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
+  const list = { queryKey: conversationLinkKeys.list(spaceId, conversationId), exact: true };
+  void queryClient.invalidateQueries({ ...list, refetchType: "none" });
+  // A fetch under way read the links before this change: its answer would clear the mark.
+  reloadAfterFetch(queryClient, list.queryKey);
+  spreadIn(queryClient, spaceId, () => void queryClient.refetchQueries({ ...list, type: "active" }));
+}
+
 // A thread is something different for the person than before: there is a new reply in one they follow, or they followed
 // it, unfollowed it or read there (on another device).
 function threadsChanged(queryClient: QueryClient, spaceId: string, conversationId: string, messageId: string): void {
@@ -425,6 +444,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "conversation.changed":
       conversationChanged(queryClient, event.spaceId, event.conversationId);
+      return;
+    case "conversation-links.changed":
+      linksChanged(queryClient, event.spaceId, event.conversationId);
       return;
     case "conversations.changed":
       conversationsChanged(queryClient, event.spaceId);

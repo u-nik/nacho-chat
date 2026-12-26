@@ -517,6 +517,21 @@ func (e ConversationKind) Valid() bool {
 	}
 }
 
+// Defines values for ConversationLinksChangedEventType.
+const (
+	ConversationLinksChanged ConversationLinksChangedEventType = "conversation-links.changed"
+)
+
+// Valid indicates whether the value is a known member of the ConversationLinksChangedEventType enum.
+func (e ConversationLinksChangedEventType) Valid() bool {
+	switch e {
+	case ConversationLinksChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ConversationsChangedEventType.
 const (
 	ConversationsChanged ConversationsChangedEventType = "conversations.changed"
@@ -814,6 +829,24 @@ const (
 func (e FileBlockedEventType) Valid() bool {
 	switch e {
 	case FileBlockedEventTypeFileBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FileKind.
+const (
+	FileKindImage FileKind = "image"
+	FileKindOther FileKind = "other"
+)
+
+// Valid indicates whether the value is a known member of the FileKind enum.
+func (e FileKind) Valid() bool {
+	switch e {
+	case FileKindImage:
+		return true
+	case FileKindOther:
 		return true
 	default:
 		return false
@@ -2552,7 +2585,11 @@ type AccountExportSpace struct {
 	// it ends), by run. Missing in a file of a server that did not know forms yet.
 	FormAnswers *[]ExportedFormAnswers `json:"formAnswers,omitempty"`
 	Id          openapi_types.UUID     `json:"id"`
-	Membership  ExportedMembership     `json:"membership"`
+
+	// Links The links the account added below the headers of conversations that still exist. Missing in a file of a
+	// server that did not know them yet.
+	Links      *[]ExportedOwnLink `json:"links,omitempty"`
+	Membership ExportedMembership `json:"membership"`
 
 	// Messages What the account wrote, in every conversation that still exists, including one it no longer
 	// belongs to; by time.
@@ -3400,9 +3437,96 @@ type ConversationChangedEvent struct {
 // ConversationChangedEventType defines model for ConversationChangedEvent.Type.
 type ConversationChangedEventType string
 
+// ConversationFile A file on a message or a reply of a conversation, and where it was sent.
+type ConversationFile struct {
+	// Author Who sent the message.
+	Author MemberRef `json:"author"`
+
+	// File Always cleared (`released`).
+	File File `json:"file"`
+
+	// MessageId The message or reply the file is on.
+	MessageId openapi_types.UUID `json:"messageId"`
+
+	// SentAt When the message was sent.
+	SentAt time.Time `json:"sentAt"`
+
+	// ThreadRootId For a file on a reply, the message it replies to.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+}
+
+// ConversationFileList defines model for ConversationFileList.
+type ConversationFileList struct {
+	Items      []ConversationFile `json:"items"`
+	NextCursor *string            `json:"nextCursor"`
+}
+
 // ConversationKind Public or private channel, direct message between two or as a group. A person's conversation with only
 // themselves in it is a `dm` with one participant.
 type ConversationKind string
+
+// ConversationLink A link below the header of a conversation (specification 3.33).
+type ConversationLink struct {
+	CreatedAt time.Time `json:"createdAt"`
+
+	// CreatedBy The member who added the link; every member of the conversation may change it.
+	CreatedBy openapi_types.UUID `json:"createdBy"`
+
+	// Emoji The emoji before the title; `null` without one.
+	Emoji *string `json:"emoji"`
+
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag  ETag               `json:"etag"`
+	Id    openapi_types.UUID `json:"id"`
+	Title string             `json:"title"`
+
+	// Url An address with `https` or `http`, as it was given.
+	Url string `json:"url"`
+}
+
+// ConversationLinkCreate defines model for ConversationLinkCreate.
+type ConversationLinkCreate struct {
+	// Emoji One emoji; empty or missing for none.
+	Emoji *string `json:"emoji,omitempty"`
+
+	// Title 1 to `linkTitleLength` characters.
+	Title string `json:"title"`
+
+	// Url Starts with `https://` or `http://`; at most `linkUrlLength` characters.
+	Url string `json:"url"`
+}
+
+// ConversationLinkList defines model for ConversationLinkList.
+type ConversationLinkList struct {
+	// Items In the order the members of the conversation gave them.
+	Items []ConversationLink `json:"items"`
+}
+
+// ConversationLinkPosition defines model for ConversationLinkPosition.
+type ConversationLinkPosition struct {
+	// Position The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last.
+	Position *int `json:"position,omitempty"`
+}
+
+// ConversationLinkUpdate Only what is named changes.
+type ConversationLinkUpdate struct {
+	// Emoji One emoji; empty for none.
+	Emoji *string `json:"emoji,omitempty"`
+	Title *string `json:"title,omitempty"`
+	Url   *string `json:"url,omitempty"`
+}
+
+// ConversationLinksChangedEvent The links below the header of a conversation have changed: one is new, changed, moved or gone. The client
+// reloads them (`listConversationLinks`). Carries no data. Goes to the members of the conversation.
+type ConversationLinksChangedEvent struct {
+	ConversationId openapi_types.UUID                `json:"conversationId"`
+	SpaceId        openapi_types.UUID                `json:"spaceId"`
+	Type           ConversationLinksChangedEventType `json:"type"`
+}
+
+// ConversationLinksChangedEventType defines model for ConversationLinksChangedEvent.Type.
+type ConversationLinksChangedEventType string
 
 // ConversationList defines model for ConversationList.
 type ConversationList struct {
@@ -4193,7 +4317,11 @@ type ExportedConversation struct {
 
 	// Kind Public or private channel, direct message between two or as a group. A person's conversation with only
 	// themselves in it is a `dm` with one participant.
-	Kind      ConversationKind     `json:"kind"`
+	Kind ConversationKind `json:"kind"`
+
+	// Links The links below the header of the conversation, in their order. Missing in a file of a server that did not
+	// know them yet.
+	Links     *[]ExportedLink      `json:"links,omitempty"`
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 
 	// Name Empty for direct messages.
@@ -4321,6 +4449,17 @@ type ExportedKnownBrowser struct {
 	Since     time.Time `json:"since"`
 }
 
+// ExportedLink defines model for ExportedLink.
+type ExportedLink struct {
+	AddedAt time.Time `json:"addedAt"`
+
+	// AddedBy Member ID of whoever added the link.
+	AddedBy openapi_types.UUID `json:"addedBy"`
+	Emoji   *string            `json:"emoji"`
+	Title   string             `json:"title"`
+	Url     string             `json:"url"`
+}
+
 // ExportedMember defines model for ExportedMember.
 type ExportedMember struct {
 	// Avatar The picture the member has in this Space; empty if the avatar of their account applies, which
@@ -4429,6 +4568,15 @@ type ExportedOwnChoice struct {
 	// Label The label of the chosen button.
 	Label     string             `json:"label"`
 	MessageId openapi_types.UUID `json:"messageId"`
+}
+
+// ExportedOwnLink A link the account added below the header of a conversation, as it is now; others may have changed it.
+type ExportedOwnLink struct {
+	AddedAt        time.Time          `json:"addedAt"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+	Emoji          *string            `json:"emoji"`
+	Title          string             `json:"title"`
+	Url            string             `json:"url"`
 }
 
 // ExportedOwnPin defines model for ExportedOwnPin.
@@ -4689,6 +4837,9 @@ type FileCreate struct {
 	// Size Size in bytes, at most 100 MiB.
 	Size int64 `json:"size"`
 }
+
+// FileKind defines model for FileKind.
+type FileKind string
 
 // FileStatus `uploading`: registered, the content is still missing; on a forwarded message, the server is copying it.
 // `scanning`: uploaded, being scanned.
@@ -8199,6 +8350,9 @@ type Limit = int
 // LinkBrowser defines model for LinkBrowser.
 type LinkBrowser = string
 
+// LinkId defines model for LinkId.
+type LinkId = openapi_types.UUID
+
 // MemberId defines model for MemberId.
 type MemberId = openapi_types.UUID
 
@@ -8421,6 +8575,28 @@ type ListConversationsParams struct {
 
 // UpdateConversationParams defines parameters for UpdateConversation.
 type UpdateConversationParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ListConversationFilesParams defines parameters for ListConversationFiles.
+type ListConversationFilesParams struct {
+	// Kind `image` for what the server recognized as an image, `other` for every other file; without it, all of them.
+	Kind *FileKind `form:"kind,omitempty" json:"kind,omitempty"`
+
+	// Query A part of the file name.
+	Query *string `form:"query,omitempty" json:"query,omitempty"`
+
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+}
+
+// UpdateConversationLinkParams defines parameters for UpdateConversationLink.
+type UpdateConversationLinkParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
 	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
@@ -8843,6 +9019,15 @@ type RunCommandJSONRequestBody = CommandRun
 
 // CreateFileJSONRequestBody defines body for CreateFile for application/json ContentType.
 type CreateFileJSONRequestBody = FileCreate
+
+// CreateConversationLinkJSONRequestBody defines body for CreateConversationLink for application/json ContentType.
+type CreateConversationLinkJSONRequestBody = ConversationLinkCreate
+
+// UpdateConversationLinkJSONRequestBody defines body for UpdateConversationLink for application/json ContentType.
+type UpdateConversationLinkJSONRequestBody = ConversationLinkUpdate
+
+// PutConversationLinkPositionJSONRequestBody defines body for PutConversationLinkPosition for application/json ContentType.
+type PutConversationLinkPositionJSONRequestBody = ConversationLinkPosition
 
 // AddConversationMembersJSONRequestBody defines body for AddConversationMembers for application/json ContentType.
 type AddConversationMembersJSONRequestBody = ConversationMembersAddition
@@ -9813,9 +9998,30 @@ type ServerInterface interface {
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListConversationFiles All files of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
+	ListConversationFiles(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationFilesParams)
 	// CreateFile Register a file for a conversation
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	CreateFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// ListConversationLinks The links of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/links)
+	ListConversationLinks(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// CreateConversationLink Add a link to a conversation
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/links)
+	CreateConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// DeleteConversationLink Remove a link from a conversation
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	DeleteConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId)
+	// GetConversationLink A link of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	GetConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId)
+	// UpdateConversationLink Change a link of a conversation
+	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	UpdateConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId, params UpdateConversationLinkParams)
+	// PutConversationLinkPosition Move a link of a conversation
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position)
+	PutConversationLinkPosition(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId)
 	// ListConversationMembers Members of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationMembersParams)
@@ -13034,6 +13240,96 @@ func (siw *ServerInterfaceWrapper) RunCommand(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// ListConversationFiles operation middleware
+func (siw *ServerInterfaceWrapper) ListConversationFiles(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListConversationFilesParams
+
+	// ------------- Optional query parameter "kind" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "kind", r.URL.Query(), &params.Kind, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "kind"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "kind", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "query" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "query", r.URL.Query(), &params.Query, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "query"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "query", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConversationFiles(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateFile operation middleware
 func (siw *ServerInterfaceWrapper) CreateFile(w http.ResponseWriter, r *http.Request) {
 
@@ -13060,6 +13356,276 @@ func (siw *ServerInterfaceWrapper) CreateFile(w http.ResponseWriter, r *http.Req
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateFile(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListConversationLinks operation middleware
+func (siw *ServerInterfaceWrapper) ListConversationLinks(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListConversationLinks(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateConversationLink operation middleware
+func (siw *ServerInterfaceWrapper) CreateConversationLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateConversationLink(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteConversationLink operation middleware
+func (siw *ServerInterfaceWrapper) DeleteConversationLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId LinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", r.PathValue("linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteConversationLink(w, r, spaceId, conversationId, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetConversationLink operation middleware
+func (siw *ServerInterfaceWrapper) GetConversationLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId LinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", r.PathValue("linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetConversationLink(w, r, spaceId, conversationId, linkId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateConversationLink operation middleware
+func (siw *ServerInterfaceWrapper) UpdateConversationLink(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId LinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", r.PathValue("linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params UpdateConversationLinkParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateConversationLink(w, r, spaceId, conversationId, linkId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutConversationLinkPosition operation middleware
+func (siw *ServerInterfaceWrapper) PutConversationLinkPosition(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "linkId" -------------
+	var linkId LinkId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "linkId", r.PathValue("linkId"), &linkId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "linkId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutConversationLinkPosition(w, r, spaceId, conversationId, linkId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19082,10 +19648,17 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins", wrapper.ListPins)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.DeletePin)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/pins/{messageId}", wrapper.PutPin)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links", wrapper.ListConversationLinks)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links", wrapper.CreateConversationLink)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}", wrapper.DeleteConversationLink)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}", wrapper.GetConversationLink)
+	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}", wrapper.UpdateConversationLink)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position", wrapper.PutConversationLinkPosition)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls", wrapper.StartCall)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls/{callId}/tokens", wrapper.CreateCallToken)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}", wrapper.DeleteLinkPreview)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/previews/{position}/image", wrapper.GetLinkPreviewImage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.ListConversationFiles)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/files", wrapper.CreateFile)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.DeleteFile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/files/{fileId}", wrapper.GetFile)
@@ -22803,6 +23376,47 @@ func (response RunCommanddefaultJSONResponse) VisitRunCommandResponse(w http.Res
 	return err
 }
 
+type ListConversationFilesRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Params         ListConversationFilesParams
+}
+
+type ListConversationFilesResponseObject interface {
+	VisitListConversationFilesResponse(w http.ResponseWriter) error
+}
+
+type ListConversationFiles200JSONResponse ConversationFileList
+
+func (response ListConversationFiles200JSONResponse) VisitListConversationFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConversationFilesdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListConversationFilesdefaultJSONResponse) VisitListConversationFilesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateFileRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
@@ -22847,6 +23461,298 @@ type CreateFiledefaultJSONResponse struct {
 }
 
 func (response CreateFiledefaultJSONResponse) VisitCreateFileResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConversationLinksRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+}
+
+type ListConversationLinksResponseObject interface {
+	VisitListConversationLinksResponse(w http.ResponseWriter) error
+}
+
+type ListConversationLinks200JSONResponse ConversationLinkList
+
+func (response ListConversationLinks200JSONResponse) VisitListConversationLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListConversationLinksdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListConversationLinksdefaultJSONResponse) VisitListConversationLinksResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateConversationLinkRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *CreateConversationLinkJSONRequestBody
+}
+
+type CreateConversationLinkResponseObject interface {
+	VisitCreateConversationLinkResponse(w http.ResponseWriter) error
+}
+
+type CreateConversationLink201ResponseHeaders struct {
+	ETag     string
+	Location string
+}
+
+type CreateConversationLink201JSONResponse struct {
+	Body    ConversationLink
+	Headers CreateConversationLink201ResponseHeaders
+}
+
+func (response CreateConversationLink201JSONResponse) VisitCreateConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "Location", response.Headers.Location, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header Location: %w", err)
+		}
+		w.Header().Set("Location", v)
+	}
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateConversationLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CreateConversationLinkdefaultJSONResponse) VisitCreateConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteConversationLinkRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	LinkId         LinkId         `json:"linkId"`
+}
+
+type DeleteConversationLinkResponseObject interface {
+	VisitDeleteConversationLinkResponse(w http.ResponseWriter) error
+}
+
+type DeleteConversationLink204Response struct {
+}
+
+func (response DeleteConversationLink204Response) VisitDeleteConversationLinkResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteConversationLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteConversationLinkdefaultJSONResponse) VisitDeleteConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationLinkRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	LinkId         LinkId         `json:"linkId"`
+}
+
+type GetConversationLinkResponseObject interface {
+	VisitGetConversationLinkResponse(w http.ResponseWriter) error
+}
+
+type GetConversationLink200ResponseHeaders struct {
+	ETag string
+}
+
+type GetConversationLink200JSONResponse struct {
+	Body    ConversationLink
+	Headers GetConversationLink200ResponseHeaders
+}
+
+func (response GetConversationLink200JSONResponse) VisitGetConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetConversationLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response GetConversationLinkdefaultJSONResponse) VisitGetConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConversationLinkRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	LinkId         LinkId         `json:"linkId"`
+	Params         UpdateConversationLinkParams
+	Body           *UpdateConversationLinkJSONRequestBody
+}
+
+type UpdateConversationLinkResponseObject interface {
+	VisitUpdateConversationLinkResponse(w http.ResponseWriter) error
+}
+
+type UpdateConversationLink200ResponseHeaders struct {
+	ETag string
+}
+
+type UpdateConversationLink200JSONResponse struct {
+	Body    ConversationLink
+	Headers UpdateConversationLink200ResponseHeaders
+}
+
+func (response UpdateConversationLink200JSONResponse) VisitUpdateConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type UpdateConversationLinkdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response UpdateConversationLinkdefaultJSONResponse) VisitUpdateConversationLinkResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutConversationLinkPositionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	LinkId         LinkId         `json:"linkId"`
+	Body           *PutConversationLinkPositionJSONRequestBody
+}
+
+type PutConversationLinkPositionResponseObject interface {
+	VisitPutConversationLinkPositionResponse(w http.ResponseWriter) error
+}
+
+type PutConversationLinkPosition200JSONResponse ConversationLinkList
+
+func (response PutConversationLinkPosition200JSONResponse) VisitPutConversationLinkPositionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutConversationLinkPositiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutConversationLinkPositiondefaultJSONResponse) VisitPutConversationLinkPositionResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -29123,9 +30029,30 @@ type StrictServerInterface interface {
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
+	// ListConversationFiles All files of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
+	ListConversationFiles(ctx context.Context, request ListConversationFilesRequestObject) (ListConversationFilesResponseObject, error)
 	// CreateFile Register a file for a conversation
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	CreateFile(ctx context.Context, request CreateFileRequestObject) (CreateFileResponseObject, error)
+	// ListConversationLinks The links of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/links)
+	ListConversationLinks(ctx context.Context, request ListConversationLinksRequestObject) (ListConversationLinksResponseObject, error)
+	// CreateConversationLink Add a link to a conversation
+	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/links)
+	CreateConversationLink(ctx context.Context, request CreateConversationLinkRequestObject) (CreateConversationLinkResponseObject, error)
+	// DeleteConversationLink Remove a link from a conversation
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	DeleteConversationLink(ctx context.Context, request DeleteConversationLinkRequestObject) (DeleteConversationLinkResponseObject, error)
+	// GetConversationLink A link of a conversation
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	GetConversationLink(ctx context.Context, request GetConversationLinkRequestObject) (GetConversationLinkResponseObject, error)
+	// UpdateConversationLink Change a link of a conversation
+	// (PATCH /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId})
+	UpdateConversationLink(ctx context.Context, request UpdateConversationLinkRequestObject) (UpdateConversationLinkResponseObject, error)
+	// PutConversationLinkPosition Move a link of a conversation
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position)
+	PutConversationLinkPosition(ctx context.Context, request PutConversationLinkPositionRequestObject) (PutConversationLinkPositionResponseObject, error)
 	// ListConversationMembers Members of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/members)
 	ListConversationMembers(ctx context.Context, request ListConversationMembersRequestObject) (ListConversationMembersResponseObject, error)
@@ -31952,6 +32879,34 @@ func (sh *strictHandler) RunCommand(w http.ResponseWriter, r *http.Request, spac
 	}
 }
 
+// ListConversationFiles operation middleware
+func (sh *strictHandler) ListConversationFiles(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationFilesParams) {
+	var request ListConversationFilesRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListConversationFiles(ctx, request.(ListConversationFilesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConversationFiles")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConversationFilesResponseObject); ok {
+		if err := validResponse.VisitListConversationFilesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateFile operation middleware
 func (sh *strictHandler) CreateFile(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
 	var request CreateFileRequestObject
@@ -31979,6 +32934,194 @@ func (sh *strictHandler) CreateFile(w http.ResponseWriter, r *http.Request, spac
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateFileResponseObject); ok {
 		if err := validResponse.VisitCreateFileResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListConversationLinks operation middleware
+func (sh *strictHandler) ListConversationLinks(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request ListConversationLinksRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListConversationLinks(ctx, request.(ListConversationLinksRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListConversationLinks")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListConversationLinksResponseObject); ok {
+		if err := validResponse.VisitListConversationLinksResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateConversationLink operation middleware
+func (sh *strictHandler) CreateConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request CreateConversationLinkRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body CreateConversationLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateConversationLink(ctx, request.(CreateConversationLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateConversationLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateConversationLinkResponseObject); ok {
+		if err := validResponse.VisitCreateConversationLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteConversationLink operation middleware
+func (sh *strictHandler) DeleteConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId) {
+	var request DeleteConversationLinkRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.LinkId = linkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteConversationLink(ctx, request.(DeleteConversationLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteConversationLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteConversationLinkResponseObject); ok {
+		if err := validResponse.VisitDeleteConversationLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetConversationLink operation middleware
+func (sh *strictHandler) GetConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId) {
+	var request GetConversationLinkRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.LinkId = linkId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetConversationLink(ctx, request.(GetConversationLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetConversationLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetConversationLinkResponseObject); ok {
+		if err := validResponse.VisitGetConversationLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// UpdateConversationLink operation middleware
+func (sh *strictHandler) UpdateConversationLink(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId, params UpdateConversationLinkParams) {
+	var request UpdateConversationLinkRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.LinkId = linkId
+	request.Params = params
+
+	var body UpdateConversationLinkJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.UpdateConversationLink(ctx, request.(UpdateConversationLinkRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "UpdateConversationLink")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(UpdateConversationLinkResponseObject); ok {
+		if err := validResponse.VisitUpdateConversationLinkResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutConversationLinkPosition operation middleware
+func (sh *strictHandler) PutConversationLinkPosition(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, linkId LinkId) {
+	var request PutConversationLinkPositionRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.LinkId = linkId
+
+	var body PutConversationLinkPositionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutConversationLinkPosition(ctx, request.(PutConversationLinkPositionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutConversationLinkPosition")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutConversationLinkPositionResponseObject); ok {
+		if err := validResponse.VisitPutConversationLinkPositionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

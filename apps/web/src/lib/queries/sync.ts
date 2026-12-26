@@ -8,6 +8,7 @@ import {
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
+import { carriedFiles, endMoved, withMessageFiles } from "@/lib/conversation-files";
 import {
   countMessage,
   levelled,
@@ -43,6 +44,7 @@ import { withOwnChange } from "@/lib/reactions";
 import { withSavedMessage } from "@/lib/saved";
 import type {
   Conversation,
+  ConversationFileList,
   ConversationList,
   Message,
   NotificationLevel,
@@ -52,6 +54,7 @@ import type {
 } from "@/types";
 import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
+import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
@@ -243,6 +246,27 @@ function applyPinned(queryClient: QueryClient, spaceId: string, message: Message
   }
 }
 
+// A new, changed or deleted message brings files to the lists of its conversation's files, or takes them. `concerned`:
+// whether it can do so at all, unlike a reaction or a new message without a file.
+function applyFiles(queryClient: QueryClient, spaceId: string, message: Message, concerned: boolean): void {
+  const lists = { queryKey: conversationFileKeys.of(spaceId, message.conversationId) };
+  for (const { queryKey } of queryClient.getQueryCache().findAll(lists)) {
+    const listed = queryClient.getQueryData<InfiniteData<ConversationFileList>>(queryKey);
+    const next = withMessageFiles(listed, conversationFileKeys.filterOf(queryKey), message);
+    if (next !== listed) {
+      writeKeepingStale(queryClient, queryKey, () => queryClient.setQueryData(queryKey, next));
+    }
+    if (listed !== undefined && next !== undefined && endMoved(listed, next)) {
+      void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+    }
+    // A list that is loading right now may be from before the message: it brings a file back that has just gone, or
+    // lacks one that has just come.
+    if (next !== listed || concerned) {
+      reloadAfterFetch(queryClient, queryKey);
+    }
+  }
+}
+
 // A changed message may be one the person saved: the "Saved" view shows it as it is now.
 function applySaved(queryClient: QueryClient, spaceId: string, message: Message): void {
   for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: savedKeys.listsOf(spaceId) })) {
@@ -395,6 +419,9 @@ export function applyMessage(
   const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
   const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
+  // The response to one's own change and the event about an earlier one arrive in any order.
+  const newest = before === null ? message : newerMessage(before, message);
+  applyFiles(queryClient, spaceId, newest, change === undefined && (!created || carriedFiles(newest).length > 0));
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);

@@ -35,10 +35,12 @@ export interface Content {
     pictureName: string;
     pictureTitle: string;
     pictureText: string;
+    links: { title: string; emoji: string }[];
     thanks: (clara: string) => string;
     formatted: string;
   };
   design: string[];
+  designFiles: { text: string; picture: string; others: [string, string] };
   support: string[];
   direct: string[];
   /** What Anna writes about the picture she forwards, and about the question from a direct message. */
@@ -115,6 +117,11 @@ const en: Content = {
     pictureName: "landing-page.png",
     pictureTitle: "Good design takes time. Ours, not yours.",
     pictureText: "Aurora Studio designs websites that load fast and read well.",
+    links: [
+      { title: "Style guide", emoji: "🎨" },
+      { title: "Schedule", emoji: "📅" },
+      { title: "Test server", emoji: "" },
+    ],
     thanks: (clara) => `Thank you! ${clara} please tell me when it's done, then I'll write to the customer.`,
     formatted:
       "The menu had a fixed width:\n```\n.menu {\n  max-width: 100%;\n}\n```\nWith `max-width` it fits **every** phone.",
@@ -123,6 +130,11 @@ const en: Content = {
     "New colors for the spring campaign, what do you think?",
     "I like the second one. More contrast would help on the buttons.",
   ],
+  designFiles: {
+    text: "Here is everything for the campaign so far.",
+    picture: "spring-colors.png",
+    others: ["campaign-plan.pdf", "logos.zip"],
+  },
   support: [
     "A customer asks whether the invoice can go to a second address.",
     "Yes, under *Billing*, *Recipients*. I'll answer them.",
@@ -213,6 +225,11 @@ const de: Content = {
     pictureName: "startseite.png",
     pictureTitle: "Gutes Design braucht Zeit. Unsere, nicht deine.",
     pictureText: "Aurora Studio gestaltet Websites, die schnell laden und sich gut lesen.",
+    links: [
+      { title: "Styleguide", emoji: "🎨" },
+      { title: "Zeitplan", emoji: "📅" },
+      { title: "Testserver", emoji: "" },
+    ],
     thanks: (clara) => `Danke! ${clara} sag mir bitte Bescheid, wenn es fertig ist, dann schreibe ich dem Kunden.`,
     formatted:
       "Das Menü hatte eine feste Breite:\n```\n.menu {\n  max-width: 100%;\n}\n```\nMit `max-width` passt es auf **jedes** Telefon.",
@@ -221,6 +238,11 @@ const de: Content = {
     "Neue Farben für die Frühjahrskampagne, was meint ihr?",
     "Mir gefällt die zweite. Bei den Buttons hilft mehr Kontrast.",
   ],
+  designFiles: {
+    text: "Hier ist alles, was es zur Kampagne bisher gibt.",
+    picture: "fruehjahrsfarben.png",
+    others: ["kampagnenplan.pdf", "logos.zip"],
+  },
   support: [
     "Eine Kundin fragt, ob die Rechnung an eine zweite Adresse gehen kann.",
     "Ja, unter *Abrechnung*, *Empfänger*. Ich antworte ihr.",

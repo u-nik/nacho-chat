@@ -5,7 +5,7 @@ description: Wie du einen Channel umbenennst, Personen hinzufügst und entfernst
 
 Alles zu einem Channel liegt hinter den drei Punkten in seiner Kopfzeile.
 
-![Das Menü eines Channels mit Einstellungen, Mitgliedern, Webhooks, Workflows, Verschieben in eine Gruppe, Verlassen und Löschen](../../../../assets/screenshots/de/channels/menu.webp)
+![Das Menü eines Channels mit Einstellungen, Mitgliedern, Link hinzufügen, Webhooks, Workflows, Verschieben in eine Gruppe, Verlassen und Löschen](../../../../assets/screenshots/de/channels/menu.webp)
 
 Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
 

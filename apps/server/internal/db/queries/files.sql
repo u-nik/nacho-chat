@@ -142,6 +142,42 @@ where space_id = @space_id
   and deleted_at is null
 order by message_id, position;
 
+-- name: ListFilesOfConversation :many
+-- One page of the files on the messages and replies of a conversation, the newest message first and the files of one
+-- message in the order they were attached: files_conversation_sent_idx has them so. Only cleared files that nobody
+-- deleted. before_message and after_position are the last entry of the previous page. images picks images, by what the
+-- server recognized at the start of the file, or everything else. search is a part of the name, without regard to case
+-- and to how an accented letter is put together: macOS hands over names with the accent as a character of its own.
+-- A file that a forwarded message brought goes with the message it was copied from, at once and not only when the job
+-- comes by (ForwardGone; specification 3.32).
+select sqlc.embed(f), m.author_id, m.thread_root_id, m.created_at as sent_at
+from files f
+join messages m on m.space_id = f.space_id and m.id = f.message_id
+where f.space_id = @space_id
+  and f.conversation_id = @conversation_id
+  and f.message_id is not null
+  and f.status = 'released'
+  and f.deleted_at is null
+  and m.deleted_at is null
+  and (f.original_id is null or not exists (
+      select 1 from message_forwards g
+      where g.space_id = f.space_id and g.message_id = f.message_id
+        and (g.cleared_at is not null
+             or (g.original_id is not null and not exists (
+                 select 1 from messages o
+                 join conversations c on c.space_id = o.space_id and c.id = o.conversation_id and c.deleted_at is null
+                 left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                 where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                   and (g.author_id is not null or b.cleared_at is null))))))
+  and f.message_id <= @before_message::uuid
+  and (f.message_id < @before_message::uuid or f.position > @after_position::integer)
+  and (sqlc.narg(images)::boolean is null or (f.media_type like 'image/%') = sqlc.narg(images)::boolean)
+  and (@search::text = ''
+       or position(lower(normalize(sqlc.arg(search)::text, NFC) collate "pg_c_utf8")
+                   in lower(normalize(f.name, NFC) collate "pg_c_utf8")) > 0)
+order by f.message_id desc, f.position
+limit @max_rows;
+
 -- name: CountAttachments :one
 select count(*)
 from files

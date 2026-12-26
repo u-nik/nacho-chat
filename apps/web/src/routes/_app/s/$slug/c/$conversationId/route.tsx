@@ -16,20 +16,22 @@ import { CallStage } from "@/components/call/call-stage";
 import { useChannelActions } from "@/components/channel/use-channel-actions";
 import { Composer } from "@/components/composer/composer";
 import { ArchivedNotice } from "@/components/conversation/archived-notice";
+import type { ColumnControl } from "@/components/conversation/column-control";
 import { ConversationFailed } from "@/components/conversation/conversation-failed";
 import { ConversationHeader } from "@/components/conversation/conversation-header";
 import { ConversationPending } from "@/components/conversation/conversation-pending";
 import { JoinChannel } from "@/components/conversation/join-channel";
-import type { PinsControl } from "@/components/conversation/pins-button";
 import { useConversation } from "@/components/conversation/use-conversation";
 import { useConversationName } from "@/components/conversation/use-conversation-name";
 import { useLastConversation } from "@/components/conversation/use-last-conversation";
+import { FilesPanel } from "@/components/files/files-panel";
 import { Area } from "@/components/layout/area";
 import { CoveredContext } from "@/components/layout/covered";
 import { useFocusIntoLayer } from "@/components/layout/use-focus-into-layer";
 import { usePageTitle } from "@/components/layout/use-page-title";
 import { usePanelLayout } from "@/components/layout/use-panel-layout";
 import { useWideLayout } from "@/components/layout/use-wide-layout";
+import { LinkBar } from "@/components/links/link-bar";
 import { HistoryPending } from "@/components/message/history-pending";
 import { MessageHistory } from "@/components/message/message-history";
 import { PinsPanel } from "@/components/pins/pins-panel";
@@ -42,20 +44,21 @@ import type { EditLast } from "@/lib/composer";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
-import { useMessages } from "@/messages";
+import { type Messages, useMessages } from "@/messages";
 import type { Conversation, Message, Space } from "@/types";
 
 // The open thread is in the URL: it survives a reload and can be shared. `reply` is the reply in it at which it opens.
-// Whatever is not an ID there counts as not given. `pins` opens the column with the pinned messages in the same place,
-// unless a thread is open.
+// Whatever is not an ID there counts as not given. `pins` and `files` open the column with the pinned messages or the
+// files in the same place, unless a thread is open.
 const searchSchema = z.object({
   thread: z.uuid().optional().catch(undefined),
   reply: z.uuid().optional().catch(undefined),
   pins: z.boolean().optional().catch(undefined),
+  files: z.boolean().optional().catch(undefined),
 });
 
-// A conversation: header, history and composer, with a thread or the pinned messages to the right when needed, or over
-// it in a narrow window. The subroutes only determine where the history opens.
+// A conversation: header, links, history and composer, with a thread, the pinned messages or the files to the right when
+// needed, or over it in a narrow window. The subroutes only determine where the history opens.
 export const Route = createFileRoute("/_app/s/$slug/c/$conversationId")({
   validateSearch: searchSchema,
   loader: async ({ context, params }) => {
@@ -66,25 +69,31 @@ export const Route = createFileRoute("/_app/s/$slug/c/$conversationId")({
   component: ConversationRoute,
 });
 
-const WITH_THREAD = ["conversation-column", "thread-column"];
-const WITH_PINS = ["conversation-column", "pins-column"];
-const WITHOUT_THREAD = ["conversation-column"];
+// What lies in the column beside or over the conversation.
+type Side = "thread" | Gathered;
+// What the conversation gathered: its button in the header opens it.
+type Gathered = "pins" | "files";
+type SideSearch = { thread?: string; reply?: string; pins?: boolean; files?: boolean };
 
-// In a narrow window, the column of a thread or of the pinned messages lies over the conversation instead of next to
-// it.
+const COLUMNS: Record<Side, string[]> = {
+  thread: ["conversation-column", "thread-column"],
+  pins: ["conversation-column", "pins-column"],
+  files: ["conversation-column", "files-column"],
+};
+const ALONE = ["conversation-column"];
+
+// In a narrow window, the column lies over the conversation instead of next to it.
 const LAYERED = "relative [&>[data-layer]]:absolute [&>[data-layer]]:inset-0 [&>[data-layer]]:z-10";
 
-// Whose focus request is open: the column's after the keyboard shortcut opened it, the button's after it closed.
-type FocusRequest = "pins" | "button" | null;
-// What lies in the column beside or over the conversation.
-type Side = "thread" | "pins";
-type SideSearch = { thread?: string; reply?: string; pins?: boolean };
+// Whose focus request is open: the column's after the keyboard shortcut opened it, or that of a button after its column
+// closed.
+type FocusRequest = "column" | Gathered | null;
 
 function ConversationRoute() {
   const messages = useMessages();
   const space = useSpace();
   const { conversationId } = Route.useParams();
-  const { thread, reply, pins } = Route.useSearch();
+  const { thread, reply, pins, files } = Route.useSearch();
   const { messageId } = useParams({ strict: false });
   const navigate = Route.useNavigate();
   const router = useRouter();
@@ -93,23 +102,22 @@ function ConversationRoute() {
     ...conversationQueries.list(space.id),
     select: (list) => list.items.find((entry) => entry.id === conversationId && entry.membership !== null) ?? null,
   }).data;
-  // The right-hand column holds a thread or the pinned messages, a thread first. Whoever does not belong to the
-  // conversation or has lost it does not read its threads or pins: in a narrow window they see the conversation instead,
-  // which says why and leads on. Next to it, the column says so itself.
+  // The right-hand column holds a thread, the pinned messages or the files, in this order. Whoever does not belong to
+  // the conversation or has lost it does not read them: in a narrow window they see the conversation instead, which says
+  // why and leads on. Next to it, the column says so itself.
   const sideAllowed = wide || (own ?? null) !== null;
-  const side: Side | null = !sideAllowed ? null : thread !== undefined ? "thread" : pins === true ? "pins" : null;
+  const asked: Side | null = thread !== undefined ? "thread" : pins === true ? "pins" : files === true ? "files" : null;
+  const side = sideAllowed ? asked : null;
   const layered = !wide && side !== null;
-  const layout = usePanelLayout(
-    "conversation",
-    !wide || side === null ? WITHOUT_THREAD : side === "thread" ? WITH_THREAD : WITH_PINS,
-  );
+  const layout = usePanelLayout("conversation", !wide || side === null ? ALONE : COLUMNS[side]);
   // The thread next to it also belongs to the conversation in front. Whoever does not belong to it hears nothing: the
   // server decides that.
   useFocusSignal(space.id, conversationId);
   const covered = useRef<HTMLElement>(null);
   const layer = useRef<HTMLElement>(null);
-  const pinsRegion = useRef<HTMLElement>(null);
-  useFocusIntoLayer(layered, covered, side === "pins" ? pinsRegion : layer);
+  // The column of the pinned messages or of the files.
+  const region = useRef<HTMLElement>(null);
+  useFocusIntoLayer(layered, covered, side === "thread" ? layer : region);
 
   // The column comes and goes, the URL below it stays: on a permalink the linked message would otherwise be dropped,
   // and the history would reopen at another spot.
@@ -125,12 +133,12 @@ function ConversationRoute() {
           }),
     [navigate, messageId],
   );
-  // A thread or the pinned messages opened from the conversation get an entry of their own: going back closes them.
-  // What opens while one of them is open takes its place.
+  // A column opened from the conversation gets an entry of its own: going back closes it. What opens while one is open
+  // takes its place.
   const openSide = useCallback(
     (search: SideSearch) => {
       const now = router.state.location.search;
-      const open = now.thread !== undefined || now.pins === true;
+      const open = now.thread !== undefined || now.pins === true || now.files === true;
       void showSide(
         search,
         open
@@ -157,8 +165,10 @@ function ConversationRoute() {
     }
   }, [router, showSide]);
 
-  // Closed from inside, the column takes focus with it: focus continues at the header's button.
+  // Closed from inside, the column takes focus with it: focus continues at the header's button, for the files in a narrow
+  // window at the conversation's menu.
   const pinsButton = useRef<HTMLButtonElement>(null);
+  const filesButton = useRef<HTMLButtonElement>(null);
   const focusRequest = useRef<FocusRequest>(null);
   const takeFocus = useCallback((who: Exclude<FocusRequest, null>) => {
     const due = focusRequest.current === who;
@@ -167,38 +177,44 @@ function ConversationRoute() {
     }
     return due;
   }, []);
-  const takePinsFocus = useCallback(() => takeFocus("pins"), [takeFocus]);
-  const togglePins = useCallback(
-    (byKeyboard: boolean) => {
-      const closing = side === "pins";
+  const takeColumnFocus = useCallback(() => takeFocus("column"), [takeFocus]);
+  const toggle = useCallback(
+    (what: Gathered, byKeyboard: boolean) => {
+      const closing = side === what;
       // The keyboard shortcut opens only what the header's button offers: the button is there for members.
-      if (!closing && pinsButton.current === null) {
+      if (!closing && (what === "pins" ? pinsButton : filesButton).current === null) {
         return;
       }
-      const inColumn = pinsRegion.current?.contains(document.activeElement) ?? false;
-      focusRequest.current = closing ? (inColumn ? "button" : null) : byKeyboard ? "pins" : null;
+      const inColumn = region.current?.contains(document.activeElement) ?? false;
+      focusRequest.current = closing ? (inColumn ? what : null) : byKeyboard ? "column" : null;
       if (closing) {
         closeSide();
       } else {
-        openSide({ pins: true });
+        openSide({ [what]: true });
       }
     },
     [side, closeSide, openSide],
   );
-  const pinsControl = useMemo<PinsControl>(
+  const pinsControl = useMemo<ColumnControl>(
     () => ({
       open: side === "pins",
-      toggle: () => togglePins(false),
+      toggle: () => toggle("pins", false),
       buttonRef: pinsButton,
-      takeFocus: () => takeFocus("button"),
+      takeFocus: () => takeFocus("pins"),
     }),
-    [side, togglePins, takeFocus],
+    [side, toggle, takeFocus],
   );
-  const closePins = () => {
-    focusRequest.current = "button";
-    closeSide();
-  };
-  useHotkey(HOTKEYS["pins.toggle"], () => togglePins(true));
+  const filesControl = useMemo<ColumnControl>(
+    () => ({
+      open: side === "files",
+      toggle: () => toggle("files", false),
+      buttonRef: filesButton,
+      takeFocus: () => takeFocus("files"),
+    }),
+    [side, toggle, takeFocus],
+  );
+  useHotkey(HOTKEYS["pins.toggle"], () => toggle("pins", true));
+  useHotkey(HOTKEYS["files.toggle"], () => toggle("files", true));
 
   const conversation = (
     <CoveredContext value={layered}>
@@ -224,12 +240,15 @@ function ConversationRoute() {
             anchorId={messageId ?? null}
             onOpenThread={openThread}
             pins={pinsControl}
+            files={filesControl}
           />
         </Area>
         <Outlet />
       </main>
     </CoveredContext>
   );
+
+  const Panel = side === "files" ? FilesPanel : PinsPanel;
 
   // The same tree in every width: crossing it moves the column next to the conversation or over it, without either
   // being mounted anew. Below the width for columns nothing is resized.
@@ -256,13 +275,13 @@ function ConversationRoute() {
         {side !== null && (
           <>
             <ResizableHandle
-              aria-label={side === "thread" ? messages.thread.resize : messages.pins.resize}
+              aria-label={sideTexts(messages)[side].resize}
               disabled={!wide}
               className={wide ? undefined : "hidden"}
-              data-testid={side === "thread" ? "thread-resize" : "pins-resize"}
+              data-testid={`${side}-resize`}
             />
             <ResizablePanel
-              id={side === "thread" ? "thread-column" : "pins-column"}
+              id={`${side}-column`}
               key={side}
               defaultSize={400}
               minSize={wide ? 320 : 0}
@@ -283,13 +302,16 @@ function ConversationRoute() {
                   onClose={closeSide}
                 />
               ) : (
-                <PinsPanel
+                <Panel
                   space={space}
                   conversationId={conversationId}
                   wide={wide}
-                  onClose={closePins}
-                  regionRef={pinsRegion}
-                  takeFocus={takePinsFocus}
+                  onClose={() => {
+                    focusRequest.current = side === "files" ? "files" : "pins";
+                    closeSide();
+                  }}
+                  regionRef={region}
+                  takeFocus={takeColumnFocus}
                 />
               )}
             </ResizablePanel>
@@ -301,11 +323,16 @@ function ConversationRoute() {
   );
 }
 
+// What names a column: over its conversation, and at the edge that sets its width.
+function sideTexts(messages: Messages) {
+  return { thread: messages.thread, pins: messages.pins, files: messages.conversationFiles };
+}
+
 // The column over its conversation names itself in the window title; the conversation below leaves the title to it.
 function LayerTitle({ space, conversation, side }: { space: Space; conversation: Conversation; side: Side }) {
   const messages = useMessages();
   const name = useConversationName(space)(conversation);
-  usePageTitle(side === "thread" ? messages.thread.label(name) : messages.pins.label(name), space.name);
+  usePageTitle(sideTexts(messages)[side].label(name), space.name);
   return null;
 }
 
@@ -314,10 +341,11 @@ interface ContentProps {
   conversationId: string;
   anchorId: string | null;
   onOpenThread: (message: Message) => void;
-  pins: PinsControl;
+  pins: ColumnControl;
+  files: ColumnControl;
 }
 
-function Content({ space, conversationId, anchorId, onOpenThread, pins }: ContentProps) {
+function Content({ space, conversationId, anchorId, onOpenThread, pins, files }: ContentProps) {
   const messages = useMessages();
   const navigate = useNavigate();
   const actions = useChannelActions(space);
@@ -346,14 +374,15 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins }: Conten
   if (conversation.membership === null) {
     return (
       <>
-        <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} />
+        <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} files={files} />
         <JoinChannel space={space} conversation={conversation} />
       </>
     );
   }
   return (
     <>
-      <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} />
+      <ConversationHeader space={space} conversation={conversation} actions={actions} pins={pins} files={files} />
+      <LinkBar space={space} conversation={conversation} />
       {inCall ? (
         <CallStage conversation={conversation} name={nameOf(conversation)} />
       ) : (

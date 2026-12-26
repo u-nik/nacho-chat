@@ -231,6 +231,28 @@ picture("messages/pins", async (stage) => {
   return undefined;
 });
 
+picture("messages/links", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.website);
+  await expect(page.getByTestId("link-entry")).toHaveCount(stage.content.website.links.length);
+  const entry = page.getByTestId("link-entry").nth(1);
+  await entry.hover();
+  await entry.getByTestId("link-menu").click();
+  await expect(page.getByTestId("link-menu-content")).toBeVisible();
+  return {
+    parts: [page.getByTestId("conversation-header"), page.getByTestId("links"), page.getByTestId("link-menu-content")],
+  };
+});
+
+picture("messages/all-files", async (stage) => {
+  const { page, demo } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  await page.getByTestId("conversation-files").click();
+  // Three on one message, and the picture that was forwarded here.
+  await expect(page.getByTestId("file-row")).toHaveCount(4);
+  return undefined;
+});
+
 picture("messages/remind", async (stage) => {
   const { page, demo, content } = stage;
   await openChannel(page, stage, demo.channels.website);

@@ -11,7 +11,7 @@ description: What the parts of the window do, how the quick switcher works, what
 | --- | --- | --- |
 | 1 | Space rail | Switch between spaces, create a space, open your invitations. |
 | 2 | Sidebar | Open channels and direct messages, search, see your [activity](../messages/activity.md), your threads, your saved and your scheduled messages. The name of the space at the top opens its menu. |
-| 3 | Header of the conversation | See members and topic, start a call, open pinned messages, choose notifications (bell) and open the menu of the channel. |
+| 3 | Header of the conversation | See members and topic, start a call, open pinned messages and files, choose notifications (bell) and open the menu of the conversation. Below it stand the [links](../messages/links.md) of the conversation, if there are any. |
 | 4 | History | Read, react, reply. A thread opens to the right of it. |
 | 5 | Composer | Write, format and send, attach files, insert emoji. |
 | 6 | Account menu | Your profile, the keyboard shortcuts and **Sign out**. |
@@ -60,7 +60,7 @@ Under the name of the space, next to your role, is a button with your status. A 
 ![Nacho on a phone: a channel with its header, the history and the composer](../../../../assets/screenshots/en/start/phone.webp)
 
 - The space rail and the sidebar are in a drawer. Open it with the button at the top left; a dot on it says that something unread is waiting elsewhere.
-- Threads and pinned messages cover the conversation. The back button closes them.
+- Threads, pinned messages and files cover the conversation. The back button closes them.
 - Tap a message that has no replies yet to start a [thread](../messages/threads.md).
 - Press and hold a message to open its actions.
 - Next to the field for your message are only the paper clip and the send button. Tap into the field, and the other buttons appear below it.

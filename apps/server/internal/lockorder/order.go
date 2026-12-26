@@ -79,6 +79,7 @@ var Order = Rules{
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
 		{Table: "shared_conversations", Under: "conversations", By: "conversation_id"},
+		{Table: "conversation_links", Under: "conversations", By: "conversation_id"},
 		{Table: "calls"},
 		{Table: "call_participants", Under: "calls", By: "call_id"},
 		{Table: "invitations", Under: "spaces", By: "space_id"},

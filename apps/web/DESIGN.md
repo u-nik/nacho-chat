@@ -301,8 +301,23 @@ column of at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts d
 and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window; its rows
 also stand in the dialog "Forward message", in a list of its own height below the search field.
 
+A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
+it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
+`Link` in `muted`, side by side without a gap. The row scrolls sideways inside itself; the button "Add link" (`Plus`)
+stands behind it and stays in view, and is gone while there is no room for another link; the menu of the conversation
+then says why. With a mouse, a link's menu ("…") lies on `surface-raised` over the end of the link while the link is
+hovered or the menu has focus or is open, so that nothing moves; without a mouse (`pointer-fine` does not match) it
+always stands beside the link. While a link is dragged, a 2 px line in `accent` marks its place, as among the channel
+groups.
+
+The files of a conversation are rows in the column on the right, with a line in `border` between them: a thumbnail or an
+icon on `surface-raised` of 40 px (`rounded-control`), the name as `label` in one line, below it kind and size, then
+author and time as `caption` in `muted`. The whole row opens the file and shows `surface-raised` on hover; "Show message"
+is a button of its own at its end. The choice of what the list shows and the field for the name stay at the top while the
+list scrolls.
+
 The shell (`shell`, `gradient-shell`) lies behind the Space rail and the sidebar, which have no background of their own,
-and in the narrow layout behind the drawer. On the desktop the conversation, the thread (or the pins in its place) and
+and in the narrow layout behind the drawer. On the desktop the conversation, the thread (or the pins or files in its place) and
 every other view (a Space's views, the account, an invitation, what is loading or failed) are floating panels
 (`panel`): `surface`, `rounded-surface`, `shadow-raised` and a border in `border`, 8 px apart and 8 px from the window's
 edge; the columns around them leave the shadow visible. In the narrow layout `panel` is a plain `surface` that fills the
@@ -448,7 +463,7 @@ while the checkbox is ticked or has focus. Editing a message is the same box wit
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
-threads, activity, scheduled and saved messages, search, pins) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+threads, activity, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
 from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
 of the administration keep the text alone.
 
@@ -486,9 +501,9 @@ Tailwind's other radii and shadows are disabled.
 | Dialogs                                   | open the same way from their center; close at once                                | `dur-2`, `ease-out`    |
 | Pressing a button or reaction             | gives way to 0.96                                                                 | `dur-1`, `ease-out`    |
 | A Space icon when hovered or when pressed | rises 2 px, gives way to 0.96, and springs                                        | `dur-2`, `ease-spring` |
-| Thread or pins column                     | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
+| Thread, pins or files column              | comes in 16 px from the right (`animate-column`)                                  | `dur-3`, `ease-out`    |
 | Drawer, sheet from the bottom             | slides in from the left or rises, while the dimming fades in                      | `dur-3`, `ease-out`    |
-| Thread or pins as a layer (narrow)        | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
+| Thread, pins or files as a layer (narrow) | rises 24 px (`animate-layer`)                                                     | `dur-3`, `ease-out`    |
 | A channel group or section collapsing     | its entries fade out and move up 4 px, then the list closes up; the chevron turns | `dur-2`, `ease-out`    |
 | Typing indicator                          | three dots light up from 0.35 and rise 3 px, 0.15 s apart (`typing-dots`)         | a loop of 1.2 s        |
 | Skeleton lines                            | a band in `surface` runs over them (`skeleton`); the line keeps its color         | a loop of 1.4 s        |

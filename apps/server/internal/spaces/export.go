@@ -402,6 +402,39 @@ func (s *Service) exportOwnPart(ctx context.Context, accountID uuid.UUID, space 
 		afterPin = page[len(page)-1].MessageID
 	}
 	w.End()
+	w.Array("links")
+	afterLink := uuid.Nil
+	for len(all) > 0 {
+		var page []dbgen.ConversationLink
+		err := read(func(scope *tenant.Scope) error {
+			var err error
+			page, err = scope.Queries.ListOwnConversationLinksForExport(ctx, dbgen.ListOwnConversationLinksForExportParams{
+				SpaceID: space.ID, MemberID: author, ConversationIds: all, AfterID: afterLink, MaxRows: exportPage,
+			})
+			if err != nil {
+				return fmt.Errorf("list own links: %w", err)
+			}
+			return nil
+		})
+		if err != nil {
+			return err
+		}
+		for _, link := range page {
+			view := openapi.ExportedOwnLink{ConversationId: link.ConversationID, Title: link.Title, Url: link.Url, AddedAt: link.CreatedAt}
+			if link.Emoji != "" {
+				view.Emoji = &link.Emoji
+			}
+			w.Value("", view)
+		}
+		if err := w.Flush(); err != nil {
+			return err
+		}
+		if len(page) < exportPage {
+			break
+		}
+		afterLink = page[len(page)-1].ID
+	}
+	w.End()
 	w.Array("scheduledMessages")
 	afterAt, afterID := time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC), uuid.Nil
 	for {
@@ -986,7 +1019,7 @@ func (s *Service) exportMembers(ctx context.Context, accountID, spaceID uuid.UUI
 		})
 }
 
-// exportConversations writes the conversations of the file with their members and pins, a page of
+// exportConversations writes the conversations of the file with their members, pins and links, a page of
 // conversations at a time.
 func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uuid.UUID, conversations []dbgen.ListConversationsForExportRow, w *jsonstream.Writer) error {
 	w.Array("conversations")
@@ -994,8 +1027,10 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 		batch := conversations[start:min(start+exportPage, len(conversations))]
 		var members [][]uuid.UUID
 		var pins [][]openapi.ExportedPin
+		var links [][]openapi.ExportedLink
 		err := s.asExporter(ctx, accountID, spaceID, func(scope *tenant.Scope) error {
 			members, pins = make([][]uuid.UUID, len(batch)), make([][]openapi.ExportedPin, len(batch))
+			links = make([][]openapi.ExportedLink, len(batch))
 			for i, conversation := range batch {
 				ids, err := scope.Queries.ListConversationMemberIDs(ctx, dbgen.ListConversationMemberIDsParams{SpaceID: spaceID, ConversationID: conversation.ID})
 				if err != nil {
@@ -1009,6 +1044,16 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				pins[i] = make([]openapi.ExportedPin, 0, len(rows))
 				for _, row := range rows {
 					pins[i] = append(pins[i], openapi.ExportedPin{MessageId: row.MessageID, PinnedBy: row.PinnedBy, PinnedAt: row.PinnedAt})
+				}
+				added, err := chat.ConversationLinksOf(ctx, scope, conversation.ID)
+				if err != nil {
+					return err
+				}
+				links[i] = make([]openapi.ExportedLink, 0, len(added))
+				for _, link := range added {
+					links[i] = append(links[i], openapi.ExportedLink{
+						Title: link.Title, Url: link.Url, Emoji: link.Emoji, AddedBy: link.CreatedBy, AddedAt: link.CreatedAt,
+					})
 				}
 			}
 			return nil
@@ -1024,7 +1069,7 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 			w.Value("", openapi.ExportedConversation{
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
-				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i],
+				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i], Links: &links[i],
 			})
 		}
 		if err := w.Flush(); err != nil {

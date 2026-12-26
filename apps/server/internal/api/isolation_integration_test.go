@@ -65,6 +65,8 @@ type world struct {
 	call uuid.UUID
 	// saved is the message, which the owner saved for later.
 	saved openapi.SavedMessage
+	// link is a link of the channel that the owner added.
+	link openapi.ConversationLink
 }
 
 func (a *app) world(t *testing.T) world {
@@ -101,6 +103,7 @@ func (a *app) world(t *testing.T) world {
 	run := a.start(t, ada, acme, channel.Id, workflow.Id)
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	call := a.startCall(t, ada, acme, channel.Id)
+	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -108,7 +111,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage,
+		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link,
 	}
 }
 
@@ -211,6 +214,10 @@ func (w world) bodies() map[string]struct {
 		// Nor a form: the owner would send the answers to the form of a message that has one.
 		"createFormSubmission": {body: object{"answers": object{}}},
 
+		"createConversationLink":      {body: object{"title": "Planted", "url": "https://planted.example.com"}},
+		"updateConversationLink":      {body: object{"url": "https://taken.example.com"}, header: ifMatch(w.link.Etag)},
+		"putConversationLinkPosition": {body: object{"position": 0}},
+
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
@@ -231,6 +238,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
+		"{linkId}", w.link.Id.String(),
 		"{scheduledMessageId}", w.scheduled.String(),
 		"{groupId}", w.group.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
@@ -303,6 +311,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'message ' || t::text from messages t
 			union all select 'reaction ' || t::text from reactions t
 			union all select 'pin ' || t::text from pinned_messages t
+			union all select 'link ' || t::text from conversation_links t
 			union all select 'call ' || t::text from calls t
 			union all select 'call participant ' || t::text from call_participants t
 			union all select 'call join ' || t::text from call_joins t

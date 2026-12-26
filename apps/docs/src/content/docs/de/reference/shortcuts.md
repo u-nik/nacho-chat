@@ -15,6 +15,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Y</kbd> | Threads öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>F</kbd> | Suche öffnen |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>L</kbd> | Angeheftete Nachrichten zeigen oder schließen |
+| <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>E</kbd> | [Dateien der Unterhaltung](../messages/files.md#alle-dateien-einer-unterhaltung-finden) zeigen oder schließen |
 | <kbd>Mod</kbd>+<kbd>/</kbd> | Tastenkürzel anzeigen |
 
 ## Schreiben

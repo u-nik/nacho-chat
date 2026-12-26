@@ -723,7 +723,7 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, their scheduled messages that have not been sent yet and the messages they saved
+         *     their own reactions and pins, the links they added to conversations, their scheduled messages that have not been sent yet and the messages they saved
          *     for later. Deleted messages and conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`); of a message the person forwarded, only that they did, when the
          *     original was written, its place if they can read it there (`ExportedForward`), and the details of the copied
@@ -1102,7 +1102,7 @@ export interface paths {
          * @description Owners only, also while the Space is deleted, until its final removal begins (`space_purge_started`): from
          *     then on parts of it are missing. What is in the Space and the owner can read, as one JSON file (`SpaceExport`): settings and icon, all members with email address,
          *     the public channels and the private channels and direct messages the owner belongs to, each with
-         *     members, pins, messages, replies, reactions and the details of the files, plus the audit log. Deleted
+         *     members, pins, links, messages, replies, reactions and the details of the files, plus the audit log. Deleted
          *     messages and channels are missing. Whoever needs the files themselves downloads them through
          *     `contentPath`; in the export of a deleted Space it is missing until the Space is restored. Every
          *     export is recorded in the audit log (`space.exported`).
@@ -3409,6 +3409,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The links of a conversation
+         * @description The links below the header of the conversation (specification 3.33), in the order its members gave them. Only
+         *     for members of the conversation; an archived channel keeps its links. At most `linksPerConversation`, so the
+         *     list has no pages.
+         */
+        get: operations["listConversationLinks"];
+        put?: never;
+        /**
+         * Add a link to a conversation
+         * @description Every member of the conversation adds a link; it goes after the others. A conversation has at most
+         *     `linksPerConversation` (`limit_reached`), and an archived channel takes none (`conversation_archived`). The
+         *     title is 1 to `linkTitleLength` characters without the whitespace at its ends (`required`, `too_long` on the
+         *     field). The address starts with `https://` or `http://`, names a host, carries no sign-in details and has at
+         *     most `linkUrlLength` characters: any other scheme, `javascript:` among them, is `invalid` on the field `url`.
+         *     `emoji` is one emoji that stands before the title. Nacho calls the address for nothing. Adding a link posts
+         *     nothing and notifies nobody: the conversation hears `conversation-links.changed`.
+         */
+        post: operations["createConversationLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * A link of a conversation
+         * @description One of the links, as `listConversationLinks` names it. Only for members of the conversation.
+         */
+        get: operations["getConversationLink"];
+        put?: never;
+        post?: never;
+        /**
+         * Remove a link from a conversation
+         * @description Every member of the conversation removes every link, whoever added it; in an archived channel the links stay
+         *     as they are (`conversation_archived`). A link that is gone already is `not_found`. The conversation hears
+         *     `conversation-links.changed`.
+         */
+        delete: operations["deleteConversationLink"];
+        options?: never;
+        head?: never;
+        /**
+         * Change a link of a conversation
+         * @description Changes what the body names of title, address and emoji, based on the version that was read (`If-Match`), with
+         *     the rules of `createConversationLink`; an empty `emoji` takes the emoji away. Every member of the
+         *     conversation changes every link, whoever added it; in an archived channel the links stay as they are
+         *     (`conversation_archived`). The conversation hears `conversation-links.changed`.
+         */
+        patch: operations["updateConversationLink"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/links/{linkId}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Move a link of a conversation
+         * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
+         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+         *     The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
+         *     channel the links stay as they are (`conversation_archived`). The conversation hears
+         *     `conversation-links.changed`.
+         */
+        put: operations["putConversationLinkPosition"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/calls": {
         parameters: {
             query?: never;
@@ -3534,7 +3634,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        get?: never;
+        /**
+         * All files of a conversation
+         * @description The files on the messages and replies of the conversation, the newest message first and the files of one
+         *     message in the order they were attached. Only what everybody there can fetch: a file is missing until the virus
+         *     scan has cleared it, when it was blocked, and once it or its message is deleted. Only for members of the
+         *     conversation, as its history is. `kind` picks images or everything else, `query` files with this part in their
+         *     name, without regard to case.
+         */
+        get: operations["listConversationFiles"];
         put?: never;
         /**
          * Register a file for a conversation
@@ -5443,6 +5551,11 @@ export interface components {
              */
             savedMessages?: components["schemas"]["ExportedSavedMessage"][];
             /**
+             * @description The links the account added below the headers of conversations that still exist. Missing in a file of a
+             *     server that did not know them yet.
+             */
+            links?: components["schemas"]["ExportedOwnLink"][];
+            /**
              * @description The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
              *     Missing in a file of a server that did not know workflows yet.
              */
@@ -5498,6 +5611,16 @@ export interface components {
             conversationId: string;
             /** Format: date-time */
             pinnedAt: string;
+        };
+        /** @description A link the account added below the header of a conversation, as it is now; others may have changed it. */
+        ExportedOwnLink: {
+            /** Format: uuid */
+            conversationId: string;
+            title: string;
+            url: string;
+            emoji: string | null;
+            /** Format: date-time */
+            addedAt: string;
         };
         ExportedSavedMessage: {
             /** Format: uuid */
@@ -5814,6 +5937,23 @@ export interface components {
             memberIds: string[];
             /** @description The pinned messages and replies of the conversation, the newest pin first. */
             pins: components["schemas"]["ExportedPin"][];
+            /**
+             * @description The links below the header of the conversation, in their order. Missing in a file of a server that did not
+             *     know them yet.
+             */
+            links?: components["schemas"]["ExportedLink"][];
+        };
+        ExportedLink: {
+            title: string;
+            url: string;
+            emoji: string | null;
+            /**
+             * Format: uuid
+             * @description Member ID of whoever added the link.
+             */
+            addedBy: string;
+            /** Format: date-time */
+            addedAt: string;
         };
         ExportedPin: {
             /** Format: uuid */
@@ -8442,6 +8582,47 @@ export interface components {
             items: components["schemas"]["Message"][];
             nextCursor: string | null;
         };
+        /** @description A link below the header of a conversation (specification 3.33). */
+        ConversationLink: {
+            /** Format: uuid */
+            id: string;
+            etag: components["schemas"]["ETag"];
+            title: string;
+            /** @description An address with `https` or `http`, as it was given. */
+            url: string;
+            /** @description The emoji before the title; `null` without one. */
+            emoji: string | null;
+            /**
+             * Format: uuid
+             * @description The member who added the link; every member of the conversation may change it.
+             */
+            createdBy: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ConversationLinkList: {
+            /** @description In the order the members of the conversation gave them. */
+            items: components["schemas"]["ConversationLink"][];
+        };
+        ConversationLinkCreate: {
+            /** @description 1 to `linkTitleLength` characters. */
+            title: string;
+            /** @description Starts with `https://` or `http://`; at most `linkUrlLength` characters. */
+            url: string;
+            /** @description One emoji; empty or missing for none. */
+            emoji?: string;
+        };
+        /** @description Only what is named changes. */
+        ConversationLinkUpdate: {
+            title?: string;
+            url?: string;
+            /** @description One emoji; empty for none. */
+            emoji?: string;
+        };
+        ConversationLinkPosition: {
+            /** @description The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last. */
+            position?: number;
+        };
         /** @description What a page says about itself, fetched by the server once (specification 3.20). */
         LinkPreview: {
             /** @description Place of the link among the first three links of the text, from 0; it names the preview in `deleteLinkPreview`. */
@@ -8692,6 +8873,34 @@ export interface components {
             thumbnail: components["schemas"]["FileThumbnail"] | null;
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @enum {string} */
+        FileKind: "image" | "other";
+        /** @description A file on a message or a reply of a conversation, and where it was sent. */
+        ConversationFile: {
+            /** @description Always cleared (`released`). */
+            file: components["schemas"]["File"];
+            /**
+             * Format: uuid
+             * @description The message or reply the file is on.
+             */
+            messageId: string;
+            /**
+             * Format: uuid
+             * @description For a file on a reply, the message it replies to.
+             */
+            threadRootId: string | null;
+            /** @description Who sent the message. */
+            author: components["schemas"]["MemberRef"];
+            /**
+             * Format: date-time
+             * @description When the message was sent.
+             */
+            sentAt: string;
+        };
+        ConversationFileList: {
+            items: components["schemas"]["ConversationFile"][];
+            nextCursor: string | null;
         };
         FileCreate: {
             /** @description The file name without path. The server removes control characters and path separators. */
@@ -9422,6 +9631,18 @@ export interface components {
             conversationId: string;
         };
         /**
+         * @description The links below the header of a conversation have changed: one is new, changed, moved or gone. The client
+         *     reloads them (`listConversationLinks`). Carries no data. Goes to the members of the conversation.
+         */
+        ConversationLinksChangedEvent: {
+            /** @enum {string} */
+            type: "conversation-links.changed";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+        };
+        /**
          * @description One of the member's scheduled messages in the Space is new, has changed, was sent, has failed or was
          *     deleted, also with its channel; the client reloads the list (`listScheduledMessages`). Carries no data.
          *     Goes only to this member, on all devices. A sent message itself arrives as `message.created`.
@@ -9727,6 +9948,7 @@ export interface components {
         RunId: string;
         CallId: string;
         ConversationId: string;
+        LinkId: string;
         GroupId: string;
         CustomEmojiId: string;
         /**
@@ -14368,6 +14590,174 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    listConversationLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All links of the conversation */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkCreate"];
+            };
+        };
+        responses: {
+            /** @description The new link */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteConversationLink: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The link is gone. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateConversationLink: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkUpdate"];
+            };
+        };
+        responses: {
+            /** @description The changed link */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLink"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putConversationLinkPosition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+                linkId: components["parameters"]["LinkId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationLinkPosition"];
+            };
+        };
+        responses: {
+            /** @description All links of the conversation in their new order */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationLinkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     startCall: {
         parameters: {
             query?: never;
@@ -14480,6 +14870,39 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listConversationFiles: {
+        parameters: {
+            query?: {
+                /** @description `image` for what the server recognized as an image, `other` for every other file; without it, all of them. */
+                kind?: components["schemas"]["FileKind"];
+                /** @description A part of the file name. */
+                query?: string;
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the files */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationFileList"];
+                };
             };
             default: components["responses"]["Error"];
         };
