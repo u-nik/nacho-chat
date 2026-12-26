@@ -1614,13 +1614,13 @@ people about passkeys: a pod of the release before knows none, asks an account w
 its password alone, and removes the recovery codes with the one-time codes although a passkey needs them
 (specification, section 9). The same holds for as long as you go back to the release before.
 
-The release that lets a reply in a thread also go to the channel (specification v0.110) needs no change of the values.
+The release that lets a reply in a thread also go to the channel (specification 3.8) needs no change of the values.
 Its migration `00069` builds an index and reads all messages once for it: the pods that run keep working meanwhile, the
 new ones wait until it is done. A pod of the release before that starts at the same moment holds the build up; it gives
 way after a minute and starts over by itself. Until the rollout of `api` and `worker` has finished, a reply that an old
 pod takes stays in the thread although its author wanted it in the channel as well (specification, section 9).
 
-The release that lets people save messages with a reminder (specification v0.116) needs no change of the values. Its
+The release that lets people save messages with a reminder (specification 3.31) needs no change of the values. Its
 migration `00072` builds the wider key of `notifications` and reads that table once for it, which waits and gives way as
 that of `00069` does. Reminders are jobs that a `worker` of the release before does not know: during the rollout they come
 minutes late, and if you go back to that release for more than about an hour, the reminders due in the meantime are not
@@ -1633,7 +1633,7 @@ The release in which the web client reports its errors (its release notes say "e
 the limit per IP address before sign-in (`signInRateLimit`); with another controller, set it up there in the same
 upgrade. To keep all of it away, set `clientErrorReports.enabled: false`: Errors of the web client, below.
 
-From the release with thumbnails for lossless and animated WebP on (specification v0.49), each `worker` pod sets 256 MiB of
+From the release with thumbnails for lossless and animated WebP on (specification 3.11), each `worker` pod sets 256 MiB of
 its memory aside for the process that decodes them, and the Go runtime of `worker` keeps below nine tenths of the rest
 (specification 7.1). The chart raises the request of `worker` from 128 to 384 MiB and the limit from 512 to 768 MiB, so
 that `worker` keeps what it had. An installation that sets `worker.resources` itself adds 256 MiB to both; otherwise
@@ -1894,8 +1894,8 @@ kubectl logs <new pod> -c migrate   # of a failed migration: its version and the
 ```sql
 -- what the database has:
 select version_id, tstamp from goose_db_version order by id desc limit 3;
--- what is running, and who holds it up. The others ask for their turn four times a second (idle; a pod of a release
--- before v0.104 waits in the database, wait_event advisory):
+-- what is running, and who holds it up. The others ask for their turn four times a second (idle; a pod of
+-- release 0.44.0 or before waits in the database, wait_event advisory):
 select pid, state, wait_event_type, wait_event, now() - query_start as running, pg_blocking_pids(pid) as waits_for,
        left(query, 80) as query
 from pg_stat_activity where application_name = 'nacho-migrate' order by query_start;
