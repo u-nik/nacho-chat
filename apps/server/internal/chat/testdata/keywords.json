@@ -40,5 +40,8 @@
   { "name": "no words over the beginning of a quote", "text": "release\n> notes\nof today", "keywords": ["release notes", "notes of today"], "says": ["notes of today"] },
   { "name": "a line that begins like an item", "text": "The release of\n2026. Notes follow", "keywords": ["of 2026", "2026 notes"], "says": ["of 2026", "2026 notes"] },
   { "name": "no address behind a sign", "text": "\"www.budget.example\" web:www.invoice.example", "keywords": ["budget", "invoice", "example", "web"], "says": ["web"] },
-  { "name": "letters right behind a link", "text": "[Invoice](https://example.com)s", "keywords": ["invoice", "invoices"], "says": ["invoice"] }
+  { "name": "letters right behind a link", "text": "[Invoice](https://example.com)s", "keywords": ["invoice", "invoices"], "says": ["invoice"] },
+  { "name": "words right behind a link whose text is an address", "text": "[www.nacho.example](https://nacho.example)-Rechnung, siehe [https://a.example/x](https://a.example/x)–Angebot", "keywords": ["rechnung", "angebot", "nacho", "rechnung siehe"], "says": ["rechnung", "angebot", "rechnung siehe"] },
+  { "name": "inline code of three backticks that goes on in the next line of an item", "text": "- a ```\n```release``` invoice", "keywords": ["release", "invoice", "a release"], "says": ["release", "invoice"] },
+  { "name": "a fence with another space behind it closes nothing", "text": "```\nnpm\n```\u00a0\nrelease", "keywords": ["npm", "release"], "says": [] }
 ]

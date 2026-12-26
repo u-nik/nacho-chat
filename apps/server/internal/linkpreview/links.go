@@ -107,7 +107,7 @@ func prose(text string) []string {
 		line, within := inside(withoutTabs(raw), around)
 		if code != "" && within == len(around) {
 			marker := fence.FindStringSubmatch(line)
-			if marker != nil && marker[1][0] == code[0] && len(marker[1]) >= len(code) && strings.TrimSpace(line[len(marker[0]):]) == "" {
+			if marker != nil && marker[1][0] == code[0] && len(marker[1]) >= len(code) && blank(line[len(marker[0]):]) {
 				code = ""
 			}
 			continue
@@ -137,18 +137,17 @@ func prose(text string) []string {
 			// The content begins after up to four spaces; behind more of them, it is an indented code block.
 			columns := len(strings.TrimSuffix(marker[0], " ")) + 1
 			line = line[len(marker[0]):]
-			if more := indentation(line); more < 4 && strings.TrimSpace(line) != "" {
+			if more := indentation(line); more < 4 && !blank(line) {
 				columns, line = columns+more, line[more:]
 			}
 			around = append(around, columns)
 		}
-		switch opening := fence.FindStringSubmatch(line); {
-		case strings.TrimSpace(line) == "":
+		switch opening := opensCode(line); {
+		case blank(line):
 			flush()
-		case opening != nil && (opening[1][0] != '`' || !strings.Contains(line[len(opening[0]):], "`")):
-			// A fence of backticks has none in its info string.
+		case opening != "":
 			flush()
-			code = opening[1]
+			code = opening
 		case len(paragraph) == 0 && indentation(line) >= 4:
 			// Indented by four columns, and not the continuation of a paragraph: an indented code block.
 		default:
@@ -183,10 +182,24 @@ func indentation(line string) int {
 	return len(line) - len(strings.TrimLeft(line, " "))
 }
 
+// blank reports whether a line without tabs has nothing in it. Any other white space than spaces is text.
+func blank(line string) bool {
+	return strings.Trim(line, " ") == ""
+}
+
+// opensCode returns the fence with which a line opens a block of code, empty if it opens none. A fence of backticks has
+// none in what follows it: that is inline code.
+func opensCode(line string) string {
+	marker := fence.FindStringSubmatch(line)
+	if marker == nil || (marker[1][0] == '`' && strings.Contains(line[len(marker[0]):], "`")) {
+		return ""
+	}
+	return marker[1]
+}
+
 // inside takes the markers and the indentation of the containers off a line, as far as it still stands in them, and
 // says in how many of them it does.
 func inside(line string, around []int) (string, int) {
-	blank := strings.TrimSpace(line) == ""
 	for i, columns := range around {
 		if columns == quote {
 			marker := quoteMarker.FindString(line)
@@ -194,11 +207,10 @@ func inside(line string, around []int) (string, int) {
 				return line, i
 			}
 			line = line[len(marker):]
-			blank = strings.TrimSpace(line) == ""
 			continue
 		}
 		// A blank line ends no item of a list.
-		if !blank && indentation(line) < columns {
+		if indentation(line) < columns && !blank(line) {
 			return line, i
 		}
 		line = line[min(columns, len(line)):]
@@ -209,14 +221,13 @@ func inside(line string, around []int) (string, int) {
 // continues reports whether a line that has left the containers of a paragraph still belongs to it: unless it begins
 // something of its own.
 func continues(line string) bool {
-	return strings.TrimSpace(line) != "" && !fence.MatchString(line) && !quoteMarker.MatchString(line) &&
-		!listMarker.MatchString(line)
+	return !blank(line) && opensCode(line) == "" && !quoteMarker.MatchString(line) && !listMarker.MatchString(line)
 }
 
 // interrupts reports whether the item of a list that a line opens may follow a paragraph without a blank line: a line
 // of text may begin with a number and a period.
 func interrupts(marker []string, line string) bool {
-	return (marker[1] == "" || marker[1] == "1") && strings.TrimSpace(line[len(marker[0]):]) != ""
+	return (marker[1] == "" || marker[1] == "1") && !blank(line[len(marker[0]):])
 }
 
 var (

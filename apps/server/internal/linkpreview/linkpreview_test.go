@@ -74,7 +74,7 @@ func TestText(t *testing.T) {
 		"one\n\ntwo":                           {"one", "two"},
 		"a `b c` d":                            {"a " + strings.Repeat(Gap, 5) + " d"},
 		"~~~\nb\n~~~":                          nil,
-		"a [b](https://example.com/c \"d\") e": {"a [b] e"},
+		"a [b](https://example.com/c \"d\") e": {"a [b]  e"},
 		"a https://example.com/b. c":           {"a " + Gap + ". c"},
 		"a <https://example.com/b> c":          {"a " + Gap + " c"},
 		"a b@example.com c <d@example.com>":    {"a " + Gap + " c " + Gap},

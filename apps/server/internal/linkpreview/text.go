@@ -49,7 +49,7 @@ func referred(reference string) string {
 }
 
 // withoutTargets takes the targets out of links with markup and leaves their text, which reads on after the link: the
-// bracket that closes it stays, for a word ends there.
+// bracket that closes it stays and a space, for a word and an address end there.
 func withoutTargets(paragraph string) string {
 	var kept strings.Builder
 	end := 0
@@ -58,7 +58,7 @@ func withoutTargets(paragraph string) string {
 		if !strings.Contains(paragraph[end:match[0]], "[") || strings.HasSuffix(paragraph[:match[0]], `\`) {
 			continue
 		}
-		kept.WriteString(paragraph[end : match[0]+1])
+		kept.WriteString(paragraph[end:match[0]] + "] ")
 		end = match[1]
 	}
 	kept.WriteString(paragraph[end:])
