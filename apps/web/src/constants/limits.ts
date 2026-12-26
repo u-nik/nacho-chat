@@ -24,6 +24,7 @@ export const LIMITS = {
   uploadsPerMemberAndHour: 200,
   deletedFileDays: 30,
   channelsPerSpace: 1000,
+  readAllConversations: 1000,
   guestChannelsPerInvitation: 20,
   channelInvitationDays: 7,
   sharedChannelPeoplePerRequest: 100,

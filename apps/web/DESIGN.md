@@ -331,9 +331,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   notifications are paused, a second disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
-  channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
-  one's own status as a toggle. On a touch screen the name and the status grow their area for a finger, not their box,
-  so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
+  channels and Settings as far as the role allows, then "Mark all as read" while something is unread and the colors of
+  one's own), and below it the role, a dot and one's own status as a toggle. On a touch screen the name and the status
+  grow their area for a finger, not their box, so that the status stays right below the name: the name's upward (`touch-target-up`), the status's downward
   (`touch-target-down`), so that the two do not overlap. The list below is positioned and keeps its own taps, also
   scrolled: the status's area ends with the header, short of 44 px, since the designs put the switcher right below it.
   The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one piece.
@@ -350,8 +350,9 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   or while one of their menus is open, and always without a mouse (`pointer-fine` does not match); with a mouse they
   share one place with the counters at the right edge, so that the counters line up with those of the entries (8 px from
   the edge) and the actions take their place when they show. Without a mouse the counters stand before the actions. A
-  section's buttons always show. Dragging a channel over a group or "Channels" tints it with `surface-glass`, and a 2 px
-  line in `accent` marks where the channel goes, between two entries or before the text of an empty group.
+  section's buttons always show, with "…" before them once something in it stays unread. Dragging a channel over a
+  group or "Channels" tints it with `surface-glass`, and a 2 px line in `accent` marks where the channel goes, between
+  two entries or before the text of an empty group.
 - The form for a new group is a card (`surface`, a border in `border`, `rounded-surface`, 8 px padding) with a button for
   an emoji, a 32 px field and Cancel and Create. An empty group's hint sits in a box with a dashed border in `control`
   (`rounded-control`).

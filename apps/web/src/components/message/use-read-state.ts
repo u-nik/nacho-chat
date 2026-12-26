@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useMarkedReadAt } from "@/components/conversation/use-mark-read";
 import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { isRetryable } from "@/lib/api/errors";
@@ -25,8 +26,8 @@ interface ReadStateOptions {
   sending: boolean;
   // The "New" divider moves in front of the message from which on everything is unread again, and the state holds.
   onMarkedUnread: (lastReadSeq: number) => void;
-  // Marking failed: nothing holds the state anymore.
-  onMarkUnreadFailed: () => void;
+  // Nothing holds the state anymore: marking failed, or the person has marked the conversation as read since.
+  onReleased: () => void;
 }
 
 interface ReadState {
@@ -42,8 +43,10 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const visible = useHistoryVisible();
   const conversationId = conversation.id;
   const lastReadSeq = conversation.membership?.lastReadSeq ?? null;
-  const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onMarkUnreadFailed } = options;
+  const { positioned, atBottom, lastLoadedSeq, held, sending, onMarkedUnread, onReleased } = options;
   const [failedSeq, setFailedSeq] = useState<number | null>(null);
+  // When the person last marked something here as unread.
+  const unreadAt = useRef(0);
 
   // Reporting, resetting and sending (use-send-message) go out one after another: the server sees them in the order in
   // which the person triggers them. A report that is already on its way thus arrives before the person's own message
@@ -68,7 +71,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
       const { path } = variables.params;
       applyReadState(queryClient, path.spaceId, path.conversationId, state.lastReadSeq, state.mentionCount);
     },
-    onError: onMarkUnreadFailed,
+    onError: onReleased,
   });
 
   const due = readReportDue({
@@ -91,6 +94,13 @@ export function useReadState(spaceId: string, conversation: Conversation, option
     return () => window.clearTimeout(timer);
   }, [due, report, spaceId, conversationId, lastLoadedSeq]);
 
+  const readAt = useMarkedReadAt(spaceId, conversationId);
+  useEffect(() => {
+    if (held && readAt > unreadAt.current) {
+      onReleased();
+    }
+  }, [readAt, held, onReleased]);
+
   useEffect(() => {
     if (!visible || !atBottom) {
       setFailedSeq(null);
@@ -100,6 +110,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   const markUnread = useCallback(
     (message: Message) => {
       const before = message.seq - 1;
+      unreadAt.current = Date.now();
       onMarkedUnread(before);
       rewind({ params: { path: { spaceId, conversationId } }, body: { lastReadSeq: before } });
     },

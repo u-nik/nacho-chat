@@ -158,7 +158,7 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   `AlertDialog` return it on close to the element that had it before, even if a state opened them; for a menu item, to
   the menu's button (a menu shown as a sheet names it with `data-menu-of`). A dialog whose button can disappear while
   it is open, with a permission for example, names an area with `fallbackFocus`: focus then goes to its first usable
-  element, or to the area itself (`tabIndex={-1}`).
+  element, or to the area itself (`tabIndex={-1}`). `alert(...)` takes it as an option.
 - `openapi-typescript` generates `src/lib/api/schema.ts` from `../server/openapi/openapi.yaml` (`npm run api:generate`),
   and `scripts/api-error-codes.mjs` generates `src/lib/api/error-codes.ts` next to it. Neither is ever edited by hand;
   Biome ignores both. `npm run api:check` fails as soon as they no longer match the API description. The WebSocket event
@@ -280,17 +280,19 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   hand. A file with a fixed name goes into `public/`, outside `assets/`.
 - Notifications run through a service worker in `public/sw.js`, for Web Push and for the open pages alike. It is the
   only place that shows a notification, so that several tabs show one; it sets the number on the app's icon, marks one
-  as read on its action and opens the app on click. It does not buffer application data and answers no fetch from the
-  page. It is plain JavaScript without a build step and without imports; it asks the API for what it shows and whether
-  the person wants it, at the moment it shows it (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
+  as read on its action, closes those of what the person has marked as read and opens the app on click. It does not
+  buffer application data and answers no fetch from the page. It is plain JavaScript without a build step and without
+  imports; it asks the API for what it shows and whether the person wants it, at the moment it shows it
+  (`docs/specification.md` 3.14). Only `src/lib/browser-notifications.ts`
   talks to it and to the browser's notifications (`Notification`, `PushManager`, the app's badge); the rules for this
   (when to ask the worker, when to play the sound, when to subscribe, what the badge counts) live without the browser in
   `src/lib/notifications.ts`. The page and the worker count the badge the same way (`badgeCount`, `BADGE_KINDS`); only
   the installed app asks for it, paced by `reloadBadgeSoon`, and a tab only clears it once nothing is unread
-  (`use-app-badge.ts`). The page tells the worker four things (`WorkerNotice`: what it has heard about with what it
-  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, the sign-out); for
-  what it heard about, the worker confirms at once through a `MessageChannel` that it took it (`taken`) and then answers
-  whether it showed a notification and whether it should sound (`WorkerVerdict`), and the page plays the sound only then
+  (`use-app-badge.ts`). The page tells the worker five things (`WorkerNotice`: what it has heard about with what it
+  knows of the switches, what it has heard about where the browser shows nothing, who is signed in, that what is
+  shown may have been read, the sign-out); for what it heard about, the worker confirms at once through a
+  `MessageChannel` that it took it (`taken`) and then answers whether it showed a notification and whether it should
+  sound (`WorkerVerdict`), and the page plays the sound only then
   (`src/lib/notification-sound.ts`, the file in `src/assets/`). The worker asks the page one thing (`WorkerRequest`:
   open a message), and the page opens only on the worker's word. The worker's state is notification keys and timestamps
   and whether it has put a number on the app's icon, never content; what it does, it does one after another (`inTurn`),

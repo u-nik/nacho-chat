@@ -17,13 +17,17 @@ import {
   pinned,
   spaceMentions,
   spaceMuted,
+  spaceThreads,
   spaceUnread,
   unreadTotal,
+  withAllRead,
   withConversation,
   withNotificationLevel,
   withoutConversation,
   withPinCount,
   withReadState,
+  withReadTakenBack,
+  withSpaceThreads,
   withSpaceUnread,
 } from "@/lib/conversations";
 import { groupsToldBy, mentionedThroughGroups } from "@/lib/groups";
@@ -52,7 +56,7 @@ import type {
   SavedMessageList,
   Thread,
 } from "@/types";
-import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
+import { activityQueries, applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
@@ -62,7 +66,7 @@ import { isHistoryKey, messageQueries } from "./messages";
 import { pinQueries } from "./pins";
 import { savedKeys } from "./saved";
 import { ownMemberIdIn, ownRoleIn } from "./spaces";
-import { threadQueries } from "./threads";
+import { threadKeys, threadQueries } from "./threads";
 import { unreadQueries } from "./unread";
 
 // The single place that writes messages, read states and conversations into the cache: for the responses to the
@@ -580,6 +584,66 @@ export function applyReadState(
   const next = withReadState(list, conversationId, lastReadSeq, mentionCount);
   if (next !== undefined && next !== list) {
     adoptList(queryClient, spaceId, next);
+  }
+}
+
+// Shows these conversations as read, or all of the Space (null) with its threads and its activity, before the server has
+// confirmed it. Returns how to take it back. Only the server knows how many unread threads some of the conversations
+// have, and how many of the mentions the activity counts are in them: these counters follow with the reload.
+export async function showAllRead(
+  queryClient: QueryClient,
+  spaceId: string,
+  conversationIds: readonly string[] | null,
+): Promise<() => void> {
+  const unreadKey = unreadQueries.counts().queryKey;
+  const setThreads = (count: number) =>
+    queryClient.setQueryData(unreadKey, (counts) => withSpaceThreads(counts, spaceId, count));
+  const activityKey = activityQueries.unread(spaceId).queryKey;
+  const inActivity = () => queryClient.getQueryData(activityKey)?.mentionCount ?? 0;
+  const setInActivity = (mentionCount: number) => queryClient.setQueryData(activityKey, { mentionCount });
+  // A fetch in flight would bring back the counters from before.
+  await Promise.all(
+    [conversationQueries.list(spaceId).queryKey, unreadKey, activityKey].map((queryKey) =>
+      queryClient.cancelQueries({ queryKey, exact: true }),
+    ),
+  );
+  const before = shownList(queryClient, spaceId);
+  const threads = conversationIds === null ? spaceThreads(queryClient.getQueryData(unreadKey), spaceId) : 0;
+  const mentions = conversationIds === null ? inActivity() : 0;
+  const read = before === undefined ? undefined : withAllRead(before, conversationIds);
+  if (read !== undefined) {
+    adoptList(queryClient, spaceId, read);
+  }
+  if (threads > 0) {
+    setThreads(0);
+  }
+  if (mentions > 0) {
+    setInActivity(0);
+  }
+  return () => {
+    const list = shownList(queryClient, spaceId);
+    if (list !== undefined && before !== undefined && read !== undefined) {
+      adoptList(queryClient, spaceId, withReadTakenBack(list, before, read));
+    }
+    if (threads > 0 && spaceThreads(queryClient.getQueryData(unreadKey), spaceId) === 0) {
+      setThreads(threads);
+    }
+    if (mentions > 0 && inActivity() === 0) {
+      setInActivity(mentions);
+    }
+  };
+}
+
+// The counters, the lists and the marks in the histories after everything was marked as read, or was not: as the server
+// has them. The event reloads them too, but only where there is a connection.
+export function reloadAllRead(queryClient: QueryClient, spaceId: string): void {
+  void queryClient.invalidateQueries({ queryKey: conversationQueries.list(spaceId).queryKey, exact: true });
+  // The counter as well, although it shows nothing by now: what came since counts.
+  reloadActivitySoon(queryClient, spaceId, { mentions: true });
+  void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
+  reloadUnread(queryClient);
+  for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: threadKeys.inConversations(spaceId) })) {
+    reloadShownOrDrop(queryClient, queryKey);
   }
 }
 

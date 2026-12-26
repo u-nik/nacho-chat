@@ -2937,6 +2937,36 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark everything as read
+         * @description Everything the member has not read in the Space counts as read, up to the last message at the moment of
+         *     the request: every conversation they belong to, muted and archived ones too, every thread they follow
+         *     and what notified them in a thread they do not follow. What arrives afterwards is unread. With
+         *     `conversationIds`, only these conversations and the threads in them. A read state that is already
+         *     further stays, and there is no way back.
+         *
+         *     A conversation the member does not belong to is `not_found`, and then nothing changes. The devices of the
+         *     member hear one `conversations.changed` and one `threads.changed` without a thread, not one
+         *     `read.updated` per conversation; if nothing was unread, they hear nothing.
+         */
+        post: operations["markAllRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state": {
         parameters: {
             query?: never;
@@ -8204,6 +8234,14 @@ export interface components {
             items: components["schemas"]["GroupMember"][];
             nextCursor: string | null;
         };
+        ReadAll: {
+            /**
+             * @description Only these conversations and the threads in them; without the field, everything in the Space, and
+             *     so with `null`, which counts as missing. An empty list is `invalid_request`, more than
+             *     `readAllConversations` (`x-limits`) are `too_long`.
+             */
+            conversationIds?: string[];
+        };
         ReadStateUpdate: {
             /**
              * Format: int64
@@ -9378,7 +9416,7 @@ export interface components {
              * Format: int64
              * @description For a member who does not follow the thread: the latest reply that notified them through a group
              *     and that they have not read yet, `null` if there is none. Reporting a read state up to it
-             *     (`putThreadReadState`) marks it read; the member still does not follow.
+             *     (`putThreadReadState`) marks it read, and so does `markAllRead`; the member still does not follow.
              */
             noticeSeq: number | null;
         };
@@ -9518,6 +9556,9 @@ export interface components {
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
          *     thread, the list of its threads, the threads it follows in the conversation (from which the history
          *     marks unread replies) and the counters. Goes only to this member, on all devices.
+         *
+         *     Without `conversationId` and `messageId`, which are there or missing together, it is about every thread of
+         *     the Space: the member has marked everything as read there, or in some of its conversations (`markAllRead`).
          */
         ThreadsChangedEvent: {
             /** @enum {string} */
@@ -9525,12 +9566,12 @@ export interface components {
             /** Format: uuid */
             spaceId: string;
             /** Format: uuid */
-            conversationId: string;
+            conversationId?: string;
             /**
              * Format: uuid
              * @description The root message of the thread.
              */
-            messageId: string;
+            messageId?: string;
         };
         /**
          * @description A conversation is new, changed or deleted, or someone has joined or left; the client reloads it. If a
@@ -9572,7 +9613,8 @@ export interface components {
          *     client learns of it. If one is dropped, it is the first, and the member no longer hears what the
          *     departure triggers there. Also when an edit changes in how many unread messages a member is
          *     mentioned: to each such member on their own subject, or, beyond 500 of them, once to the members of
-         *     the conversation; the client then reloads the counters as well.
+         *     the conversation; the client then reloads the counters as well. And when the member has marked
+         *     conversations as read (`markAllRead`): to them, once, together with `threads.changed`.
          */
         ConversationsChangedEvent: {
             /** @enum {string} */
@@ -9683,7 +9725,8 @@ export interface components {
         /**
          * @description The read state of the member has changed, on this or another device. Goes only to this member. Whoever
          *     sends has read up to that point and gets none for it, nor for a message with `via`, which says so only
-         *     where nothing before it was unread. `mentionCount` counts the mentions that are
+         *     where nothing before it was unread. `markAllRead` sends none either, also for a single conversation:
+         *     there, `conversations.changed` tells the devices. `mentionCount` counts the mentions that are
          *     unread after the new state; it is missing in events from an older server.
          */
         ReadStateEvent: {
@@ -13961,6 +14004,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["WorkflowRun"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    markAllRead: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadAll"];
+            };
+        };
+        responses: {
+            /** @description Everything is read */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

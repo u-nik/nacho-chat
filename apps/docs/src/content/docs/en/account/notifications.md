@@ -48,6 +48,8 @@ Open your profile and go to **Notifications**.
 
 While you are looking at Nacho, no notification appears; the numbers in the sidebar are enough. Only [a reminder you have set](../messages/saved.md#be-reminded) shows at the top of the window then.
 
+When you [mark conversations as read](../channels/sidebar.md#mark-everything-as-read), the notifications about them close as well, in every browser that has Nacho open in a tab.
+
 ## Pause notifications
 
 A pause silences everything at once, in all your spaces and on all your devices: no notification, no sound, no ringing call, no web push and no email.

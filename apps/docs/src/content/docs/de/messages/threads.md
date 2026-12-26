@@ -44,7 +44,7 @@ Wähle **Threads** in der Seitenleiste oder drück <kbd>Mod</kbd>+<kbd>Umschalt<
 
 ![Die Ansicht aller Threads, denen du folgst, der mit der neuesten Antwort zuerst](../../../../assets/screenshots/de/messages/threads.webp)
 
-Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuesten Antwort zuerst. Der Eintrag in der Seitenleiste ist fett, solange es in einem davon etwas Neues gibt.
+Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuesten Antwort zuerst. Der Eintrag in der Seitenleiste ist fett, solange es in einem davon etwas Neues gibt. **Alles als gelesen markieren** im Menü des Space [schließt sie ein](../channels/sidebar.md#alles-als-gelesen-markieren).
 
 ## Gut zu wissen
 

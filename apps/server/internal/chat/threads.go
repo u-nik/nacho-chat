@@ -146,7 +146,7 @@ func (s *Service) followAsMembers(ctx context.Context, scope *tenant.Scope, root
 // threadsChanged tells one member, on all devices, that a thread is something else to them than before.
 func threadsChanged(scope *tenant.Scope, memberID, conversationID, rootID uuid.UUID) {
 	scope.Emit(events.ToMember(scope.Space.ID, memberID), openapi.ThreadsChangedEvent{
-		Type: openapi.ThreadsChanged, SpaceId: scope.Space.ID, ConversationId: conversationID, MessageId: rootID,
+		Type: openapi.ThreadsChanged, SpaceId: scope.Space.ID, ConversationId: &conversationID, MessageId: &rootID,
 	})
 }
 

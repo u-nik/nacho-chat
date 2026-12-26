@@ -1,6 +1,6 @@
 ---
 title: Sort the sidebar
-description: How to sort channels into groups of your own, collapse sections and move quickly between conversations.
+description: How to sort channels into groups of your own, collapse sections, mark everything as read and move quickly between conversations.
 ---
 
 If you belong to many channels, groups of your own keep the sidebar clear, for example “Projects” or “☕ Team”. Only you can see them.
@@ -28,6 +28,26 @@ Point at its heading and open the menu with the three dots: **Rename**, **Move u
 ## Collapse sections
 
 Click the heading of a group, of **Channels** or of **Direct messages**. A collapsed section shows how much is unread in it. The state is saved with your account and is the same on all devices.
+
+## Mark everything as read
+
+After a vacation, one step empties the counters. You choose how far it goes:
+
+| What | Where |
+| --- | --- |
+| A conversation | Open it, then the menu with the three dots in its header, and choose **Mark as read**. |
+| A section | Point at the heading of a group, open its menu with the three dots and choose **Mark as read**. **Channels** and **Direct messages** show this menu too while something in them is unread. |
+| The whole space | Click the name of the space and choose **Mark all as read**, or press <kbd>Mod</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd>. |
+
+![The question before everything in the space is marked as read](../../../../assets/screenshots/en/channels/mark-read.webp)
+
+- For a section and the space, Nacho asks first, because there is no way back.
+- Muted conversations are included, with the messages that mention you, and so are the [threads](../messages/threads.md) you follow there.
+- The mentions in your [activity](../messages/activity.md) no longer count as unread. They stay in the list.
+- What arrives afterwards is unread as usual.
+- Your [reminders](../messages/saved.md#be-reminded) stay.
+- It applies to you alone, on all your devices, and only to the space you have open. Nobody else learns of it.
+- If nothing is unread, the menus do not offer it. For a section only messages count, not new replies in a thread you follow: the menu of the conversation offers it then.
 
 ## Move with the keyboard
 

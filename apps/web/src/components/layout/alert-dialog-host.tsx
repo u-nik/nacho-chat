@@ -64,6 +64,7 @@ function AlertDialogs() {
               choice.current.focus({ preventScroll: true });
             }
           }}
+          fallbackFocus={request.fallbackFocus}
           data-testid="alert-dialog"
         >
           <AlertDialogHeader>

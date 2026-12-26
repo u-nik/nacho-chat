@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mayHoldNotice, readReportDue, threadReadDue } from "../../src/lib/read-state.ts";
+import { mayHoldNotice, readAllCalls, readReportDue, threadReadDue } from "../../src/lib/read-state.ts";
 
 const READING = {
   lastReadSeq: 4,
@@ -36,6 +36,14 @@ test("what is marked unread stays, and a report never runs twice", () => {
 test("a state whose report failed is not retried in a loop", () => {
   assert.equal(readReportDue({ ...READING, failedSeq: 7 }), false);
   assert.equal(readReportDue({ ...READING, failedSeq: 6 }), true);
+});
+
+test("everything goes out in one call, a long list of conversations in several", () => {
+  assert.deepEqual(readAllCalls(null, 2), [{}]);
+  assert.deepEqual(readAllCalls(["a", "b"], 2), [{ conversationIds: ["a", "b"] }]);
+  assert.deepEqual(readAllCalls(["a", "b", "c"], 2), [{ conversationIds: ["a", "b"] }, { conversationIds: ["c"] }]);
+  // An empty list would be refused, and must not become the whole Space.
+  assert.deepEqual(readAllCalls([], 2), []);
 });
 
 const THREAD = {

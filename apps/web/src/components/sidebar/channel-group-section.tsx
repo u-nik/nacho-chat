@@ -1,7 +1,8 @@
 import { useParams } from "@tanstack/react-router";
-import { ArrowDown, ArrowUp, Ellipsis, PenLine, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, CheckCheck, Ellipsis, PenLine, Plus, Trash2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { useMarkRead } from "@/components/conversation/use-mark-read";
 import { buttonVariants } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -12,6 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { alert } from "@/lib/alertdialog";
 import { dropMark, type GroupView } from "@/lib/channel-groups";
+import { hasUnread } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -40,6 +42,8 @@ interface ChannelGroupSectionProps {
   nameOf: (conversation: Conversation) => string;
   // The person's channels, by name: the "+" offers those that are not in this group.
   channels: readonly Conversation[];
+  // Where focus goes if the group is deleted elsewhere while the question whether to mark it as read is open.
+  fallbackFocus: () => HTMLElement | null;
 }
 
 // One of the person's channel groups in the sidebar (specification 3.24): its header collapses and expands it, and when
@@ -53,9 +57,11 @@ export function ChannelGroupSection({
   actions,
   nameOf,
   channels: own,
+  fallbackFocus,
 }: ChannelGroupSectionProps) {
-  const texts = useMessages().sidebar;
-  const groupTexts = texts.groups;
+  const messages = useMessages();
+  const groupTexts = messages.sidebar.groups;
+  const markRead = useMarkRead(space);
   const { group, channels, unread, mentions } = view;
   const titleId = useId();
   const listId = useId();
@@ -220,6 +226,18 @@ export function ChannelGroupSection({
                   }}
                   data-testid="channel-group-menu-content"
                 >
+                  {hasUnread(channels) && (
+                    <>
+                      <DropdownMenuItem
+                        onSelect={() => void markRead.section(group.name, channels, fallbackFocus)}
+                        data-testid="channel-group-mark-read"
+                      >
+                        <CheckCheck aria-hidden="true" />
+                        {messages.markRead.item}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
                   <DropdownMenuItem
                     onSelect={() => {
                       handsOverFocus.current = true;

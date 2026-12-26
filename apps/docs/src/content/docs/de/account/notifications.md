@@ -48,6 +48,8 @@ Klick auf die Glocke in der Kopfzeile der Unterhaltung.
 
 Solange du auf Nacho schaust, erscheint keine Benachrichtigung; die Zahlen in der Seitenleiste genügen. Nur [eine Erinnerung, die du gesetzt hast](../messages/saved.md#dich-erinnern-lassen), zeigt sich dann oben im Fenster.
 
+Wenn du [Unterhaltungen als gelesen markierst](../channels/sidebar.md#alles-als-gelesen-markieren), schließen sich auch die Benachrichtigungen dazu, in jedem Browser, in dem Nacho in einem Tab offen ist.
+
 ## Benachrichtigungen pausieren
 
 Eine Pause stellt alles auf einmal still, in allen deinen Spaces und auf allen deinen Geräten: keine Benachrichtigung, kein Ton, kein klingelnder Anruf, kein Web Push und keine E-Mail.

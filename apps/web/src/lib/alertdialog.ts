@@ -8,6 +8,8 @@ export interface AlertOptions {
   cancel?: string;
   // `danger` for actions that cannot be undone.
   tone?: "default" | "danger";
+  // Where focus goes on closing if the button that led here can disappear meanwhile (returnFocus).
+  fallbackFocus?: (() => HTMLElement | null) | undefined;
 }
 
 // Something that can happen along with the confirmed action, as a checkbox below the text.
