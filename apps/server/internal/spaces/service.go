@@ -282,6 +282,7 @@ func spaceView(space dbgen.Space, member authz.Member) openapi.Space {
 		Membership: openapi.SpaceMembership{
 			MemberId: member.ID, Role: openapi.Role(member.Role), Away: member.Away, Colors: colorsView(member.Colors),
 		},
+		Retention: retentionView(space, time.Now()),
 		CreatedAt: space.CreatedAt,
 	}
 	if deletion, deleted := deletionView(space); deleted {

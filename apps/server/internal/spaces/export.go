@@ -20,6 +20,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/jsonstream"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -890,7 +891,7 @@ func (s *Service) ExportSpace(ctx context.Context, accountID, spaceID uuid.UUID)
 		view := spaceView(scope.Space, scope.Member)
 		space = openapi.ExportedSpace{
 			Id: scope.Space.ID, Slug: scope.Space.Slug, Name: scope.Space.Name, Icon: scope.Space.Icon,
-			Settings: view.Settings, CreatedAt: scope.Space.CreatedAt, DeletedAt: scope.Space.DeletedAt,
+			Settings: view.Settings, Retention: view.Retention, CreatedAt: scope.Space.CreatedAt, DeletedAt: scope.Space.DeletedAt,
 		}
 		icon, err := scope.Queries.GetSpaceIcon(ctx, spaceID)
 		switch {
@@ -1070,6 +1071,10 @@ func (s *Service) exportConversations(ctx context.Context, accountID, spaceID uu
 				Id: row.ID, Kind: openapi.ConversationKind(row.Kind), Name: row.Name, Topic: row.Topic,
 				Description: row.Description, IsDefault: row.IsDefault, IsMain: row.IsMain, CreatedBy: row.CreatedBy,
 				CreatedAt: row.CreatedAt, ArchivedAt: row.ArchivedAt, MemberIds: ids, Pins: pins[i], Links: &links[i],
+				Retention: chat.RetentionView(retention.Exception{
+					Own: row.RetentionOwn, Days: row.RetentionDays,
+					BeforeOwn: row.RetentionBeforeOwn, Before: row.RetentionBeforeDays, From: row.RetentionFrom,
+				}, s.now()),
 			})
 		}
 		if err := w.Flush(); err != nil {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -82,7 +83,7 @@ func TestTwoPeopleInTwoSpacesStayApart(t *testing.T) {
 		t.Errorf("numbers of a new space = %+v, want one member and no guests", got.Usage)
 	}
 	got.Usage = nil
-	if got != acme || read.header.Get("ETag") != acme.Etag {
+	if !reflect.DeepEqual(got, acme) || read.header.Get("ETag") != acme.Etag {
 		t.Errorf("space read at its Location = %+v with ETag %q, created was %+v", got, read.header.Get("ETag"), acme)
 	}
 	globex := a.space(t, eve, "globex")

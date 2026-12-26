@@ -17,31 +17,55 @@ import (
 // space is being removed. The alert on an overdue removal watches it. Like Backlog it asks when it is scraped, the
 // same on every pod, and a database that does not answer leaves the metric out.
 type SpacePurgeDelay struct {
-	queries *dbgen.Queries
-	delay   *prometheus.Desc
-	warned  ops.Seldom
+	overdue
 }
 
 func NewSpacePurgeDelay(pool *pgxpool.Pool) *SpacePurgeDelay {
-	return &SpacePurgeDelay{
-		queries: dbgen.New(pool),
+	return &SpacePurgeDelay{overdue{
+		read: dbgen.New(pool).SpacePurgeDelay, what: "removal of deleted spaces",
 		delay: prometheus.NewDesc(
 			"nacho_space_purge_delay_seconds",
 			"For how long the deleted Space that has waited longest has been due for its final removal, 0 without one; the same on every pod.",
 			nil, nil,
 		),
-	}
+	}}
 }
 
-func (d *SpacePurgeDelay) Describe(ch chan<- *prometheus.Desc) { ch <- d.delay }
+// RetentionDelay says for how long the message that has waited longest should have been deleted, because its period is
+// over (docs/specification.md 3.35): normally up to an hour, until the next look at what is due, and longer while a
+// first run has much to delete. It asks as SpacePurgeDelay does.
+type RetentionDelay struct {
+	overdue
+}
 
-func (d *SpacePurgeDelay) Collect(ch chan<- prometheus.Metric) {
+func NewRetentionDelay(pool *pgxpool.Pool) *RetentionDelay {
+	return &RetentionDelay{overdue{
+		read: dbgen.New(pool).RetentionDelay, what: "deletion of expired messages",
+		delay: prometheus.NewDesc(
+			"nacho_retention_delay_seconds",
+			"For how long the message that has waited longest should have been deleted by retention, 0 without one; the same on every pod.",
+			nil, nil,
+		),
+	}}
+}
+
+// overdue is a delay the database tells whenever somebody asks.
+type overdue struct {
+	read   func(context.Context) (float64, error)
+	what   string
+	delay  *prometheus.Desc
+	warned ops.Seldom
+}
+
+func (d *overdue) Describe(ch chan<- *prometheus.Desc) { ch <- d.delay }
+
+func (d *overdue) Collect(ch chan<- prometheus.Metric) {
 	ctx, cancel := context.WithTimeout(context.Background(), backlogTimeout)
 	defer cancel()
-	seconds, err := d.queries.SpacePurgeDelay(ctx)
+	seconds, err := d.read(ctx)
 	if err != nil {
 		if d.warned.Due(time.Now(), backlogWarnings) {
-			slog.WarnContext(ctx, "delay of the removal of deleted spaces not read", "error", err)
+			slog.WarnContext(ctx, "delay not read", "of", d.what, "error", err)
 		}
 		return
 	}

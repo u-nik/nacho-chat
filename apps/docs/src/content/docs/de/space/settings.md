@@ -57,6 +57,7 @@ Der Abschnitt fehlt, wenn die Installation verbundene Anwendungen ausgeschaltet 
 
 ## Nur für Owner
 
+- **Aufbewahrung**: [nach wie vielen Tagen Nachrichten gelöscht werden](./retention.md).
 - **Audit-Protokoll**: [wer was geändert hat](./audit-log.md).
 - **Export**: [den Space herunterladen](./export-and-deletion.md#einen-space-exportieren).
 - **Gefahrenzone**: [den Space löschen](./export-and-deletion.md#einen-space-löschen).

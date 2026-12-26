@@ -11,6 +11,7 @@ export type RealtimeEvent =
   | Schemas["ConversationsChangedEvent"]
   | Schemas["ConversationLinksChangedEvent"]
   | Schemas["ReadStateEvent"]
+  | Schemas["MessagesExpiredEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
   | Schemas["MemberUpdatedEvent"]
@@ -533,6 +534,17 @@ function parseFields(record: Fields): RealtimeEvent | null {
       }
       const read = { type, spaceId, conversationId, lastReadSeq: record.lastReadSeq } as const;
       return isSeq(record.mentionCount, 0) ? { ...read, mentionCount: record.mentionCount } : read;
+    }
+    case "messages.expired": {
+      const { seq, saidUntil, pinCount } = record;
+      return isId(spaceId) &&
+        isId(conversationId) &&
+        isSeq(seq, 0) &&
+        isSeq(pinCount, 0) &&
+        typeof saidUntil === "string" &&
+        !Number.isNaN(Date.parse(saidUntil))
+        ? { type, spaceId, conversationId, seq, saidUntil, pinCount }
+        : null;
     }
     case "conversations.changed":
     case "space.changed":

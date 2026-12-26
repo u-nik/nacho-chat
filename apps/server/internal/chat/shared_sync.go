@@ -866,15 +866,29 @@ type rootRef struct {
 	id uuid.UUID
 	// original is set for a root that is a copy here: the other space has it under this ID.
 	original *uuid.UUID
-	// message and author are the root as it is here, for a root written here: deleted, it is copied as the placeholder
-	// that holds its thread, as it is here (storeDeletedRoot).
+	// message is the root as it is here, and author who wrote it, for a root written here: deleted, it is copied as the
+	// placeholder that holds its thread, as it is here (storeDeletedRoot).
 	message dbgen.Message
 	author  memberSource
+	// writer is the member of the other space who wrote a root that is a copy here.
+	writer uuid.UUID
 }
 
 // deleted reports whether the root was written here and is deleted: the other space gets its placeholder.
 func (r *rootRef) deleted() bool {
 	return r != nil && r.original == nil && r.message.DeletedAt != nil
+}
+
+// goneFrom reports whether retention has taken the root from this conversation of the other space, or would not have let
+// it stay (docs/specification.md 3.35): a reply that is younger gets a placeholder to stand under.
+func (r *rootRef) goneFrom(conversation dbgen.Conversation) bool {
+	return r != nil && expiredIn(conversation, r.message.CreatedAt)
+}
+
+// expiredIn reports whether retention has removed from a conversation what was said at that time: a copy of it does not
+// come back, however the message changes in the other space.
+func expiredIn(conversation dbgen.Conversation, saidAt time.Time) bool {
+	return conversation.ExpiredBefore != nil && !saidAt.After(*conversation.ExpiredBefore)
 }
 
 func (w *SharedMessageWorker) Work(ctx context.Context, job *river.Job[SharedMessageArgs]) error {
@@ -953,6 +967,11 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 		if err != nil {
 			return fmt.Errorf("load message: %w", err)
 		}
+		if message.ExpiredAt != nil && (message.DeletedAt == nil || !message.DeletedAt.Before(*message.ExpiredAt)) {
+			// Its period was over here; the other space keeps its copy as long as its own period says. What somebody had
+			// deleted before is deleted there as well.
+			return nil
+		}
 		link, err := activeLink(ctx, scope.Queries, spaceID, message.ConversationID)
 		if err != nil || link == nil {
 			return err
@@ -990,11 +1009,17 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 					source.files = append(source.files, file)
 				}
 			}
-			if source.removedFiles, err = scope.Queries.ListRemovedAttachments(ctx, dbgen.ListRemovedAttachmentsParams{SpaceID: spaceID, MessageID: message.ID}); err != nil {
-				return fmt.Errorf("load removed files of message: %w", err)
+			// What retention took from a forwarded message, the other space keeps, files included.
+			if source.forward == nil || !source.forward.expired {
+				if source.removedFiles, err = scope.Queries.ListRemovedAttachments(ctx, dbgen.ListRemovedAttachmentsParams{SpaceID: spaceID, MessageID: message.ID}); err != nil {
+					return fmt.Errorf("load removed files of message: %w", err)
+				}
 			}
 			if message.ThreadRootID != nil {
 				source.root = &rootRef{id: *message.ThreadRootID}
+				if source.root.message, err = scope.Queries.GetMessageAnywhere(ctx, dbgen.GetMessageAnywhereParams{SpaceID: spaceID, ID: *message.ThreadRootID}); err != nil {
+					return fmt.Errorf("load root: %w", err)
+				}
 				root, err := scope.Queries.GetMessageCopy(ctx, dbgen.GetMessageCopyParams{SpaceID: spaceID, MessageID: *message.ThreadRootID})
 				switch {
 				case err == nil && root.PeerSpaceID != link.PeerSpaceID:
@@ -1003,12 +1028,16 @@ func (s *Service) readSourceMessage(ctx context.Context, spaceID, messageID uuid
 					return nil
 				case err == nil:
 					source.root.original = &root.OriginalID
+					writers, err := scope.Queries.ListExternalMembersOf(ctx, dbgen.ListExternalMembersOfParams{SpaceID: spaceID, MemberIds: []uuid.UUID{source.root.message.AuthorID}})
+					if err != nil {
+						return fmt.Errorf("load who wrote the root: %w", err)
+					}
+					if len(writers) > 0 {
+						source.root.writer = writers[0].PeerMemberID
+					}
 				case !isNoRows(err):
 					return fmt.Errorf("look up copy record of root: %w", err)
 				default:
-					if source.root.message, err = scope.Queries.GetMessageAnywhere(ctx, dbgen.GetMessageAnywhereParams{SpaceID: spaceID, ID: *message.ThreadRootID}); err != nil {
-						return fmt.Errorf("load root: %w", err)
-					}
 					author, err := scope.Queries.GetSharedMemberSource(ctx, dbgen.GetSharedMemberSourceParams{SpaceID: spaceID, ID: source.root.message.AuthorID})
 					if err != nil {
 						return fmt.Errorf("load author of root: %w", err)
@@ -1096,10 +1125,18 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if err != nil || other == nil {
 		return err
 	}
+	// Read without the lock, which comes behind that of the space; what retention does meanwhile shows under it.
+	before, err := scope.Queries.GetConversation(ctx, dbgen.GetConversationParams{SpaceID: spaceID, ID: other.ConversationID})
+	if isNoRows(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("load copy of shared conversation: %w", err)
+	}
 	needed := make([]memberSource, 0, len(source.reactors)+2)
 	if source.origin {
 		needed = append(needed, source.author)
-		if source.root.deleted() {
+		if source.root.deleted() || (source.root != nil && source.root.original == nil && source.root.goneFrom(before)) {
 			// A deleted root the other space may lack comes as its placeholder, by its author (storeDeletedRoot).
 			needed = append(needed, source.root.author)
 		}
@@ -1181,6 +1218,10 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 	if source.origin {
 		switch {
 		case !exists:
+			if expiredIn(conversation, source.message.CreatedAt) {
+				// Its period was over here: it does not come back.
+				return nil
+			}
 			_, tombstone, err := copyState(ctx, scope, conversation.ID, source.message.ID)
 			if err != nil {
 				return err
@@ -1198,15 +1239,19 @@ func (s *Service) applyMessage(ctx context.Context, scope *tenant.Scope, source 
 				}
 				return nil
 			}
-			before := source.message.CreatedAt.Before(source.link.CreatedAt)
-			if tombstone || (before && !asRoot) {
+			earlier := source.message.CreatedAt.Before(source.link.CreatedAt)
+			if tombstone || (earlier && !asRoot) {
 				// Nothing to copy: deleted since this job read it, or said before the connection began and needed by no
 				// reply.
 				return nil
 			}
 			var rootAuthor uuid.UUID
-			if source.root.deleted() {
+			if source.root != nil && source.root.original == nil {
 				rootAuthor = shadows[source.root.author.id]
+				if rootAuthor == uuid.Nil && source.root.goneFrom(conversation) {
+					// Retention came by while this job waited: it starts over with the author of the root.
+					return errShadowChanged
+				}
 			}
 			stored := false
 			if message, stored, err = s.storeCopy(ctx, scope, conversation, source, shadows[source.author.id], rootAuthor, standIns); err != nil || !stored {
@@ -1320,9 +1365,17 @@ func (s *Service) storeCopy(ctx context.Context, scope *tenant.Scope, conversati
 	var conversationSeq *int64
 	if source.root != nil {
 		id, ok, err := copiedRoot(ctx, scope, conversation.ID, *source.root)
-		if errors.Is(err, errRootMissing) && source.root.deleted() {
-			// The root was deleted there before it was copied, and holds a thread: its placeholder comes first.
+		switch {
+		case errors.Is(err, errRootMissing) && (source.root.deleted() || source.root.goneFrom(conversation)):
+			// The root was deleted there before it was copied, or its period is over here, and it holds a thread: its
+			// placeholder comes first.
 			if id, err = s.storeDeletedRoot(ctx, scope, conversation, source, rootAuthor); err != nil {
+				return dbgen.Message{}, false, err
+			}
+			ok = true
+		case err == nil && !ok && source.root.writer != uuid.Nil && source.root.goneFrom(conversation):
+			// The root was written here, and its period is over: the thread goes on there, and so it does here.
+			if id, err = s.restoreRoot(ctx, scope, conversation, *source.root); err != nil {
 				return dbgen.Message{}, false, err
 			}
 			ok = true
@@ -1459,9 +1512,9 @@ func (s *Service) storeDeletedRoot(ctx context.Context, scope *tenant.Scope, con
 	if err != nil {
 		return uuid.Nil, fmt.Errorf("store placeholder of root: %w", err)
 	}
-	deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: id})
+	deleted, err := s.emptyPlaceholder(ctx, scope, id, source.root.goneFrom(conversation))
 	if err != nil {
-		return uuid.Nil, fmt.Errorf("delete placeholder of root: %w", err)
+		return uuid.Nil, err
 	}
 	filled, err := scope.Queries.FillMessageTombstone(ctx, dbgen.FillMessageTombstoneParams{
 		SpaceID: spaceID, ConversationID: conversation.ID, OriginalID: original.ID, MessageID: id,
@@ -1486,6 +1539,49 @@ func (s *Service) storeDeletedRoot(ctx context.Context, scope *tenant.Scope, con
 		return uuid.Nil, err
 	}
 	return id, nil
+}
+
+// restoreRoot stores the placeholder of a root written here that retention has removed, for a reply the other space has
+// to it: under its own ID, by which the copy there knows it, with its time and author, at the end of the conversation.
+// Retention removes it again with the last reply. The caller holds the lock of the conversation.
+func (s *Service) restoreRoot(ctx context.Context, scope *tenant.Scope, conversation dbgen.Conversation, root rootRef) (uuid.UUID, error) {
+	spaceID, id := scope.Space.ID, *root.original
+	seq, err := scope.Queries.NextMessageSeq(ctx, dbgen.NextMessageSeqParams{SpaceID: spaceID, ID: conversation.ID})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("assign sequence number: %w", err)
+	}
+	_, err = scope.Queries.CreateCopiedMessage(ctx, dbgen.CreateCopiedMessageParams{
+		SpaceID: spaceID, ID: id, ConversationID: conversation.ID, Seq: seq, AuthorID: root.writer, ClientID: root.message.ClientID,
+		Body: "", Kind: root.message.Kind, CreatedAt: root.message.CreatedAt, PeerRevision: root.message.Revision, PeerMessageID: root.id,
+	})
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("store placeholder of root: %w", err)
+	}
+	deleted, err := s.emptyPlaceholder(ctx, scope, id, true)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	shown, err := s.show(ctx, scope, deleted)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, s.emitMessage(ctx, scope, openapi.MessageCreated, shown, messageChange{})
+}
+
+// emptyPlaceholder makes a message that was just stored for the thread under it a placeholder: one somebody deleted, or
+// one of retention (expired), which goes with the last reply and is no deletion to the other space.
+func (s *Service) emptyPlaceholder(ctx context.Context, scope *tenant.Scope, id uuid.UUID, expired bool) (dbgen.Message, error) {
+	spaceID := scope.Space.ID
+	deleted, err := scope.Queries.MarkMessageDeleted(ctx, dbgen.MarkMessageDeletedParams{SpaceID: spaceID, ID: id})
+	if err != nil {
+		return dbgen.Message{}, fmt.Errorf("delete placeholder of root: %w", err)
+	}
+	if expired {
+		if err := scope.Queries.ExpireMessages(ctx, dbgen.ExpireMessagesParams{SpaceID: spaceID, Ids: []uuid.UUID{id}}); err != nil {
+			return dbgen.Message{}, fmt.Errorf("note that retention has removed the root: %w", err)
+		}
+	}
+	return deleted, nil
 }
 
 // isNotFound reports whether err is the answer for something that does not exist.

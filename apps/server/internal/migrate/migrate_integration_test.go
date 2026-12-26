@@ -408,18 +408,31 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(previous, fmt.Sprintf("select pg_advisory_unlock(%d)", migrate.Lock))
 	exec(owner, "begin")
 	exec(owner, "lock table spaces in access share mode")
-	if err := migrate.Run(ctx, cfg); err != nil {
+	impatient, err := sql.Open("pgx", db.DSN(cfg, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = impatient.Close() })
+	next, err := goose.NewProvider(goose.DialectPostgres, impatient, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Up to the indexes: a later migration may have to lock spaces for a reason of its own.
+	if _, err := next.UpTo(ctx, 66); err != nil {
 		t.Errorf("the next attempt: %v", err)
 	}
 	exec(owner, "rollback")
+	if err := migrate.Run(ctx, cfg); err != nil {
+		t.Errorf("the migrations behind it: %v", err)
+	}
 }
 
-// The builds of 00066, 00069, 00072, 00079 and 00081 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
-// pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
+// The builds of 00066, 00069, 00072, 00079, 00081 and 00090 end their wait whatever the connection comes with. A PgBouncer
+// in between may drop the limit the pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00079_activity_indexes.sql", "00081_files_of_conversation.sql", "00090_retention_indexes.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

@@ -142,6 +142,7 @@ const (
 	AuditActionChannelDeleted          AuditAction = "channel.deleted"
 	AuditActionChannelMemberAdded      AuditAction = "channel.member_added"
 	AuditActionChannelMemberRemoved    AuditAction = "channel.member_removed"
+	AuditActionChannelRetentionChanged AuditAction = "channel.retention_changed"
 	AuditActionChannelShareInvited     AuditAction = "channel.share_invited"
 	AuditActionChannelShareRevoked     AuditAction = "channel.share_revoked"
 	AuditActionChannelShared           AuditAction = "channel.shared"
@@ -175,6 +176,7 @@ const (
 	AuditActionSpaceDeleted            AuditAction = "space.deleted"
 	AuditActionSpaceExported           AuditAction = "space.exported"
 	AuditActionSpaceRestored           AuditAction = "space.restored"
+	AuditActionSpaceRetentionChanged   AuditAction = "space.retention_changed"
 	AuditActionSpaceUpdated            AuditAction = "space.updated"
 	AuditActionSubscriptionCreated     AuditAction = "subscription.created"
 	AuditActionSubscriptionEnabled     AuditAction = "subscription.enabled"
@@ -214,6 +216,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionChannelMemberAdded:
 		return true
 	case AuditActionChannelMemberRemoved:
+		return true
+	case AuditActionChannelRetentionChanged:
 		return true
 	case AuditActionChannelShareInvited:
 		return true
@@ -280,6 +284,8 @@ func (e AuditAction) Valid() bool {
 	case AuditActionSpaceExported:
 		return true
 	case AuditActionSpaceRestored:
+		return true
+	case AuditActionSpaceRetentionChanged:
 		return true
 	case AuditActionSpaceUpdated:
 		return true
@@ -1237,6 +1243,21 @@ func (e MessageKind) Valid() bool {
 	case CallEntry:
 		return true
 	case Text:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MessagesExpiredEventType.
+const (
+	MessagesExpired MessagesExpiredEventType = "messages.expired"
+)
+
+// Valid indicates whether the value is a known member of the MessagesExpiredEventType enum.
+func (e MessagesExpiredEventType) Valid() bool {
+	switch e {
+	case MessagesExpired:
 		return true
 	default:
 		return false
@@ -2461,6 +2482,24 @@ func (e ListMembersParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for CountSpaceRetentionParamsOf.
+const (
+	RetentionOfChannels       CountSpaceRetentionParamsOf = "channels"
+	RetentionOfDirectMessages CountSpaceRetentionParamsOf = "directMessages"
+)
+
+// Valid indicates whether the value is a known member of the CountSpaceRetentionParamsOf enum.
+func (e CountSpaceRetentionParamsOf) Valid() bool {
+	switch e {
+	case RetentionOfChannels:
+		return true
+	case RetentionOfDirectMessages:
+		return true
+	default:
+		return false
+	}
+}
+
 // Account defines model for Account.
 type Account struct {
 	// AvatarUrl Where the browser fetches the picture of the account (`getAccountAvatar`), relative to the
@@ -2831,6 +2870,10 @@ type AuditEvent struct {
 	//
 	// - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
 	//   `settings.…`).
+	// - `space.retention_changed`: `of`, `channels` or `directMessages`; `days`, the new period, and `daysBefore`,
+	//   the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
+	// - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
+	//   without one, `days` is missing.
 	// - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
 	// - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
 	//   no actor.
@@ -3389,6 +3432,11 @@ type Conversation struct {
 	// the data it belongs to and returns it as `If-Match`.
 	Etag ETag `json:"etag"`
 
+	// ExpiredSeq The sequence number up to which retention has removed the messages; only placeholders of threads that go on
+	// are left there. Nothing up to it is unread. 0 as long as it removed nothing; missing in the answers of a pod
+	// of an earlier release.
+	ExpiredSeq *int64 `json:"expiredSeq,omitempty"`
+
 	// GuestCount How many of the members of the conversation are guests; they count in `memberCount` as well.
 	GuestCount int                `json:"guestCount"`
 	Id         openapi_types.UUID `json:"id"`
@@ -3415,6 +3463,10 @@ type Conversation struct {
 
 	// Participants The participants of a direct message, at most eight; empty for channels.
 	Participants []MemberRef `json:"participants"`
+
+	// Retention How long the channel keeps its messages, where that is not simply what the Space sets (`Space.retention`);
+	// `null` where it is, and for direct messages. Missing in the answers of a pod of an earlier release.
+	Retention *ConversationRetention `json:"retention"`
 
 	// Shared The connection to another Space, while the conversation is shared with one; `null` otherwise. Missing in
 	// the answers of a pod of an earlier release.
@@ -3568,7 +3620,8 @@ type ConversationMembersAddition struct {
 type ConversationMembership struct {
 	JoinedAt time.Time `json:"joinedAt"`
 
-	// LastReadSeq Sequence number of the last read message; 0 if none has been read yet.
+	// LastReadSeq Sequence number of the last read message; 0 if none has been read yet. At least `expiredSeq` of the
+	// conversation.
 	LastReadSeq int64 `json:"lastReadSeq"`
 
 	// MentionCount How many of these messages mention the member, directly, through a group they belonged to when the
@@ -3613,6 +3666,52 @@ type ConversationPlace struct {
 
 	// ThreadSeq Position in the thread. The thread has newer replies while `root.lastReplySeq` is higher.
 	ThreadSeq int64 `json:"threadSeq"`
+}
+
+// ConversationRetention The period of a channel, where it is not simply the one of the Space: it has its own, or a change waits
+// (`next`). Until a change applies, `days` stays as it is, whatever the Space sets. To take a change back, whoever
+// may set the period sends `own` and, for a period of its own, `days` once more.
+type ConversationRetention struct {
+	// Days As in `RetentionPeriod`; what applies now.
+	Days *int32 `json:"days"`
+
+	// Next A change that is set and does not apply yet; `null` without one.
+	Next *ConversationRetentionChange `json:"next"`
+
+	// Own Whether `days` is the channel's own; `false` only with `next`: it is what the Space had set when the change was
+	// made.
+	Own bool `json:"own"`
+}
+
+// ConversationRetentionChange defines model for ConversationRetentionChange.
+type ConversationRetentionChange struct {
+	// Days The period of its own; `null` for forever, and where `own` is `false`.
+	Days *int32 `json:"days"`
+
+	// From From when on it applies.
+	From time.Time `json:"from"`
+
+	// Own `false`: the channel follows the Space again from then on.
+	Own bool `json:"own"`
+}
+
+// ConversationRetentionState defines model for ConversationRetentionState.
+type ConversationRetentionState struct {
+	// Etag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
+	// the data it belongs to and returns it as `If-Match`.
+	Etag ETag `json:"etag"`
+
+	// Retention As in `Conversation`.
+	Retention *ConversationRetention `json:"retention"`
+}
+
+// ConversationRetentionUpdate defines model for ConversationRetentionUpdate.
+type ConversationRetentionUpdate struct {
+	// Days The period of its own; `null` or missing for forever. Only with `own`.
+	Days *int32 `json:"days"`
+
+	// Own `false`: the channel follows the Space.
+	Own bool `json:"own"`
 }
 
 // ConversationShare The connection of a conversation to its copy in another Space (specification 3.27): what is said in either
@@ -4328,8 +4427,11 @@ type ExportedConversation struct {
 	Name *string `json:"name"`
 
 	// Pins The pinned messages and replies of the conversation, the newest pin first.
-	Pins  []ExportedPin `json:"pins"`
-	Topic string        `json:"topic"`
+	Pins []ExportedPin `json:"pins"`
+
+	// Retention As in `Conversation`.
+	Retention *ConversationRetention `json:"retention"`
+	Topic     string                 `json:"topic"`
 }
 
 // ExportedConversationMembership defines model for ExportedConversationMembership.
@@ -4709,8 +4811,12 @@ type ExportedSpace struct {
 	IconImage *ExportedPicture   `json:"iconImage"`
 	Id        openapi_types.UUID `json:"id"`
 	Name      string             `json:"name"`
-	Settings  SpaceSettings      `json:"settings"`
-	Slug      string             `json:"slug"`
+
+	// Retention For how long the Space keeps messages (`putSpaceRetention`), for everybody to see. A channel can have a period of
+	// its own (`Conversation.retention`). Missing in the answers of a pod of an earlier release.
+	Retention *SpaceRetention `json:"retention,omitempty"`
+	Settings  SpaceSettings   `json:"settings"`
+	Slug      string          `json:"slug"`
 }
 
 // ExportedSpaceReference defines model for ExportedSpaceReference.
@@ -5643,8 +5749,8 @@ type Message struct {
 	// Of two versions of the same message, the one with the higher value applies.
 	Revision int `json:"revision"`
 
-	// Seq Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
-	// without gaps from 1; only in the history of the conversation (`listMessages`), a reply that was also
+	// Seq Position in the conversation, counted from 1; positions of messages that retention has removed are
+	// missing. For a reply, the position in its thread, counted the same way; only in the history of the conversation (`listMessages`), a reply that was also
 	// sent there has its position there.
 	Seq int64 `json:"seq"`
 
@@ -5808,6 +5914,28 @@ type MessageUpdate struct {
 	// Body May be empty if the message carries files or forwards another one; it is the comment then.
 	Body string `json:"body"`
 }
+
+// MessagesExpiredEvent Retention has removed messages of the conversation for good (`putSpaceRetention`): everything that was sent at or
+// before `saidUntil`, replies included. In the history nothing is left up to `seq` but the placeholders of messages
+// whose thread has a younger reply; the entry of a call that still runs stays as well. There is one event for all of
+// them, and none for a single message. A client takes the messages out of what it shows and counts nothing up to
+// `seq` as unread; lists that may have named one of them (pins, files, threads, saved messages, activity) it
+// reloads. Goes to the members of the conversation.
+type MessagesExpiredEvent struct {
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// PinCount How many pins are left, as `ConversationMembership.pinCount`.
+	PinCount  int       `json:"pinCount"`
+	SaidUntil time.Time `json:"saidUntil"`
+
+	// Seq As `Conversation.expiredSeq`.
+	Seq     int64                    `json:"seq"`
+	SpaceId openapi_types.UUID       `json:"spaceId"`
+	Type    MessagesExpiredEventType `json:"type"`
+}
+
+// MessagesExpiredEventType defines model for MessagesExpiredEvent.Type.
+type MessagesExpiredEventType string
 
 // Notification defines model for Notification.
 type Notification struct {
@@ -6191,9 +6319,13 @@ type PresenceWatchSignalType string
 type PrivateChannel struct {
 	// ActiveMemberCount Members of the channel who are active in the Space, people only: a bot alone keeps no channel in
 	// use. With 0, the channel is orphaned.
-	ActiveMemberCount int                `json:"activeMemberCount"`
-	CreatedAt         time.Time          `json:"createdAt"`
-	Id                openapi_types.UUID `json:"id"`
+	ActiveMemberCount int       `json:"activeMemberCount"`
+	CreatedAt         time.Time `json:"createdAt"`
+
+	// Etag The state of the channel for `putConversationRetention`. Missing in the answers of a pod of an earlier
+	// release.
+	Etag *string            `json:"etag,omitempty"`
+	Id   openapi_types.UUID `json:"id"`
 
 	// LastMessageAt When the newest message of its history was written; a reply in a thread counts only if it was also sent to the
 	// channel. `null` without messages.
@@ -6202,6 +6334,9 @@ type PrivateChannel struct {
 	// MemberCount Members of the channel, deactivated ones included.
 	MemberCount int    `json:"memberCount"`
 	Name        string `json:"name"`
+
+	// Retention As in `Conversation`.
+	Retention *ConversationRetention `json:"retention"`
 }
 
 // PrivateChannelList defines model for PrivateChannelList.
@@ -6411,6 +6546,33 @@ type ResyncEvent struct {
 
 // ResyncEventType defines model for ResyncEvent.Type.
 type ResyncEventType string
+
+// RetentionChange defines model for RetentionChange.
+type RetentionChange struct {
+	// Days As in `RetentionPeriod`.
+	Days *int32 `json:"days"`
+
+	// From From when on it applies.
+	From time.Time `json:"from"`
+}
+
+// RetentionCount defines model for RetentionCount.
+type RetentionCount struct {
+	// Messages How many messages, replies included; messages somebody has deleted do not count.
+	Messages int64 `json:"messages"`
+
+	// More There are more than that; the server stops counting at 100,000.
+	More bool `json:"more"`
+}
+
+// RetentionPeriod For how long messages are kept.
+type RetentionPeriod struct {
+	// Days After how many days a message is deleted, counted from when it was sent; `null` for never.
+	Days *int32 `json:"days"`
+
+	// Next A shorter period that is set and does not apply yet; `null` without one.
+	Next *RetentionChange `json:"next"`
+}
 
 // Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 // guest becomes a member and back, and nothing else.
@@ -6803,7 +6965,11 @@ type Space struct {
 	// Membership The account's own membership in the Space.
 	Membership SpaceMembership `json:"membership"`
 	Name       string          `json:"name"`
-	Settings   SpaceSettings   `json:"settings"`
+
+	// Retention For how long the Space keeps messages (`putSpaceRetention`), for everybody to see. A channel can have a period of
+	// its own (`Conversation.retention`). Missing in the answers of a pod of an earlier release.
+	Retention *SpaceRetention `json:"retention,omitempty"`
+	Settings  SpaceSettings   `json:"settings"`
 
 	// Slug Part of the address of the Space; a DNS name.
 	Slug string `json:"slug"`
@@ -6920,6 +7086,25 @@ type SpaceMembership struct {
 	// Role `guest` belongs only to the conversations they are put into and sees nothing else of the Space; a
 	// guest becomes a member and back, and nothing else.
 	Role Role `json:"role"`
+}
+
+// SpaceRetention For how long the Space keeps messages (`putSpaceRetention`), for everybody to see. A channel can have a period of
+// its own (`Conversation.retention`). Missing in the answers of a pod of an earlier release.
+type SpaceRetention struct {
+	// Channels For how long messages are kept.
+	Channels RetentionPeriod `json:"channels"`
+
+	// DirectMessages For how long messages are kept.
+	DirectMessages RetentionPeriod `json:"directMessages"`
+}
+
+// SpaceRetentionUpdate defines model for SpaceRetentionUpdate.
+type SpaceRetentionUpdate struct {
+	// Channels After how many days messages in channels are deleted; `null` for never.
+	Channels *int32 `json:"channels"`
+
+	// DirectMessages The same for direct messages, between two and in groups.
+	DirectMessages *int32 `json:"directMessages"`
 }
 
 // SpaceSettings defines model for SpaceSettings.
@@ -7097,7 +7282,7 @@ type ThreadSummary struct {
 	// Participants Who replied last, the newest reply first; at most five.
 	Participants []MemberRef `json:"participants"`
 
-	// ReplyCount Number of replies; deleted ones still count.
+	// ReplyCount Number of replies; deleted ones still count until retention removes them.
 	ReplyCount int `json:"replyCount"`
 }
 
@@ -8365,6 +8550,9 @@ type PictureVersion = openapi_types.UUID
 // PreviewPosition defines model for PreviewPosition.
 type PreviewPosition = int
 
+// RetentionDays defines model for RetentionDays.
+type RetentionDays = int32
+
 // RunId defines model for RunId.
 type RunId = openapi_types.UUID
 
@@ -8658,6 +8846,19 @@ type ListPinsParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// PutConversationRetentionParams defines parameters for PutConversationRetention.
+type PutConversationRetentionParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// CountConversationRetentionParams defines parameters for CountConversationRetention.
+type CountConversationRetentionParams struct {
+	// Days The period, in days of 24 hours.
+	Days RetentionDays `form:"days" json:"days"`
+}
+
 // UpdateCustomCommandParams defines parameters for UpdateCustomCommand.
 type UpdateCustomCommandParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
@@ -8809,6 +9010,25 @@ type ListPrivateChannelsParams struct {
 	// Limit Maximum number of entries on a page.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// PutSpaceRetentionParams defines parameters for PutSpaceRetention.
+type PutSpaceRetentionParams struct {
+	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+	// `precondition_required` and not as an invalid parameter.
+	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// CountSpaceRetentionParams defines parameters for CountSpaceRetention.
+type CountSpaceRetentionParams struct {
+	// Of Which conversations the period is for.
+	Of CountSpaceRetentionParamsOf `form:"of" json:"of"`
+
+	// Days The period, in days of 24 hours.
+	Days RetentionDays `form:"days" json:"days"`
+}
+
+// CountSpaceRetentionParamsOf defines parameters for CountSpaceRetention.
+type CountSpaceRetentionParamsOf string
 
 // ListSavedMessagesParams defines parameters for ListSavedMessages.
 type ListSavedMessagesParams struct {
@@ -9056,6 +9276,9 @@ type PutNotificationLevelJSONRequestBody = NotificationLevelUpdate
 // PutReadStateJSONRequestBody defines body for PutReadState for application/json ContentType.
 type PutReadStateJSONRequestBody = ReadStateUpdate
 
+// PutConversationRetentionJSONRequestBody defines body for PutConversationRetention for application/json ContentType.
+type PutConversationRetentionJSONRequestBody = ConversationRetentionUpdate
+
 // CreateScheduledMessageJSONRequestBody defines body for CreateScheduledMessage for application/json ContentType.
 type CreateScheduledMessageJSONRequestBody = ScheduledMessageCreate
 
@@ -9100,6 +9323,9 @@ type PutChannelGroupChannelJSONRequestBody = ChannelGroupEntry
 
 // PutSidebarSectionJSONRequestBody defines body for PutSidebarSection for application/json ContentType.
 type PutSidebarSectionJSONRequestBody = SidebarSectionUpdate
+
+// PutSpaceRetentionJSONRequestBody defines body for PutSpaceRetention for application/json ContentType.
+type PutSpaceRetentionJSONRequestBody = SpaceRetentionUpdate
 
 // PutSavedMessageJSONRequestBody defines body for PutSavedMessage for application/json ContentType.
 type PutSavedMessageJSONRequestBody = SavedMessageUpdate
@@ -10106,6 +10332,12 @@ type ServerInterface interface {
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// PutConversationRetention Give a channel a period of its own, or none
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/retention)
+	PutConversationRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params PutConversationRetentionParams)
+	// CountConversationRetention How many messages a period of the channel would delete
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/retention/due)
+	CountConversationRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params CountConversationRetentionParams)
 	// CreateScheduledMessage Send a message later
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
 	CreateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
@@ -10292,6 +10524,12 @@ type ServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// PutSpaceRetention Set after how many days the Space deletes its messages
+	// (PUT /api/v1/spaces/{spaceId}/retention)
+	PutSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutSpaceRetentionParams)
+	// CountSpaceRetention How many messages a period of the Space would delete
+	// (GET /api/v1/spaces/{spaceId}/retention/due)
+	CountSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CountSpaceRetentionParams)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
@@ -15027,6 +15265,116 @@ func (siw *ServerInterfaceWrapper) PutReadState(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// PutConversationRetention operation middleware
+func (siw *ServerInterfaceWrapper) PutConversationRetention(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutConversationRetentionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutConversationRetention(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CountConversationRetention operation middleware
+func (siw *ServerInterfaceWrapper) CountConversationRetention(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CountConversationRetentionParams
+
+	// ------------- Required query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CountConversationRetention(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateScheduledMessage operation middleware
 func (siw *ServerInterfaceWrapper) CreateScheduledMessage(w http.ResponseWriter, r *http.Request) {
 
@@ -17620,6 +17968,111 @@ func (siw *ServerInterfaceWrapper) DeletePrivateChannel(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
+// PutSpaceRetention operation middleware
+func (siw *ServerInterfaceWrapper) PutSpaceRetention(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PutSpaceRetentionParams
+
+	headers := r.Header
+
+	// ------------- Optional header parameter "If-Match" -------------
+	if valueList, found := headers[http.CanonicalHeaderKey("If-Match")]; found {
+		var IfMatch IfMatch
+		n := len(valueList)
+		if n != 1 {
+			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "If-Match", Count: n})
+			return
+		}
+
+		err = runtime.BindStyledParameterWithOptions("simple", "If-Match", valueList[0], &IfMatch, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false, Type: "string", Format: ""})
+		if err != nil {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "If-Match", Err: err})
+			return
+		}
+
+		params.IfMatch = &IfMatch
+
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutSpaceRetention(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CountSpaceRetention operation middleware
+func (siw *ServerInterfaceWrapper) CountSpaceRetention(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params CountSpaceRetentionParams
+
+	// ------------- Required query parameter "of" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "of", r.URL.Query(), &params.Of, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "of"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "of", Err: err})
+		}
+		return
+	}
+
+	// ------------- Required query parameter "days" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, true, "days", r.URL.Query(), &params.Days, runtime.BindQueryParameterOptions{Type: "integer", Format: "int32"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "days"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "days", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CountSpaceRetention(w, r, spaceId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListSavedMessageMarks operation middleware
 func (siw *ServerInterfaceWrapper) ListSavedMessageMarks(w http.ResponseWriter, r *http.Request) {
 
@@ -19526,6 +19979,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces", wrapper.CreateSpace)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}", wrapper.GetSpace)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}", wrapper.UpdateSpace)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/retention", wrapper.PutSpaceRetention)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/retention/due", wrapper.CountSpaceRetention)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.DeleteSpaceDeletion)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.GetSpaceDeletion)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/deletion", wrapper.PutSpaceDeletion)
@@ -19615,6 +20070,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.DeleteConversation)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.GetConversation)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}", wrapper.UpdateConversation)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/retention", wrapper.PutConversationRetention)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/retention/due", wrapper.CountConversationRetention)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members", wrapper.ListConversationMembers)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members", wrapper.AddConversationMembers)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/members/{memberId}", wrapper.DeleteConversationMember)
@@ -25006,6 +25463,103 @@ func (response PutReadStatedefaultJSONResponse) VisitPutReadStateResponse(w http
 	return err
 }
 
+type PutConversationRetentionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Params         PutConversationRetentionParams
+	Body           *PutConversationRetentionJSONRequestBody
+}
+
+type PutConversationRetentionResponseObject interface {
+	VisitPutConversationRetentionResponse(w http.ResponseWriter) error
+}
+
+type PutConversationRetention200ResponseHeaders struct {
+	ETag string
+}
+
+type PutConversationRetention200JSONResponse struct {
+	Body    ConversationRetentionState
+	Headers PutConversationRetention200ResponseHeaders
+}
+
+func (response PutConversationRetention200JSONResponse) VisitPutConversationRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutConversationRetentiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutConversationRetentiondefaultJSONResponse) VisitPutConversationRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountConversationRetentionRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Params         CountConversationRetentionParams
+}
+
+type CountConversationRetentionResponseObject interface {
+	VisitCountConversationRetentionResponse(w http.ResponseWriter) error
+}
+
+type CountConversationRetention200JSONResponse RetentionCount
+
+func (response CountConversationRetention200JSONResponse) VisitCountConversationRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountConversationRetentiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CountConversationRetentiondefaultJSONResponse) VisitCountConversationRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type CreateScheduledMessageRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
@@ -27850,6 +28404,101 @@ func (response DeletePrivateChanneldefaultJSONResponse) VisitDeletePrivateChanne
 	return err
 }
 
+type PutSpaceRetentionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  PutSpaceRetentionParams
+	Body    *PutSpaceRetentionJSONRequestBody
+}
+
+type PutSpaceRetentionResponseObject interface {
+	VisitPutSpaceRetentionResponse(w http.ResponseWriter) error
+}
+
+type PutSpaceRetention200ResponseHeaders struct {
+	ETag string
+}
+
+type PutSpaceRetention200JSONResponse struct {
+	Body    Space
+	Headers PutSpaceRetention200ResponseHeaders
+}
+
+func (response PutSpaceRetention200JSONResponse) VisitPutSpaceRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	{
+		v, err := runtime.StyleParamWithOptions("simple", false, "ETag", response.Headers.ETag, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+		if err != nil {
+			return fmt.Errorf("error styling response header ETag: %w", err)
+		}
+		w.Header().Set("ETag", v)
+	}
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutSpaceRetentiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutSpaceRetentiondefaultJSONResponse) VisitPutSpaceRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountSpaceRetentionRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  CountSpaceRetentionParams
+}
+
+type CountSpaceRetentionResponseObject interface {
+	VisitCountSpaceRetentionResponse(w http.ResponseWriter) error
+}
+
+type CountSpaceRetention200JSONResponse RetentionCount
+
+func (response CountSpaceRetention200JSONResponse) VisitCountSpaceRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CountSpaceRetentiondefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response CountSpaceRetentiondefaultJSONResponse) VisitCountSpaceRetentionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListSavedMessageMarksRequestObject struct {
 	SpaceId SpaceId `json:"spaceId"`
 }
@@ -30137,6 +30786,12 @@ type StrictServerInterface interface {
 	// PutReadState Set the read state
 	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/read-state)
 	PutReadState(ctx context.Context, request PutReadStateRequestObject) (PutReadStateResponseObject, error)
+	// PutConversationRetention Give a channel a period of its own, or none
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/retention)
+	PutConversationRetention(ctx context.Context, request PutConversationRetentionRequestObject) (PutConversationRetentionResponseObject, error)
+	// CountConversationRetention How many messages a period of the channel would delete
+	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/retention/due)
+	CountConversationRetention(ctx context.Context, request CountConversationRetentionRequestObject) (CountConversationRetentionResponseObject, error)
 	// CreateScheduledMessage Send a message later
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/scheduled-messages)
 	CreateScheduledMessage(ctx context.Context, request CreateScheduledMessageRequestObject) (CreateScheduledMessageResponseObject, error)
@@ -30323,6 +30978,12 @@ type StrictServerInterface interface {
 	// DeletePrivateChannel Delete an orphaned private channel
 	// (DELETE /api/v1/spaces/{spaceId}/private-channels/{conversationId})
 	DeletePrivateChannel(ctx context.Context, request DeletePrivateChannelRequestObject) (DeletePrivateChannelResponseObject, error)
+	// PutSpaceRetention Set after how many days the Space deletes its messages
+	// (PUT /api/v1/spaces/{spaceId}/retention)
+	PutSpaceRetention(ctx context.Context, request PutSpaceRetentionRequestObject) (PutSpaceRetentionResponseObject, error)
+	// CountSpaceRetention How many messages a period of the Space would delete
+	// (GET /api/v1/spaces/{spaceId}/retention/due)
+	CountSpaceRetention(ctx context.Context, request CountSpaceRetentionRequestObject) (CountSpaceRetentionResponseObject, error)
 	// ListSavedMessageMarks Which messages one has saved
 	// (GET /api/v1/spaces/{spaceId}/saved-message-marks)
 	ListSavedMessageMarks(ctx context.Context, request ListSavedMessageMarksRequestObject) (ListSavedMessageMarksResponseObject, error)
@@ -33979,6 +34640,69 @@ func (sh *strictHandler) PutReadState(w http.ResponseWriter, r *http.Request, sp
 	}
 }
 
+// PutConversationRetention operation middleware
+func (sh *strictHandler) PutConversationRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params PutConversationRetentionParams) {
+	var request PutConversationRetentionRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	var body PutConversationRetentionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutConversationRetention(ctx, request.(PutConversationRetentionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutConversationRetention")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutConversationRetentionResponseObject); ok {
+		if err := validResponse.VisitPutConversationRetentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CountConversationRetention operation middleware
+func (sh *strictHandler) CountConversationRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params CountConversationRetentionParams) {
+	var request CountConversationRetentionRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CountConversationRetention(ctx, request.(CountConversationRetentionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CountConversationRetention")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CountConversationRetentionResponseObject); ok {
+		if err := validResponse.VisitCountConversationRetentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // CreateScheduledMessage operation middleware
 func (sh *strictHandler) CreateScheduledMessage(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
 	var request CreateScheduledMessageRequestObject
@@ -35766,6 +36490,67 @@ func (sh *strictHandler) DeletePrivateChannel(w http.ResponseWriter, r *http.Req
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(DeletePrivateChannelResponseObject); ok {
 		if err := validResponse.VisitDeletePrivateChannelResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutSpaceRetention operation middleware
+func (sh *strictHandler) PutSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params PutSpaceRetentionParams) {
+	var request PutSpaceRetentionRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	var body PutSpaceRetentionJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutSpaceRetention(ctx, request.(PutSpaceRetentionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutSpaceRetention")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutSpaceRetentionResponseObject); ok {
+		if err := validResponse.VisitPutSpaceRetentionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CountSpaceRetention operation middleware
+func (sh *strictHandler) CountSpaceRetention(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params CountSpaceRetentionParams) {
+	var request CountSpaceRetentionRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CountSpaceRetention(ctx, request.(CountSpaceRetentionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CountSpaceRetention")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CountSpaceRetentionResponseObject); ok {
+		if err := validResponse.VisitCountSpaceRetentionResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

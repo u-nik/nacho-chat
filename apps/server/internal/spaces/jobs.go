@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -123,6 +124,11 @@ const (
 	NoticeOwnerReactivated = "owner_reactivated"
 	NoticeSpaceDeleted     = "space_deleted"
 	NoticeSpaceRestored    = "space_restored"
+	// A period that deletes messages sooner is set and waits (docs/specification.md 3.35): for the channels of the
+	// space, for its direct messages, or for one channel.
+	NoticeChannelRetention   = "channel_retention"
+	NoticeDirectRetention    = "direct_retention"
+	NoticeRetentionOfChannel = "retention_of_channel"
 )
 
 // maxNoticeRecipients bounds how many owners one change writes to (ListOwnerAccounts).
@@ -139,6 +145,10 @@ type OwnerNoticeArgs struct {
 	Actor    uuid.UUID `json:"actor"`
 	Subject  uuid.UUID `json:"subject"`
 	Language string    `json:"language"`
+	// Channel is the channel a new period is for, and From when that applies: the notice tells of nothing that was taken
+	// back or changed again before it goes out.
+	Channel uuid.UUID  `json:"channel,omitzero"`
+	From    *time.Time `json:"from,omitempty"`
 }
 
 func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
@@ -146,6 +156,11 @@ func (OwnerNoticeArgs) Kind() string { return "owner_notice" }
 // notifyOwners queues a notice for every owner of the space, as of this transaction, and for also if given:
 // somebody who just stopped being an owner is told as well.
 func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice string, subject uuid.UUID, also *uuid.UUID, actor Actor) error {
+	return s.queueNotices(ctx, scope, OwnerNoticeArgs{Notice: notice, Subject: subject}, also, actor)
+}
+
+// queueNotices queues what notice says for every owner of the space and for also, as notifyOwners does.
+func (s *Service) queueNotices(ctx context.Context, scope *tenant.Scope, notice OwnerNoticeArgs, also *uuid.UUID, actor Actor) error {
 	language, err := languageOf(ctx, scope.Queries, actor)
 	if err != nil {
 		return err
@@ -155,7 +170,7 @@ func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice 
 		return fmt.Errorf("list owners: %w", err)
 	}
 	if len(owners) == maxNoticeRecipients {
-		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice)
+		slog.WarnContext(ctx, "space has more owners than a notice reaches", "spaceId", scope.Space.ID, "notice", notice.Notice)
 	}
 	recipients := make([]uuid.UUID, 0, len(owners)+1)
 	seen := map[uuid.UUID]bool{}
@@ -166,16 +181,10 @@ func (s *Service) notifyOwners(ctx context.Context, scope *tenant.Scope, notice 
 	if also != nil && !seen[*also] {
 		recipients = append(recipients, *also)
 	}
+	notice.SpaceID, notice.Actor, notice.Language = scope.Space.ID, scope.Member.ID, language
 	for _, recipient := range recipients {
-		_, err := s.jobs.InsertTx(ctx, scope.Tx, OwnerNoticeArgs{
-			SpaceID:   scope.Space.ID,
-			Recipient: recipient,
-			Notice:    notice,
-			Actor:     scope.Member.ID,
-			Subject:   subject,
-			Language:  language,
-		}, nil)
-		if err != nil {
+		notice.Recipient = recipient
+		if _, err := s.jobs.InsertTx(ctx, scope.Tx, notice, nil); err != nil {
 			return fmt.Errorf("queue notice to owner: %w", err)
 		}
 	}
@@ -235,14 +244,21 @@ func (w *OwnerNoticeWorker) Work(ctx context.Context, job *river.Job[OwnerNotice
 		if args.Notice == NoticeSpaceDeleted && scope.Space.PurgeAt == nil {
 			return nil
 		}
-		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, ownerNoticeData{
+		data := ownerNoticeData{
 			Space:   scope.Space.Name,
 			Actor:   actor,
 			Subject: subject,
 			Self:    args.Actor == args.Subject,
 			Link:    w.public.Space(scope.Space.Slug),
 			PurgeAt: scope.Space.PurgeAt,
-		})
+		}
+		if args.From != nil {
+			waits, err := noticedRetention(ctx, scope, args, &data)
+			if err != nil || !waits {
+				return err
+			}
+		}
+		built, known := ownerNoticeMail(locale.Resolve(recipient.Locale, args.Language), recipient.Email, args.Notice, data)
 		if !known {
 			// A notice of a newer release, queued while both run side by side. It stays in the queue for a
 			// worker that knows it.

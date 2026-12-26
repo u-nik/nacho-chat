@@ -38,4 +38,4 @@ Wähle **Gespeichert** in der Seitenleiste. Die Zahl daneben sagt, wie viele Eri
 ## Grenzen
 
 - Bis zu 500 gespeicherte Nachrichten je Person und Space.
-- Wird die Nachricht oder ihr Channel gelöscht oder verlässt du die Unterhaltung oder den Space, verschwindet der Eintrag mit seiner Erinnerung.
+- Wird die Nachricht oder ihr Channel gelöscht oder verlässt du die Unterhaltung oder den Space, verschwindet der Eintrag mit seiner Erinnerung. Hat der Space eine [Frist für seine Nachrichten](../space/retention.md), werden auch gespeicherte danach gelöscht.

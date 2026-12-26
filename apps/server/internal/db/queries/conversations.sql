@@ -256,13 +256,13 @@ where space_id = @space_id
   and member_id = @member_id;
 
 -- name: PassOwnMessage :exec
--- As PassOwnReply, for a message in the conversation itself.
+-- As PassOwnReply, for a message in the conversation itself; what stood up to expired_seq is gone.
 update conversation_members
 set last_read_seq = @seq
 where space_id = @space_id
   and conversation_id = @conversation_id
   and member_id = @member_id
-  and last_read_seq + 1 = @seq;
+  and greatest(last_read_seq, @expired_seq::bigint) + 1 = @seq;
 
 -- name: ListOwnConversations :many
 -- Across all Spaces of the account of the transaction: memberships and conversations (5.5). realtime reads
@@ -359,7 +359,8 @@ where space_id = @space_id
 -- last_message_at is when the newest message of its history was written. This query, LockPrivateChannelOutside
 -- and CountPrivateChannelsLeftBehind make up the owners' cleanup of private channels; a test in
 -- internal/tenant pins who calls them.
-select c.id, c.name::text as name, c.created_at, c.member_count,
+select c.id, c.name::text as name, c.created_at, c.member_count, c.version,
+       c.retention_own, c.retention_days, c.retention_before_days, c.retention_from,
        (select count(*)
         from conversation_members cm
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id

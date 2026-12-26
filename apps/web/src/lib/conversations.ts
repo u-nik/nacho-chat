@@ -423,6 +423,21 @@ export function pinned(conversation: Conversation, count: number): Conversation 
   return { ...conversation, membership: { ...conversation.membership, pinCount: count } };
 }
 
+// The conversation after retention has removed its messages up to `seq` (specification 3.35): everybody is past them.
+export function expired(conversation: Conversation, seq: number): Conversation {
+  const expiredSeq = Math.max(conversation.expiredSeq ?? 0, seq);
+  const read = Math.max(conversation.membership?.lastReadSeq ?? 0, expiredSeq);
+  return positioned({ ...conversation, expiredSeq }, Math.max(conversation.lastSeq, seq), read);
+}
+
+export function withExpiry(
+  list: ConversationList | undefined,
+  conversationId: string,
+  seq: number,
+): ConversationList | undefined {
+  return changed(list, conversationId, (conversation) => expired(conversation, seq));
+}
+
 export function levelled(conversation: Conversation, level: NotificationLevel): Conversation {
   if (conversation.membership === null || conversation.membership.notificationLevel === level) {
     return conversation;

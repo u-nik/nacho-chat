@@ -8,6 +8,7 @@ import { useConversationName } from "@/components/conversation/use-conversation-
 import { ForwardDialog } from "@/components/forward/forward-dialog";
 import { ErrorNote } from "@/components/layout/error-note";
 import { useFocusHandover } from "@/components/layout/use-focus-handover";
+import { RetentionLine } from "@/components/retention/retention-line";
 import { ReminderDialog } from "@/components/saved/reminder-dialog";
 import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Badge } from "@/components/ui/badge";
@@ -139,6 +140,8 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
     account;
   const archived = conversation.archivedAt !== null;
   const own = isOwnChat(conversation) ? messages.conversation.own : null;
+  // Retention deleted what was here (3.35): nobody is to write the first message then.
+  const expired = (conversation.expiredSeq ?? 0) > 0;
 
   return (
     <section
@@ -159,15 +162,18 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
         onScroll={scroll.onScroll}
         data-testid="history-scroller"
       >
-        {history.rows.length === 0 ? (
+        {history.rows.length === 0 && history.atEnd ? (
           <div className="m-auto flex flex-col items-center gap-2 p-6 text-center" data-testid="history-empty">
             <span className="flex size-12 items-center justify-center rounded-full border border-border bg-surface-raised">
               <ConversationIcon kind={conversation.kind} className="size-4" />
             </span>
-            <p className="text-heading">{own?.title ?? texts.empty.title}</p>
-            <p className="max-w-prose text-muted">
-              {own?.text ?? (isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name))}
-            </p>
+            <p className="text-heading">{expired ? texts.empty.expired : (own?.title ?? texts.empty.title)}</p>
+            {(own !== null || !expired) && (
+              <p className="max-w-prose text-muted">
+                {own?.text ?? (isChannel(conversation) ? texts.empty.channel(name) : texts.empty.direct(name))}
+              </p>
+            )}
+            <RetentionLine space={space} conversation={conversation} testId="history-retention" />
           </div>
         ) : (
           <ol className="relative mt-auto w-full shrink-0" style={{ height: virtualizer.getTotalSize() }}>
@@ -185,7 +191,7 @@ export function HistoryList({ space, conversation, anchorId, onOpenThread, editL
                   style={{ transform: `translateY(${item.start}px)` }}
                 >
                   {item.index === 0 && !history.hasOlder && (
-                    <HistoryStart conversation={conversation} creator={creator} />
+                    <HistoryStart space={space} conversation={conversation} creator={creator} />
                   )}
                   {row.startsDay && (
                     <DayDivider date={row.kind === "message" ? row.message.createdAt : row.entry.createdAt} />

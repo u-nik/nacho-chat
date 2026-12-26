@@ -38,4 +38,4 @@ Choose **Saved** in the sidebar. The number next to it says how many reminders a
 ## Limits
 
 - Up to 500 saved messages per person and space.
-- If the message or its channel is deleted, or if you leave the conversation or the space, the entry disappears with its reminder.
+- If the message or its channel is deleted, or if you leave the conversation or the space, the entry disappears with its reminder. If the space has a [period for its messages](../space/retention.md), saved ones are deleted after it as well.

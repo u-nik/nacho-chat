@@ -8,6 +8,7 @@ import {
   coversSeq,
   findMessage,
   HISTORY_WINDOW,
+  hasOlder,
   historyBounds,
   historyEntry,
   historyMessages,
@@ -24,6 +25,7 @@ import {
   openingSeq,
   placeMessage,
   prependOf,
+  reachesEnd,
   resizedByTrim,
   startParam,
   summarize,
@@ -173,6 +175,10 @@ test("the window contains a position if it lies between its bounds", () => {
   // An empty history is complete as long as the conversation is empty.
   assert.equal(coversSeq(history([]), 0), true);
   assert.equal(coversSeq(history([]), 1), false);
+  // Where retention has removed everything, nothing is missing either, up to the next message.
+  assert.equal(coversSeq(history([]), 7, 7), true);
+  assert.equal(coversSeq(history([]), 8, 7), false);
+  assert.equal(coversSeq(data, 9, 9), false);
 });
 
 test("a message is found by its ID, name and picture by the member's last message", () => {
@@ -380,6 +386,53 @@ test("an empty history accepts only the first message, one not loaded accepts no
   assert.deepEqual(placeMessage(undefined, message(1), 0), { history: undefined, reload: false });
 });
 
+test("before the first number nothing comes, nor before a page the server had no more for", () => {
+  assert.equal(hasOlder(history([1, 2])), false);
+  assert.equal(hasOlder(history([5, 6])), true);
+  // Retention removed what was before 5 (3.35): the page came back with room left.
+  const start = history([5, 6]);
+  start.pages[0].start = true;
+  assert.equal(hasOlder(start), false);
+  assert.equal(hasOlder(history([], [5, 6])), false);
+  assert.equal(hasOlder(history([])), false);
+});
+
+test("the section reaches the end with the last number or, after retention, if it was fetched from there", () => {
+  assert.equal(reachesEnd(history([4, 5]), 5), true);
+  assert.equal(reachesEnd(history([4, 5]), 6), false);
+  assert.equal(reachesEnd(history([4, 5], []), 6), true);
+  assert.equal(reachesEnd(history([]), 0), true);
+  assert.equal(reachesEnd(history([]), 6), false);
+  // Everything up to 6 is gone.
+  assert.equal(reachesEnd(history([]), 6, 6), true);
+  assert.equal(reachesEnd({ ...history([]), pageParams: [{ before: 4 }] }, 6, 6), false);
+  assert.equal(reachesEnd(history([]), 7, 6), false);
+});
+
+test("a message connects to a history that retention has emptied, and to one whose newest message is gone", () => {
+  const emptied = placeMessage(history([]), message(7), 6, 6);
+  assert.equal(emptied.reload, false);
+  assert.deepEqual(seqs(emptied.history), [[7]]);
+  // Without knowing that, or with a message in between, only a new fetch says what is there.
+  assert.equal(placeMessage(history([]), message(7), 6).reload, true);
+  assert.equal(placeMessage(history([]), message(8), 6, 6).reload, true);
+  // Only the placeholder of an old thread is left.
+  const placeholder = placeMessage(history([message(2, { deletedAt: at(0) })]), message(7), 6, 6);
+  assert.deepEqual(seqs(placeholder.history), [[2, 7]]);
+});
+
+test("the newest messages as one page keep that nothing comes before them", () => {
+  const whole = history([5, 6], [7]);
+  whole.pages[0].start = true;
+  assert.equal(hasOlder(latestPage(whole)), false);
+  const long = history(
+    Array.from({ length: HISTORY_PAGE_SIZE }, (_value, index) => index + 5),
+    [HISTORY_PAGE_SIZE + 5],
+  );
+  long.pages[0].start = true;
+  assert.equal(hasOlder(latestPage(long)), true);
+});
+
 function flags(rows) {
   return rows.map((row) => `${row.startsDay ? "T" : "-"}${row.grouped ? "G" : "-"}${row.startsUnread ? "N" : "-"}`);
 }
@@ -460,6 +513,13 @@ test("the new-messages divider is placed before the first unread message and sta
   // Everything read: the next message would be the first unread one, but it is not there.
   assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 3 })), ["T--", "-G-", "-G-"]);
   assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 0 })), ["T-N", "-G-", "-G-"]);
+});
+
+test("the new-messages divider also stands behind a gap that retention left", () => {
+  const messages = [message(2), message(6, { createdAt: at(1) }), message(7, { createdAt: at(2) })];
+  assert.deepEqual(flags(historyRows(messages, [], { ...OPTIONS, unreadAfterSeq: 4 })), ["T--", "--N", "-G-"]);
+  // What is loaded begins later than the first unread message: the divider stands before what is not loaded.
+  assert.deepEqual(flags(historyRows(messages.slice(1), [], { ...OPTIONS, unreadAfterSeq: 4 })), ["T--", "-G-"]);
 });
 
 test("what is not sent yet is at the end; the own row stays the same once it is confirmed", () => {

@@ -489,7 +489,7 @@ func (q *Queries) LineUpForSaving(ctx context.Context, member string) error {
 }
 
 const listDueReminders = `-- name: ListDueReminders :many
-select sv.job_id::bigint as job_id, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
+select sv.job_id::bigint as job_id, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
 from saved_messages sv
 join messages m on m.space_id = sv.space_id and m.id = sv.message_id
 where sv.space_id = $1
@@ -547,6 +547,8 @@ func (q *Queries) ListDueReminders(ctx context.Context, arg ListDueRemindersPara
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
 			&i.Message.ConversationSeq,
+			&i.Message.ExpiredAt,
+			&i.Message.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}
@@ -668,7 +670,7 @@ func (q *Queries) ListSavedMessageMarks(ctx context.Context, arg ListSavedMessag
 }
 
 const listSavedMessages = `-- name: ListSavedMessages :many
-select sv.space_id, sv.member_id, sv.message_id, sv.conversation_id, sv.saved_at, sv.remind_at, sv.job_id, sv.version, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
+select sv.space_id, sv.member_id, sv.message_id, sv.conversation_id, sv.saved_at, sv.remind_at, sv.job_id, sv.version, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
 from saved_messages sv
 join messages m on m.space_id = sv.space_id and m.id = sv.message_id and m.deleted_at is null
 join conversations c on c.space_id = sv.space_id and c.id = sv.conversation_id and c.deleted_at is null
@@ -751,6 +753,8 @@ func (q *Queries) ListSavedMessages(ctx context.Context, arg ListSavedMessagesPa
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
 			&i.Message.ConversationSeq,
+			&i.Message.ExpiredAt,
+			&i.Message.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}

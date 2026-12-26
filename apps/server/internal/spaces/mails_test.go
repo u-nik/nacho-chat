@@ -91,6 +91,36 @@ func TestOwnerNoticesExistInEveryLanguageForEveryNotice(t *testing.T) {
 		}
 	}
 
+	days := int32(90)
+	for notice, want := range map[string]map[string][]string{
+		NoticeChannelRetention: {
+			locale.German:  {"in den Channels des Space „Acme“ nach 90 Tagen gelöscht", "ab dem 05.03.2027", "in den Einstellungen des Space zurücknehmen"},
+			locale.English: {"in the channels of the space “Acme” are deleted after 90 days", "from 5 March 2027", "back in the settings of the space"},
+		},
+		NoticeDirectRetention: {
+			locale.German:  {"in den Direktnachrichten des Space „Acme“ nach 90 Tagen gelöscht", "ab dem 05.03.2027"},
+			locale.English: {"in the direct messages of the space “Acme” are deleted after 90 days", "from 5 March 2027"},
+		},
+		NoticeRetentionOfChannel: {
+			locale.German:  {"im Channel „#general“ des Space „Acme“ nach 90 Tagen gelöscht", "kann jeder Owner es zurücknehmen"},
+			locale.English: {"in the channel “#general” of the space “Acme” are deleted after 90 days", "any owner can take it back."},
+		},
+	} {
+		for language, parts := range want {
+			shorter := data
+			shorter.PurgeAt, shorter.Days, shorter.From, shorter.Channel = nil, &days, purgeAt, "general"
+			message, known := ownerNoticeMail(language, "owner@example.com", notice, shorter)
+			if !known || message.Subject == "" || strings.ContainsAny(message.Subject, "\r\n") {
+				t.Errorf("%s in %s: known %t, subject %q", notice, language, known, message.Subject)
+			}
+			for _, part := range append(parts, "Ada", data.Link) {
+				if !strings.Contains(message.Body, part) {
+					t.Errorf("%s in %s lacks %q:\n%s", notice, language, part, message.Body)
+				}
+			}
+		}
+	}
+
 	// Stepping down names one person, not two.
 	self := data
 	self.Self, self.Subject = true, "Ada"

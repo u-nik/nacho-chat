@@ -1653,6 +1653,17 @@ reads the table of files once for it, which waits and gives way as that of `0006
 finished, a conversation can show no links and the list of files an error, because a pod of the release before knows
 neither (specification, section 9).
 
+The release that brings retention (its release notes say "delete messages after a period"; specification 3.35) needs no
+change of the values, and deletes nothing by itself: every Space keeps its messages forever until an owner sets a period,
+and the first one applies seven days later. Its migration `00090` builds two indexes and reads all messages for them,
+which waits and gives way as that of `00069` does. Until the rollout of `api` has finished, setting a period can fail.
+If you go back to the release before, nothing is deleted any more while the periods stay in the database, and the next
+upgrade deletes at once what came due meanwhile (specification, section 9). To see before that upgrade what applies:
+`select slug, channel_retention_days, channel_retention_from, direct_retention_days, direct_retention_from from spaces where channel_retention_days is not null or direct_retention_days is not null`,
+and for single channels
+`select space_id, name, retention_own, retention_days, retention_from from conversations where retention_own or retention_from is not null`:
+one without a period of its own takes that of its Space from `retention_from` on.
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1878,6 +1889,7 @@ Every alert says in its description what it means; this section says where to lo
 | NachoJobsNotCounted | Logs of `worker`; usually it cannot reach the database |
 | NachoJobsDiscarded | What the job was supposed to do is in 5.9. The table `river.river_job` shows the error of the last attempt (`errors` of the rows with `state = 'discarded'`). If `file_scan` fails with `object does not exist`, the object of a file that is waiting for its scan is missing: restore it from the backup (The file storage is lost); the key is in `files.object_key`. Until then the file stays blocked, `file_cleanup` re-enqueues the scan each time it is given up, and the alert goes silent only once the object is back or the message has been deleted |
 | NachoSpaceRemovalOverdue | Which Space, and whether its removal has begun: `select id, purge_at, purge_started_at from spaces where purge_at < now() order by purge_at`. Then its job: `select state, attempt, scheduled_at, errors[cardinality(errors)] from river.river_job where kind = 'space_removal' and args->>'spaceId' = '<id>' order by id desc`. An error there says what holds it up; the job tries again at least every hour by itself, and a job the queue has given up is queued again within the hour. `running` or `available` without an error: the Space is large, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. `running` while the number does not fall: the last step, the Space itself, or a `worker` died with it, and the queue takes it up again after eleven minutes. No job at all: `worker` is not running or `space_purge` fails; its log says why. The Space can no longer be restored once `purge_started_at` is set, so there is nothing to save by stopping the job. Never delete the Space by hand: that skips the job that removes its files |
+| NachoRetentionOverdue | Messages whose period is over are still there after a day. Which Spaces: `select nacho_spaces_with_expired_messages('00000000-0000-0000-0000-000000000000', 100)`. Then the jobs: `select kind, state, attempt, scheduled_at, args->>'spaceId', errors[cardinality(errors)] from river.river_job where kind in ('retention', 'space_retention') order by id desc limit 20`. An error there says what holds a Space up; the hourly `retention` queues it again. `running` or `available` without an error: a large Space whose first period has just come into effect takes turns of 20 seconds behind the other jobs of the queue `maintenance`, about 100,000 messages in each on a laptop, and `select count(*) from messages where space_id = '<id>'` falls from one minute to the next. No job at all: `worker` is not running, or a `retention` that fails; its log says why. A company relies on this period, so do not wait it out. Never delete the messages by hand: the counters, the open clients and the messages that forward them would not hear of it |
 | NachoScansFailing | Logs of `nacho-clamd` and `worker`; new files stay blocked until then |
 | NachoMediaRequestsFailing | `participants`, `remove` or `close`: is `nacho-livekit` running, and do `api` and `worker` reach it (`calls.external.apiURL` and that LiveKit's NetworkPolicies with an existing one)? `worker` logs why only at `logLevel: debug`, so as not to write a line per call and minute while the media server is down; failed jobs of `call_leave` and `call_close` are in River's list of the queue `calls`. `event`: the log of `api` names why it refuses the reports; usually the media server signs with another key pair than the one in `secrets.calls`, for example after a rotation without restarting all three (Rotating keys) |
 | NachoBackupJobFailed, NachoBackupOverdue | `kubectl logs job/<last job of the CronJob>`; repeat the run with `kubectl create job --from=cronjob/<name> <name>-manual`. If the log of `nacho-backup-offsite` says `REFUSED`, the backup storage in the cluster has lost what the copy outside it still holds: do not repeat the run, look at the storage first (The backup storage was emptied). New backups still reach the target. If `kubectl get cronjobs` shows it as suspended (`SUSPEND True`), no run has failed: re-enable it with `kubectl patch cronjob <name> -p '{"spec":{"suspend":false}}'` |
@@ -1929,10 +1941,11 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079` and `00081`) are written so
-that every statement can run again: what went through before the failure stays. If a release has several migrations,
-those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
-not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079`, `00081`, `00089` and `00090`) are
+written so that every statement can run again: what went through before the failure stays. If a release has several
+migrations, those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well:
+their build ignores versions that it does not know. Only while a migration hangs, a restarted pod waits behind it, an
+old one too; so do not restart any.
 
 **Decision.**
 
