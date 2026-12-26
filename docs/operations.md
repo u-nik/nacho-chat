@@ -392,8 +392,8 @@ max_connections >=   (api pods + 1)      × (api.database.poolSize + 1)
   the formula. If the pools are often full, leave room for at least one more pod of each role; otherwise requests can fail during
   a rollout because PostgreSQL accepts no more connections.
 
-The production profile needs 3 × 16 + 3 × 9 + 3 × 37 + 20 = 206, and with autoscaling up to six pods each
-7 × 16 + 7 × 9 + 7 × 37 + 20 = 454; the minimal defaults need 128.
+The production profile needs 3 × 16 + 3 × 9 + 3 × 38 + 20 = 209, and with autoscaling up to six pods each
+7 × 16 + 7 × 9 + 7 × 38 + 20 = 461; the minimal defaults need 130.
 
 - **Bundled PostgreSQL:** the chart does this calculation itself and refuses values that do not fit in
   `postgres.maxConnections` (150; 500 in the production profile). Changing it restarts PostgreSQL, instance by instance.
@@ -1644,6 +1644,32 @@ minutes late, and if you go back to that release for more than about an hour, th
 signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
 (specification, section 9).
 
+The release that brings forwarding a message (its release notes say "forward a message"; specification 3.32)
+copies files and clears copies in a queue of its own, `forwards`, which a `worker` of the release before does not work:
+files forwarded during the rollout are copied by the first new `worker`. The hourly job `forwards_sweep` runs in
+`maintenance`, where a `worker` of the release before can take it: it fails the job as unknown and logs that ("Unhandled
+job kind"), and the queue tries it again later, until a new `worker` takes it. Until the rollout of `api` has finished,
+a message forwarded through an old pod arrives with its comment alone, and an old pod shows a forwarded message without
+what it forwards, with the copied files as if whoever forwarded had attached them. If an original is deleted through an
+old pod, old pods serve the files of its copies until the first hourly `forwards_sweep` of a new `worker`; new pods do
+not (specification, section 9). The default pool of `worker` grows from 35 to 36 connections: with an external
+PostgreSQL whose `max_connections` was set to exactly what the formula gives, raise it by one per `worker` pod, the one
+a rollout adds included (Database connections). An installation that sets `worker.database.poolSize` itself adds one to
+it; otherwise `worker` says at its start that its pool is smaller than its queues need.
+
+The release that brings the activity (its release notes say "the activity"; specification 3.14) needs no change of the
+values. Its migration `00079` builds two indexes and reads all reactions and all notifications for them, while the pods
+that run keep working; it waits and gives way as that of `00069` does. The reactions of the last 30 days that were there
+before appear in the activity once the job `reaction_keys` of a new `worker` has run, usually within minutes of its
+start; it takes at most 100 Spaces per run, one run every 15 minutes, so an installation with more waits longer
+(specification, section 9).
+
+The release that brings links below a conversation's header and the list of its files (its release notes say "links below
+a conversation's header"; specification 3.33) needs no change of the values. Its migration `00081` builds an index and
+reads the table of files once for it, which waits and gives way as that of `00069` does. Until the rollout of `api` has
+finished, a conversation can show no links and the list of files an error, because a pod of the release before knows
+neither (specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get
@@ -1929,9 +1955,9 @@ from pg_stat_activity where application_name = 'nacho-migrate' order by query_st
 
 **What may be repeated.** All of it, and Kubernetes does so by itself. Each migration runs in a transaction: one that
 fails leaves nothing behind, and the version stays where it was. The few that cannot (`NO TRANSACTION` in the first line
-of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069` and `00072`) are written so that every statement can run
-again: what went through before the failure stays. If a release has several migrations, those before the failed one
-stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
+of the file, so far `00018`, `00058`, `00065`, `00066`, `00068`, `00069`, `00072`, `00078`, `00079` and `00081`) are written so
+that every statement can run again: what went through before the failure stays. If a release has several migrations,
+those before the failed one stay, and the next attempt goes on after them. Old pods may restart as well: their build ignores versions that it does
 not know. Only while a migration hangs, a restarted pod waits behind it, an old one too; so do not restart any.
 
 **Decision.**

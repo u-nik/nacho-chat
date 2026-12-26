@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useId, useRef } from "react";
+import { type MouseEvent, useEffect, useEffectEvent, useId, useRef } from "react";
 import { CharacterCounter } from "@/components/composer/character-counter";
 import { FormatToolbar } from "@/components/composer/format-toolbar";
 import { ModeToggle } from "@/components/composer/mode-toggle";
@@ -19,6 +19,7 @@ import { insertAt, type MentionPick, type MentionRange, type Trigger } from "@/l
 import type { FieldKey } from "@/lib/rich-text/view";
 import { useMessages } from "@/messages";
 import type { Conversation, FileAttachment, Space } from "@/types";
+import { useStayInView } from "./use-stay-in-view";
 
 interface MessageEditorProps {
   space: Space;
@@ -40,8 +41,10 @@ interface MessageEditorProps {
   onRemoveFile: ((file: FileAttachment) => void) | null;
   saving: boolean;
   error: unknown;
-  // Whether the field should take focus: once, when editing begins, not when the row merely scrolls back into view.
+  // Whether the field should take focus: once, when editing begins, not when the row merely scrolls back into view. It
+  // is asked again whenever `focusTurn` changes.
   takeFocus: () => boolean;
+  focusTurn: number;
   // The text changed; the caret is here now. The rich-text field reports where its names are instead.
   onChange: (text: string, caret: number | null, ranges?: readonly MentionRange[]) => void;
   // What was picked from a suggestion list goes in place of what was typed.
@@ -69,6 +72,7 @@ export function MessageEditor({
   saving,
   error,
   takeFocus,
+  focusTurn,
   onChange,
   onInsert,
   onCopy,
@@ -81,10 +85,13 @@ export function MessageEditor({
   const id = useId();
   const labelId = `${id}-label`;
   const hintId = `${id}-hint`;
+  const formRef = useRef<HTMLFormElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const remaining = remainingNearLimit(body);
   const canSave = bodyProblem(body, canBeEmpty) === null && !saving;
   useAutosize(inputRef);
+  // With its buttons.
+  useStayInView(formRef);
   const mode = useComposerMode();
   const rich = useRichField({
     wanted: mode.mode === "rich",
@@ -121,17 +128,29 @@ export function MessageEditor({
 
   // The caret sits at the end of the text, where writing continues; in the rich-text field as soon as it is there.
   const wantsFocus = useRef(false);
-  const focusAtStart = useEffectEvent(() => {
+  const focusAtEnd = useEffectEvent(() => {
+    if (controller !== null) {
+      if (takeFocus()) {
+        controller.focus(true);
+        formRef.current?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     wantsFocus.current = takeFocus();
     const input = inputRef.current;
     if (input !== null && wantsFocus.current) {
       input.focus();
       input.setSelectionRange(input.value.length, input.value.length);
+      formRef.current?.scrollIntoView({ block: "nearest" });
     }
   });
+  const askedTurn = useRef<number | null>(null);
   useEffect(() => {
-    focusAtStart();
-  }, []);
+    if (askedTurn.current !== focusTurn) {
+      askedTurn.current = focusTurn;
+      focusAtEnd();
+    }
+  }, [focusTurn]);
   // Once the person has moved elsewhere while the editor loaded, it takes nothing over.
   useEffect(() => {
     if (controller === null || !wantsFocus.current) {
@@ -166,12 +185,21 @@ export function MessageEditor({
       save();
     }
   };
+  // Safari gives a clicked button no focus but the list behind it, which would look as if the person had moved on. The
+  // focus stays in the field; if it was elsewhere before, for example in the history to copy something, the button has it.
+  const keepFocus = (event: MouseEvent<HTMLButtonElement>) => {
+    event.preventDefault();
+    if (formRef.current?.contains(document.activeElement) !== true) {
+      event.currentTarget.focus();
+    }
+  };
   const fieldElement = () => (controller !== null ? rich.root.current : inputRef.current);
   const richShown = controller !== null;
   const toggle = <ModeToggle setting={mode} field={rich} size="icon" testId="message-editor-mode" />;
 
   return (
     <form
+      ref={formRef}
       className="flex flex-col gap-2 py-1"
       onSubmit={(event) => {
         event.preventDefault();
@@ -242,10 +270,17 @@ export function MessageEditor({
           {enterSaves ? texts.editHint : texts.editHintTouch}
         </p>
         {!richShown && toggle}
-        <Button variant="outline" size="sm" disabled={saving} onClick={onCancel} data-testid="message-editor-cancel">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={saving}
+          onMouseDown={keepFocus}
+          onClick={onCancel}
+          data-testid="message-editor-cancel"
+        >
           {messages.common.cancel}
         </Button>
-        <Button type="submit" size="sm" disabled={!canSave} data-testid="message-editor-save">
+        <Button type="submit" size="sm" disabled={!canSave} onMouseDown={keepFocus} data-testid="message-editor-save">
           {saving ? messages.common.saving : messages.common.save}
         </Button>
       </div>

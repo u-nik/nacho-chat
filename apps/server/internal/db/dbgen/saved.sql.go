@@ -10,15 +10,17 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const addReminderNotification = `-- name: AddReminderNotification :one
-insert into notifications (space_id, member_id, message_id, conversation_id, kind, reminder, thread_root_id, seq, mail_pending)
-select cm.space_id, cm.member_id, $1, cm.conversation_id, 'reminder', true, $2, $3, $4
+insert into notifications (space_id, member_id, message_id, conversation_id, kind, reminder, thread_root_id, seq, mail_pending, created_at)
+select cm.space_id, cm.member_id, $1, cm.conversation_id, 'reminder', true, $2, $3, $4,
+       greatest(now(), $5::timestamptz + interval '1 millisecond')
 from conversation_members cm
-where cm.space_id = $5
-  and cm.conversation_id = $6
-  and cm.member_id = $7
+where cm.space_id = $6
+  and cm.conversation_id = $7
+  and cm.member_id = $8
 on conflict do nothing
 returning created_at
 `
@@ -28,6 +30,7 @@ type AddReminderNotificationParams struct {
 	ThreadRootID   *uuid.UUID
 	Seq            int64
 	MailPending    bool
+	QuietEnded     *time.Time
 	SpaceID        uuid.UUID
 	ConversationID uuid.UUID
 	MemberID       uuid.UUID
@@ -35,12 +38,15 @@ type AddReminderNotificationParams struct {
 
 // The reminder of a saved message, beside what the member was notified about when the message came: it stands whether or
 // not they have read the message and muted the conversation. Nothing for whoever no longer belongs to the conversation.
+// quiet_ended is when the last quiet time of the account ended: the reminder comes after it even where the clocks of the
+// pods differ a little, because clients leave out what came before (public/sw.js).
 func (q *Queries) AddReminderNotification(ctx context.Context, arg AddReminderNotificationParams) (time.Time, error) {
 	row := q.db.QueryRow(ctx, addReminderNotification,
 		arg.MessageID,
 		arg.ThreadRootID,
 		arg.Seq,
 		arg.MailPending,
+		arg.QuietEnded,
 		arg.SpaceID,
 		arg.ConversationID,
 		arg.MemberID,
@@ -377,7 +383,7 @@ func (q *Queries) GetReminderNotification(ctx context.Context, arg GetReminderNo
 }
 
 const getReminderRecipient = `-- name: GetReminderRecipient :one
-select a.id as account_id, a.notify_push, a.notify_email,
+select a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        exists (select 1 from push_subscriptions p where p.account_id = a.id) as has_push
 from memberships m
 join accounts a on a.id = m.account_id
@@ -396,11 +402,13 @@ type GetReminderRecipientRow struct {
 	AccountID   uuid.UUID
 	NotifyPush  bool
 	NotifyEmail bool
+	Quiet       quiet.Rules
+	TimeZone    string
 	HasPush     bool
 }
 
-// Whom the reminder of an entry goes to and through which channels: nobody if the member is not active any more or
-// their account is being deleted.
+// Whom the reminder of an entry goes to, through which channels, and when they are quiet: nobody if the member is not
+// active any more or their account is being deleted.
 func (q *Queries) GetReminderRecipient(ctx context.Context, arg GetReminderRecipientParams) (GetReminderRecipientRow, error) {
 	row := q.db.QueryRow(ctx, getReminderRecipient, arg.SpaceID, arg.MemberID)
 	var i GetReminderRecipientRow
@@ -408,6 +416,8 @@ func (q *Queries) GetReminderRecipient(ctx context.Context, arg GetReminderRecip
 		&i.AccountID,
 		&i.NotifyPush,
 		&i.NotifyEmail,
+		&i.Quiet,
+		&i.TimeZone,
 		&i.HasPush,
 	)
 	return i, err
@@ -476,6 +486,76 @@ select pg_advisory_xact_lock(hashtextextended('nacho.saved:' || $1::text, 0))
 func (q *Queries) LineUpForSaving(ctx context.Context, member string) error {
 	_, err := q.db.Exec(ctx, lineUpForSaving, member)
 	return err
+}
+
+const listDueReminders = `-- name: ListDueReminders :many
+select sv.job_id::bigint as job_id, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
+from saved_messages sv
+join messages m on m.space_id = sv.space_id and m.id = sv.message_id
+where sv.space_id = $1
+  and sv.member_id = $2
+  and sv.job_id is not null
+  and sv.remind_at <= now()
+order by sv.remind_at, sv.message_id
+`
+
+type ListDueRemindersParams struct {
+	SpaceID  uuid.UUID
+	MemberID uuid.UUID
+}
+
+type ListDueRemindersRow struct {
+	JobID   int64
+	Message Message
+}
+
+// The entries of a member whose reminder is due and has not come, the oldest first: those that wait for the end of a
+// quiet time of the account, and those whose job has ended without reminding, which only the queue can tell apart. The
+// clock is the one by which the queue starts the job of an entry: one whose job has begun to wait is always among them.
+func (q *Queries) ListDueReminders(ctx context.Context, arg ListDueRemindersParams) ([]ListDueRemindersRow, error) {
+	rows, err := q.db.Query(ctx, listDueReminders, arg.SpaceID, arg.MemberID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDueRemindersRow
+	for rows.Next() {
+		var i ListDueRemindersRow
+		if err := rows.Scan(
+			&i.JobID,
+			&i.Message.SpaceID,
+			&i.Message.ID,
+			&i.Message.ConversationID,
+			&i.Message.Seq,
+			&i.Message.AuthorID,
+			&i.Message.ClientID,
+			&i.Message.Body,
+			&i.Message.EditedAt,
+			&i.Message.DeletedAt,
+			&i.Message.CreatedAt,
+			&i.Message.ThreadRootID,
+			&i.Message.Kind,
+			&i.Message.Revision,
+			&i.Message.ReplyCount,
+			&i.Message.LastReplySeq,
+			&i.Message.LastReplyAt,
+			&i.Message.ReplyAuthors,
+			&i.Message.SearchIndexed,
+			&i.Message.LabelName,
+			&i.Message.LabelEmoji,
+			&i.Message.PeerRevision,
+			&i.Message.PeerMessageID,
+			&i.Message.Via,
+			&i.Message.ConversationSeq,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listOwnSavedMessagesForExport = `-- name: ListOwnSavedMessagesForExport :many

@@ -7,8 +7,13 @@ type ConversationList = components["schemas"]["ConversationList"];
 // Followed threads of a muted conversation do not count on the Space, and only the server computes that. The watcher
 // sees every new state of a conversation list, whichever way it arrives (the person's own choice, an event, a fetch of
 // the list, in any order): if a conversation there has become muted or is no longer muted, the counters (`counts`)
-// reload.
-export function watchMuting(queryClient: QueryClient, lists: readonly string[], counts: QueryKey): () => void {
+// reload, and `onChange` learns of which list.
+export function watchMuting(
+  queryClient: QueryClient,
+  lists: readonly string[],
+  counts: QueryKey,
+  onChange: (list: QueryKey) => void = () => {},
+): () => void {
   // Per list, which of its conversations were muted in the last state. A discarded list keeps its entry: its next fetch
   // compares against it.
   const seen = new Map<string, Map<string, boolean>>();
@@ -29,6 +34,7 @@ export function watchMuting(queryClient: QueryClient, lists: readonly string[], 
     seen.set(event.query.queryHash, muted);
     if (before !== undefined && [...muted].some(([id, now]) => before.has(id) && before.get(id) !== now)) {
       void queryClient.invalidateQueries({ queryKey: counts, exact: true });
+      onChange(event.query.queryKey);
     }
   });
 }

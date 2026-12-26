@@ -25,8 +25,8 @@ export type SecondFactor = Schema<"SecondFactor">;
 export type ClientSetting = Schema<"ClientSetting">;
 export type ClientSettingKey = Schema<"ClientSettingKey">;
 
-// The draft in the "Profile" form. The three ways of notification and the sound are separate: only what has changed is
-// saved.
+// The draft in the "Profile" form. The three ways of notification, the sound and each part of the working hours are
+// separate: only what has changed is saved.
 export interface ProfileDraft extends Record<string, unknown> {
   name: string;
   locale: LocaleSetting;
@@ -34,4 +34,10 @@ export interface ProfileDraft extends Record<string, unknown> {
   notifyPush: boolean;
   notifyEmail: boolean;
   notifySound: boolean;
+  // Empty while the account has none.
+  timeZone: string;
+  hoursEnabled: boolean;
+  hoursWeekdays: Schema<"Weekday">[];
+  hoursFrom: string;
+  hoursTo: string;
 }

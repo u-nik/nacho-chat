@@ -10,6 +10,7 @@ import { HOTKEY_GROUPS, HOTKEYS, type HotkeyId } from "@/constants/hotkeys";
 import { useMessages } from "@/messages";
 import { useHotkeySync } from "./hotkey-sync";
 import { ShortcutRow } from "./shortcut-row";
+import { useHotkeyFormat } from "./use-hotkey-label";
 
 // "Use my shortcuts on all my devices", with what keeps the bindings from being changed right now. While a row is
 // recording, the switch stays as it is: the recording would catch the keys of the confirmation, and a binding it records
@@ -64,6 +65,23 @@ interface ShortcutListProps {
   onClose: () => void;
 }
 
+// Arrow up in the empty composer (specification 3.7): a key of the field, not of the list, so it cannot be reassigned.
+function EditLastRow() {
+  const texts = useMessages().hotkeys.editLast;
+  const format = useHotkeyFormat();
+  return (
+    <li className="flex flex-col gap-1 py-3" data-testid="shortcut-fixed">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="min-w-40 flex-1 text-label">{texts.name}</span>
+        <kbd className="rounded-control border border-border bg-surface-raised px-2 font-mono text-code">
+          {format("ArrowUp")}
+        </kbd>
+      </div>
+      <p className="text-caption text-muted">{texts.hint}</p>
+    </li>
+  );
+}
+
 // Placed inside the dialog because its keyboard shortcuts apply only there: the same shortcut that opened it closes it
 // again.
 function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
@@ -89,6 +107,7 @@ function ShortcutList({ recording, onRecording, onClose }: ShortcutListProps) {
                   onRecording={(active) => onRecording(active ? item.appHotkey.id : null)}
                 />
               ))}
+            {group === "writing" && <EditLastRow />}
           </ul>
         </section>
       ))}

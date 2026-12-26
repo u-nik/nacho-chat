@@ -213,7 +213,7 @@ func (s *Service) notificationView(ctx context.Context, scope *tenant.Scope, who
 	if err != nil {
 		return result, err
 	}
-	channels, err := channelNames(ctx, scope, shown.Body)
+	channels, err := channelNames(ctx, scope, said(shown).Body)
 	if err != nil {
 		return result, err
 	}

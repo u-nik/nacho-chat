@@ -2,17 +2,20 @@ import type { Locator, Page } from "@playwright/test";
 import { conversationUrl, openView, signOut } from "./support/app.ts";
 import {
   addToChannel,
+  conversationLink,
   createChannel,
   expectConversation,
   openConversation,
   openDirect,
   ownMemberId,
+  postMessages,
   removeFromChannel,
   spaceWithTwo,
 } from "./support/chat.ts";
 import { desktopOf, inDesktopApp } from "./support/desktop.ts";
 import { expect, test } from "./support/fixtures.ts";
 import type { PageGuard } from "./support/guard.ts";
+import { expectNotice, pauseFor, resume } from "./support/quiet.ts";
 import { unique } from "./support/unique.ts";
 
 // The calls need the media server of the installation (docs/specification.md 3.29, 5.15). Chromium hands out its fake
@@ -177,6 +180,65 @@ test("a call in a direct message rings for the other person, who joins from ther
   await bensPage.getByTestId("call-leave").click();
   await page.getByTestId("call-leave").click();
   await expect(page.getByTestId("call-entry")).toHaveAttribute("data-running", "false", MEDIA);
+});
+
+test("a call does not ring during a pause, nor once the pause is over", async ({ page, newSession }) => {
+  test.slow();
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  const bensId = await ownMemberId(bensPage, space);
+  const direct = await openDirect(page, space, [bensId]);
+  await openView(bensPage, "members");
+  await pauseFor(bensPage, "thirty_minutes");
+  await expectNotice(bensPage, "paused");
+
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  // What Anna writes after the call began reaches Ben after the call did; it has not rung.
+  await postMessages(page, direct, ["Hörst du mich?"]);
+  await expect(conversationLink(bensPage, anna.name)).not.toHaveAttribute("data-unread", "0");
+  const ringing = bensPage.getByTestId("toast-call-ringing");
+  await expect(ringing).toHaveCount(0);
+  await resume(bensPage);
+  await expectNotice(bensPage, null);
+  await expect(ringing).toHaveCount(0);
+  await page.getByTestId("call-leave").click();
+});
+
+test("a call after a pause rings also in a tab that hears late of its end", async ({ page, newSession }) => {
+  test.slow();
+  const { anna, space, bensPage } = await spaceWithTwo(page, newSession);
+  const direct = await openDirect(page, space, [await ownMemberId(bensPage, space)]);
+  await openView(bensPage, "members");
+  await pauseFor(bensPage, "thirty_minutes");
+  await expectNotice(bensPage, "paused");
+  // From now on the tab waits for the account.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  await bensPage.route(
+    (url) => url.pathname === "/api/v1/account",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  const other = await bensPage.context().newPage();
+  await other.goto(`/s/${space.slug}`);
+  await resume(other);
+  await expectNotice(other, null);
+
+  await page.goto(`/s/${space.slug}/c/${direct.id}`);
+  await page.getByTestId("call-start").click();
+  await expectLive(page);
+  await postMessages(page, direct, ["Hörst du mich?"]);
+  await expect(conversationLink(bensPage, anna.name)).not.toHaveAttribute("data-unread", "0");
+  const ringing = bensPage.getByTestId("toast-call-ringing");
+  await expect(ringing).toHaveCount(0);
+  answer();
+  await expect(ringing).toBeVisible();
+  await page.getByTestId("call-leave").click();
 });
 
 test("the desktop app offers no calls: its notification and the entry lead to no call, and nothing rings", async ({

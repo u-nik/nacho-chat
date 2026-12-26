@@ -254,6 +254,21 @@ export async function fillWith(
   await Promise.all(authors.map(fill));
 }
 
+/**
+ * Lets others write until this message or reply stands at the upper edge of the list, still in view: less than its own
+ * height above it. `post` writes one message and waits until the list shows it at its end.
+ */
+export async function postUntilAtEdge(message: Locator, scroller: Locator, post: () => Promise<void>): Promise<void> {
+  const room = async () => {
+    const [box, view] = [await message.boundingBox(), await scroller.boundingBox()];
+    return box === null || view === null ? null : { above: box.y - view.y, height: box.height };
+  };
+  for (let now = await room(); now !== null && now.above >= now.height; now = await room()) {
+    await post();
+  }
+  await expect(message).toBeInViewport();
+}
+
 /** Reads a thread up to this reply as the person of the page, as another device of theirs would. */
 export async function readThread(
   page: Page,

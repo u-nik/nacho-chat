@@ -67,6 +67,8 @@ type world struct {
 	saved openapi.SavedMessage
 	// domain is a domain of the space that is proven; nobody here has an address under it.
 	domain uuid.UUID
+	// link is a link of the channel that the owner added.
+	link openapi.ConversationLink
 }
 
 func (a *app) world(t *testing.T) world {
@@ -104,6 +106,7 @@ func (a *app) world(t *testing.T) world {
 	emoji := a.customEmoji(t, ada, acme, "party", picture)
 	call := a.startCall(t, ada, acme, channel.Id)
 	domain := a.provenDomain(t, ada, acme, "acme.example")
+	link := a.addLink(t, ada, acme, channel.Id, object{"title": "Plan", "url": "https://plan.example.com"})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	return world{
 		space: current, owner: ada, member: member.Id, invitation: invitation.Id, token: token,
@@ -111,7 +114,7 @@ func (a *app) world(t *testing.T) world {
 		picture: picture, group: group, bot: bot, botToken: botToken.Token.Id, botSecret: botToken.Secret,
 		webhook: webhook.Webhook.Id, channelGroup: channelGroup.Id, command: command.Command,
 		subscription: subscription.Subscription, receiver: receiver, delivery: delivery.Id,
-		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, domain: domain.Id,
+		workflow: workflow, run: run.Id, emoji: emoji.Id, call: call.Id, saved: savedMessage, link: link, domain: domain.Id,
 	}
 }
 
@@ -182,6 +185,7 @@ func (w world) bodies() map[string]struct {
 		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
+		"putActivityVisit":       {body: object{"visitedAt": time.Now()}},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
@@ -214,6 +218,10 @@ func (w world) bodies() map[string]struct {
 		// Nor a form: the owner would send the answers to the form of a message that has one.
 		"createFormSubmission": {body: object{"answers": object{}}},
 
+		"createConversationLink":      {body: object{"title": "Planted", "url": "https://planted.example.com"}},
+		"updateConversationLink":      {body: object{"url": "https://taken.example.com"}, header: ifMatch(w.link.Etag)},
+		"putConversationLinkPosition": {body: object{"position": 0}},
+
 		"createSharedChannel": {body: object{"token": strings.Repeat("A", 43), "name": "planted", "memberIds": []string{}}},
 	}
 }
@@ -234,6 +242,7 @@ func (w world) path(pattern string, space, member uuid.UUID) string {
 		"{conversationId}", w.channel.Id.String(),
 		"{messageId}", w.message.String(),
 		"{fileId}", w.file.String(),
+		"{linkId}", w.link.Id.String(),
 		"{scheduledMessageId}", w.scheduled.String(),
 		"{groupId}", w.group.Id.String(),
 		"{emoji}", "%F0%9F%91%8D",
@@ -308,6 +317,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'message ' || t::text from messages t
 			union all select 'reaction ' || t::text from reactions t
 			union all select 'pin ' || t::text from pinned_messages t
+			union all select 'link ' || t::text from conversation_links t
 			union all select 'call ' || t::text from calls t
 			union all select 'call participant ' || t::text from call_participants t
 			union all select 'call join ' || t::text from call_joins t
@@ -317,6 +327,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'scheduled ' || t::text from scheduled_messages t
 			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
+			union all select 'forwarded message ' || t::text from message_forwards t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
 			union all select 'group ' || t::text from user_groups t

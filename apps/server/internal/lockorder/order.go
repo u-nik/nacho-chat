@@ -80,6 +80,7 @@ var Order = Rules{
 		// Where something is said. An invitation names channels, so it comes after them.
 		{Table: "conversations"},
 		{Table: "shared_conversations", Under: "conversations", By: "conversation_id"},
+		{Table: "conversation_links", Under: "conversations", By: "conversation_id"},
 		{Table: "calls"},
 		{Table: "call_participants", Under: "calls", By: "call_id"},
 		{Table: "invitations", Under: "spaces", By: "space_id"},
@@ -99,6 +100,7 @@ var Order = Rules{
 		{Table: "reactions", Under: "messages", By: "message_id"},
 		{Table: "pinned_messages", Under: "messages", By: "message_id"},
 		{Table: "message_search", Under: "messages", By: "message_id"},
+		{Table: "message_forwards", Under: "messages", By: "message_id"},
 		{Table: "message_copies"},
 		{Table: "message_actions"},
 		{Table: "link_previews"},
@@ -287,7 +289,7 @@ var ofOurs = []Exception{
 		After: []string{
 			"app_connection_spaces", "scheduled_messages", "files", "thread_subscriptions", "saved_messages", "notifications", "conversation_members",
 			"channel_invitations", "UpdateExternalMembership", "ForgetExternalMember", "LockMember", "RemoveUnsharedExternalMembers",
-			"SetMemberColors", "UpdateMembership",
+			"ForgetActivityVisited", "SetMemberColors", "UpdateMembership",
 		},
 		Behind: space,
 		Reason: "external members only, and those change only under the lock of the Space, which the transaction has",
@@ -317,7 +319,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_previews", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_previews", After: []string{"memberships"},
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
@@ -325,7 +327,7 @@ var ofOurs = []Exception{
 		Behind: conversation, Reason: heldForUpdate,
 	},
 	{
-		Query: "RemovePreviewsOfMessage", Table: "link_preview_images_removed", After: []string{"memberships"},
+		Query: "RemovePreviewsBehind", Table: "link_preview_images_removed", After: []string{"memberships"},
 		Reason: "notes pictures under names of their own that nobody else notes",
 	},
 	{

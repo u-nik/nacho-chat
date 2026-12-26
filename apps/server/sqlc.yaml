@@ -24,6 +24,9 @@ sql:
               import: github.com/google/uuid
               type: UUID
               pointer: true
+          # What an account has set about its quiet times; the package that reads it owns the type.
+          - column: accounts.quiet
+            go_type: github.com/u-nik/nacho-chat/apps/server/internal/quiet.Rules
           - db_type: timestamptz
             go_type: time.Time
           - db_type: timestamptz

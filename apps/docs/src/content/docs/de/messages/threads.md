@@ -55,5 +55,6 @@ Die Liste zeigt die Threads, denen du in diesem Space folgst, den mit der neuest
 
 ## Verwandte Seiten
 
+- [Aktivität](./activity.md): neue Antworten zusammen mit allem anderen, was dich betraf
 - [Benachrichtigungen](../account/notifications.md)
 - [Erwähnungen](./mentions.md)

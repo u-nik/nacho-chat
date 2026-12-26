@@ -14,10 +14,12 @@ These limits are the same for every space. Only the number of people in a call c
 | Groups mentioned per message | 5 |
 | Different emoji per message | 20 |
 | Pinned messages per conversation | 100 |
+| [Links](../messages/links.md) per conversation | 25, title up to 80 characters, address up to 2,000 |
 | Scheduled messages per person and space | 100 |
 | How far ahead a message can be scheduled | 1 minute to 120 days |
 | [Saved messages](../messages/saved.md) per person and space | 500 |
 | How far ahead a reminder can be set | 1 minute to 120 days |
+| How far back the [activity](../messages/activity.md) goes | 30 days |
 | Length of a search term | 200 characters |
 
 ## Files and pictures
@@ -48,6 +50,7 @@ These limits are the same for every space. Only the number of people in a call c
 | What | Limit |
 | --- | --- |
 | Spaces per account | 50 |
+| How far ahead a pause of your notifications can end | 30 days |
 | New spaces per account and day | 5 |
 | Address of a space | 2 to 63 characters |
 | Restore a deleted space | within 30 days |

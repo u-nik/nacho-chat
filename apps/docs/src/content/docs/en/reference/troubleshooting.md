@@ -48,7 +48,7 @@ The steps are in [Notifications](../account/notifications.md#no-notifications-ar
 
 ### I get too many notifications
 
-Set busy channels to **Mentions only** or mute them with the bell: [Change a conversation](../account/notifications.md#change-a-conversation).
+Set busy channels to **Mentions only** or mute them with the bell: [Change a conversation](../account/notifications.md#change-a-conversation). For quiet evenings and weekends, [set your working hours](../account/notifications.md#set-your-working-hours); for an hour without interruptions, [pause your notifications](../account/notifications.md#pause-notifications).
 
 ## Channels and people
 

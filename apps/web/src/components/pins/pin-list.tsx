@@ -13,6 +13,7 @@ import { ViaMark } from "@/components/message/via-mark";
 import { Button } from "@/components/ui/button";
 import { THREAD_SUMMARY_LENGTH } from "@/constants/chat";
 import { formatRecent } from "@/lib/format";
+import { said, withoutText } from "@/lib/forwarding";
 import { knownCodeRanges } from "@/lib/markdown-syntax";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { decodeMentions } from "@/lib/mentions";
@@ -70,12 +71,12 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
       <ul className="flex flex-col divide-y divide-border" data-testid="pin-list" data-complete={!query.hasNextPage}>
         {pinned.map((message) => {
           const pin = pinOf(message);
+          const shown = said(message);
           // A message without text carries files.
           const text =
-            message.body === ""
-              ? messages.files.count(message.attachments.length)
-              : decodeMentions(message.body, message.mentions, channelName, knownCodeRanges, message.groupMentions)
-                  .text;
+            shown.body === ""
+              ? withoutText(shown.attachments.length, messages)
+              : decodeMentions(shown.body, shown.mentions, channelName, knownCodeRanges, shown.groupMentions).text;
           return (
             <li key={message.id}>
               <Link
@@ -99,7 +100,7 @@ export function PinList({ space, conversationId, staysOpen }: PinListProps) {
                 </span>
                 {message.threadRootId !== null && <span className="text-caption text-muted">{texts.reply}</span>}
                 <span className="wrap-anywhere">
-                  <EmojiText text={text} customEmoji={message.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
+                  <EmojiText text={text} customEmoji={shown.customEmoji} limit={THREAD_SUMMARY_LENGTH} />
                 </span>
                 {pin !== null && (
                   <span className="text-caption text-muted" data-testid="pin-by" data-pinned-by={pin.by.id}>
