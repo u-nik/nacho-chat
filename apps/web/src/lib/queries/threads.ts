@@ -3,11 +3,18 @@ import { HISTORY_PAGE_SIZE } from "@/constants/chat";
 import { $api, api } from "@/lib/api/client";
 import { clientError, hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
-import { aroundBefore, aroundParam, coversSeq, findMessage, HISTORY_WINDOW, type HistoryParam } from "@/lib/messages";
+import {
+  aroundBefore,
+  aroundParam,
+  coversSeq,
+  findMessage,
+  HISTORY_WINDOW,
+  type HistoryPage,
+  type HistoryParam,
+} from "@/lib/messages";
 import type { OutgoingMessage } from "@/lib/outbox";
-import type { MessageList } from "@/types";
 import { cursorQuery, cursorQueryOptions } from "./cursor";
-import { messageQueries, settleStored, showSliceAt } from "./messages";
+import { messageQueries, pageOf, settleStored, showSliceAt } from "./messages";
 
 const MESSAGE = "/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}";
 const REPLIES_PATH = `${MESSAGE}/replies` satisfies keyof paths;
@@ -22,7 +29,7 @@ async function fetchRepliesPage(
   messageId: string,
   param: HistoryParam,
   signal?: AbortSignal,
-): Promise<MessageList> {
+): Promise<HistoryPage> {
   const { data } = await api.GET(REPLIES_PATH, {
     params: { path: { spaceId, conversationId, messageId }, query: { ...param, limit: HISTORY_PAGE_SIZE } },
     ...(signal === undefined ? {} : { signal }),
@@ -31,7 +38,7 @@ async function fetchRepliesPage(
     throw clientError("unknown", "Response without body");
   }
   settleStored(queryClient, threadQueries.outbox(spaceId, conversationId, messageId).queryKey, spaceId, data);
-  return data;
+  return pageOf(data, param);
 }
 
 export const threadQueries = {
@@ -94,6 +101,9 @@ export const threadQueries = {
 export const threadKeys = {
   // The replies of all threads.
   replies: () => ["get", REPLIES_PATH] as const,
+  // The replies of the threads of one conversation.
+  repliesIn: (spaceId: string, conversationId: string) =>
+    ["get", REPLIES_PATH, { params: { path: { spaceId, conversationId } } }] as const,
   // Every thread loaded individually.
   details: () => ["get", THREAD_PATH] as const,
   // The followed threads per conversation (threadQueries.inConversation), of one Space or of all; the lists of whole

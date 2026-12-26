@@ -21,10 +21,10 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 
 | Subject | Examples |
 | --- | --- |
-| Space | settings changed, exported, deleted, restored |
+| Space | settings and [retention](./retention.md) changed, exported, deleted, restored |
 | Members | joined, role changed, deactivated, removed, left |
 | Invitations | sent, sent again, revoked |
-| Channels | created, archived, deleted, shared; people added and removed |
+| Channels | created, archived, deleted, shared; retention changed; people added and removed |
 | Messages and files | messages of others deleted, files blocked |
 | Groups and emoji | created, changed, removed |
 | Integrations | bots, tokens, webhooks, commands, subscriptions and workflows created, changed and removed |
@@ -33,6 +33,7 @@ Open the **Settings** of the space and choose **Open audit log**. The newest ent
 ## What is not recorded
 
 - The text of messages, also of deleted ones.
+- Which messages were deleted because their period was over.
 - Sign-ins.
 - What a connected application did. Its messages show that themselves, with “via” and its name.
 - Who read what. Reading the log is not recorded either.

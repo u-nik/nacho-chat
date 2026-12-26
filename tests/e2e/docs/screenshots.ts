@@ -556,6 +556,17 @@ picture("space/settings", async (stage) => {
   return undefined;
 });
 
+picture("space/retention", async (stage) => {
+  const page = await stage.as("anna", TALL);
+  await openView(page, stage, "settings", "settings");
+  const section = page.getByTestId("space-retention");
+  // Chosen and not saved: a period would show in every other picture of a conversation.
+  await page.getByTestId("retention-channels").selectOption("365");
+  await expect(page.getByTestId("retention-unsaved")).toBeVisible();
+  await section.scrollIntoViewIfNeeded();
+  return { page, parts: [section] };
+});
+
 picture("space/emoji", async (stage) => {
   const { page } = stage;
   await openView(page, stage, "emoji", "emoji");

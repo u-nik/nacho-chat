@@ -1053,6 +1053,59 @@ export interface paths {
         patch: operations["updateSpace"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set after how many days the Space deletes its messages
+         * @description Owners only; everyone else gets `forbidden`. One period for the channels and one for the direct messages, from 1
+         *     to 3,650 days, or `null` for forever. What counts is when a message was sent. A job removes what is older, every
+         *     hour and for good, with its files, reactions and everything else that hangs on it; nobody can take that back.
+         *
+         *     A period that is shorter than the one in effect waits for seven days (`next` in `RetentionPeriod`), and all active
+         *     owners get an email. Until then the old one applies, and setting it again takes the change back. A longer one
+         *     applies at once. `countSpaceRetention` says beforehand how many messages a period would delete. A channel with a
+         *     period of its own (`putConversationRetention`) follows neither.
+         */
+        put: operations["putSpaceRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/retention/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many messages a period of the Space would delete
+         * @description Owners only; everyone else gets `forbidden`. Counts the messages that are older than `days` now, in the channels
+         *     without a period of their own or in the direct messages: what the period would delete at once if it applied
+         *     today. Changes nothing.
+         */
+        get: operations["countSpaceRetention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/deletion": {
         parameters: {
             query?: never;
@@ -2406,7 +2459,8 @@ export interface paths {
          * @description Owners only; everyone else gets `forbidden`. The private channels of the Space that the owner does not
          *     belong to, by name, with what it takes to judge whether one is still in use: ID, name, creation time,
          *     how many members it has, how many of them are active in the Space, and when the newest message of its
-         *     history was written. Nothing else: no topic, no description, no member names, no content. The owner
+         *     history was written, and with how long it keeps its messages. Nothing else: no topic, no description, no member
+         *     names, no content. The owner
          *     neither joins nor reads such a channel; whoever needs into it asks a member. A channel without an
          *     active member (`activeMemberCount` 0) can be deleted (`deletePrivateChannel`).
          */
@@ -2686,6 +2740,60 @@ export interface paths {
          *     (`channel_shared`).
          */
         patch: operations["updateConversation"];
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Give a channel a period of its own, or none
+         * @description Owners only; everyone else gets `forbidden`. With `own` the channel keeps its messages for `days` days, or forever
+         *     (`null`), whatever the Space sets (`putSpaceRetention`); without it, it follows the Space. It works for every
+         *     channel of the Space, archived ones and private channels of `listPrivateChannels` that the owner does not belong
+         *     to included; a direct message is `not_found`.
+         *
+         *     As for the Space, a change that deletes sooner waits for seven days, and all active owners get an email; any other
+         *     applies at once. The answer holds the period alone and nothing else about the channel. `If-Match` takes the `etag`
+         *     of the channel, from `Conversation` or `PrivateChannel`.
+         */
+        put: operations["putConversationRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/conversations/{conversationId}/retention/due": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * How many messages a period of the channel would delete
+         * @description Owners only; everyone else gets `forbidden`. As `countSpaceRetention`, for the channels of
+         *     `putConversationRetention`.
+         */
+        get: operations["countConversationRetention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/spaces/{spaceId}/conversations/{conversationId}/members": {
@@ -3003,9 +3111,10 @@ export interface paths {
         /**
          * History of a conversation
          * @description Without `before` and `after`, the newest messages; with `before` the ones before, with `after` the
-         *     ones after. The response is always sorted ascending by `seq`. The sequence has no gaps per
-         *     conversation and starts at 1: the client reads from `seq` and from `lastSeq` of the conversation
-         *     whether there is more before or after. Deleted messages appear as placeholders without text. A reply that
+         *     ones after. The response is always sorted ascending by `seq`. Numbers are given out per conversation from 1 on,
+         *     without leaving one out; retention (`putSpaceRetention`) takes messages away for good, and their numbers are
+         *     missing from then on. A page that is not full is the last one in its direction, and from `lastSeq` of the
+         *     conversation the client reads whether there is more after. Deleted messages appear as placeholders without text. A reply that
          *     was also sent to the conversation stands at its place among them, and its `seq` here is that place
          *     (`Message.conversationPlace`). Only whoever belongs to the conversation reads the history (`forbidden` for a
          *     public channel).
@@ -3061,8 +3170,8 @@ export interface paths {
         /**
          * Delete a message
          * @description Every member deletes their own message, owners and admins delete those of others, both only in a
-         *     conversation they belong to. The text is gone immediately; a placeholder remains in the history so
-         *     that the sequence stays without gaps. Whoever may delete gets 204 again for a message that is already
+         *     conversation they belong to. The text is gone immediately; a placeholder remains in the history, until
+         *     retention removes it as well. Whoever may delete gets 204 again for a message that is already
          *     deleted. In an archived channel everything stays as it is (`conversation_archived`).
          */
         delete: operations["deleteMessage"];
@@ -3093,8 +3202,8 @@ export interface paths {
         };
         /**
          * Replies of a thread
-         * @description The replies to a message, ascending by `seq`. The sequence counts per thread without gaps from 1; the
-         *     newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
+         * @description The replies to a message, ascending by `seq`. The sequence counts per thread from 1; numbers of replies that
+         *     retention has removed are missing. The newest reply carries `thread.lastReplySeq` of the root message. Paging works as in the history, with
          *     `before` and `after`. A reply has no thread of its own (`not_found`).
          */
         get: operations["listReplies"];
@@ -5894,6 +6003,7 @@ export interface components {
             icon: string;
             iconImage: components["schemas"]["ExportedPicture"] | null;
             settings: components["schemas"]["SpaceSettings"];
+            retention?: components["schemas"]["SpaceRetention"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -5935,6 +6045,8 @@ export interface components {
             /** Format: date-time */
             archivedAt: string | null;
             memberIds: string[];
+            /** @description As in `Conversation`. */
+            retention?: components["schemas"]["ConversationRetention"] | null;
             /** @description The pinned messages and replies of the conversation, the newest pin first. */
             pins: components["schemas"]["ExportedPin"][];
             /**
@@ -5992,7 +6104,7 @@ export interface components {
          *     it does not know by its code.
          * @enum {string}
          */
-        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
+        AuditAction: "space.created" | "space.updated" | "space.deleted" | "space.restored" | "space.exported" | "space.retention_changed" | "member.joined" | "member.role_changed" | "member.deactivated" | "member.reactivated" | "member.removed" | "member.left" | "invitation.created" | "invitation.renewed" | "invitation.revoked" | "channel.created" | "channel.updated" | "channel.deleted" | "channel.member_added" | "channel.member_removed" | "channel.retention_changed" | "group.created" | "group.updated" | "group.deleted" | "group.member_added" | "group.member_removed" | "message.deleted" | "message.file_removed" | "file.blocked" | "bot.created" | "bot.updated" | "bot.removed" | "token.created" | "token.revoked" | "webhook.created" | "webhook.reissued" | "webhook.revoked" | "command.created" | "command.updated" | "command.removed" | "workflow.created" | "workflow.updated" | "workflow.published" | "workflow.unpublished" | "workflow.disabled" | "workflow.removed" | "workflow.activated" | "workflow.deactivated" | "workflow.reissued" | "workflow.address_reissued" | "subscription.created" | "subscription.updated" | "subscription.enabled" | "subscription.reissued" | "subscription.removed" | "channel.shared" | "channel.unshared" | "channel.share_invited" | "channel.share_revoked" | "emoji.created" | "emoji.removed" | "connection.created" | "connection.ended";
         /** @enum {string} */
         AuditObjectType: "space" | "member" | "invitation" | "conversation" | "message" | "file" | "group" | "token" | "workflow" | "emoji" | "connection";
         /** @description A member or an object that an entry of the audit log names, with its name as it is now. */
@@ -6036,6 +6148,10 @@ export interface components {
              *
              *     - `space.updated`: `changed`, the fields in the spelling of the API (`name`, `icon`, `iconImage`,
              *       `settings.…`).
+             *     - `space.retention_changed`: `of`, `channels` or `directMessages`; `days`, the new period, and `daysBefore`,
+             *       the one in effect until then, `null` each for forever; `from`, when the new one applies, missing if at once.
+             *     - `channel.retention_changed`: the same without `of`, and `own`, whether the channel has a period of its own;
+             *       without one, `days` is missing.
              *     - `member.joined`: `invitation`, the invitation that was used, and `role`, the role it gave.
              *     - `member.deactivated`: `reason` is `expired` if the end date of a guest came; the entry then names
              *       no actor.
@@ -6115,12 +6231,111 @@ export interface components {
              */
             iconUrl: string | null;
             settings: components["schemas"]["SpaceSettings"];
+            retention?: components["schemas"]["SpaceRetention"];
             membership: components["schemas"]["SpaceMembership"];
             /** @description Set while the Space is deleted and can still be restored. */
             deletion?: components["schemas"]["SpaceDeletion"] | null;
             usage?: components["schemas"]["SpaceUsage"];
             /** Format: date-time */
             createdAt: string;
+        };
+        /** @description For how long messages are kept. */
+        RetentionPeriod: {
+            /**
+             * Format: int32
+             * @description After how many days a message is deleted, counted from when it was sent; `null` for never.
+             */
+            days: number | null;
+            /** @description A shorter period that is set and does not apply yet; `null` without one. */
+            next: components["schemas"]["RetentionChange"] | null;
+        };
+        RetentionChange: {
+            /**
+             * Format: int32
+             * @description As in `RetentionPeriod`.
+             */
+            days: number | null;
+            /**
+             * Format: date-time
+             * @description From when on it applies.
+             */
+            from: string;
+        };
+        /**
+         * @description For how long the Space keeps messages (`putSpaceRetention`), for everybody to see. A channel can have a period of
+         *     its own (`Conversation.retention`). Missing in the answers of a pod of an earlier release.
+         */
+        SpaceRetention: {
+            channels: components["schemas"]["RetentionPeriod"];
+            directMessages: components["schemas"]["RetentionPeriod"];
+        };
+        SpaceRetentionUpdate: {
+            /**
+             * Format: int32
+             * @description After how many days messages in channels are deleted; `null` for never.
+             */
+            channels: number | null;
+            /**
+             * Format: int32
+             * @description The same for direct messages, between two and in groups.
+             */
+            directMessages: number | null;
+        };
+        /**
+         * @description The period of a channel, where it is not simply the one of the Space: it has its own, or a change waits
+         *     (`next`). Until a change applies, `days` stays as it is, whatever the Space sets. To take a change back, whoever
+         *     may set the period sends `own` and, for a period of its own, `days` once more.
+         */
+        ConversationRetention: {
+            /**
+             * @description Whether `days` is the channel's own; `false` only with `next`: it is what the Space had set when the change was
+             *     made.
+             */
+            own: boolean;
+            /**
+             * Format: int32
+             * @description As in `RetentionPeriod`; what applies now.
+             */
+            days: number | null;
+            /** @description A change that is set and does not apply yet; `null` without one. */
+            next: components["schemas"]["ConversationRetentionChange"] | null;
+        };
+        ConversationRetentionChange: {
+            /** @description `false`: the channel follows the Space again from then on. */
+            own: boolean;
+            /**
+             * Format: int32
+             * @description The period of its own; `null` for forever, and where `own` is `false`.
+             */
+            days: number | null;
+            /**
+             * Format: date-time
+             * @description From when on it applies.
+             */
+            from: string;
+        };
+        ConversationRetentionUpdate: {
+            /** @description `false`: the channel follows the Space. */
+            own: boolean;
+            /**
+             * Format: int32
+             * @description The period of its own; `null` or missing for forever. Only with `own`.
+             */
+            days?: number | null;
+        };
+        ConversationRetentionState: {
+            etag: components["schemas"]["ETag"];
+            /** @description As in `Conversation`. */
+            retention: components["schemas"]["ConversationRetention"] | null;
+        };
+        RetentionCount: {
+            /**
+             * Format: int64
+             * @description How many messages, replies included; messages somebody has deleted do not count.
+             */
+            messages: number;
+            /** @description There are more than that; the server stops counting at 100,000. */
+            more: boolean;
         };
         /**
          * @description The numbers of the Space, for owners and admins and only in the response of `getSpace`. Guests count
@@ -7852,7 +8067,8 @@ export interface components {
             notificationLevel: components["schemas"]["NotificationLevel"];
             /**
              * Format: int64
-             * @description Sequence number of the last read message; 0 if none has been read yet.
+             * @description Sequence number of the last read message; 0 if none has been read yet. At least `expiredSeq` of the
+             *     conversation.
              */
             lastReadSeq: number;
             /**
@@ -7903,6 +8119,18 @@ export interface components {
              * @description Sequence number of the newest message; 0 without messages.
              */
             lastSeq: number;
+            /**
+             * Format: int64
+             * @description The sequence number up to which retention has removed the messages; only placeholders of threads that go on
+             *     are left there. Nothing up to it is unread. 0 as long as it removed nothing; missing in the answers of a pod
+             *     of an earlier release.
+             */
+            expiredSeq?: number;
+            /**
+             * @description How long the channel keeps its messages, where that is not simply what the Space sets (`Space.retention`);
+             *     `null` where it is, and for direct messages. Missing in the answers of a pod of an earlier release.
+             */
+            retention?: components["schemas"]["ConversationRetention"] | null;
             /** @description `null` if the requesting member does not belong to the public channel. */
             membership: components["schemas"]["ConversationMembership"] | null;
             /**
@@ -8048,6 +8276,13 @@ export interface components {
         PrivateChannel: {
             /** Format: uuid */
             id: string;
+            /**
+             * @description The state of the channel for `putConversationRetention`. Missing in the answers of a pod of an earlier
+             *     release.
+             */
+            etag?: string;
+            /** @description As in `Conversation`. */
+            retention?: components["schemas"]["ConversationRetention"] | null;
             name: string;
             /** Format: date-time */
             createdAt: string;
@@ -8246,7 +8481,7 @@ export interface components {
         };
         /** @description What the history shows next to a message with replies. */
         ThreadSummary: {
-            /** @description Number of replies; deleted ones still count. */
+            /** @description Number of replies; deleted ones still count until retention removes them. */
             replyCount: number;
             /**
              * Format: int64
@@ -8265,8 +8500,8 @@ export interface components {
             conversationId: string;
             /**
              * Format: int64
-             * @description Position in the conversation, without gaps from 1. For a reply, the position in its thread, also
-             *     without gaps from 1; only in the history of the conversation (`listMessages`), a reply that was also
+             * @description Position in the conversation, counted from 1; positions of messages that retention has removed are
+             *     missing. For a reply, the position in its thread, counted the same way; only in the history of the conversation (`listMessages`), a reply that was also
              *     sent there has its position there.
              */
             seq: number;
@@ -9514,6 +9749,31 @@ export interface components {
             added: boolean;
         };
         /**
+         * @description Retention has removed messages of the conversation for good (`putSpaceRetention`): everything that was sent at or
+         *     before `saidUntil`, replies included. In the history nothing is left up to `seq` but the placeholders of messages
+         *     whose thread has a younger reply; the entry of a call that still runs stays as well. There is one event for all of
+         *     them, and none for a single message. A client takes the messages out of what it shows and counts nothing up to
+         *     `seq` as unread; lists that may have named one of them (pins, files, threads, saved messages, activity) it
+         *     reloads. Goes to the members of the conversation.
+         */
+        MessagesExpiredEvent: {
+            /** @enum {string} */
+            type: "messages.expired";
+            /** Format: uuid */
+            spaceId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /**
+             * Format: int64
+             * @description As `Conversation.expiredSeq`.
+             */
+            seq: number;
+            /** Format: date-time */
+            saidUntil: string;
+            /** @description How many pins are left, as `ConversationMembership.pinCount`. */
+            pinCount: number;
+        };
+        /**
          * @description Something about a thread has changed for the member: they now follow it or no longer do, their read
          *     state there is different, or there is a new reply in a thread they follow. The client reloads the
          *     thread, the list of its threads, the threads it follows in the conversation (from which the history
@@ -9931,6 +10191,8 @@ export interface components {
     parameters: {
         /** @description Names the browser that began a sign-in through a provider, for the link sent for it (specification 5.3). */
         LinkBrowser: string;
+        /** @description The period, in days of 24 hours. */
+        RetentionDays: number;
         SpaceId: string;
         MemberId: string;
         ChannelGroupId: string;
@@ -11256,6 +11518,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSpaceRetention: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpaceRetentionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The Space with its periods */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Space"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    countSpaceRetention: {
+        parameters: {
+            query: {
+                /** @description Which conversations the period is for. */
+                of: "channels" | "directMessages";
+                /** @description The period, in days of 24 hours. */
+                days: components["parameters"]["RetentionDays"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionCount"];
                 };
             };
             default: components["responses"]["Error"];
@@ -13656,6 +13980,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putConversationRetention: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConversationRetentionUpdate"];
+            };
+        };
+        responses: {
+            /** @description The period of the channel */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationRetentionState"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    countConversationRetention: {
+        parameters: {
+            query: {
+                /** @description The period, in days of 24 hours. */
+                days: components["parameters"]["RetentionDays"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                conversationId: components["parameters"]["ConversationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionCount"];
                 };
             };
             default: components["responses"]["Error"];

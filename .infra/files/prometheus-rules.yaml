@@ -261,6 +261,17 @@ groups:
           description: >-
             A deleted Space should have been removed for good {{ $value | humanizeDuration }} ago and still exists with
             its messages (3.2). Its removal fails, does not run or is still under way (5.9).
+      - alert: NachoRetentionOverdue
+        # When healthy, worker looks for what is due every hour. The first run of a new period may have millions of
+        # messages to delete; it is counted from when the period came into effect.
+        expr: max by (namespace) (nacho_retention_delay_seconds) > 24 * 3600
+        labels:
+          severity: warning
+        annotations:
+          summary: "Messages are still there although their period is over"
+          description: >-
+            A message should have been deleted {{ $value | humanizeDuration }} ago, by the period its Space or channel
+            has set, and still exists (3.35). The deletion fails, does not run or is still under way (5.9).
       - alert: NachoScansFailing
         expr: |
           sum by (namespace) (rate(nacho_file_scans_total{result="error"}[15m])) > 0

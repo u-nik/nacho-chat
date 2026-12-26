@@ -1,5 +1,5 @@
 -- name: NextMessageSeq :one
--- Assigns the next sequence number; the row of the conversation is locked meanwhile, the sequence stays gapless.
+-- Assigns the next sequence number; the row of the conversation is locked meanwhile, no number is left out.
 update conversations
 set last_seq = last_seq + 1
 where space_id = @space_id
@@ -405,13 +405,14 @@ returning member_id;
 
 -- name: PassOwnReply :exec
 -- What an application sends for a member does not say that the member has read what came before (specification 3.30):
--- their read state in the thread moves past the reply only where nothing before it was unread.
+-- their read state in the thread moves past the reply only where nothing before it was unread. The replies up to
+-- expired_reply_seq are gone (3.35).
 update thread_subscriptions
 set last_read_seq = @seq
 where space_id = @space_id
   and root_id = @root_id
   and member_id = @member_id
-  and last_read_seq + 1 = @seq;
+  and greatest(last_read_seq, @expired_reply_seq::bigint) + 1 = @seq;
 
 -- name: UnfollowThread :execrows
 delete from thread_subscriptions
@@ -537,8 +538,8 @@ order by id
 for update;
 
 -- name: PurgeMessages :execrows
--- With each message goes what hangs on it. The policy allows it only in a deleted channel or a Space whose removal has
--- begun.
+-- With each message goes what hangs on it. The policy allows it only in a deleted channel, in a Space whose removal has
+-- begun, and for what retention removes (3.35).
 delete from messages
 where space_id = @space_id
   and id = any (@ids::uuid[]);

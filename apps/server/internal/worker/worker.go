@@ -310,6 +310,7 @@ func NewClient(pool *pgxpool.Pool, deps Dependencies) (*Client, error) {
 		periodic(chat.SearchSweepInterval, chat.SearchSweepArgs{}),
 		periodic(chat.ReactionKeysInterval, chat.ReactionKeysArgs{}),
 		periodic(chat.ForwardsSweepInterval, chat.ForwardsSweepArgs{}),
+		periodic(chat.RetentionInterval, chat.RetentionArgs{}),
 		periodic(chat.NotificationCleanupInterval, chat.NotificationCleanupArgs{}),
 		periodic(web.AssetCleanupInterval, web.AssetCleanupArgs{}),
 		periodic(workflows.RunCleanupInterval, workflows.RunCleanupArgs{}),
@@ -491,6 +492,16 @@ func jobsOf(pool *pgxpool.Pool, deps Dependencies) (*jobSet, error) {
 	}
 	if err := add(set, chat.NewForwardsSweepWorker(chatService)); err != nil {
 		return nil, err
+	}
+	if err := add(set, chat.NewRetentionWorker(chatService)); err != nil {
+		return nil, err
+	}
+	expiry := chat.NewSpaceRetentionWorker(chatService)
+	if err := add(set, expiry); err != nil {
+		return nil, err
+	}
+	if deps.Metrics != nil {
+		deps.Metrics.MustRegister(expiry)
 	}
 	notify := chat.NewNotifyWorker(chatService, deps.Presence, deps.Push.Enabled())
 	if err := add(set, notify); err != nil {

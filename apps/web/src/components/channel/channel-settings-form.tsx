@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useId } from "react";
 import { ConflictNotice } from "@/components/form/conflict-notice";
 import { FormField } from "@/components/form/form-field";
@@ -5,17 +6,22 @@ import { SettingSwitch } from "@/components/form/setting-switch";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Notice } from "@/components/layout/notice";
+import { RetentionLine } from "@/components/retention/retention-line";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_NAME_INPUT_MAX_LENGTH, CHANNEL_TOPIC_INPUT_MAX_LENGTH, LIMITS } from "@/constants/limits";
 import type { ChannelField } from "@/lib/channels";
+import { canSetRetention } from "@/lib/permissions";
+import { adoptConversation, reloadConversation } from "@/lib/queries/sync";
 import { sharingOffer } from "@/lib/shared-channels";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
+import { ChannelRetention } from "./channel-retention";
 import { ChannelSharing } from "./channel-sharing";
 import { useChannelNameInput } from "./use-channel-name-input";
+import { useChannelRetention } from "./use-channel-retention";
 import { useChannelSettingsForm } from "./use-channel-settings-form";
 import { useChannelSharing } from "./use-channel-sharing";
 
@@ -24,17 +30,25 @@ interface ChannelSettingsFormProps {
   conversation: Conversation;
 }
 
-// The content of a channel's dialog: its details and properties, and for owners and admins sharing it with another
-// Space (3.27). Whoever may not change anything only sees them. Sharing stays outside the form: its buttons and the
-// link's field neither submit nor take part in saving.
+// The content of a channel's dialog: its details and properties, for how long it keeps its messages (3.35), and for
+// owners and admins sharing it with another Space (3.27). Whoever may not change anything only sees them. Retention and
+// sharing stay outside the form: their fields and buttons neither submit it nor take part in saving.
 export function ChannelSettingsForm({ space, conversation }: ChannelSettingsFormProps) {
   const messages = useMessages();
   const texts = messages.channel;
   const settings = texts.settings;
   const offer = sharingOffer(space.membership.role, conversation);
   const sharing = useChannelSharing(space, conversation, offer);
+  const queryClient = useQueryClient();
+  const retention = useChannelRetention(space, conversation, {
+    onSaved: (state) => adoptConversation(queryClient, space.id, { ...conversation, ...state }),
+    onStale: () => reloadConversation(queryClient, space.id, conversation.id),
+  });
   const { form, setField, locks, readOnly, submit, busy, nameError, topicError, descriptionError, error } =
-    useChannelSettingsForm(space, conversation, { dirty: sharing.unconfirmed, busy: sharing.busy });
+    useChannelSettingsForm(space, conversation, {
+      dirty: sharing.unconfirmed || retention.form.dirty,
+      busy: sharing.busy || retention.busy,
+    });
   const formId = useId();
   const { draft } = form;
   const onNameChange = useChannelNameInput((name) => setField("name", name));
@@ -193,6 +207,11 @@ export function ChannelSettingsForm({ space, conversation }: ChannelSettingsForm
           </ul>
         </fieldset>
       </form>
+      {canSetRetention(space.membership.role) && conversation.retention !== undefined ? (
+        <ChannelRetention retention={retention} titled />
+      ) : (
+        <RetentionLine space={space} conversation={conversation} testId="channel-settings-retention" />
+      )}
       {offer !== "absent" && <ChannelSharing conversation={conversation} offer={offer} sharing={sharing} />}
       <div className="flex flex-col gap-4">
         {/* The conflict shows as soon as the newer state arrives, at the latest after the click on "Save"; the notice

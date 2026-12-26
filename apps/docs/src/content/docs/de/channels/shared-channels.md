@@ -32,6 +32,7 @@ Dein Space bekommt einen neuen privaten Channel. Er beginnt leer: Frühere Nachr
 - Nicht kopiert werden angeheftete Nachrichten, die [Links](../messages/links.md) unter der Kopfzeile, Vorschauen von Links, wer einem Thread folgt, geplante Nachrichten, Reaktionen mit einem Emoji des Space und die Buttons von Workflows.
 - Eine [weitergeleitete Nachricht](../messages/forward.md) kommt mit dem an, was sie weiterleitet. Statt ihrer Herkunft steht dort **aus einem anderen Space**.
 - Löschen Owner oder Admins eine Nachricht des anderen Space, ist sie nur auf ihrer eigenen Seite weg.
+- Jeder Space löscht alte Nachrichten nach [seiner eigenen Frist](../space/retention.md). Was einer so löscht, bleibt im anderen.
 - Personen des anderen Space erscheinen mit dem Namen ihres Space daneben. Du kannst sie erwähnen und ihnen zu zweit schreiben.
 - `@channel` und `@here` erreichen die Personen in beiden Spaces. Gruppen erreichen nur den eigenen.
 - Suche, Benachrichtigungen und Zähler arbeiten wie sonst in deinem eigenen Space.

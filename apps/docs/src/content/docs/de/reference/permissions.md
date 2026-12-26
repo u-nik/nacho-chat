@@ -19,6 +19,7 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Die Rollen Admin und Mitglied vergeben | ja | ja, außer an Owner | nein | nein |
 | Personen deaktivieren oder entfernen | ja | ja, außer Owner | nein | nein |
 | Owner ernennen und zurückstufen | ja | nein | nein | nein |
+| Festlegen, nach wie vielen Tagen [Nachrichten gelöscht werden](../space/retention.md), im Space oder in einem Channel | ja | nein | nein | nein |
 | Das Audit-Protokoll lesen | ja | nein | nein | nein |
 | Den Space exportieren | ja | nein | nein | nein |
 | Den Space löschen und wiederherstellen | ja | nein | nein | nein |
@@ -39,7 +40,8 @@ Wofür die Rollen da sind und wie du eine änderst, steht unter [Mitglieder und 
 | Standard-Channels und Haupt-Channel festlegen | ja | ja | nein | nein |
 | Archivieren und löschen | ja | ja | nein | nein |
 | Mit einem anderen Space teilen | ja | ja | nein | nein |
-| Die Namen aller privaten Channels sehen und die ohne aktives Mitglied löschen | ja, nur über die API | nein | nein | nein |
+| Die Namen aller privaten Channels sehen und ihre [Aufbewahrung](../space/retention.md#ein-channel-mit-eigener-frist) festlegen | ja | nein | nein | nein |
+| Private Channels ohne aktives Mitglied löschen | ja, nur über die API | nein | nein | nein |
 
 Owner und Admins haben diese Rechte in öffentlichen Channels und in den privaten, denen sie angehören. Lesen kann einen privaten Channel niemand von außen, egal mit welcher Rolle.
 

@@ -32,6 +32,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 - Not copied are pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, reactions with an emoji of the space and the buttons of workflows.
 - A [forwarded message](../messages/forward.md) arrives with what it forwards. Instead of the place it comes from, it says **from another space** there.
 - If owners or admins delete a message of the other space, it is gone only on their own side.
+- Each space deletes old messages after [its own period](../space/retention.md). What one deletes that way stays in the other.
 - People of the other space appear with the name of their space next to theirs. You can mention them and write to them one to one.
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.
 - Search, notifications and counters work in your own space as usual.

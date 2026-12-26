@@ -515,6 +515,31 @@ tests:
                 A deleted Space should have been removed for good 1d 1h 0m 0s ago and still exists with its messages
                 (3.2). Its removal fails, does not run or is still under way (5.9).
 
+  - name: Deletion of expired messages
+    interval: 1h
+    input_series:
+      # Two pods report the same message, which stays although its period is over.
+      - series: nacho_retention_delay_seconds{namespace="nacho", pod="nacho-worker-1"}
+        values: 0 0 0+3600x40
+      - series: nacho_retention_delay_seconds{namespace="nacho", pod="nacho-worker-2"}
+        values: 0 0 0+3600x40
+      # A first run that takes most of a day.
+      - series: nacho_retention_delay_seconds{namespace="late", pod="nacho-worker-1"}
+        values: 0+3600x23 0x20
+    alert_rule_test:
+      # Due for exactly a day.
+      - eval_time: 26h
+        alertname: NachoRetentionOverdue
+      - eval_time: 27h
+        alertname: NachoRetentionOverdue
+        exp_alerts:
+          - exp_labels: { severity: warning, namespace: nacho }
+            exp_annotations:
+              summary: Messages are still there although their period is over
+              description: >-
+                A message should have been deleted 1d 1h 0m 0s ago, by the period its Space or channel has set, and
+                still exists (3.35). The deletion fails, does not run or is still under way (5.9).
+
   - name: Queue without a count
     interval: 1m
     input_series:

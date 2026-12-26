@@ -41,6 +41,13 @@ const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} scheduled message` : `${count} scheduled messages`;
+// For how long messages are kept, and from when on that applies; empty if at once.
+const kept = (count: number | null) => (count === null ? "forever" : days(count));
+const fromDay = (date: string) => (date === "" ? "" : `, from ${date} on`);
+const messagesOf = (count: number) => {
+  const amount = new Intl.NumberFormat("en").format(count);
+  return plural.select(count) === "one" ? `${amount} message` : `${amount} messages`;
+};
 // The other space of a shared channel in the audit log; an entry without its name names none.
 const withSpace = (space: string) => (space === "" ? "another space" : `the space ${space}`);
 const theSpace = (space: string) => (space === "" ? "The other space" : `The space ${space}`);
@@ -858,14 +865,64 @@ export const en: Messages = {
     submit: "Open conversation",
     submitting: "Opening …",
   },
+  retention: {
+    title: "Retention",
+    text: "After how many days this space deletes its messages, for everybody and for good. What counts is when a message was sent. In its settings, a channel can get a period of its own.",
+    line: (count, next) => {
+      const now = count === null ? "Messages are kept forever" : `Messages are deleted after ${days(count)}`;
+      if (next === null) {
+        return `${now}.`;
+      }
+      const then = next.count === null ? "they are kept forever" : `they are deleted after ${days(next.count)}`;
+      return `${now}. From ${next.date} on, ${then}.`;
+    },
+    channels: "Messages in channels",
+    directMessages: "Direct messages",
+    ofChannel: "Messages in this channel",
+    channelText: "Instead of what the space sets, this channel can have a period of its own.",
+    forever: "Keep forever",
+    after: (count) => `Delete after ${days(count)}`,
+    asSpace: (count) => (count === null ? "As the space: keep forever" : `As the space: delete after ${days(count)}`),
+    other: "Another period …",
+    days: (label) => `${label}: number of days`,
+    invalid: (max) => `Enter a number of days between 1 and ${max}.`,
+    set: "Set period",
+    saved: "The retention is set",
+    takeBack: "Take back",
+    takenBack: "The change is taken back",
+    traces: (fileDays, backupDays) =>
+      `The files of a deleted message stay in storage for another ${days(fileDays)}. The backup of Nacho can hold a deleted message for up to ${days(backupDays)}, and a file for as long once it has left the storage. Whoever runs this installation knows the exact period.`,
+    confirm: {
+      title: (date) => `Delete older messages from ${date} on?`,
+      due: (scope, count, amount, more) => {
+        const goes = `${scope}: everything older than ${days(count)}`;
+        if (amount === 0) {
+          return `${goes}, no message as of today.`;
+        }
+        return `${goes}, ${more ? "more than " : ""}${messagesOf(amount)} as of today.`;
+      },
+      text: (date) =>
+        `They go for everybody, with their files and reactions, and nobody can bring them back. All owners are told by email. Until ${date}, any of them can take the change back.`,
+      confirm: "Set period",
+    },
+    privateChannels: {
+      title: "Private channels you do not belong to",
+      text: "You see their name and their period, and nothing of what is written there.",
+      change: "Change …",
+      changeOf: (name) => `Change the retention of #${name}`,
+      dialog: (name) => `Retention of #${name}`,
+    },
+  },
   history: {
     label: (name) => `History: ${name}`,
     empty: {
       title: "No messages yet",
       channel: (name) => `Write the first message in #${name}.`,
       direct: (name) => `Write the first message to ${name}.`,
+      expired: "No messages left",
     },
     start: "This is where the conversation begins.",
+    expired: "Older messages have been deleted.",
     created: {
       by: (channel, date, name) => `#${channel} was created by ${name} on ${date}.`,
       on: (channel, date) => `#${channel} was created on ${date}.`,
@@ -2203,6 +2260,7 @@ export const en: Messages = {
       actions: {
         "space.created": "Space created",
         "space.updated": "Settings changed",
+        "space.retention_changed": "Retention changed",
         "space.deleted": "Space deleted",
         "space.restored": "Space restored",
         "space.exported": "Space exported",
@@ -2217,6 +2275,7 @@ export const en: Messages = {
         "invitation.revoked": "Invitation revoked",
         "channel.created": "Channel created",
         "channel.updated": "Channel changed",
+        "channel.retention_changed": "Retention of a channel changed",
         "channel.deleted": "Channel deleted",
         "channel.member_added": "Added to a channel",
         "channel.member_removed": "Removed from a channel",
@@ -2321,6 +2380,8 @@ export const en: Messages = {
       "space.created": ({ actor }) => `${actor} created the space`,
       "space.updated": ({ actor, changed }) =>
         changed === "" ? `${actor} changed the settings` : `${actor} changed the settings: ${changed}`,
+      "space.retention_changed": ({ actor, of, period, periodBefore, appliesFrom }) =>
+        `${actor} changed the retention of ${of === "channels" ? "channels" : "direct messages"} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`,
       "space.deleted": ({ actor }) => `${actor} deleted the space`,
       "space.restored": ({ actor }) => `${actor} restored the space`,
       "space.exported": ({ actor }) => `${actor} exported the space`,
@@ -2359,6 +2420,10 @@ export const en: Messages = {
           : `${actor} created the channel ${target}`,
       "channel.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} changed ${target}` : `${actor} changed ${target}: ${changed}`,
+      "channel.retention_changed": ({ actor, target, own, period, periodBefore, appliesFrom }) =>
+        own
+          ? `${actor} changed the retention of ${target} from ${kept(periodBefore)} to ${kept(period)}${fromDay(appliesFrom)}`
+          : `${actor} changed the retention of ${target} from ${kept(periodBefore)} to that of the space${fromDay(appliesFrom)}`,
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `The channel ${target} was deleted because no member was left`

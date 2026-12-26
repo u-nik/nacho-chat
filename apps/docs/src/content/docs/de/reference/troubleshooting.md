@@ -80,6 +80,10 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 
 Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).
 
+### Alte Nachrichten sind weg
+
+Beginnt die Unterhaltung mit „Ältere Nachrichten wurden gelöscht.“, löscht der Space seine Nachrichten nach einer Zahl von Tagen; die Zeile darunter sagt, nach wie vielen. Niemand kann sie zurückholen: [Aufbewahrung](../space/retention.md).
+
 ### Eine geplante Nachricht wurde nicht gesendet
 
 Sie steht unter **Geplant** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).

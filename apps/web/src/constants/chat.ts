@@ -141,6 +141,11 @@ export const SWITCHER_GROUP_MAX = 6;
 // of its public channels have changed.
 export const SPACE_RELOAD_SPREAD_MS = 1000;
 
+// What retention removed from a conversation reloads the lists that showed some of it after half of this at the earliest
+// and all of it at the latest, once for everything that arrives until then: a first run over years of messages reports
+// itself several times per second, to every member.
+export const EXPIRY_RELOAD_PACE_MS = 5000;
+
 // This is how long the browser collects messages from a Space with muted conversations before it asks for that Space's
 // counter once again.
 export const UNREAD_RELOAD_PACE_MS = 1000;

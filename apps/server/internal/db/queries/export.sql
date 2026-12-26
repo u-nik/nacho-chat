@@ -41,7 +41,8 @@ where m.space_id = @space_id
 -- Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
 -- one.
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
-       c.archived_at, cm.joined_at, cm.last_read_seq, cm.notification_level
+       c.archived_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from,
+       cm.joined_at, cm.last_read_seq, cm.notification_level
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = @member_id
 where c.space_id = @space_id

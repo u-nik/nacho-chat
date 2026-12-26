@@ -13,16 +13,22 @@ import (
 )
 
 const clearForward = `-- name: ClearForward :execrows
-update message_forwards
+update message_forwards f
 set body        = '',
     label_name  = null,
     label_emoji = null,
     via         = null,
     withheld    = '[]',
-    cleared_at  = now()
-where space_id = $1
-  and message_id = $2
-  and cleared_at is null
+    cleared_at  = now(),
+    expired     = exists (select 1
+                          from conversations c
+                          where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+                  and not exists (select 1
+                                  from messages o
+                                  where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)
+where f.space_id = $1
+  and f.message_id = $2
+  and f.cleared_at is null
 `
 
 type ClearForwardParams struct {
@@ -31,6 +37,7 @@ type ClearForwardParams struct {
 }
 
 // The original is gone, and with it what the copy says. Who wrote it and when stays. The caller holds the message.
+// expired notes that retention took the original (ForwardExpired).
 func (q *Queries) ClearForward(ctx context.Context, arg ClearForwardParams) (int64, error) {
 	result, err := q.db.Exec(ctx, clearForward, arg.SpaceID, arg.MessageID)
 	if err != nil {
@@ -73,7 +80,7 @@ insert into message_forwards (space_id, message_id, original_id, original_conver
 values ($1, $2, $3, $4, $5,
         $6, $7, $8, $9, $10,
         $11, $12, $13, $14)
-returning space_id, message_id, original_id, original_conversation_id, author_id, author_name, author_account_id, kind, body, said_at, label_name, label_emoji, via, withheld, cleared_at
+returning space_id, message_id, original_id, original_conversation_id, author_id, author_name, author_account_id, kind, body, said_at, label_name, label_emoji, via, withheld, cleared_at, expired
 `
 
 type CreateForwardParams struct {
@@ -129,6 +136,7 @@ func (q *Queries) CreateForward(ctx context.Context, arg CreateForwardParams) (M
 		&i.Via,
 		&i.Withheld,
 		&i.ClearedAt,
+		&i.Expired,
 	)
 	return i, err
 }
@@ -214,6 +222,34 @@ type ForgetForwardAuthorParams struct {
 func (q *Queries) ForgetForwardAuthor(ctx context.Context, arg ForgetForwardAuthorParams) error {
 	_, err := q.db.Exec(ctx, forgetForwardAuthor, arg.SpaceID, arg.MessageID)
 	return err
+}
+
+const forwardExpired = `-- name: ForwardExpired :one
+select (f.expired
+        or (f.cleared_at is null
+            and exists (select 1
+                        from conversations c
+                        where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+            and not exists (select 1
+                            from messages o
+                            where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)))::boolean as expired
+from message_forwards f
+where f.space_id = $1
+  and f.message_id = $2
+`
+
+type ForwardExpiredParams struct {
+	SpaceID   uuid.UUID
+	MessageID uuid.UUID
+}
+
+// For a message whose copy of another one is gone (ForwardGone): whether retention took the original (3.35). Its
+// conversation is still there then, and the original is not, or is a placeholder retention has left.
+func (q *Queries) ForwardExpired(ctx context.Context, arg ForwardExpiredParams) (bool, error) {
+	row := q.db.QueryRow(ctx, forwardExpired, arg.SpaceID, arg.MessageID)
+	var expired bool
+	err := row.Scan(&expired)
+	return expired, err
 }
 
 const forwardGone = `-- name: ForwardGone :one
@@ -309,7 +345,7 @@ func (q *Queries) ForwardsLeftBehind(ctx context.Context, maxRows int32) ([]Forw
 }
 
 const getForward = `-- name: GetForward :one
-select space_id, message_id, original_id, original_conversation_id, author_id, author_name, author_account_id, kind, body, said_at, label_name, label_emoji, via, withheld, cleared_at
+select space_id, message_id, original_id, original_conversation_id, author_id, author_name, author_account_id, kind, body, said_at, label_name, label_emoji, via, withheld, cleared_at, expired
 from message_forwards
 where space_id = $1
   and message_id = $2
@@ -339,12 +375,13 @@ func (q *Queries) GetForward(ctx context.Context, arg GetForwardParams) (Message
 		&i.Via,
 		&i.Withheld,
 		&i.ClearedAt,
+		&i.Expired,
 	)
 	return i, err
 }
 
 const holdOriginals = `-- name: HoldOriginals :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -393,6 +430,8 @@ func (q *Queries) HoldOriginals(ctx context.Context, arg HoldOriginalsParams) ([
 			&i.PeerMessageID,
 			&i.Via,
 			&i.ConversationSeq,
+			&i.ExpiredAt,
+			&i.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}
@@ -469,7 +508,7 @@ func (q *Queries) ListForwardedFilesToCopy(ctx context.Context, arg ListForwarde
 }
 
 const listForwards = `-- name: ListForwards :many
-select f.space_id, f.message_id, f.original_id, f.original_conversation_id, f.author_id, f.author_name, f.author_account_id, f.kind, f.body, f.said_at, f.label_name, f.label_emoji, f.via, f.withheld, f.cleared_at,
+select f.space_id, f.message_id, f.original_id, f.original_conversation_id, f.author_id, f.author_name, f.author_account_id, f.kind, f.body, f.said_at, f.label_name, f.label_emoji, f.via, f.withheld, f.cleared_at, f.expired,
        (f.cleared_at is not null
         or (f.original_id is not null
             and (o.id is null or o.deleted_at is not null or c.id is null or c.deleted_at is not null
@@ -529,6 +568,7 @@ func (q *Queries) ListForwards(ctx context.Context, arg ListForwardsParams) ([]L
 			&i.MessageForward.Via,
 			&i.MessageForward.Withheld,
 			&i.MessageForward.ClearedAt,
+			&i.MessageForward.Expired,
 			&i.Gone,
 			&i.OriginKind,
 			&i.Reads,
@@ -672,7 +712,7 @@ func (q *Queries) ListForwardsOf(ctx context.Context, arg ListForwardsOfParams) 
 }
 
 const lockForwardingMessages = `-- name: LockForwardingMessages :many
-select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq
+select space_id, id, conversation_id, seq, author_id, client_id, body, edited_at, deleted_at, created_at, thread_root_id, kind, revision, reply_count, last_reply_seq, last_reply_at, reply_authors, search_indexed, label_name, label_emoji, peer_revision, peer_message_id, via, conversation_seq, expired_at, expired_reply_seq
 from messages
 where space_id = $1
   and id = any ($2::uuid[])
@@ -720,6 +760,8 @@ func (q *Queries) LockForwardingMessages(ctx context.Context, arg LockForwarding
 			&i.PeerMessageID,
 			&i.Via,
 			&i.ConversationSeq,
+			&i.ExpiredAt,
+			&i.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}

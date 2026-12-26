@@ -84,7 +84,7 @@ func (q *Queries) GetActivityVisited(ctx context.Context, arg GetActivityVisited
 }
 
 const listActivity = `-- name: ListActivity :many
-select listed.kind::text as kind, listed.at::timestamptz as at, listed.unread::boolean as unread, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq
+select listed.kind::text as kind, listed.at::timestamptz as at, listed.unread::boolean as unread, m.space_id, m.id, m.conversation_id, m.seq, m.author_id, m.client_id, m.body, m.edited_at, m.deleted_at, m.created_at, m.thread_root_id, m.kind, m.revision, m.reply_count, m.last_reply_seq, m.last_reply_at, m.reply_authors, m.search_indexed, m.label_name, m.label_emoji, m.peer_revision, m.peer_message_id, m.via, m.conversation_seq, m.expired_at, m.expired_reply_seq
 from (
     (select n.message_id, n.kind, n.created_at as at, state.unread
      from notifications n
@@ -213,6 +213,8 @@ func (q *Queries) ListActivity(ctx context.Context, arg ListActivityParams) ([]L
 			&i.Message.PeerMessageID,
 			&i.Message.Via,
 			&i.Message.ConversationSeq,
+			&i.Message.ExpiredAt,
+			&i.Message.ExpiredReplySeq,
 		); err != nil {
 			return nil, err
 		}

@@ -834,3 +834,21 @@ test("what a message forwards arrives complete, and leaves open where the origin
   assert.equal(read({ ...forwarded, body: null }), null);
   assert.equal(read({ ...forwarded, createdAt: 1 }), null);
 });
+
+test("messages.expired names the place and the moment up to which everything is gone", () => {
+  const event = {
+    type: "messages.expired",
+    spaceId: "s1",
+    conversationId: "c1",
+    seq: 12,
+    saidUntil: "2030-03-01T12:00:00Z",
+    pinCount: 1,
+  };
+  assert.deepEqual(parse({ ...event, body: "x" }), event);
+  assert.deepEqual(parse({ ...event, seq: 0, pinCount: 0 }), { ...event, seq: 0, pinCount: 0 });
+  for (const field of ["spaceId", "conversationId", "seq", "saidUntil", "pinCount"]) {
+    assert.equal(parse({ ...event, [field]: undefined }), null, field);
+  }
+  assert.equal(parse({ ...event, saidUntil: "yesterday" }), null);
+  assert.equal(parse({ ...event, seq: -1 }), null);
+});

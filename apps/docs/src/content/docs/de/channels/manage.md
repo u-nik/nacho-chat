@@ -20,6 +20,7 @@ Was du nicht ändern darfst, ist gesperrt, und der Grund steht daneben.
 | Personen entfernen | ja | nein |
 | Standard- und Haupt-Channel festlegen | ja | nein |
 | Archivieren, zurückholen, löschen | ja | nein |
+| Festlegen, nach wie vielen Tagen Nachrichten gelöscht werden | nur Owner | nein |
 
 Diese Rechte gelten für Channels, die eine Person sehen kann. Ein privater Channel ist auch für Owner und Admins verschlossen, die ihm nicht angehören.
 
@@ -51,11 +52,15 @@ Schalte in den Einstellungen **Privat** ein. Von da an sehen nur noch die jetzig
 
 Ein Standard-Channel lässt sich weder archivieren noch löschen noch privat machen. Nimm ihm zuerst diese Eigenschaft.
 
+## Alte Nachrichten löschen lassen
+
+Ein Space kann seine Nachrichten nach einer Zahl von Tagen löschen, und Owner können einem Channel eine eigene Frist geben, unter **Aufbewahrung** in seinen Einstellungen: [Aufbewahrung](../space/retention.md#ein-channel-mit-eigener-frist). Gibt es eine Frist, steht das am Anfang des Channels.
+
 ## Einen Channel archivieren
 
 Schalte in den Einstellungen **Archiviert** ein oder tippe `/archive`. Der Channel bleibt lesbar und in der Suche zu finden, nimmt aber keine Nachrichten, Reaktionen und Dateien mehr an. Auch bearbeiten, löschen und anheften lässt sich darin nichts. Schalte es wieder aus, um weiterzumachen.
 
-Archiviere einen Channel, wenn ein Projekt vorbei ist: Nichts geht verloren, und in der Seitenleiste steht er in blasser Schrift.
+Archiviere einen Channel, wenn ein Projekt vorbei ist: Alles bleibt, bis auf Nachrichten, deren [Frist](../space/retention.md) vorbei ist, und in der Seitenleiste steht er in blasser Schrift.
 
 ## Einen Channel löschen
 

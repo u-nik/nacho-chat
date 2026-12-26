@@ -27,7 +27,7 @@ If you are the only owner of a space, Nacho names it first. Make somebody else a
 
 ## What stays
 
-Your messages and files stay in the spaces, so that conversations remain readable. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
+Your messages and files stay in the spaces, so that conversations remain readable; if a space has a [period for its messages](../space/retention.md), until that is over. Instead of your name they show **Deleted user**. If you want to remove single messages, delete them before you delete your account. A private channel in which nobody is left without you is deleted with everything in it, and so is your [chat with yourself](../channels/direct-messages.md#your-chat-with-yourself) in every space.
 
 You can register again with the same address later, as a new account without spaces.
 

@@ -20,6 +20,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | [Gespeicherte Nachrichten](../messages/saved.md) je Person und Space | 500 |
 | Wie weit im Voraus sich eine Erinnerung setzen lässt | 1 Minute bis 120 Tage |
 | Wie weit die [Aktivität](../messages/activity.md) zurückreicht | 30 Tage |
+| [Frist](../space/retention.md), nach der Nachrichten gelöscht werden | 1 bis 3.650 Tage; eine kürzere gilt nach 7 Tagen |
 | Länge eines Suchbegriffs | 200 Zeichen |
 
 ## Dateien und Bilder

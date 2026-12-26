@@ -188,6 +188,9 @@ findings:
   asks `queue.LastAttempt`, so that the stop of its pod does not count; one that notes what it has sent outside uses
   `queue.Lasting`. A job that cleans up goes into `queue.Maintenance`. One that may take longer than two minutes works
   in batches, or is named in `longJobs` in `internal/worker/jobset_test.go`.
+- Messages go by their period (specification 3.35), so sequence numbers have gaps: nothing counts messages by the
+  difference of two numbers without `expired_seq`, or takes a missing number for a message that is still to come. Whatever
+  a new table or column holds of a message goes with it, also when only its placeholder stays (specification 5.9).
 - Anything that changes members, roles, invitations, user groups and who belongs to them, or the deletion of a Space
   calls `Scope.Lock` first and checks permissions only after that. The same applies to everything that changes who
   belongs to a conversation or what kind of channel it is, to a job that changes members (`guest_expiry`), and to
@@ -297,8 +300,10 @@ findings:
   the pod (queries to the store, a signal to others), it needs its own limit, tighter than the connection's. A failure
   of the store holds up only what needs the store, and a canceled call is not a failure of the store.
 - An event carries no data, only the hint of what the client reloads; the data comes via REST with its permission
-  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, and one's own read
-  state: they go only to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load (`typing`, `presence`): it names only
+  check. Exceptions are a message, the number of pins that comes with a pinned or unpinned message, one's own read
+  state, and up to where retention has removed messages, with the pins that are left (`messages.expired`): they go only
+  to subjects whose listeners may read them anyway. Also excepted is ephemeral data, for which there is nothing to load
+  (`typing`, `presence`): it names only
   member, name, status, and whether the notifications of the member are paused. That last one is stored data, which no
   route gives for somebody else; the rules it follows from pass between the pods of `realtime` only and reach no
   browser. Anything that goes to an entire Space makes every one of its browsers reload: only what concerns the

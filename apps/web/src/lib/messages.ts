@@ -13,8 +13,11 @@ export interface HistoryParam {
   after?: number;
 }
 
-interface HistoryPage {
+export interface HistoryPage {
   items: Message[];
+  // The server had no more before it: the page came back with room left. The first number says that no longer once
+  // retention has removed messages (specification 3.35).
+  start?: boolean;
 }
 
 // The loaded section of the history: pages in ascending order, adjacent without gaps.
@@ -40,6 +43,37 @@ export function historyBounds(pages: readonly HistoryPage[]): HistoryBounds | nu
     }
   }
   return bounds;
+}
+
+// Whether there is more before what is loaded. An empty page at the edge is the server's statement that nothing more
+// comes there.
+export function hasOlder(history: History): boolean {
+  const [edge] = history.pages;
+  const bounds = historyBounds(history.pages);
+  return (
+    bounds !== null &&
+    bounds.first > 1 &&
+    edge?.start !== true &&
+    !(history.pages.length > 1 && edge?.items.length === 0)
+  );
+}
+
+function isLatest(param: unknown): boolean {
+  const { before, after } = (param ?? {}) as HistoryParam;
+  return before === undefined && after === undefined;
+}
+
+// Whether what is loaded reaches the newest message of a conversation or thread that has given out the numbers up to
+// `lastSeq`. An empty page at the edge takes precedence over what the caller knows. Where retention has removed the
+// newest messages as well (up to `expiredSeq`), nothing carries the last number: there the page fetched from the end
+// decides.
+export function reachesEnd(history: History, lastSeq: number, expiredSeq = 0): boolean {
+  const { pages, pageParams } = history;
+  return (
+    (historyBounds(pages)?.last ?? 0) >= lastSeq ||
+    (pages.length > 1 && pages.at(-1)?.items.length === 0) ||
+    (expiredSeq >= lastSeq && isLatest(pageParams.at(-1)))
+  );
 }
 
 // All loaded messages strictly by `seq`; if pages overlap after a reload, each message counts once.
@@ -117,16 +151,19 @@ export function latestPage(history: History): History {
   if (history.pages.length === 1 && messages.length <= HISTORY_PAGE_SIZE) {
     return history;
   }
-  return { pages: [{ ...history.pages.at(-1), items: messages.slice(-HISTORY_PAGE_SIZE) }], pageParams: [{}] };
+  // With room left, the page is all there is.
+  const start = messages.length <= HISTORY_PAGE_SIZE && history.pages[0]?.start === true;
+  return { pages: [{ items: messages.slice(-HISTORY_PAGE_SIZE), ...(start ? { start } : {}) }], pageParams: [{}] };
 }
 
-// Whether the section contains a sequence number or, for an empty history, nothing is missing at all.
-export function coversSeq(history: History | undefined, seq: number): boolean {
+// Whether the section contains a sequence number or, for an empty history, nothing is missing at all: up to `expiredSeq`,
+// retention has removed everything.
+export function coversSeq(history: History | undefined, seq: number, expiredSeq = 0): boolean {
   if (history === undefined) {
     return false;
   }
   const bounds = historyBounds(history.pages);
-  return bounds === null ? seq === 0 : seq >= bounds.first && seq <= bounds.last;
+  return bounds === null ? seq <= expiredSeq : seq >= bounds.first && seq <= bounds.last;
 }
 
 export function findMessage(history: History | undefined, messageId: string): Message | null {
@@ -300,17 +337,25 @@ export function withRepliedMessage(history: History | undefined, root: Message):
 }
 
 // Enters a message from a response or an event into the section. `knownLastSeq` is how far the conversation reached
-// before this message (null: unknown).
-export function placeMessage(history: History | undefined, message: Message, knownLastSeq: number | null): Placement {
+// before this message (null: unknown), `expiredSeq` up to where retention has emptied it.
+export function placeMessage(
+  history: History | undefined,
+  message: Message,
+  knownLastSeq: number | null,
+  expiredSeq = 0,
+): Placement {
   if (history === undefined || history.pages.length === 0) {
     return { history, reload: false };
   }
   const bounds = historyBounds(history.pages);
   const lastPage = history.pages.length - 1;
   const append = () => mapPages(history, (items, index) => (index === lastPage ? [...items, message] : items));
+  const reached = knownLastSeq !== null && reachesEnd(history, knownLastSeq, expiredSeq);
+  // The message right after the newest one connects even where the section holds nothing with that number any more.
+  const next = reached && message.seq === knownLastSeq + 1;
   if (bounds === null) {
     // The history was empty: only the first message connects to it.
-    return message.seq === 1 ? { history: append(), reload: false } : { history, reload: true };
+    return message.seq === 1 || next ? { history: append(), reload: false } : { history, reload: true };
   }
   if (history.pages.some((page) => page.items.some((entry) => entry.id === message.id))) {
     const replaced = mapPages(history, (items) =>
@@ -318,7 +363,7 @@ export function placeMessage(history: History | undefined, message: Message, kno
     );
     return { history: replaced, reload: false };
   }
-  if (message.seq === bounds.last + 1) {
+  if (message.seq === bounds.last + 1 || next) {
     return { history: append(), reload: false };
   }
   if (message.seq < bounds.first) {
@@ -330,8 +375,7 @@ export function placeMessage(history: History | undefined, message: Message, kno
   }
   // After it, with a gap. If the section already did not end at the end of the conversation, paging loads the rest;
   // otherwise something is missing.
-  const endedBefore = knownLastSeq !== null && bounds.last < knownLastSeq;
-  return { history, reload: !endedBefore };
+  return { history, reload: knownLastSeq === null || reached };
 }
 
 function dayOf(iso: string): number {
@@ -402,6 +446,15 @@ function ownKey(clientId: string): string {
   return `own:${clientId}`;
 }
 
+// Whether a message is the first one after `after`. The number right behind it may be missing (specification 3.35), and
+// what is loaded may begin later: then its first message says nothing.
+function isFirstAfter(after: number | null, previousSeq: number | null, seq: number): boolean {
+  if (after === null || seq <= after) {
+    return false;
+  }
+  return previousSeq === null ? seq === after + 1 : previousSeq <= after;
+}
+
 // The rows of the history: each message with what sits above it (date, "New" divider, header), and at the end what has
 // not been sent yet.
 export function historyRows(
@@ -411,12 +464,13 @@ export function historyRows(
 ): HistoryRow[] {
   const rows: HistoryRow[] = [];
   let previous: Previous | null = null;
+  let previousSeq: number | null = null;
   let day: number | null = null;
   for (const message of messages) {
     const label = groupLabel(message, options.inThread === true);
     const messageDay = dayOf(message.createdAt);
     const startsDay = messageDay !== day;
-    const startsUnread = options.unreadAfterSeq !== null && message.seq === options.unreadAfterSeq + 1;
+    const startsUnread = isFirstAfter(options.unreadAfterSeq, previousSeq, message.seq);
     const deleted = message.deletedAt !== null;
     rows.push({
       kind: "message",
@@ -428,6 +482,7 @@ export function historyRows(
         !startsDay && !startsUnread && !deleted && follows(previous, message.author.id, message.createdAt, label),
     });
     previous = { authorId: message.author.id, createdAt: message.createdAt, deleted, label };
+    previousSeq = message.seq;
     day = messageDay;
   }
   for (const entry of outgoing) {

@@ -212,7 +212,7 @@ func (q *Queries) CountPrivateChannelsLeftBehind(ctx context.Context, arg CountP
 const createConversation = `-- name: CreateConversation :one
 insert into conversations (space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by)
 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 `
 
 type CreateConversationParams struct {
@@ -260,6 +260,13 @@ func (q *Queries) CreateConversation(ctx context.Context, arg CreateConversation
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
@@ -310,7 +317,7 @@ func (q *Queries) DecrementConversationMemberCounts(ctx context.Context, arg Dec
 }
 
 const getChannelByName = `-- name: GetChannelByName :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 from conversations
 where space_id = $1
   and name = $2::text
@@ -344,12 +351,19 @@ func (q *Queries) GetChannelByName(ctx context.Context, arg GetChannelByNamePara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
 
 const getConversation = `-- name: GetConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 from conversations
 where space_id = $1
   and id = $2
@@ -382,12 +396,19 @@ func (q *Queries) GetConversation(ctx context.Context, arg GetConversationParams
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
 
 const getConversationByDMKey = `-- name: GetConversationByDMKey :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 from conversations
 where space_id = $1
   and dm_key = $2
@@ -419,6 +440,13 @@ func (q *Queries) GetConversationByDMKey(ctx context.Context, arg GetConversatio
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
@@ -451,7 +479,7 @@ func (q *Queries) GetConversationMember(ctx context.Context, arg GetConversation
 }
 
 const getMainConversation = `-- name: GetMainConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 from conversations
 where space_id = $1
   and is_main
@@ -479,6 +507,13 @@ func (q *Queries) GetMainConversation(ctx context.Context, spaceID uuid.UUID) (C
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
@@ -721,7 +756,7 @@ func (q *Queries) ListConversationMembers(ctx context.Context, arg ListConversat
 }
 
 const listConversationsOfMember = `-- name: ListConversationsOfMember :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversation_members cm
 join conversations c on c.space_id = cm.space_id and c.id = cm.conversation_id
 where cm.space_id = $1
@@ -780,6 +815,13 @@ func (q *Queries) ListConversationsOfMember(ctx context.Context, arg ListConvers
 			&i.Conversation.DeletedAt,
 			&i.Conversation.CreatedAt,
 			&i.Conversation.UpdatedAt,
+			&i.Conversation.RetentionOwn,
+			&i.Conversation.RetentionDays,
+			&i.Conversation.RetentionBeforeOwn,
+			&i.Conversation.RetentionBeforeDays,
+			&i.Conversation.RetentionFrom,
+			&i.Conversation.ExpiredSeq,
+			&i.Conversation.ExpiredBefore,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
@@ -997,7 +1039,8 @@ func (q *Queries) ListParticipants(ctx context.Context, arg ListParticipantsPara
 }
 
 const listPrivateChannelsOutside = `-- name: ListPrivateChannelsOutside :many
-select c.id, c.name::text as name, c.created_at, c.member_count,
+select c.id, c.name::text as name, c.created_at, c.member_count, c.version,
+       c.retention_own, c.retention_days, c.retention_before_days, c.retention_from,
        (select count(*)
         from conversation_members cm
         join memberships m on m.space_id = cm.space_id and m.id = cm.member_id
@@ -1043,12 +1086,17 @@ type ListPrivateChannelsOutsideParams struct {
 }
 
 type ListPrivateChannelsOutsideRow struct {
-	ID                uuid.UUID
-	Name              string
-	CreatedAt         time.Time
-	MemberCount       int32
-	ActiveMemberCount int32
-	LastMessageAt     *time.Time
+	ID                  uuid.UUID
+	Name                string
+	CreatedAt           time.Time
+	MemberCount         int32
+	Version             int32
+	RetentionOwn        bool
+	RetentionDays       *int32
+	RetentionBeforeDays *int32
+	RetentionFrom       *time.Time
+	ActiveMemberCount   int32
+	LastMessageAt       *time.Time
 }
 
 // The private channels of a Space that the member does not belong to, by name, for its owners (3.5): what
@@ -1078,6 +1126,11 @@ func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivat
 			&i.Name,
 			&i.CreatedAt,
 			&i.MemberCount,
+			&i.Version,
+			&i.RetentionOwn,
+			&i.RetentionDays,
+			&i.RetentionBeforeDays,
+			&i.RetentionFrom,
 			&i.ActiveMemberCount,
 			&i.LastMessageAt,
 		); err != nil {
@@ -1092,7 +1145,7 @@ func (q *Queries) ListPrivateChannelsOutside(ctx context.Context, arg ListPrivat
 }
 
 const listPublicChannels = `-- name: ListPublicChannels :many
-select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, cm.last_read_seq, cm.joined_at, cm.notification_level
+select c.space_id, c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.dm_key, c.created_by, c.version, c.last_seq, c.member_count, c.archived_at, c.deleted_at, c.created_at, c.updated_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from, c.expired_seq, c.expired_before, cm.last_read_seq, cm.joined_at, cm.notification_level
 from conversations c
 left join conversation_members cm
        on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
@@ -1164,6 +1217,13 @@ func (q *Queries) ListPublicChannels(ctx context.Context, arg ListPublicChannels
 			&i.Conversation.DeletedAt,
 			&i.Conversation.CreatedAt,
 			&i.Conversation.UpdatedAt,
+			&i.Conversation.RetentionOwn,
+			&i.Conversation.RetentionDays,
+			&i.Conversation.RetentionBeforeOwn,
+			&i.Conversation.RetentionBeforeDays,
+			&i.Conversation.RetentionFrom,
+			&i.Conversation.ExpiredSeq,
+			&i.Conversation.ExpiredBefore,
 			&i.LastReadSeq,
 			&i.JoinedAt,
 			&i.NotificationLevel,
@@ -1278,7 +1338,7 @@ func (q *Queries) LockChannelsOfNewcomer(ctx context.Context, arg LockChannelsOf
 }
 
 const lockConversation = `-- name: LockConversation :one
-select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+select space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 from conversations
 where space_id = $1
   and id = $2
@@ -1312,6 +1372,13 @@ func (q *Queries) LockConversation(ctx context.Context, arg LockConversationPara
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }
@@ -1439,7 +1506,7 @@ set last_read_seq = $1
 where space_id = $2
   and conversation_id = $3
   and member_id = $4
-  and last_read_seq + 1 = $1
+  and greatest(last_read_seq, $5::bigint) + 1 = $1
 `
 
 type PassOwnMessageParams struct {
@@ -1447,15 +1514,17 @@ type PassOwnMessageParams struct {
 	SpaceID        uuid.UUID
 	ConversationID uuid.UUID
 	MemberID       uuid.UUID
+	ExpiredSeq     int64
 }
 
-// As PassOwnReply, for a message in the conversation itself.
+// As PassOwnReply, for a message in the conversation itself; what stood up to expired_seq is gone.
 func (q *Queries) PassOwnMessage(ctx context.Context, arg PassOwnMessageParams) error {
 	_, err := q.db.Exec(ctx, passOwnMessage,
 		arg.Seq,
 		arg.SpaceID,
 		arg.ConversationID,
 		arg.MemberID,
+		arg.ExpiredSeq,
 	)
 	return err
 }
@@ -1581,7 +1650,7 @@ set name        = $1,
     updated_at  = now()
 where space_id = $8
   and id = $9
-returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at
+returning space_id, id, kind, name, topic, description, is_default, is_main, dm_key, created_by, version, last_seq, member_count, archived_at, deleted_at, created_at, updated_at, retention_own, retention_days, retention_before_own, retention_before_days, retention_from, expired_seq, expired_before
 `
 
 type UpdateConversationParams struct {
@@ -1627,6 +1696,13 @@ func (q *Queries) UpdateConversation(ctx context.Context, arg UpdateConversation
 		&i.DeletedAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RetentionOwn,
+		&i.RetentionDays,
+		&i.RetentionBeforeOwn,
+		&i.RetentionBeforeDays,
+		&i.RetentionFrom,
+		&i.ExpiredSeq,
+		&i.ExpiredBefore,
 	)
 	return i, err
 }

@@ -50,6 +50,21 @@ from message_forwards f
 where f.space_id = @space_id
   and f.message_id = @message_id;
 
+-- name: ForwardExpired :one
+-- For a message whose copy of another one is gone (ForwardGone): whether retention took the original (3.35). Its
+-- conversation is still there then, and the original is not, or is a placeholder retention has left.
+select (f.expired
+        or (f.cleared_at is null
+            and exists (select 1
+                        from conversations c
+                        where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+            and not exists (select 1
+                            from messages o
+                            where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)))::boolean as expired
+from message_forwards f
+where f.space_id = @space_id
+  and f.message_id = @message_id;
+
 -- name: HoldOriginals :many
 -- What is about to be forwarded stays as it is until the transaction ends: whoever deletes it then finds the copy. In
 -- the order of the IDs, in which every transaction locks messages.
@@ -108,16 +123,23 @@ for no key update;
 
 -- name: ClearForward :execrows
 -- The original is gone, and with it what the copy says. Who wrote it and when stays. The caller holds the message.
-update message_forwards
+-- expired notes that retention took the original (ForwardExpired).
+update message_forwards f
 set body        = '',
     label_name  = null,
     label_emoji = null,
     via         = null,
     withheld    = '[]',
-    cleared_at  = now()
-where space_id = @space_id
-  and message_id = @message_id
-  and cleared_at is null;
+    cleared_at  = now(),
+    expired     = exists (select 1
+                          from conversations c
+                          where c.space_id = f.space_id and c.id = f.original_conversation_id and c.deleted_at is null)
+                  and not exists (select 1
+                                  from messages o
+                                  where o.space_id = f.space_id and o.id = f.original_id and o.expired_at is null)
+where f.space_id = @space_id
+  and f.message_id = @message_id
+  and f.cleared_at is null;
 
 -- name: ListForwardsNaming :many
 -- The messages whose copy names this account of another Space, for its deletion.

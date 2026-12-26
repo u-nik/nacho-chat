@@ -192,7 +192,8 @@ func (q *Queries) ListConversationMemberIDs(ctx context.Context, arg ListConvers
 
 const listConversationsForExport = `-- name: ListConversationsForExport :many
 select c.id, c.kind, c.name, c.topic, c.description, c.is_default, c.is_main, c.created_by, c.created_at,
-       c.archived_at, cm.joined_at, cm.last_read_seq, cm.notification_level
+       c.archived_at, c.retention_own, c.retention_days, c.retention_before_own, c.retention_before_days, c.retention_from,
+       cm.joined_at, cm.last_read_seq, cm.notification_level
 from conversations c
 left join conversation_members cm on cm.space_id = c.space_id and cm.conversation_id = c.id and cm.member_id = $1
 where c.space_id = $2
@@ -206,19 +207,24 @@ type ListConversationsForExportParams struct {
 }
 
 type ListConversationsForExportRow struct {
-	ID                uuid.UUID
-	Kind              string
-	Name              *string
-	Topic             string
-	Description       string
-	IsDefault         bool
-	IsMain            bool
-	CreatedBy         *uuid.UUID
-	CreatedAt         time.Time
-	ArchivedAt        *time.Time
-	JoinedAt          *time.Time
-	LastReadSeq       *int64
-	NotificationLevel *string
+	ID                  uuid.UUID
+	Kind                string
+	Name                *string
+	Topic               string
+	Description         string
+	IsDefault           bool
+	IsMain              bool
+	CreatedBy           *uuid.UUID
+	CreatedAt           time.Time
+	ArchivedAt          *time.Time
+	RetentionOwn        bool
+	RetentionDays       *int32
+	RetentionBeforeOwn  bool
+	RetentionBeforeDays *int32
+	RetentionFrom       *time.Time
+	JoinedAt            *time.Time
+	LastReadSeq         *int64
+	NotificationLevel   *string
 }
 
 // Every conversation of the Space that is not deleted, with the membership of @member_id in it, if there is
@@ -243,6 +249,11 @@ func (q *Queries) ListConversationsForExport(ctx context.Context, arg ListConver
 			&i.CreatedBy,
 			&i.CreatedAt,
 			&i.ArchivedAt,
+			&i.RetentionOwn,
+			&i.RetentionDays,
+			&i.RetentionBeforeOwn,
+			&i.RetentionBeforeDays,
+			&i.RetentionFrom,
 			&i.JoinedAt,
 			&i.LastReadSeq,
 			&i.NotificationLevel,

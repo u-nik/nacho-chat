@@ -68,6 +68,8 @@ var doors = map[string][]string{
 		"internal/chat/purge.go: MessagePurge.step",
 		"internal/chat/purge.go: PurgeWorker.remove",
 		"internal/chat/reaction_keys.go: keyReactions",
+		"internal/chat/retention_jobs.go: SpaceRetentionWorker.Work",
+		"internal/chat/retention_jobs.go: expireBatch",
 		"internal/chat/saved_jobs.go: SavedReminderWorker.due",
 		"internal/chat/saved_jobs.go: SavedReminderWorker.remind",
 		"internal/chat/scheduled.go: failScheduled",
@@ -146,6 +148,7 @@ var doors = map[string][]string{
 		"internal/chat/left_channels.go: LeftChannelCleanupWorker.Work",
 		"internal/chat/notification_jobs.go: NotificationCleanupWorker.Work",
 		"internal/chat/reaction_keys.go: ReactionKeysWorker.Work",
+		"internal/chat/retention_jobs.go: RetentionWorker.Work",
 		"internal/chat/search.go: SearchSweepWorker.Work",
 		"internal/spaces/account_deletion.go: AccountDeleteWorker.Work",
 		"internal/spaces/cleanup.go: CommandResponseCleanupWorker.Work",
@@ -197,6 +200,20 @@ var glimpses = map[string][]string{
 	// whether the reader sees each, and the caller only counts the ones they do not.
 	"ListInvitationChannels": {
 		"internal/spaces/invitations.go: invitationViews",
+	},
+	// Any channel, for an owner who sets how long it keeps its messages (docs/specification.md 3.35): whether it is there
+	// and what is set for it, and how many messages a period would delete, in it or in all that follow the space.
+	"LockChannelForRetention": {
+		"internal/chat/retention.go: SetRetention",
+	},
+	"ChannelExists": {
+		"internal/chat/retention.go: CountRetention",
+	},
+	"CountMessagesOfConversationBefore": {
+		"internal/chat/retention.go: CountRetention",
+	},
+	"CountMessagesOfSpaceBefore": {
+		"internal/chat/retention.go: CountRetention",
 	},
 	// How many private channels go with a member who is removed or deactivated, for the member detail; only
 	// for whoever may remove that member.

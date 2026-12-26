@@ -20,6 +20,7 @@ These limits are the same for every space. Only the number of people in a call c
 | [Saved messages](../messages/saved.md) per person and space | 500 |
 | How far ahead a reminder can be set | 1 minute to 120 days |
 | How far back the [activity](../messages/activity.md) goes | 30 days |
+| [Period](../space/retention.md) after which messages are deleted | 1 to 3,650 days; a shorter one applies after 7 days |
 | Length of a search term | 200 characters |
 
 ## Files and pictures

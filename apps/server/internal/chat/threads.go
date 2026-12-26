@@ -86,7 +86,7 @@ func (s *Service) followReply(ctx context.Context, scope *tenant.Scope, root, re
 	if rows == 0 && reply.Via != nil {
 		// As in send: what an application says tells nothing about what the person has read.
 		err := scope.Queries.PassOwnReply(ctx, dbgen.PassOwnReplyParams{
-			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, Seq: reply.Seq,
+			SpaceID: spaceID, RootID: root.ID, MemberID: scope.Member.ID, Seq: reply.Seq, ExpiredReplySeq: root.ExpiredReplySeq,
 		})
 		if err != nil {
 			return fmt.Errorf("pass own reply: %w", err)
@@ -174,12 +174,12 @@ func (s *Service) threadMoved(ctx context.Context, scope *tenant.Scope, root dbg
 // follow it.
 // noticeSeq is, for a member who does not follow the thread, the latest reply that notified them through a
 // group and that they have not read; nil if there is none.
-func threadView(root openapi.Message, lastReplySeq int64, readSeq, noticeSeq *int64) openapi.Thread {
-	view := openapi.Thread{Root: root}
+func threadView(shown openapi.Message, root dbgen.Message, readSeq, noticeSeq *int64) openapi.Thread {
+	view := openapi.Thread{Root: shown}
 	if readSeq != nil {
 		view.Following = true
-		view.LastReadSeq = *readSeq
-		view.UnreadCount = unread(lastReplySeq, *readSeq)
+		view.LastReadSeq = readUpTo(*readSeq, root.ExpiredReplySeq)
+		view.UnreadCount = unread(root.LastReplySeq, view.LastReadSeq)
 		return view
 	}
 	view.NoticeSeq = noticeSeq
@@ -264,7 +264,7 @@ func (s *Service) inThread(ctx context.Context, who tenant.Principal, spaceID, c
 		if err != nil {
 			return err
 		}
-		result = threadView(shown, root.LastReplySeq, readSeq, noticeSeq)
+		result = threadView(shown, root, readSeq, noticeSeq)
 		return nil
 	})
 	return result, err
@@ -417,7 +417,7 @@ func (s *Service) ListThreads(ctx context.Context, who tenant.Principal, spaceID
 			return err
 		}
 		for i, row := range rows {
-			list.Items = append(list.Items, threadView(shown[i], row.Message.LastReplySeq, &row.LastReadSeq, nil))
+			list.Items = append(list.Items, threadView(shown[i], row.Message, &row.LastReadSeq, nil))
 		}
 		if more {
 			last := rows[len(rows)-1]

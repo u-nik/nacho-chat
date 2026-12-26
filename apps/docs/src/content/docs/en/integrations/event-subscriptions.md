@@ -39,6 +39,8 @@ The bot hears only of the conversations it belongs to, and never of what it does
 | **Member left** a conversation of the bot | `member.left` |
 | **Bot mentioned** by name | `bot.mentioned` |
 
+No event tells of messages that a space deletes because their [period](../space/retention.md) is over.
+
 Besides those you chose, every subscription gets three kinds of calls: `challenge`, `resync` and `test`.
 
 ## What your system receives

@@ -913,7 +913,7 @@ func (s *Service) send(ctx context.Context, scope *tenant.Scope, conversationID 
 	}
 	if place, passes := passesOnly(message, via); passes {
 		err = scope.Queries.PassOwnMessage(ctx, dbgen.PassOwnMessageParams{
-			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: place,
+			SpaceID: spaceID, ConversationID: conversationID, MemberID: scope.Member.ID, Seq: place, ExpiredSeq: conversation.ExpiredSeq,
 		})
 		if err != nil {
 			return openapi.Message{}, false, fmt.Errorf("pass own message: %w", err)

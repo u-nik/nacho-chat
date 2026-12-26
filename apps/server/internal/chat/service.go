@@ -27,6 +27,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/retention"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 	"github.com/u-nik/nacho-chat/apps/server/internal/urls"
 )
@@ -120,6 +121,12 @@ func unread(lastSeq, lastReadSeq int64) int64 {
 	return max(lastSeq-lastReadSeq, 0)
 }
 
+// readUpTo is up to where a member has read a conversation or a thread: what retention has removed, up to expiredSeq, is
+// behind everybody (docs/specification.md 3.35).
+func readUpTo(lastReadSeq, expiredSeq int64) int64 {
+	return max(lastReadSeq, expiredSeq)
+}
+
 // How the database marks the kinds of members of a space: a person with an account, a bot (docs/specification.md
 // 3.22), and the stand-in of somebody of another space in what the two share (3.27).
 const (
@@ -199,6 +206,8 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 		GuestCount:   guests,
 		Participants: []openapi.MemberRef{},
 		LastSeq:      conversation.LastSeq,
+		ExpiredSeq:   &conversation.ExpiredSeq,
+		Retention:    RetentionView(retention.ExceptionOf(conversation), time.Now()),
 		CreatedAt:    conversation.CreatedAt,
 	}
 	if conversation.Name != nil {
@@ -209,11 +218,12 @@ func conversationView(conversation dbgen.Conversation, own *dbgen.GetConversatio
 	}
 	if own != nil {
 		pinCount := int(pins)
+		readSeq := readUpTo(own.LastReadSeq, conversation.ExpiredSeq)
 		view.Membership = &openapi.ConversationMembership{
 			PinCount:          &pinCount,
 			JoinedAt:          own.JoinedAt,
-			LastReadSeq:       own.LastReadSeq,
-			UnreadCount:       unread(conversation.LastSeq, own.LastReadSeq),
+			LastReadSeq:       readSeq,
+			UnreadCount:       unread(conversation.LastSeq, readSeq),
 			MentionCount:      mentions,
 			NotificationLevel: notificationLevel(conversation, own.NotificationLevel),
 		}

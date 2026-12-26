@@ -31,6 +31,12 @@ export function canOpenToApplications(role: Role): boolean {
   return role === "owner";
 }
 
+// After how many days the Space, or a channel of it, deletes messages (3.35): nobody can take that back, and the owners
+// answer for what a company has to keep or to delete.
+export function canSetRetention(role: Role): boolean {
+  return role === "owner";
+}
+
 // The audit log is the owners', like the export that contains it as well.
 export function canReadAuditLog(role: Role): boolean {
   return role === "owner";

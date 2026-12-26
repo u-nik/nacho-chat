@@ -75,6 +75,13 @@ const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} fällige Erinnerung` : `${count} fällige Erinnerungen`;
 const scheduledMessages = (count: number) =>
   plural.select(count) === "one" ? `${count} geplante Nachricht` : `${count} geplante Nachrichten`;
+// Wie lange Nachrichten bleiben, und ab wann das gilt; leer, wenn sofort.
+const kept = (count: number | null) => (count === null ? "unbegrenzt" : days(count));
+const fromDay = (date: string) => (date === "" ? "" : `, gültig ab ${date}`);
+const messagesOf = (count: number) => {
+  const amount = new Intl.NumberFormat("de").format(count);
+  return plural.select(count) === "one" ? `${amount} Nachricht` : `${amount} Nachrichten`;
+};
 // Der andere Space eines geteilten Channels im Audit-Protokoll; ein Eintrag ohne seinen Namen nennt keinen.
 const toSpace = (space: string) => (space === "" ? "einem anderen Space" : `dem Space ${space}`);
 const theSpace = (space: string) => (space === "" ? "Der andere Space" : `Der Space ${space}`);
@@ -917,14 +924,75 @@ export const de = {
     submit: "Unterhaltung öffnen",
     submitting: "Wird geöffnet …",
   },
+  // After how many days messages are deleted (specification 3.35).
+  retention: {
+    title: "Aufbewahrung",
+    text: "Nach wie vielen Tagen dieser Space seine Nachrichten löscht, für alle und endgültig. Es zählt, wann eine Nachricht gesendet wurde. Ein Channel kann in seinen Einstellungen eine eigene Frist bekommen.",
+    // What applies to a conversation, for everybody in it; `next`: what follows, and the day it does. null is forever.
+    line: (count: number | null, next: { count: number | null; date: string } | null) => {
+      const now =
+        count === null
+          ? "Nachrichten bleiben unbegrenzt erhalten"
+          : `Nachrichten werden nach ${afterDays(count)} gelöscht`;
+      if (next === null) {
+        return `${now}.`;
+      }
+      const then =
+        next.count === null ? "bleiben sie unbegrenzt erhalten" : `werden sie nach ${afterDays(next.count)} gelöscht`;
+      return `${now}. Ab dem ${next.date} ${then}.`;
+    },
+    channels: "Nachrichten in Channels",
+    directMessages: "Direktnachrichten",
+    ofChannel: "Nachrichten in diesem Channel",
+    channelText: "Statt dessen, was der Space festlegt, kann dieser Channel eine eigene Frist haben.",
+    forever: "Unbegrenzt aufbewahren",
+    after: (count: number) => `Nach ${afterDays(count)} löschen`,
+    asSpace: (count: number | null) =>
+      count === null ? "Wie der Space: unbegrenzt" : `Wie der Space: nach ${afterDays(count)} löschen`,
+    other: "Andere Frist …",
+    days: (label: string) => `${label}: Zahl der Tage`,
+    invalid: (max: string) => `Gib eine Zahl von Tagen zwischen 1 und ${max} ein.`,
+    set: "Frist setzen",
+    saved: "Die Aufbewahrung ist gesetzt",
+    takeBack: "Zurücknehmen",
+    takenBack: "Die Änderung ist zurückgenommen",
+    // What is left of a deleted message for a while: a company has to state it.
+    traces: (fileDays: number, backupDays: number) =>
+      `Die Dateien einer gelöschten Nachricht bleiben noch ${days(fileDays)} im Speicher. Das Backup von Nacho kann eine gelöschte Nachricht noch bis zu ${days(backupDays)} enthalten, und eine Datei ebenso lange, nachdem sie aus dem Speicher entfernt ist. Die genaue Frist kennt, wer diese Installation betreibt.`,
+    confirm: {
+      title: (date: string) => `Ältere Nachrichten ab dem ${date} löschen?`,
+      // `scope` is one of the labels above; `more`: there are more than `amount`.
+      due: (scope: string, count: number, amount: number, more: boolean) => {
+        const goes = `${scope}: alles, was älter ist als ${days(count)}`;
+        if (amount === 0) {
+          return `${goes}, Stand heute keine Nachricht.`;
+        }
+        return `${goes}, Stand heute ${more ? "mehr als " : ""}${messagesOf(amount)}.`;
+      },
+      text: (date: string) =>
+        `Sie verschwinden für alle, mit ihren Dateien und Reaktionen, und niemand kann sie zurückholen. Alle Owner erfahren es per E-Mail. Bis zum ${date} kann jeder von ihnen die Änderung zurücknehmen.`,
+      confirm: "Frist setzen",
+    },
+    privateChannels: {
+      title: "Private Channels, zu denen du nicht gehörst",
+      text: "Du siehst ihren Namen und ihre Frist und nichts von dem, was dort steht.",
+      change: "Ändern …",
+      changeOf: (name: string) => `Aufbewahrung in #${name} ändern`,
+      dialog: (name: string) => `Aufbewahrung in #${name}`,
+    },
+  },
   history: {
     label: (name: string) => `Verlauf: ${name}`,
     empty: {
       title: "Noch keine Nachrichten",
       channel: (name: string) => `Schreib die erste Nachricht in #${name}.`,
       direct: (name: string) => `Schreib die erste Nachricht an ${name}.`,
+      // Instead of the title, once retention has removed everything.
+      expired: "Keine Nachrichten mehr",
     },
     start: "Hier beginnt die Unterhaltung.",
+    // Instead of it, once retention has removed what stood there.
+    expired: "Ältere Nachrichten wurden gelöscht.",
     // Below it, for a channel: when it was created and, while they are a member one sees, by whom.
     created: {
       by: (channel: string, date: string, name: string) => `#${channel} wurde am ${date} von ${name} angelegt.`,
@@ -2324,6 +2392,7 @@ export const de = {
       actions: {
         "space.created": "Space angelegt",
         "space.updated": "Einstellungen geändert",
+        "space.retention_changed": "Aufbewahrung geändert",
         "space.deleted": "Space gelöscht",
         "space.restored": "Space wiederhergestellt",
         "space.exported": "Space exportiert",
@@ -2338,6 +2407,7 @@ export const de = {
         "invitation.revoked": "Einladung zurückgezogen",
         "channel.created": "Channel angelegt",
         "channel.updated": "Channel geändert",
+        "channel.retention_changed": "Aufbewahrung eines Channels geändert",
         "channel.deleted": "Channel gelöscht",
         "channel.member_added": "Zu einem Channel hinzugefügt",
         "channel.member_removed": "Aus einem Channel entfernt",
@@ -2447,6 +2517,8 @@ export const de = {
         changed === ""
           ? `${actor} hat die Einstellungen geändert`
           : `${actor} hat die Einstellungen geändert: ${changed}`,
+      "space.retention_changed": ({ actor, of, period, periodBefore, appliesFrom }) =>
+        `${actor} hat die Aufbewahrung ${of === "channels" ? "in Channels" : "von Direktnachrichten"} von ${kept(periodBefore)} auf ${kept(period)} geändert${fromDay(appliesFrom)}`,
       "space.deleted": ({ actor }) => `${actor} hat den Space gelöscht`,
       "space.restored": ({ actor }) => `${actor} hat den Space wiederhergestellt`,
       "space.exported": ({ actor }) => `${actor} hat den Space exportiert`,
@@ -2490,6 +2562,10 @@ export const de = {
           : `${actor} hat den Channel ${target} angelegt`,
       "channel.updated": ({ actor, target, changed }) =>
         changed === "" ? `${actor} hat ${target} geändert` : `${actor} hat ${target} geändert: ${changed}`,
+      "channel.retention_changed": ({ actor, target, own, period, periodBefore, appliesFrom }) =>
+        own
+          ? `${actor} hat die Aufbewahrung in ${target} von ${kept(periodBefore)} auf ${kept(period)} geändert${fromDay(appliesFrom)}`
+          : `${actor} hat die Aufbewahrung in ${target} von ${kept(periodBefore)} auf die des Space geändert${fromDay(appliesFrom)}`,
       "channel.deleted": ({ actor, target, reason }) =>
         reason === "empty"
           ? `Der Channel ${target} wurde gelöscht, weil ihm kein Mitglied mehr angehörte`

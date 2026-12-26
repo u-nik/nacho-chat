@@ -29,6 +29,7 @@ function words(messages) {
     roles: messages.roles,
     fields: texts.fields,
     list: texts.list,
+    date: (iso) => iso.slice(0, 10),
     actions: texts.actions,
     unknown: texts.unknown,
   };
@@ -104,6 +105,28 @@ test("the system, a deleted account and what is gone appear as such", () => {
   );
   const removed = event("member.removed", { target: { ...BEN, name: null }, data: { role: "member" } });
   assert.equal(auditSentence(removed, texts), `Ada removed ${BEN.id} from the space`);
+});
+
+test("a change of the retention names both periods, for what, and the day it applies from", () => {
+  const space = event("space.retention_changed", {
+    data: { of: "directMessages", days: 90, daysBefore: null, from: "2026-12-17T12:00:00Z" },
+  });
+  assert.equal(
+    auditSentence(space, words(en)),
+    "Ada changed the retention of direct messages from forever to 90 days, from 2026-12-17 on",
+  );
+  assert.equal(
+    auditSentence(space, words(de)),
+    "Ada hat die Aufbewahrung von Direktnachrichten von unbegrenzt auf 90 Tage geändert, gültig ab 2026-12-17",
+  );
+  const channel = { type: "conversation", id: "0190dddd-0000-7000-8000-000000000002", name: "general" };
+  const own = event("channel.retention_changed", { target: channel, data: { own: true, days: null, daysBefore: 1 } });
+  assert.equal(auditSentence(own, words(en)), "Ada changed the retention of #general from 1 day to forever");
+  const back = event("channel.retention_changed", { target: channel, data: { own: false, daysBefore: 30 } });
+  assert.equal(
+    auditSentence(back, words(en)),
+    "Ada changed the retention of #general from 30 days to that of the space",
+  );
 });
 
 test("what the data names comes from the related objects", () => {
