@@ -14,6 +14,7 @@ import { highlightKeys } from "@/lib/queries/highlight";
 import { invitationQueries } from "@/lib/queries/invitations";
 import { memberKeys, memberQueries } from "@/lib/queries/members";
 import { messageKeys, messageQueries } from "@/lib/queries/messages";
+import { reloadSaved } from "@/lib/queries/saved";
 import { scheduledKeys, scheduledQueries } from "@/lib/queries/scheduled";
 import { sharedChannelKeys } from "@/lib/queries/shared-channels";
 import { spaceQueries } from "@/lib/queries/spaces";
@@ -442,6 +443,11 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);
+      return;
+    case "saved.changed":
+      if (isMemberOf(queryClient, event.spaceId)) {
+        reloadSaved(queryClient, event.spaceId);
+      }
       return;
     case "channel-groups.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

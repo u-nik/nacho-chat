@@ -723,8 +723,8 @@ export interface paths {
          *     the web client keeps with the account, and for each Space in which the
          *     person is an active member, including a deleted one as long as it can be restored: the membership, the
          *     conversations the person belongs to, what they wrote, with its reactions and the details of the files,
-         *     their own reactions and pins, and their scheduled messages that have not been sent yet. Deleted messages and
-         *     conversations are missing. What others wrote is in the
+         *     their own reactions and pins, their scheduled messages that have not been sent yet and the messages they saved
+         *     for later. Deleted messages and conversations are missing. What others wrote is in the
          *     export of the Space (`getSpaceExport`). What Nacho holds of the sign-in is in it without any secret
          *     (`ExportedSignIn`).
          *
@@ -932,6 +932,9 @@ export interface paths {
          *     service worker asks here when a push wakes it, and shows what it does not know yet. Anything older
          *     than 30 days is no longer in it. The installed app counts on its icon what is listed here for the
          *     kinds `direct` and `mention`.
+         *     The reminder of a saved message (kind `reminder`) is an entry of its own beside the one the message itself gave:
+         *     it is listed whether or not the message is read and its conversation muted, until the member sets another time,
+         *     takes the reminder away or removes the entry. What it shows comes from `getSavedMessageNotification`.
          */
         get: operations["listNotifications"];
         put?: never;
@@ -4106,6 +4109,124 @@ export interface paths {
         patch: operations["updateScheduledMessage"];
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/saved-messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * The messages one has saved
+         * @description What the member has saved for themselves in the Space, the latest entry first (by `savedAt`, then by the ID of
+         *     the message), each with the message as the history shows it. Nobody sees the entries of others, whatever role
+         *     they hold.
+         */
+        get: operations["listSavedMessages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-message-marks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Which messages one has saved
+         * @description All entries of the member in the Space at once, the latest first, without their messages: which messages of the
+         *     history carry the mark, and how many entries are due.
+         */
+        get: operations["listSavedMessageMarks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-messages/{messageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * One of the messages one has saved
+         * @description Only for whoever saved it: for everyone else, and once the entry is gone, it is `not_found`.
+         */
+        get: operations["getSavedMessage"];
+        /**
+         * Save a message for later, or change its reminder
+         * @description Saves a message or a reply for the member alone: nobody else learns of it. Any message of a conversation the
+         *     member belongs to, also of an archived channel; a deleted one, one that does not exist and one of a conversation
+         *     the member does not belong to are `not_found` alike.
+         *
+         *     `remindAt` is when the member wants to be reminded: an instant at least `scheduleMinSeconds` and at most
+         *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
+         *     channels they have switched on, whether or not they have read the message, also in a muted conversation, and the
+         *     entry counts as due (`due`) until they set another time, take the reminder away with `null` or remove the entry
+         *     (`deleteSavedMessage`).
+         *
+         *     There is one entry per member and message. Without `remindAt`, saving a message again changes nothing and
+         *     returns the entry as it is. Changing the reminder of an entry that is there needs its `etag`: without it
+         *     `precondition_required`, with an outdated one `precondition_failed`, as for an entry that is gone. A member has
+         *     at most `savedMessagesPerMember` entries per Space; the next one is `limit_reached`. The member hears
+         *     `saved.changed`.
+         */
+        put: operations["putSavedMessage"];
+        post?: never;
+        /**
+         * Remove a message from the saved ones
+         * @description The member is done with it: the entry goes with its reminder. Only whoever saved it; for everyone else, and once
+         *     the entry is gone, it is `not_found`. The member hears `saved.changed`.
+         */
+        delete: operations["deleteSavedMessage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/spaces/{spaceId}/saved-messages/{messageId}/notification": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * What the notification of a reminder shows
+         * @description As `getNotification`, for the reminder of a saved message: the title says that it is a reminder, who wrote and
+         *     where. Only while that notification applies, until the reminder changes or goes and for 30 days at most, and only
+         *     for whoever saved the message; otherwise `not_found`.
+         */
+        get: operations["getSavedMessageNotification"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/threads": {
         parameters: {
             query?: never;
@@ -4146,7 +4267,8 @@ export interface paths {
          * @description Title and text in the language of the account, the picture of whoever wrote, the address of the
          *     message and what marking it as read needs. The service worker asks here before it shows a
          *     notification. Only for the member who was notified about the message; for every other member, for a
-         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`.
+         *     deleted message and for a conversation the member no longer belongs to, it is `not_found`. What the reminder
+         *     of a saved message shows comes from `getSavedMessageNotification`.
          */
         get: operations["getNotification"];
         put?: never;
@@ -4667,11 +4789,11 @@ export interface components {
         };
         /**
          * @description Why the message concerns the member: a direct message, a message that names the member or addresses
-         *     everyone, a reply in a thread the member follows, or a message in a conversation in which the member
-         *     wants to hear everything.
+         *     everyone, a reply in a thread the member follows, a message in a conversation in which the member
+         *     wants to hear everything, or a message they saved and wanted to be reminded of (`reminder`).
          * @enum {string}
          */
-        NotificationKind: "direct" | "mention" | "thread" | "message";
+        NotificationKind: "direct" | "mention" | "thread" | "message" | "reminder";
         NotificationRef: {
             /** Format: uuid */
             spaceId: string;
@@ -4695,7 +4817,10 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
-            /** @description Who wrote, where and in which Space, in the language of the account. */
+            /**
+             * @description Who wrote, where and in which Space, in the language of the account; for a reminder, preceded by the word
+             *     that it is one.
+             */
             title: string;
             /**
              * @description The start of the message as text, at most 200 characters: mentions appear with names, markup stays
@@ -5032,6 +5157,11 @@ export interface components {
             /** @description What the account has scheduled and the server has not sent yet, pending or failed; by time. */
             scheduledMessages: components["schemas"]["ExportedScheduledMessage"][];
             /**
+             * @description The messages the account has saved for later, including those of others. Missing in a file of a server that
+             *     did not know saved messages yet.
+             */
+            savedMessages?: components["schemas"]["ExportedSavedMessage"][];
+            /**
              * @description The runs of workflows the account started that are still stored: a run goes 30 days after it ended.
              *     Missing in a file of a server that did not know workflows yet.
              */
@@ -5087,6 +5217,19 @@ export interface components {
             conversationId: string;
             /** Format: date-time */
             pinnedAt: string;
+        };
+        ExportedSavedMessage: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            savedAt: string;
+            /**
+             * Format: date-time
+             * @description When the account wanted to be reminded; `null` without a reminder.
+             */
+            remindAt: string | null;
         };
         ExportedScheduledMessage: {
             /** Format: uuid */
@@ -8035,6 +8178,51 @@ export interface components {
             /** Format: date-time */
             sendAt?: string;
         };
+        /** @description A message the member has saved for later. Only they see the entry. */
+        SavedMessage: {
+            message: components["schemas"]["Message"];
+            /** Format: date-time */
+            savedAt: string;
+            /**
+             * Format: date-time
+             * @description When the member wants to be reminded, `null` without a reminder. It stays once the time has come.
+             */
+            remindAt: string | null;
+            /**
+             * @description Whether the time of the reminder has come: until the member sets another one, takes the reminder away or
+             *     removes the entry.
+             */
+            due: boolean;
+            /** @description Identifier of the state, for `If-Match` when changing the reminder. */
+            etag: string;
+        };
+        SavedMessageList: {
+            items: components["schemas"]["SavedMessage"][];
+            nextCursor: string | null;
+        };
+        /** @description An entry without its message; the fields as in `SavedMessage`. */
+        SavedMessageMark: {
+            /** Format: uuid */
+            messageId: string;
+            /** Format: uuid */
+            conversationId: string;
+            /** Format: date-time */
+            remindAt: string | null;
+            due: boolean;
+            etag: string;
+        };
+        SavedMessageMarkList: {
+            /** @description All entries of the member in the Space, at most `savedMessagesPerMember`. */
+            items: components["schemas"]["SavedMessageMark"][];
+        };
+        SavedMessageUpdate: {
+            /**
+             * Format: date-time
+             * @description When to remind the member. Missing leaves the reminder of an entry as it is and gives a new one none; `null`
+             *     takes it away.
+             */
+            remindAt?: string | null;
+        };
         /**
          * @description `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.
          *     `released`: cleared and available. `blocked`: the scan found something; the file is not available to
@@ -8753,7 +8941,7 @@ export interface components {
         /**
          * @description A message concerns the member (`NotificationKind`). Goes only to this member, on all devices. The
          *     event carries no content: a client that wants to show a notification fetches it with
-         *     `getNotification`.
+         *     `getNotification`, that of a reminder with `getSavedMessageNotification`.
          */
         NotificationEvent: {
             /** @enum {string} */
@@ -8765,6 +8953,12 @@ export interface components {
             /** Format: uuid */
             messageId: string;
             kind: components["schemas"]["NotificationKind"];
+            /**
+             * Format: date-time
+             * @description Only for a reminder: `NotificationRef.createdAt`. A message can remind the member more than once, and this
+             *     tells one reminder from the next.
+             */
+            createdAt?: string;
         };
         /**
          * @description The member's channel groups in the Space have changed: a group is new, renamed, collapsed, expanded, moved
@@ -8802,6 +8996,17 @@ export interface components {
         ScheduledChangedEvent: {
             /** @enum {string} */
             type: "scheduled.changed";
+            /** Format: uuid */
+            spaceId: string;
+        };
+        /**
+         * @description What the member has saved in the Space has changed: an entry is new or gone, also with its message, its
+         *     conversation or its channel, or its reminder changed or fell due; the client reloads the entries
+         *     (`listSavedMessages`, `listSavedMessageMarks`). Carries no data. Goes only to this member, on all devices.
+         */
+        SavedChangedEvent: {
+            /** @enum {string} */
+            type: "saved.changed";
             /** Format: uuid */
             spaceId: string;
         };
@@ -14709,6 +14914,179 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ScheduledMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSavedMessages: {
+        parameters: {
+            query?: {
+                /**
+                 * @description `true` lists only the entries whose reminder is due, `false` only the others; without it, all of them. A
+                 *     cursor applies only with the value it was given with.
+                 */
+                due?: boolean;
+                /** @description `nextCursor` of the previous page; without it the list starts from the beginning. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Maximum number of entries on a page. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of the saved messages */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessageList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listSavedMessageMarks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entries */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessageMarkList"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The saved message */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: {
+                /**
+                 * @description The `ETag` of the state that was read. Optional in the description so that its absence is answered as
+                 *     `precondition_required` and not as an invalid parameter.
+                 */
+                "If-Match"?: components["parameters"]["IfMatch"];
+            };
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SavedMessageUpdate"];
+            };
+        };
+        responses: {
+            /** @description The entry was there already; with its reminder as it is now. */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            /** @description The new entry */
+            201: {
+                headers: {
+                    Location: components["headers"]["Location"];
+                    ETag: components["headers"]["ETag"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedMessage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteSavedMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The entry is removed. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSavedMessageNotification: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+                messageId: components["parameters"]["MessageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The notification */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Notification"];
                 };
             };
             default: components["responses"]["Error"];

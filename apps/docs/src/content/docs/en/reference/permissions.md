@@ -53,6 +53,7 @@ Owners and admins have these rights in public channels and in the private channe
 | Delete messages of others, remove their files | yes | yes | no | no |
 | Pin and unpin messages, those of others too | yes | yes | yes | yes |
 | Schedule messages | yes | yes | yes | yes |
+| Save messages for later, with a reminder | yes | yes | yes | yes |
 | Use `@channel` and `@here` | yes | yes | setting | setting |
 | Open a direct message | with anyone | with anyone | with anyone | with people in their channels |
 | Start and join calls | yes | yes | yes | yes |

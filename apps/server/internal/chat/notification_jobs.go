@@ -678,13 +678,17 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 			}
 		}
 		others := map[uuid.UUID][]string{}
+		people, own := map[uuid.UUID]int{}, ""
 		if len(direct) > 0 {
 			participants, err := scope.Queries.ListParticipants(ctx, dbgen.ListParticipantsParams{SpaceID: args.SpaceID, ConversationIds: direct})
 			if err != nil {
 				return fmt.Errorf("list participants: %w", err)
 			}
 			for _, participant := range participants {
-				if participant.ID != args.MemberID && participant.Name != "" {
+				people[participant.ConversationID]++
+				if participant.ID == args.MemberID {
+					own = participant.Name
+				} else if participant.Name != "" {
 					others[participant.ConversationID] = append(others[participant.ConversationID], participant.Name)
 				}
 			}
@@ -694,6 +698,10 @@ func (w *DigestWorker) read(ctx context.Context, jobID int64, args DigestArgs) (
 			place := "#" + row.ConversationName
 			if row.ConversationKind == kindDM || row.ConversationKind == kindGroupDM {
 				place = directPlace(language, others[row.ConversationID])
+				if people[row.ConversationID] == 1 {
+					// Only a reminder comes from there: nobody else writes in it.
+					place = ownPlace(language, own)
+				}
 			}
 			lines = append(lines, digestLine{place: place, kind: row.Kind, count: row.Messages})
 		}

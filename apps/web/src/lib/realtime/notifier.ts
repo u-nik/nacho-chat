@@ -4,7 +4,7 @@ import { handToWorker, notificationAccess, tellWorker } from "@/lib/browser-noti
 import { inDesktopApp } from "@/lib/desktop";
 import { announceInDesktopApp } from "@/lib/desktop-notifier";
 import { playNotificationSound } from "@/lib/notification-sound";
-import { asksToShow, playsSound } from "@/lib/notifications";
+import { asksToShow, noticeSubject, playsSound } from "@/lib/notifications";
 import { accountQueries } from "@/lib/queries/account";
 
 type NotificationEvent = components["schemas"]["NotificationEvent"];
@@ -20,7 +20,7 @@ export function announce(queryClient: QueryClient, event: NotificationEvent): vo
     return;
   }
   if (!asksToShow(notificationAccess())) {
-    void tellWorker({ type: "seen", messageId: event.messageId });
+    void tellWorker({ type: "seen", ...noticeSubject(event) });
     return;
   }
   // The worker asks for the account itself; what the page knows applies only if that fails. Without an account in the
@@ -28,9 +28,9 @@ export function announce(queryClient: QueryClient, event: NotificationEvent): vo
   const notifications = queryClient.getQueryData(accountQueries.current().queryKey)?.notifications;
   void handToWorker({
     type: "heard",
+    ...noticeSubject(event),
     spaceId: event.spaceId,
     conversationId: event.conversationId,
-    messageId: event.messageId,
     browser: notifications?.browser ?? false,
     sound: notifications?.sound ?? false,
   }).then((verdict) => {

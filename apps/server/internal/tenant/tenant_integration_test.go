@@ -168,7 +168,7 @@ func newWorld(t *testing.T) *world {
 				continue
 			}
 			// What hangs on a message: its first one carries a reaction and buttons, mentions its author, uses an emoji
-			// of the space, is followed and pinned, and its author was told about it.
+			// of the space, is followed, pinned and saved, and its author was told about it.
 			exec("insert into reactions (space_id, message_id, emoji, member_id) values ($1, $2, '👍', $3)", spaceID, messageID, members[0])
 			emojiID := id(t)
 			exec(`insert into custom_emoji (space_id, id, name, image_id, media_type, data, created_by)
@@ -188,6 +188,8 @@ func newWorld(t *testing.T) *world {
 			      values ($1, $2, $3, $4, $5, $5)`, spaceID, messageID, conversationID, seq, members[0])
 			exec("insert into thread_subscriptions (space_id, root_id, member_id, conversation_id) values ($1, $2, $3, $4)",
 				spaceID, messageID, members[0], conversationID)
+			exec("insert into saved_messages (space_id, member_id, message_id, conversation_id) values ($1, $2, $3, $4)",
+				spaceID, members[0], messageID, conversationID)
 			exec(`insert into notifications (space_id, member_id, message_id, conversation_id, kind, seq)
 			      values ($1, $2, $3, $4, 'mention', $5)`, spaceID, members[0], messageID, conversationID, seq)
 			exec(`insert into files (space_id, id, conversation_id, uploader_id, name, size, object_key, status, message_id, position)

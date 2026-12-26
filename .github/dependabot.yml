@@ -42,6 +42,18 @@ updates:
       - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
       - { dependency-name: "@types/node", update-types: ["version-update:semver-major"] }
 
+  # The user documentation: published on its own, and part of no release.
+  - package-ecosystem: npm
+    directory: /apps/docs
+    schedule: { interval: weekly, day: monday }
+    open-pull-requests-limit: 15
+    commit-message: { prefix: build, include: scope }
+    groups:
+      docs: { patterns: ["*"], update-types: [minor, patch] }
+    ignore:
+      # As for the web client.
+      - { dependency-name: typescript, update-types: ["version-update:semver-major"] }
+
   - package-ecosystem: cargo
     directory: /apps/desktop/src-tauri
     schedule: { interval: weekly, day: monday }
