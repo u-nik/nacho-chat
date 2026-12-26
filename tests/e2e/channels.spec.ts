@@ -1481,7 +1481,10 @@ test("the picker for adding pages on with the same filters and shows an error in
   }
 });
 
-test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({ page, guard }) => {
+test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({
+  page,
+  guard,
+}) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

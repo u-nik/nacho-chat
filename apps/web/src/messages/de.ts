@@ -1272,7 +1272,7 @@ export const de = {
     titlePlaceholder: "Handbuch",
     url: "Adresse",
     urlPlaceholder: "https://…",
-    urlInvalid: "Nur Adressen mit https:// oder http://, ohne Benutzername und Passwort.",
+    urlInvalid: "Nur gültige Adressen mit https:// oder http://, ohne Benutzername und Passwort.",
     tooLong: (max: number) => `Höchstens ${max} Zeichen.`,
     chooseEmoji: "Emoji vor dem Titel wählen",
     changeEmoji: (emoji: string) => `Emoji ${emoji} ändern`,
@@ -2792,15 +2792,15 @@ export const de = {
       scope: {
         "spaces:read": "Den Space lesen: Name, Icon, Einstellungen und seine Emoji",
         "members:read": "Die Mitgliederliste, den Status der Mitglieder und die Gruppen lesen",
-        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, und wer darin ist",
+        "conversations:read": "Die Unterhaltungen sehen, zu denen er gehört, wer darin ist und ihre Links",
         "conversations:write":
-          "Channels anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
+          "Channels und die Links von Unterhaltungen anlegen und ändern, Mitglieder und Gruppen hinzufügen, verlassen, Direktnachrichten öffnen",
         "messages:read":
           "Nachrichten, Threads und Angeheftetes lesen und durchsuchen, Ereignisse über die Echtzeit-Verbindung empfangen",
         "messages:write": "Nachrichten schreiben, bearbeiten und löschen, Tippen anzeigen",
         "reactions:write": "Reagieren",
         "pins:write": "Nachrichten anheften und lösen",
-        "files:read": "Dateien herunterladen",
+        "files:read": "Dateien herunterladen und die einer Unterhaltung auflisten",
         "files:write": "Dateien hochladen und löschen",
       },
       created: {

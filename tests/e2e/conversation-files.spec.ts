@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 import { apiError, confirmAlert } from "./support/app.ts";
 import { bodyAt, createChannel, messageAt, openMessageMenu, sendMessage, spaceWithTwo } from "./support/chat.ts";
-import { expectFiles, fileRow } from "./support/conversation.ts";
+import { addLink, expectFiles, expectLinks, fileRow } from "./support/conversation.ts";
 import {
   attach,
   card,
@@ -70,7 +70,14 @@ test("the files of a conversation stand in one list, which follows what is sent 
   await replies.getByTestId("composer-send").click();
   await expectFiles(bensPage, ["Antwort.txt", "Protokoll.txt", "Notizen.txt", "Skizze.png"]);
 
-  // "Show message" leads to the message; the column stays open beside it.
+  // "Show message" leads to the reply in its thread, which takes the place of the column.
+  await fileRow(bensPage, "Antwort.txt").getByTestId("file-message").click();
+  await expect(card(thread(bensPage), "Antwort.txt")).toBeVisible();
+  await expect(column).toHaveCount(0);
+  await bensPage.getByTestId("conversation-files").click();
+  await expectFiles(bensPage, ["Antwort.txt", "Protokoll.txt", "Notizen.txt", "Skizze.png"]);
+
+  // For a message in the history, the column stays open beside it.
   const row = fileRow(bensPage, "Skizze.png");
   const messageId = await row.getAttribute("data-message-id");
   await row.getByTestId("file-message").click();
@@ -156,9 +163,67 @@ test("the list has pages and shows images, other files or a part of the name", {
   await expect(page.getByTestId("files-search")).toHaveValue("");
 });
 
+test("what changes before the connection is up, and while the list loads, does not stay as it was", {
+  tag: "@stores",
+}, async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await addLink(page, main, "Plan");
+  await sendFiles(page, "Erstes", [textFile("Alt.txt", "a\n")]);
+
+  // From the reload on, Ben's connection is only established when the test lets it: he hears nothing of what happens.
+  let connect = () => {};
+  const waiting = new Promise<void>((resolve) => {
+    connect = resolve;
+  });
+  await bensPage.routeWebSocket(/\/ws$/, async (socket) => {
+    await waiting;
+    socket.connectToServer();
+  });
+  await bensPage.reload();
+  await bensPage.getByTestId("conversation-files").click();
+  await expectFiles(bensPage, ["Alt.txt"]);
+  await expectLinks(bensPage, ["Plan"]);
+  await addLink(page, main, "Wiki");
+  await sendFiles(page, "Zweites", [textFile("Neu.txt", "b\n")]);
+  await expectFiles(bensPage, ["Alt.txt"]);
+  await expectLinks(bensPage, ["Plan"]);
+  connect();
+  await expectFiles(bensPage, ["Neu.txt", "Alt.txt"]);
+  await expectLinks(bensPage, ["Plan", "Wiki"]);
+
+  // The answer to the search was read before the message was deleted, and arrives after it.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  let read = () => {};
+  const reading = new Promise<void>((resolve) => {
+    read = resolve;
+  });
+  await bensPage.route(
+    (url) => FILES_PATH.test(url.pathname) && url.searchParams.has("query"),
+    async (route) => {
+      const response = await route.fetch();
+      read();
+      await held;
+      await route.fulfill({ response });
+    },
+    { times: 1 },
+  );
+  await bensPage.getByTestId("files-search").fill(".txt");
+  await reading;
+  await openMessageMenu(page, inHistory(page, 2));
+  await page.getByTestId("message-delete").click();
+  await confirmAlert(page);
+  await expect(bodyAt(bensPage, 2)).toHaveCount(0);
+  answer();
+  await expectFiles(bensPage, ["Alt.txt"]);
+});
+
 test("whoever does not belong to a channel sees neither its links nor its files", async ({ page, newSession }) => {
   const { space, bensPage } = await spaceWithTwo(page, newSession);
   const channel = await createChannel(page, space, "annas-kanal");
+  await addLink(page, channel, "Annas Plan");
   await bensPage.goto(`/s/${space.slug}/c/${channel.id}?files=true`);
   await expect(bensPage.getByTestId("join-channel")).toBeVisible();
   await expect(bensPage.getByTestId("conversation-files")).toHaveCount(0);

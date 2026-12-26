@@ -95,6 +95,21 @@ test("a file cleared late goes where its message stands, on whichever page that 
   assert.equal(shown(withMessageFiles(list({ items: [] }), {}, message("n4", [file("four")]))), "four");
 });
 
+test("a message that the loaded pages end in keeps the files listed so far; the next page brings the others", () => {
+  const one = file("one");
+  const two = file("two");
+  const three = file("three");
+  const before = list({ items: [entry("n9", file("nine")), entry("n5", one), entry("n5", two)], more: true });
+  // A reaction, an edit or a reply changes nothing in its files.
+  assert.equal(withMessageFiles(before, {}, message("n5", [one, two, three])), before);
+  assert.equal(shown(withMessageFiles(before, {}, message("n5", [two, three]))), "nine two");
+  assert.equal(shown(withMessageFiles(before, {}, message("n5", [one, three]))), "nine one");
+  assert.equal(shown(withMessageFiles(before, {}, message("n5", [three]))), "nine");
+  // A file cleared late, before one that is listed, is behind no page.
+  assert.equal(shown(withMessageFiles(before, {}, message("n5", [one, file("late"), two]))), "nine one late two");
+  assert.equal(shown(withMessageFiles(before, {}, message("n5", [], { deletedAt: "2030-03-05T13:00:00Z" }))), "nine");
+});
+
 test("a list of images, of other files or of a name takes only what it shows", () => {
   const image = file("photo", { name: "Grüße.PNG", mediaType: "image/png" });
   const both = message("n3", [image, file("report")]);

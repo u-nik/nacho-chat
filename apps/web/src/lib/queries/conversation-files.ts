@@ -25,6 +25,7 @@ export const conversationFileQueries = {
 type ListKey = ReturnType<typeof conversationFileQueries.list>["queryKey"];
 
 export const conversationFileKeys = {
+  all: () => ["get", FILES_PATH] as const,
   // The lists of every conversation of a Space.
   ofSpace: (spaceId: string) => ["get", FILES_PATH, { params: { path: { spaceId } } }] as const,
   // Every list of a conversation's files, whatever it shows.

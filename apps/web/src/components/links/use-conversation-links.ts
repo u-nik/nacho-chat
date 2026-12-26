@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LIMITS } from "@/constants/limits";
 import { api } from "@/lib/api/client";
+import { hasErrorCode } from "@/lib/api/errors";
 import type { paths } from "@/lib/api/schema";
 import { expectedLinks, type LinkChange } from "@/lib/conversation-links";
 import { reportMutationError } from "@/lib/queries/client";
@@ -69,6 +70,10 @@ export function useLinkActions(space: Space, conversation: Conversation): LinkAc
       return { before };
     },
     onError: (error, change, context) => {
+      // Somebody else removed it a moment earlier.
+      if (change.kind === "remove" && hasErrorCode(error, "not_found")) {
+        return;
+      }
       if (context?.before !== undefined) {
         queryClient.setQueryData(key, context.before);
       }

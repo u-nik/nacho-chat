@@ -3486,8 +3486,8 @@ export interface paths {
         get?: never;
         /**
          * Move a link of a conversation
-         * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; beyond
-         *     the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+         * @description Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
+         *     a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
          *     The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
          *     channel the links stay as they are (`conversation_archived`). The conversation hears
          *     `conversation-links.changed`.
@@ -8214,8 +8214,8 @@ export interface components {
             emoji?: string;
         };
         ConversationLinkPosition: {
-            /** @description The place among the links of the conversation without this one, counted from 0; beyond the end, it goes last. */
-            position: number;
+            /** @description The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last. */
+            position?: number;
         };
         /** @description What a page says about itself, fetched by the server once (specification 3.20). */
         LinkPreview: {

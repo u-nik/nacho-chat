@@ -98,23 +98,26 @@ func TestEverybodyInAConversationKeepsItsLinks(t *testing.T) {
 
 	// Moving counts the places without the link itself, and leaves its version alone.
 	for _, move := range []struct {
-		position int
+		name     string
+		position *int
 		want     []string
 	}{
-		{0, []string{"Wiki", "Board", "Calendar"}},
-		{1, []string{"Board", "Wiki", "Calendar"}},
-		{1, []string{"Board", "Wiki", "Calendar"}},
-		{99, []string{"Board", "Calendar", "Wiki"}},
+		{"to the front", new(0), []string{"Wiki", "Board", "Calendar"}},
+		{"to the second place", new(1), []string{"Board", "Wiki", "Calendar"}},
+		{"to where it is", new(1), []string{"Board", "Wiki", "Calendar"}},
+		{"beyond the end", new(99), []string{"Board", "Calendar", "Wiki"}},
+		{"to the front again", new(0), []string{"Wiki", "Board", "Calendar"}},
+		{"without a position", nil, []string{"Board", "Calendar", "Wiki"}},
 	} {
 		moved, err := d.Chat.PutConversationLinkPosition(t.Context(), bob.Principal(), acme.Id, general.Id, wiki.Id, move.position)
 		if err != nil || !slices.Equal(titles(moved), move.want) || !slices.Equal(linksOf(t, d, ada, acme, general.Id), move.want) {
-			t.Errorf("moved to %d: %v, %v; want %v", move.position, titles(moved), err, move.want)
+			t.Errorf("moved %s: %v, %v; want %v", move.name, titles(moved), err, move.want)
 		}
 	}
 	if still, err := d.Chat.GetConversationLink(t.Context(), ada.Principal(), acme.Id, general.Id, wiki.Id); err != nil || still.Etag != wiki.Etag {
 		t.Errorf("the moved link: %+v, %v", still, err)
 	}
-	if _, err := d.Chat.PutConversationLinkPosition(t.Context(), bob.Principal(), acme.Id, general.Id, wiki.Id, -1); !apptest.Refused(err, apierror.CodeInvalidRequest, "position: invalid") {
+	if _, err := d.Chat.PutConversationLinkPosition(t.Context(), bob.Principal(), acme.Id, general.Id, wiki.Id, new(-1)); !apptest.Refused(err, apierror.CodeInvalidRequest, "position: invalid") {
 		t.Errorf("moved in front of the first: %v", err)
 	}
 
@@ -210,7 +213,7 @@ func TestLinksBelongToThoseWhoMayWriteInTheConversation(t *testing.T) {
 		_, get := d.Chat.GetConversationLink(t.Context(), who.Principal(), acme.Id, conversation, link.Id)
 		_, create := d.Chat.CreateConversationLink(t.Context(), who.Principal(), acme.Id, conversation, openapi.ConversationLinkCreate{Title: "x", Url: "https://example.com"})
 		_, update := d.Chat.UpdateConversationLink(t.Context(), who.Principal(), acme.Id, conversation, link.Id, &link.Etag, openapi.ConversationLinkUpdate{Title: &title})
-		_, move := d.Chat.PutConversationLinkPosition(t.Context(), who.Principal(), acme.Id, conversation, link.Id, 0)
+		_, move := d.Chat.PutConversationLinkPosition(t.Context(), who.Principal(), acme.Id, conversation, link.Id, new(0))
 		remove := d.Chat.DeleteConversationLink(t.Context(), who.Principal(), acme.Id, conversation, link.Id)
 		return map[string]error{"list": list, "get": get, "create": create, "update": update, "move": move, "remove": remove}
 	}

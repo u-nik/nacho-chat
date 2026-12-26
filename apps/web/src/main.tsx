@@ -31,7 +31,8 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     // The entry belongs to an open layer: going back closes it (src/lib/layers.ts).
     layer?: boolean;
-    // The thread or the pinned messages were opened from the conversation in the entry before: closing goes back there.
+    // The thread, the pinned messages or the files were opened from the conversation in the entry before: closing goes
+    // back there.
     sideOpened?: boolean;
   }
 }

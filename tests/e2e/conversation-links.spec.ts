@@ -213,11 +213,16 @@ test("a full row scrolls sideways by itself, and nobody adds a link beyond the l
     await addLink(page, main, title);
   }
   const add = page.getByTestId("link-add");
-  await expect(add).toBeEnabled();
-  await addLink(page, main, "Seite 25");
-  await expectLinks(page, titles);
-  await expect(add).toBeDisabled();
+  await expectLinks(page, titles.slice(0, 24));
   await expect(add).toBeInViewport({ ratio: 1 });
+  await add.click();
+  await page.getByTestId("link-title-input").fill("Seite 25");
+  await page.getByTestId("link-url-input").fill("https://example.com/25");
+  await page.getByTestId("create-link-submit").click();
+  await expectLinks(page, titles);
+  // There is no room for another one: the button goes, and focus stays in the row.
+  await expect(add).toHaveCount(0);
+  await expect(linkEntry(page, "Seite 1").getByTestId("link-open")).toBeFocused();
   const list = page.getByTestId("link-list");
   expect(await list.evaluate((node) => node.scrollWidth > node.clientWidth)).toBe(true);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(
@@ -230,6 +235,7 @@ test("a full row scrolls sideways by itself, and nobody adds a link beyond the l
   await expect(last).toBeInViewport({ ratio: 1 });
   await page.getByTestId("conversation-menu").click();
   await expect(page.getByTestId("conversation-menu-add-link")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("conversation-menu-links-full")).toBeVisible();
 });
 
 test("if a move is refused, the link goes back to its place and a notice says so", async ({

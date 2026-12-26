@@ -5,8 +5,9 @@
 -- +goose Up
 
 -- The list of all files of a conversation (specification 3.33) reads them newest first, a page at a time. message_id is
--- the time: it is a UUID that starts with when the message was sent, and a file has none until then. Only what the list
--- shows is in the index: files that are cleared, not deleted and on a message.
+-- the time: it is a UUID that starts with when the message came into the conversation (a copy from another Space with when
+-- it was copied), and a file has none until then. Only what the list shows is in the index: files that are cleared, not
+-- deleted and on a message.
 --
 -- Built without locking the table, so uploads go on meanwhile. A build that breaks off leaves an invalid index behind,
 -- which goes first.

@@ -5869,8 +5869,8 @@ paths:
       tags: [conversations]
       summary: Move a link of a conversation
       description: |
-        Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; beyond
-        the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
+        Puts the link at `position` among the links of the conversation, counted from 0 without the link itself; without
+        a position or beyond the end, it goes last. The order is the same for everybody in the conversation, and every member changes it.
         The last change wins: moving takes no `If-Match` and leaves the `ETag` of the link as it is. In an archived
         channel the links stay as they are (`conversation_archived`). The conversation hears
         `conversation-links.changed`.
@@ -13621,12 +13621,11 @@ components:
           description: One emoji; empty for none.
     ConversationLinkPosition:
       type: object
-      required: [position]
       properties:
         position:
           type: integer
           minimum: 0
-          description: The place among the links of the conversation without this one, counted from 0; beyond the end, it goes last.
+          description: The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last.
     LinkPreview:
       type: object
       description: What a page says about itself, fetched by the server once (specification 3.20).

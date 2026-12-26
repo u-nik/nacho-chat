@@ -414,12 +414,12 @@ func TestABuildOfAnIndexGivesWayToAPodOfThePreviousRelease(t *testing.T) {
 	exec(owner, "rollback")
 }
 
-// The builds of 00066, 00069 and 00072 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
+// The builds of 00066, 00069, 00072 and 00081 end their wait whatever the connection comes with. A PgBouncer in between may drop the limit the
 // pod asks for (docs/operations.md, "External data stores"), and 0 would let two pods wait for each other for good.
 func TestABuildOfAnIndexNeverWaitsWithoutALimit(t *testing.T) {
 	t.Parallel()
 	var limit string
-	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql"} {
+	for _, name := range []string{"00066_space_purge_indexes.sql", "00069_replies_in_conversation_index.sql", "00072_reminder_notifications.sql", "00081_files_of_conversation.sql"} {
 		file, err := migrations.Files.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -1115,5 +1115,85 @@ func TestTheMigrationGivesEveryPersonAConversationOfTheirOwn(t *testing.T) {
 		if own != want || all != want {
 			t.Errorf("%s: %d own of %d conversations, want %d", name, own, all, want)
 		}
+	}
+}
+
+// 00081 builds the index of a conversation's files concurrently: a pod that dies halfway leaves an invalid index behind,
+// which the next one drops before it builds its own. Pods that start together do so one after the other.
+func TestTheMigrationOfTheFilesOfAConversationRunsAgainAfterAnInterruption(t *testing.T) {
+	t.Parallel()
+	database := testenv.Database(t)
+	ctx := context.Background()
+	conn, err := sql.Open("pgx", db.DSN(database.Migrate, "nacho-test-migrate"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	provider, err := goose.NewProvider(goose.DialectPostgres, conn, migrations.Files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.DownTo(ctx, 80); err != nil {
+		t.Fatalf("down to 80: %v", err)
+	}
+	state := func() (index string) {
+		t.Helper()
+		if err := conn.QueryRowContext(ctx, `select coalesce(
+			(select case when indisvalid then 'valid' else 'invalid' end from pg_index
+			 where indexrelid = to_regclass('files_conversation_sent_idx')), 'none')`).Scan(&index); err != nil {
+			t.Fatal(err)
+		}
+		return index
+	}
+	if index := state(); index != "none" {
+		t.Fatalf("after the way down the index is %s", index)
+	}
+
+	// As far as a pod got that died while it built the index.
+	owner := database.Owner(t)
+	if _, err := owner.Exec(ctx, "set lock_timeout = '200ms'"); err != nil {
+		t.Fatal(err)
+	}
+	blocker, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := blocker.ExecContext(ctx, "lock table files in row exclusive mode"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(ctx, `create index concurrently files_conversation_sent_idx
+		on files (space_id, conversation_id, message_id desc, position)
+		where message_id is not null and status = 'released' and deleted_at is null`); err == nil {
+		t.Fatal("the build did not break off")
+	}
+	if err := blocker.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if index := state(); index != "invalid" {
+		t.Fatalf("after the interruption the index is %s, want invalid", index)
+	}
+
+	const pods = 3
+	failures := make(chan error, pods)
+	for range pods {
+		go func() { failures <- migrate.Run(ctx, database.Migrate) }()
+	}
+	for range pods {
+		if err := <-failures; err != nil {
+			t.Errorf("several pods after an interruption: %v", err)
+		}
+	}
+	if index := state(); index != "valid" {
+		t.Errorf("after several pods the index is %s", index)
+	}
+	// Once more from the top, as if the version had not been written.
+	if _, err := conn.ExecContext(ctx, "delete from goose_db_version where version_id = 81"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := provider.ApplyVersion(ctx, 81, true); err != nil {
+		t.Fatalf("up to 81 a second time: %v", err)
+	}
+	if index := state(); index != "valid" {
+		t.Errorf("after 81 ran twice the index is %s", index)
 	}
 }

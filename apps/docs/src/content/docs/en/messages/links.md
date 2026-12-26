@@ -31,8 +31,8 @@ If the links do not fit side by side, scroll the row sideways.
 
 ## Limits
 
-- Up to 25 links per conversation, in channels and direct messages. The title has up to 80 characters.
-- An address begins with `https://` or `http://` and contains no user name and password.
+- Up to 25 links per conversation, in channels and direct messages. After that, the plus sign is gone and the menu says why; remove a link to add another one. The title has up to 80 characters.
+- An address begins with `https://` or `http://` and contains no user name and password. It has up to 2,000 characters.
 - In an archived channel the links stay as they are.
 - In a [shared channel](../channels/shared-channels.md) each space has links of its own.
 

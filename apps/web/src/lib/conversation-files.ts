@@ -50,8 +50,9 @@ function filesOf(message: Message, filter: FileFilter): ConversationFile[] {
 }
 
 // The list with a new, changed or deleted message: its files stand where the server lists them, the newest message
-// first (a message's ID grows with the time it was sent). A message older than what is loaded comes with its page.
-// The same object if the message changes nothing in it.
+// first (a message's ID grows with the time it came into the conversation). A message older than what is loaded comes
+// with its page, and so do the last files of one that a page ends in. The same object if the message changes nothing in
+// it.
 export function withMessageFiles(
   list: InfiniteData<ConversationFileList> | undefined,
   filter: FileFilter,
@@ -60,9 +61,15 @@ export function withMessageFiles(
   if (list === undefined) {
     return undefined;
   }
-  const files = filesOf(message, filter);
   const listed = list.pages.flatMap((page) => page.items.filter((entry) => entry.messageId === message.id));
   const known = listed.map((entry) => entry.file);
+  let files = filesOf(message, filter);
+  const olderLoaded = list.pages.some((page) => page.items.some((entry) => entry.messageId < message.id));
+  if (!olderLoaded && list.pages.at(-1)?.nextCursor !== null) {
+    // The next page starts behind the last file listed here, and brings what follows it.
+    const ids = new Set(known.map((file) => file.id));
+    files = files.slice(0, files.findLastIndex((entry) => ids.has(entry.file.id)) + 1);
+  }
   if (
     sameValue(
       known,
@@ -81,10 +88,8 @@ export function withMessageFiles(
     if (place !== undefined) {
       const at = place.items.findIndex((entry) => entry.messageId < message.id);
       place.items = [...place.items.slice(0, at), ...files, ...place.items.slice(at)];
-    } else if (last !== undefined && last.nextCursor === null) {
+    } else if (last !== undefined) {
       last.items = [...last.items, ...files];
-    } else if (listed.length === 0) {
-      return list;
     }
   }
   return { ...list, pages };

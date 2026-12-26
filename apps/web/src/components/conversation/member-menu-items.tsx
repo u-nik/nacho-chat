@@ -1,6 +1,7 @@
 import { Files, Link } from "lucide-react";
 import { useConversationLinks } from "@/components/links/use-conversation-links";
-import { DropdownMenuItem } from "@/components/ui/dropdown-menu";
+import { DropdownMenuItem, DropdownMenuLabel } from "@/components/ui/dropdown-menu";
+import { LIMITS } from "@/constants/limits";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
 import type { ColumnControl } from "./column-control";
@@ -31,6 +32,11 @@ export function MemberMenuItems({ space, conversation, files, onAddLink }: Membe
           <Link aria-hidden="true" />
           {messages.conversationLinks.add}
         </DropdownMenuItem>
+      )}
+      {links.writable && links.full && (
+        <DropdownMenuLabel data-testid="conversation-menu-links-full">
+          {messages.conversationLinks.limitReached(LIMITS.linksPerConversation)}
+        </DropdownMenuLabel>
       )}
     </>
   );

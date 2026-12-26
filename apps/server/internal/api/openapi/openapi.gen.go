@@ -3261,8 +3261,8 @@ type ConversationLinkList struct {
 
 // ConversationLinkPosition defines model for ConversationLinkPosition.
 type ConversationLinkPosition struct {
-	// Position The place among the links of the conversation without this one, counted from 0; beyond the end, it goes last.
-	Position int `json:"position"`
+	// Position The place among the links of the conversation without this one, counted from 0; without a place or beyond the end, the link goes last.
+	Position *int `json:"position,omitempty"`
 }
 
 // ConversationLinkUpdate Only what is named changes.

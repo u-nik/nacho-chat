@@ -31,8 +31,8 @@ Passen die Links nicht nebeneinander, scroll die Reihe zur Seite.
 
 ## Grenzen
 
-- Bis zu 25 Links je Unterhaltung, in Channels und Direktnachrichten. Der Titel hat bis zu 80 Zeichen.
-- Eine Adresse beginnt mit `https://` oder `http://` und enthält weder Benutzernamen noch Passwort.
+- Bis zu 25 Links je Unterhaltung, in Channels und Direktnachrichten. Danach fehlt das Pluszeichen, und das Menü sagt, warum; entferne einen Link, um einen anderen hinzuzufügen. Der Titel hat bis zu 80 Zeichen.
+- Eine Adresse beginnt mit `https://` oder `http://` und enthält weder Benutzernamen noch Passwort. Sie hat bis zu 2.000 Zeichen.
 - In einem archivierten Channel bleiben die Links, wie sie sind.
 - In einem [geteilten Channel](../channels/shared-channels.md) hat jeder Space eigene Links.
 

@@ -263,11 +263,12 @@ func (s *Service) UpdateConversationLink(ctx context.Context, who tenant.Princip
 	return view, err
 }
 
-// PutConversationLinkPosition moves a link among those of its conversation and returns all of them in their new order.
+// PutConversationLinkPosition moves a link among those of its conversation, without a position to the end, and returns all
+// of them in their new order.
 // The last word wins: the order is not part of what a form saves, so the version of the link stays.
-func (s *Service) PutConversationLinkPosition(ctx context.Context, who tenant.Principal, spaceID, conversationID, linkID uuid.UUID, position int) (openapi.ConversationLinkList, error) {
+func (s *Service) PutConversationLinkPosition(ctx context.Context, who tenant.Principal, spaceID, conversationID, linkID uuid.UUID, position *int) (openapi.ConversationLinkList, error) {
 	var list openapi.ConversationLinkList
-	if position < 0 {
+	if position != nil && *position < 0 {
 		return list, invalidField("position", apierror.FieldInvalid)
 	}
 	err := s.changeLinks(ctx, who, spaceID, conversationID, func(scope *tenant.Scope) (bool, error) {
@@ -279,7 +280,7 @@ func (s *Service) PutConversationLinkPosition(ctx context.Context, who tenant.Pr
 		if !slices.Contains(ids, linkID) {
 			return false, apierror.NotFound()
 		}
-		next := placed(ids, linkID, &position)
+		next := placed(ids, linkID, position)
 		changed := !slices.Equal(next, ids)
 		if changed {
 			if err := orderLinks(ctx, scope, conversationID, next); err != nil {

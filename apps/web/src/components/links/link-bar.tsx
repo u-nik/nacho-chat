@@ -4,7 +4,6 @@ import { FormDialog } from "@/components/form/form-dialog";
 import { FocusKeeper } from "@/components/layout/focus-keeper";
 import { useListDrop } from "@/components/layout/use-list-drop";
 import { Button } from "@/components/ui/button";
-import { LIMITS } from "@/constants/limits";
 import { alert } from "@/lib/alertdialog";
 import { dropMark } from "@/lib/channel-groups";
 import { useMessages } from "@/messages";
@@ -20,7 +19,8 @@ interface LinkBarProps {
 }
 
 // The links of a conversation in a row below its header (specification 3.33); without links there is no row, and the
-// conversation's menu adds the first one. The row scrolls sideways when they do not fit; "Add link" stays in view.
+// conversation's menu adds the first one. The row scrolls sideways when they do not fit; "Add link" stays in view until
+// there is no room for another link, which the menu then says.
 export function LinkBar({ space, conversation }: LinkBarProps) {
   const messages = useMessages();
   const texts = messages.conversationLinks;
@@ -92,12 +92,11 @@ export function LinkBar({ space, conversation }: LinkBarProps) {
                   />
                 ))}
               </ul>
-              {writable && (
+              {writable && !full && (
                 <Button
                   variant="ghost"
                   size="icon"
-                  disabled={full}
-                  aria-label={full ? texts.limitReached(LIMITS.linksPerConversation) : texts.add}
+                  aria-label={texts.add}
                   title={texts.add}
                   className="shrink-0 text-muted hover:text-foreground"
                   onClick={() => setAdding(true)}

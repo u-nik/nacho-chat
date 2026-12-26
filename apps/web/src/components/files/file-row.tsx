@@ -4,7 +4,6 @@ import { BotBadge } from "@/components/members/bot-badge";
 import { ExternalMark } from "@/components/members/external-mark";
 import { GuestMark } from "@/components/members/guest-mark";
 import { buttonVariants } from "@/components/ui/button";
-import { fileKind } from "@/lib/conversation-files";
 import { fileExtension, formatFileSize } from "@/lib/files";
 import { formatDateTime, formatRecent } from "@/lib/format";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
@@ -28,7 +27,7 @@ export function FileRow({ space, conversationId, entry, staysOpen }: FileRowProp
   const { file, author } = entry;
   const extension = fileExtension(file.name);
   const size = formatFileSize(locale, file.size);
-  const action = fileKind(file) === "image" ? messages.files.open(file.name) : messages.files.download(file.name);
+  const action = file.thumbnail === null ? messages.files.download(file.name) : messages.files.open(file.name);
   const showMessage = messages.conversationFiles.showMessage(file.name);
   return (
     <li
