@@ -76,7 +76,24 @@ Zu den ersten drei Links einer Nachricht zeigt Nacho eine Karte mit Titel, Besch
 
 ## Entwürfe
 
-Was du nicht gesendet hast, bleibt für jede Unterhaltung getrennt im Feld stehen, bis du zurückkommst. Entwürfe liegen im Browser und sind auf deinen anderen Geräten nicht zu sehen.
+Was du nicht gesendet hast, bleibt für jede Unterhaltung und jeden Thread getrennt im Feld stehen, bis du zurückkommst. Nacho speichert es kurz nachdem du aufhörst zu tippen: Was du auf einem Gerät anfängst, kannst du auf einem anderen zu Ende schreiben. Niemand außer dir sieht einen Entwurf, auch nicht die Owner des Space.
+
+Ein Stift in der Seitenleiste zeigt, in welcher Unterhaltung ein Entwurf wartet. Alle zusammen findest du in der Seitenleiste unter **Entwürfe und Geplantes**:
+
+![Die Liste der Entwürfe mit dem Ort, dem Anfang des Textes und den Aktionen zum Weiterschreiben und Löschen](../../../../assets/screenshots/de/messages/drafts.webp)
+
+- **Weiterschreiben** bringt dich zum Feld mit dem Text.
+- **Löschen** entfernt den Entwurf auf allen deinen Geräten, zusammen mit den Dateien, die du auf diesem daran angehängt hast.
+
+Auch wenn du das Feld leerst oder die Nachricht sendest, ist der Entwurf weg.
+
+Gut zu wissen:
+
+- Schreibst du an derselben Stelle auf zwei Geräten, gilt die letzte Änderung. Während du in einem Feld tippst, ersetzt Nacho den Text darin nicht.
+- Angehängte Dateien bleiben auf dem Gerät, auf dem du sie angehängt hast. Auf deinen anderen Geräten steht am Entwurf, dass dort welche warten.
+- Ohne Verbindung bleibt ein Entwurf auf dem Gerät und wird gespeichert, sobald sie wieder da ist. Meldest du dich vorher ab, fragt Nacho erst nach.
+- Ein Entwurf in einem archivierten Channel bleibt in der Liste, zum Kopieren oder Löschen. Verlässt du eine Unterhaltung oder den Space oder wird der Channel gelöscht, werden deine Entwürfe dort gelöscht.
+- Nacho speichert bis zu 200 Entwürfe je Person und Space. Weitere bleiben auf dem Gerät und sind mit **Nur auf diesem Gerät** gekennzeichnet.
 
 ## Verwandte Seiten
 

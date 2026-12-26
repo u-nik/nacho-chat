@@ -25,8 +25,9 @@ export function ScheduledNotice({ space, conversationId }: ScheduledNoticeProps)
     <p className="flex items-center gap-2 text-caption text-muted" data-testid="composer-scheduled" data-count={count}>
       <CalendarClock aria-hidden="true" className="size-4 shrink-0" />
       <Link
-        to="/s/$slug/scheduled"
+        to="/s/$slug/drafts"
         params={{ slug: space.slug }}
+        search={{ tab: "scheduled" }}
         className="rounded-control underline underline-offset-2 hover:text-foreground"
       >
         {texts.inConversation(count)}

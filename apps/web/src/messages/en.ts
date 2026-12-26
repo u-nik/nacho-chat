@@ -35,6 +35,7 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} draft` : `${count} drafts`);
 const unreadMentions = (count: number) =>
   plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
@@ -1278,6 +1279,57 @@ export const en: Messages = {
     unpinFailed: "The message is still pinned",
     limit: (max) => `A conversation has at most ${max} pinned messages. Unpin one of them first.`,
   },
+  drafts: {
+    title: "Drafts and scheduled",
+    description: "What you have begun to write in this space, and your messages that go out later.",
+    tabs: "What has not been sent",
+    tab: "Drafts",
+    count: (draftCount, scheduled) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "No drafts",
+      text: "What you begin to write and do not send waits here, on all your devices.",
+    },
+    waiting: "Draft",
+    reply: "In a thread",
+    unknownConversation: "A conversation you no longer see",
+    archived: "The channel is archived. You can copy the text or delete the draft.",
+    onlyHere: "Only on this device",
+    full: (max) =>
+      `You have ${max} drafts in this space, as many as are saved. Further ones stay on this device until you send or delete some.`,
+    filesElsewhere: (count) => `${files(count)} on another device`,
+    open: "Go on writing",
+    copy: "Copy text",
+    delete: "Delete",
+    confirmDelete: {
+      title: "Delete draft?",
+      text: "Its text will be gone on all your devices. This cannot be undone.",
+      textWithFiles: (count) =>
+        plural.select(count) === "one"
+          ? "Its text will be gone on all your devices, and so will the file attached here. This cannot be undone."
+          : `Its text will be gone on all your devices, and so will the ${count} files attached here. This cannot be undone.`,
+      confirm: "Delete",
+    },
+    signOut: {
+      title: "Sign out before your drafts are saved?",
+      text: (texts, deletions) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} draft is only on this device and could not be saved. Signing out deletes it.`
+              : `${texts} drafts are only on this device and could not be saved. Signing out deletes them.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `You deleted ${deletions} draft here, and that could not be saved. It may be back when you sign in again.`
+              : `You deleted ${deletions} drafts here, and that could not be saved. They may be back when you sign in again.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      confirm: "Sign out",
+    },
+  },
   conversationLinks: {
     label: "Links",
     add: "Add link",
@@ -1389,7 +1441,6 @@ export const en: Messages = {
   },
   scheduled: {
     title: "Scheduled",
-    description: "Your messages in this space that go out later; the next one comes first.",
     count: (total, failed) =>
       failed > 0 ? `${scheduledMessages(total)}, ${failed} of them not sent` : scheduledMessages(total),
     empty: {

@@ -17,7 +17,7 @@ Nicht enthalten sind
 
 - private Channels und Direktnachrichten anderer,
 - der Inhalt von Dateien; sie stehen mit Name, Größe und einem Link darin, der gilt, solange es den Space gibt,
-- gelöschte Nachrichten und Channels, geplante Nachrichten und das, was Mitglieder für sich gespeichert haben.
+- gelöschte Nachrichten und Channels, geplante Nachrichten, Entwürfe und das, was Mitglieder für sich gespeichert haben.
 
 Jeder Export steht im [Audit-Protokoll](./audit-log.md).
 

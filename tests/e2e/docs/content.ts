@@ -47,6 +47,8 @@ export interface Content {
   forward: { picture: string; question: string };
   search: string;
   scheduled: [string, string];
+  /** What Anna has begun to write: to Ben, and in a thread among the designers. */
+  drafts: { direct: string; thread: string };
   composer: { bold: string; rest: string };
   offerName: string;
   emojiName: string;
@@ -153,6 +155,10 @@ const en: Content = {
     "Reminder: the texts for the website are due today.",
     "Good morning! The new website goes live at 9:00. Please test the forms once.",
   ],
+  drafts: {
+    direct: "Could you join the call with Harbor Print on Thursday? They want to know how the",
+    thread: "The second one. The yellow is easier to read on a phone, and",
+  },
   composer: { bold: "Done:", rest: " the header now fits every phone, from 360 pixels up." },
   offerName: "offer.pdf",
   emojiName: "nacho",
@@ -258,6 +264,10 @@ const de: Content = {
     "Zur Erinnerung: Heute sind die Texte für die Website fällig.",
     "Guten Morgen! Um 9:00 Uhr geht die neue Website online. Bitte testet einmal die Formulare.",
   ],
+  drafts: {
+    direct: "Kannst du am Donnerstag beim Gespräch mit Hafendruck dabei sein? Sie möchten wissen, wie die",
+    thread: "Die zweite. Das Gelb liest sich auf dem Telefon besser, und",
+  },
   composer: { bold: "Erledigt:", rest: " Der Kopf passt jetzt auf jedes Telefon, ab 360 Pixeln Breite." },
   offerName: "angebot.pdf",
   emojiName: "nacho",

@@ -93,3 +93,26 @@ test("the last request applies, and an unregistered field gets nothing more", ()
   // The open request must not affect the next test.
   assert.equal(grantComposerFocus(9999), false);
 });
+
+test("whoever goes on with a draft in a thread writes there, not in the conversation next to it", () => {
+  requestComposerFocus("c1:n1", 1000);
+  const conversation = field();
+  const leaveConversation = registerComposer("c1", conversation.focus, 1001);
+  assert.equal(conversation.calls.count, 0);
+  const thread = field();
+  const leaveThread = registerComposer("c1:n1", thread.focus, 1002);
+  assert.equal(thread.calls.count, 1);
+
+  // Another Space opens with a conversation, not with a thread.
+  requestComposerFocus(null, 2000);
+  assert.equal(grantComposerFocus(2001), false);
+  const other = field();
+  const leaveOther = registerComposer("c5:n5", other.focus, 2002);
+  assert.equal(other.calls.count, 0);
+  const next = field();
+  const leaveNext = registerComposer("c5", next.focus, 2003);
+  assert.equal(next.calls.count, 1);
+  for (const leave of [leaveConversation, leaveThread, leaveOther, leaveNext]) {
+    leave();
+  }
+});

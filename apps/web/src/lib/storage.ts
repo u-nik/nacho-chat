@@ -90,6 +90,20 @@ export function readAccountValue(accountId: string, key: AccountKey): string | n
   return localStore()?.getItem(accountPrefix(accountId) + key) ?? null;
 }
 
+// The account's values whose key begins with `prefix`, by the rest of their key.
+export function accountValues(accountId: string, prefix: "draft:"): [string, string][] {
+  const store = localStore();
+  if (store === null) {
+    return [];
+  }
+  const start = accountPrefix(accountId) + prefix;
+  const keys = Array.from({ length: store.length }, (_, index) => store.key(index));
+  return keys.flatMap((key): [string, string][] => {
+    const value = key?.startsWith(start) ? store.getItem(key) : null;
+    return key === null || value === null ? [] : [[key.slice(start.length), value]];
+  });
+}
+
 export function writeAccountValue(accountId: string, key: AccountKey, value: string): void {
   try {
     localStore()?.setItem(accountPrefix(accountId) + key, value);

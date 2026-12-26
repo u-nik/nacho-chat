@@ -1,8 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { useState } from "react";
+import { DRAFT_SIGN_OUT_MS } from "@/constants/chat";
+import { alert } from "@/lib/alertdialog";
 import { $api } from "@/lib/api/client";
 import { hasErrorCode } from "@/lib/api/errors";
+import { settleDrafts } from "@/lib/queries/draft-store";
 import { forgetSession } from "@/lib/queries/session";
+import { useMessages } from "@/messages";
 
 interface SignOut {
   signOut: () => void;
@@ -12,7 +17,11 @@ interface SignOut {
   error: unknown;
 }
 
+// Signing out clears the device. What was begun or deleted here and the server does not know yet goes there first; if it
+// cannot, the person decides.
 export function useSignOut(): SignOut {
+  const texts = useMessages().drafts.signOut;
+  const [saving, setSaving] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -33,9 +42,26 @@ export function useSignOut(): SignOut {
   });
 
   const alreadySignedOut = hasErrorCode(mutation.error, "unauthenticated");
+  const signOut = async () => {
+    setSaving(true);
+    const left = await settleDrafts(DRAFT_SIGN_OUT_MS);
+    setSaving(false);
+    if (
+      left.texts + left.deletions > 0 &&
+      !(await alert({
+        title: texts.title,
+        description: texts.text(left.texts, left.deletions),
+        confirm: texts.confirm,
+        tone: "danger",
+      }))
+    ) {
+      return;
+    }
+    mutation.mutate({});
+  };
   return {
-    signOut: () => mutation.mutate({}),
-    busy: mutation.isPending || mutation.isSuccess || alreadySignedOut,
+    signOut: () => void signOut(),
+    busy: saving || mutation.isPending || mutation.isSuccess || alreadySignedOut,
     error: mutation.isError && !alreadySignedOut ? mutation.error : null,
   };
 }

@@ -190,6 +190,8 @@ export function picture(name: string, prepare: (stage: Stage) => Promise<Target 
       });
       contexts.push(context);
       await announceEverything(context);
+      // What a picture types stays in its own window: saved, it would be a draft in every other one.
+      await context.route(/\/draft$/, (route) => route.abort());
       return context.newPage();
     };
     const page = await as("anna");

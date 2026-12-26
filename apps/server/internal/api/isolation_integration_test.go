@@ -31,7 +31,8 @@ type world struct {
 	message uuid.UUID
 	// file was sent in the channel.
 	file uuid.UUID
-	// scheduled is a message the owner scheduled in the channel.
+	// scheduled is a message the owner scheduled in the channel. They have begun another one there, and one in the
+	// thread of message.
 	scheduled uuid.UUID
 	// pushEndpoint is an address at a push service the server calls.
 	pushEndpoint string
@@ -81,6 +82,8 @@ func (a *app) world(t *testing.T) world {
 	file := a.upload(t, ada, acme, channel.Id, "notes.txt", []byte("for everybody here"))
 	a.sayWith(t, ada, acme, channel.Id, "see the notes", file.Id)
 	scheduled := a.schedule(t, ada, acme, channel.Id, object{"body": "later"})
+	a.begin(t, ada, acme, channel.Id, "begun")
+	a.beginReply(t, ada, acme, channel.Id, message.Id, "begun below")
 	savedMessage := a.saves(t, ada, acme, message.Id, object{})
 	channel = a.conversation(t, ada, acme, channel.Id)
 	picture := asPNG(t, plain(32, 32, color.NRGBA{R: 200, A: 255}))
@@ -180,6 +183,8 @@ func (w world) bodies() map[string]struct {
 		"createFile":             {body: object{"name": "planted.txt", "size": 7}},
 		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
+		"putDraft":               {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
+		"putThreadDraft":         {body: object{"text": "planted", "mentions": []object{}, "fileCount": 0}},
 		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
 		"putActivityVisit":       {body: object{"visitedAt": time.Now()}},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
@@ -319,6 +324,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'thread subscription ' || t::text from thread_subscriptions t
 			union all select 'file ' || t::text from files t
 			union all select 'scheduled ' || t::text from scheduled_messages t
+			union all select 'draft ' || t::text from drafts t
 			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
 			union all select 'forwarded message ' || t::text from message_forwards t

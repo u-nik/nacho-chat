@@ -82,7 +82,7 @@ Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du
 
 ### Eine geplante Nachricht wurde nicht gesendet
 
-Sie steht unter **Geplant** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
+Sie steht unter **Entwürfe und Geplantes** mit dem Grund: [Wenn eine Nachricht nicht rausgeht](../messages/schedule.md#wenn-eine-nachricht-nicht-rausgeht).
 
 ## Anrufe
 

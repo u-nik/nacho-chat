@@ -604,6 +604,42 @@ func (e CustomCommandFollowUpResponseType) Valid() bool {
 	}
 }
 
+// Defines values for DraftMentionKind.
+const (
+	DraftMentionKindChannel DraftMentionKind = "channel"
+	DraftMentionKindGroup   DraftMentionKind = "group"
+	DraftMentionKindMember  DraftMentionKind = "member"
+)
+
+// Valid indicates whether the value is a known member of the DraftMentionKind enum.
+func (e DraftMentionKind) Valid() bool {
+	switch e {
+	case DraftMentionKindChannel:
+		return true
+	case DraftMentionKindGroup:
+		return true
+	case DraftMentionKindMember:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DraftsChangedEventType.
+const (
+	DraftsChanged DraftsChangedEventType = "drafts.changed"
+)
+
+// Valid indicates whether the value is a known member of the DraftsChangedEventType enum.
+func (e DraftsChangedEventType) Valid() bool {
+	switch e {
+	case DraftsChanged:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for EmojiSkinTone.
 const (
 	EmojiSkinToneDark        EmojiSkinTone = "dark"
@@ -2581,6 +2617,10 @@ type AccountExportSpace struct {
 	// restored, and for that long it is in the export.
 	DeletedAt *time.Time `json:"deletedAt,omitempty"`
 
+	// Drafts What the account has begun to write and not sent, in the order it was begun. Missing in a file of a server
+	// that did not know drafts yet.
+	Drafts *[]ExportedDraft `json:"drafts,omitempty"`
+
 	// FormAnswers The answers the account gave in forms of runs of workflows that have not ended (a run deletes them when
 	// it ends), by run. Missing in a file of a server that did not know forms yet.
 	FormAnswers *[]ExportedFormAnswers `json:"formAnswers,omitempty"`
@@ -3600,6 +3640,12 @@ type ConversationMessageCreate struct {
 	// own (`invalid_request` on `attachments`). Of a message that forwards another one itself, a comment is forwarded;
 	// without one, what it forwards.
 	Forward *ForwardCreate `json:"forward,omitempty"`
+
+	// KeepDraft Leaves the member's draft in the conversation, or in the thread for a reply, as it is: for a message that is
+	// not what the composer holds, such as one that failed and is sent again. Without it the draft goes with the
+	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
+	// draft.
+	KeepDraft *bool `json:"keepDraft,omitempty"`
 }
 
 // ConversationPlace The place in the conversation of a reply that was also sent there (`createReply`), and what the history shows
@@ -3970,6 +4016,76 @@ type CustomEmojiRef struct {
 type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
 }
+
+// Draft What the member has begun to write in a conversation or in a thread and not sent. Only they see it.
+type Draft struct {
+	// ChangedAt When the text was changed on its device.
+	ChangedAt      time.Time          `json:"changedAt"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// FileCount How many files wait on the device the draft was last saved from. They never leave it.
+	FileCount int            `json:"fileCount"`
+	Mentions  []DraftMention `json:"mentions"`
+
+	// Text As it stands in the composer, with names instead of identifiers.
+	Text string `json:"text"`
+
+	// ThreadRootId For the draft of a thread, the message it replies to.
+	ThreadRootId *openapi_types.UUID `json:"threadRootId"`
+
+	// Version Names this state of the draft; every change gives it a new one.
+	Version openapi_types.UUID `json:"version"`
+}
+
+// DraftList defines model for DraftList.
+type DraftList struct {
+	Items      []Draft `json:"items"`
+	NextCursor *string `json:"nextCursor"`
+}
+
+// DraftMention A name in the text of a draft that stands for a member, a channel or a group. The composer sends it as the
+// identifier (`Message.body`); until then the text holds the name, with `@` or `#` in front.
+type DraftMention struct {
+	// At Where the sign stands in the text, in UTF-16 units, as JavaScript counts.
+	At   int                `json:"at"`
+	Id   openapi_types.UUID `json:"id"`
+	Kind DraftMentionKind   `json:"kind"`
+
+	// Name The name as it stands in the text, without the sign.
+	Name string `json:"name"`
+}
+
+// DraftMentionKind defines model for DraftMention.Kind.
+type DraftMentionKind string
+
+// DraftUpdate defines model for DraftUpdate.
+type DraftUpdate struct {
+	// AgeMs How many milliseconds ago the text was changed, by the clock of its device; without it, just now.
+	AgeMs     *int64         `json:"ageMs,omitempty"`
+	FileCount int            `json:"fileCount"`
+	Mentions  []DraftMention `json:"mentions"`
+
+	// Replaces The `version` of the draft that the text goes on from.
+	Replaces *openapi_types.UUID `json:"replaces,omitempty"`
+	Text     string              `json:"text"`
+}
+
+// DraftsChangedEvent One of the member's drafts in the Space is new, has changed or is gone: sent, deleted, or deleted with its
+// channel. The client reloads the list (`listDrafts`) unless it has this `version` already. Never carries the
+// text. Goes only to this member, on all devices. Leaving a conversation takes its drafts along without this
+// event: the client reloads the list with `conversations.changed` as well.
+type DraftsChangedEvent struct {
+	ConversationId openapi_types.UUID     `json:"conversationId"`
+	SpaceId        openapi_types.UUID     `json:"spaceId"`
+	ThreadRootId   *openapi_types.UUID    `json:"threadRootId"`
+	Type           DraftsChangedEventType `json:"type"`
+
+	// Version As in `Draft`; `null` for a draft that is gone.
+	Version *openapi_types.UUID `json:"version"`
+}
+
+// DraftsChangedEventType defines model for DraftsChangedEvent.Type.
+type DraftsChangedEventType string
 
 // ETag The same value as the header `ETag`. It is also in the body so that a client keeps it together with
 // the data it belongs to and returns it as `If-Match`.
@@ -4363,6 +4479,17 @@ type ExportedCustomEmoji struct {
 	// Name Messages carry the emoji as `<:emoji-ID>`; the name is what they show.
 	Name      string     `json:"name"`
 	RemovedAt *time.Time `json:"removedAt"`
+}
+
+// ExportedDraft defines model for ExportedDraft.
+type ExportedDraft struct {
+	ChangedAt      time.Time          `json:"changedAt"`
+	ConversationId openapi_types.UUID `json:"conversationId"`
+
+	// FilesOnDevice How many files wait on the device the draft was last saved from; the server never had them.
+	FilesOnDevice int                 `json:"filesOnDevice"`
+	Text          string              `json:"text"`
+	ThreadRootId  *openapi_types.UUID `json:"threadRootId"`
 }
 
 // ExportedFile The details of a file on a message; the content is not in the export file.
@@ -5747,6 +5874,12 @@ type MessageCreate struct {
 	// Body May be empty if the message carries files.
 	Body     string             `json:"body"`
 	ClientId openapi_types.UUID `json:"clientId"`
+
+	// KeepDraft Leaves the member's draft in the conversation, or in the thread for a reply, as it is: for a message that is
+	// not what the composer holds, such as one that failed and is sent again. Without it the draft goes with the
+	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
+	// draft.
+	KeepDraft *bool `json:"keepDraft,omitempty"`
 }
 
 // MessageEvent A message is new (`message.created`) or has changed (`message.updated`): edited, deleted (it then
@@ -6389,6 +6522,12 @@ type ReplyCreate struct {
 	// Body May be empty if the message carries files.
 	Body     string             `json:"body"`
 	ClientId openapi_types.UUID `json:"clientId"`
+
+	// KeepDraft Leaves the member's draft in the conversation, or in the thread for a reply, as it is: for a message that is
+	// not what the composer holds, such as one that failed and is sent again. Without it the draft goes with the
+	// message. A message that forwards another one (`forward`), one with `via` and one of a bot never touch a
+	// draft.
+	KeepDraft *bool `json:"keepDraft,omitempty"`
 }
 
 // RequestingApplication defines model for RequestingApplication.
@@ -8326,6 +8465,12 @@ type CustomEmojiName = string
 // DeliveryId defines model for DeliveryId.
 type DeliveryId = openapi_types.UUID
 
+// DraftAge defines model for DraftAge.
+type DraftAge = int64
+
+// DraftReplaces defines model for DraftReplaces.
+type DraftReplaces = openapi_types.UUID
+
 // Emoji defines model for Emoji.
 type Emoji = string
 
@@ -8580,6 +8725,15 @@ type UpdateConversationParams struct {
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
 }
 
+// DeleteDraftParams defines parameters for DeleteDraft.
+type DeleteDraftParams struct {
+	// AgeMs How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now.
+	AgeMs *DraftAge `form:"ageMs,omitempty" json:"ageMs,omitempty"`
+
+	// Replaces The `version` of the draft the composer held.
+	Replaces *DraftReplaces `form:"replaces,omitempty" json:"replaces,omitempty"`
+}
+
 // ListConversationFilesParams defines parameters for ListConversationFiles.
 type ListConversationFilesParams struct {
 	// Kind `image` for what the server recognized as an image, `other` for every other file; without it, all of them.
@@ -8623,6 +8777,15 @@ type ListMessagesParams struct {
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
+// DeleteThreadDraftParams defines parameters for DeleteThreadDraft.
+type DeleteThreadDraftParams struct {
+	// AgeMs How many milliseconds ago the composer was emptied, by the clock of its device; without it, just now.
+	AgeMs *DraftAge `form:"ageMs,omitempty" json:"ageMs,omitempty"`
+
+	// Replaces The `version` of the draft the composer held.
+	Replaces *DraftReplaces `form:"replaces,omitempty" json:"replaces,omitempty"`
+}
+
 // GetLinkPreviewImageParams defines parameters for GetLinkPreviewImage.
 type GetLinkPreviewImageParams struct {
 	V *string `form:"v,omitempty" json:"v,omitempty"`
@@ -8663,6 +8826,15 @@ type UpdateCustomCommandParams struct {
 	// IfMatch The `ETag` of the state that was read. Optional in the description so that its absence is answered as
 	// `precondition_required` and not as an invalid parameter.
 	IfMatch *IfMatch `json:"If-Match,omitempty"`
+}
+
+// ListDraftsParams defines parameters for ListDrafts.
+type ListDraftsParams struct {
+	// Cursor `nextCursor` of the previous page; without it the list starts from the beginning.
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+
+	// Limit Maximum number of entries on a page.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 }
 
 // ListCustomEmojiParams defines parameters for ListCustomEmoji.
@@ -9017,6 +9189,9 @@ type UpdateConversationJSONRequestBody = ConversationUpdate
 // RunCommandJSONRequestBody defines body for RunCommand for application/json ContentType.
 type RunCommandJSONRequestBody = CommandRun
 
+// PutDraftJSONRequestBody defines body for PutDraft for application/json ContentType.
+type PutDraftJSONRequestBody = DraftUpdate
+
 // CreateFileJSONRequestBody defines body for CreateFile for application/json ContentType.
 type CreateFileJSONRequestBody = FileCreate
 
@@ -9040,6 +9215,9 @@ type UpdateMessageJSONRequestBody = MessageUpdate
 
 // CreateMessageChoiceJSONRequestBody defines body for CreateMessageChoice for application/json ContentType.
 type CreateMessageChoiceJSONRequestBody = MessageChoiceCreate
+
+// PutThreadDraftJSONRequestBody defines body for PutThreadDraft for application/json ContentType.
+type PutThreadDraftJSONRequestBody = DraftUpdate
 
 // CreateReplyJSONRequestBody defines body for CreateReply for application/json ContentType.
 type CreateReplyJSONRequestBody = ReplyCreate
@@ -9998,6 +10176,12 @@ type ServerInterface interface {
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
+	// DeleteDraft Delete the draft of a conversation
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
+	DeleteDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params DeleteDraftParams)
+	// PutDraft Save the draft of a conversation
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
+	PutDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId)
 	// ListConversationFiles All files of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	ListConversationFiles(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationFilesParams)
@@ -10052,6 +10236,12 @@ type ServerInterface interface {
 	// CreateMessageChoice Choose a button of a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
 	CreateMessageChoice(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
+	// DeleteThreadDraft Delete the draft of a thread
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft)
+	DeleteThreadDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, params DeleteThreadDraftParams)
+	// PutThreadDraft Save the draft of a thread
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft)
+	PutThreadDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
 	// GetMessageForm The form of a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
 	GetMessageForm(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId)
@@ -10157,6 +10347,9 @@ type ServerInterface interface {
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// ListDrafts One's own drafts
+	// (GET /api/v1/spaces/{spaceId}/drafts)
+	ListDrafts(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDraftsParams)
 	// ListCustomEmoji Emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji)
 	ListCustomEmoji(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListCustomEmojiParams)
@@ -13240,6 +13433,105 @@ func (siw *ServerInterfaceWrapper) RunCommand(w http.ResponseWriter, r *http.Req
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteDraft operation middleware
+func (siw *ServerInterfaceWrapper) DeleteDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteDraftParams
+
+	// ------------- Optional query parameter "ageMs" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ageMs", r.URL.Query(), &params.AgeMs, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ageMs"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ageMs", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "replaces" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "replaces", r.URL.Query(), &params.Replaces, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "replaces"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "replaces", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteDraft(w, r, spaceId, conversationId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutDraft operation middleware
+func (siw *ServerInterfaceWrapper) PutDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutDraft(w, r, spaceId, conversationId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListConversationFiles operation middleware
 func (siw *ServerInterfaceWrapper) ListConversationFiles(w http.ResponseWriter, r *http.Request) {
 
@@ -14101,6 +14393,123 @@ func (siw *ServerInterfaceWrapper) CreateMessageChoice(w http.ResponseWriter, r 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateMessageChoice(w, r, spaceId, conversationId, messageId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteThreadDraft operation middleware
+func (siw *ServerInterfaceWrapper) DeleteThreadDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DeleteThreadDraftParams
+
+	// ------------- Optional query parameter "ageMs" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "ageMs", r.URL.Query(), &params.AgeMs, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "ageMs"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "ageMs", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "replaces" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "replaces", r.URL.Query(), &params.Replaces, runtime.BindQueryParameterOptions{Type: "string", Format: "uuid"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "replaces"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "replaces", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteThreadDraft(w, r, spaceId, conversationId, messageId, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutThreadDraft operation middleware
+func (siw *ServerInterfaceWrapper) PutThreadDraft(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "conversationId" -------------
+	var conversationId ConversationId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "conversationId", r.PathValue("conversationId"), &conversationId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "conversationId", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "messageId" -------------
+	var messageId MessageId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "messageId", r.PathValue("messageId"), &messageId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "messageId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutThreadDraft(w, r, spaceId, conversationId, messageId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -15610,6 +16019,61 @@ func (siw *ServerInterfaceWrapper) OpenDirectConversation(w http.ResponseWriter,
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.OpenDirectConversation(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDrafts operation middleware
+func (siw *ServerInterfaceWrapper) ListDrafts(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDraftsParams
+
+	// ------------- Optional query parameter "cursor" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "cursor", r.URL.Query(), &params.Cursor, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "cursor"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "cursor", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDrafts(w, r, spaceId, params)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -19691,6 +20155,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.DeleteScheduledMessage)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.GetScheduledMessage)
 	m.HandleFunc(http.MethodPatch+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/scheduled-messages/{scheduledMessageId}", wrapper.UpdateScheduledMessage)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/drafts", wrapper.ListDrafts)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/draft", wrapper.DeleteDraft)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/draft", wrapper.PutDraft)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft", wrapper.DeleteThreadDraft)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft", wrapper.PutThreadDraft)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages", wrapper.ListSavedMessages)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-message-marks", wrapper.ListSavedMessageMarks)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/saved-messages/{messageId}", wrapper.DeleteSavedMessage)
@@ -23376,6 +23845,96 @@ func (response RunCommanddefaultJSONResponse) VisitRunCommandResponse(w http.Res
 	return err
 }
 
+type DeleteDraftRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Params         DeleteDraftParams
+}
+
+type DeleteDraftResponseObject interface {
+	VisitDeleteDraftResponse(w http.ResponseWriter) error
+}
+
+type DeleteDraft200JSONResponse Draft
+
+func (response DeleteDraft200JSONResponse) VisitDeleteDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteDraft204Response struct {
+}
+
+func (response DeleteDraft204Response) VisitDeleteDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteDraftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteDraftdefaultJSONResponse) VisitDeleteDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDraftRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	Body           *PutDraftJSONRequestBody
+}
+
+type PutDraftResponseObject interface {
+	VisitPutDraftResponse(w http.ResponseWriter) error
+}
+
+type PutDraft200JSONResponse Draft
+
+func (response PutDraft200JSONResponse) VisitPutDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutDraftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutDraftdefaultJSONResponse) VisitPutDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListConversationFilesRequestObject struct {
 	SpaceId        SpaceId        `json:"spaceId"`
 	ConversationId ConversationId `json:"conversationId"`
@@ -24209,6 +24768,98 @@ type CreateMessageChoicedefaultJSONResponse struct {
 }
 
 func (response CreateMessageChoicedefaultJSONResponse) VisitCreateMessageChoiceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteThreadDraftRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+	Params         DeleteThreadDraftParams
+}
+
+type DeleteThreadDraftResponseObject interface {
+	VisitDeleteThreadDraftResponse(w http.ResponseWriter) error
+}
+
+type DeleteThreadDraft200JSONResponse Draft
+
+func (response DeleteThreadDraft200JSONResponse) VisitDeleteThreadDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteThreadDraft204Response struct {
+}
+
+func (response DeleteThreadDraft204Response) VisitDeleteThreadDraftResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteThreadDraftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteThreadDraftdefaultJSONResponse) VisitDeleteThreadDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutThreadDraftRequestObject struct {
+	SpaceId        SpaceId        `json:"spaceId"`
+	ConversationId ConversationId `json:"conversationId"`
+	MessageId      MessageId      `json:"messageId"`
+	Body           *PutThreadDraftJSONRequestBody
+}
+
+type PutThreadDraftResponseObject interface {
+	VisitPutThreadDraftResponse(w http.ResponseWriter) error
+}
+
+type PutThreadDraft200JSONResponse Draft
+
+func (response PutThreadDraft200JSONResponse) VisitPutThreadDraftResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutThreadDraftdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutThreadDraftdefaultJSONResponse) VisitPutThreadDraftResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -25880,6 +26531,46 @@ type OpenDirectConversationdefaultJSONResponse struct {
 }
 
 func (response OpenDirectConversationdefaultJSONResponse) VisitOpenDirectConversationResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDraftsRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Params  ListDraftsParams
+}
+
+type ListDraftsResponseObject interface {
+	VisitListDraftsResponse(w http.ResponseWriter) error
+}
+
+type ListDrafts200JSONResponse DraftList
+
+func (response ListDrafts200JSONResponse) VisitListDraftsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDraftsdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response ListDraftsdefaultJSONResponse) VisitListDraftsResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -30029,6 +30720,12 @@ type StrictServerInterface interface {
 	// RunCommand Run a slash command
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/commands)
 	RunCommand(ctx context.Context, request RunCommandRequestObject) (RunCommandResponseObject, error)
+	// DeleteDraft Delete the draft of a conversation
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
+	DeleteDraft(ctx context.Context, request DeleteDraftRequestObject) (DeleteDraftResponseObject, error)
+	// PutDraft Save the draft of a conversation
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/draft)
+	PutDraft(ctx context.Context, request PutDraftRequestObject) (PutDraftResponseObject, error)
 	// ListConversationFiles All files of a conversation
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/files)
 	ListConversationFiles(ctx context.Context, request ListConversationFilesRequestObject) (ListConversationFilesResponseObject, error)
@@ -30083,6 +30780,12 @@ type StrictServerInterface interface {
 	// CreateMessageChoice Choose a button of a message
 	// (POST /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/choices)
 	CreateMessageChoice(ctx context.Context, request CreateMessageChoiceRequestObject) (CreateMessageChoiceResponseObject, error)
+	// DeleteThreadDraft Delete the draft of a thread
+	// (DELETE /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft)
+	DeleteThreadDraft(ctx context.Context, request DeleteThreadDraftRequestObject) (DeleteThreadDraftResponseObject, error)
+	// PutThreadDraft Save the draft of a thread
+	// (PUT /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/draft)
+	PutThreadDraft(ctx context.Context, request PutThreadDraftRequestObject) (PutThreadDraftResponseObject, error)
 	// GetMessageForm The form of a message
 	// (GET /api/v1/spaces/{spaceId}/conversations/{conversationId}/messages/{messageId}/form)
 	GetMessageForm(ctx context.Context, request GetMessageFormRequestObject) (GetMessageFormResponseObject, error)
@@ -30188,6 +30891,9 @@ type StrictServerInterface interface {
 	// OpenDirectConversation Open a direct message
 	// (POST /api/v1/spaces/{spaceId}/direct-conversations)
 	OpenDirectConversation(ctx context.Context, request OpenDirectConversationRequestObject) (OpenDirectConversationResponseObject, error)
+	// ListDrafts One's own drafts
+	// (GET /api/v1/spaces/{spaceId}/drafts)
+	ListDrafts(ctx context.Context, request ListDraftsRequestObject) (ListDraftsResponseObject, error)
 	// ListCustomEmoji Emoji of a Space
 	// (GET /api/v1/spaces/{spaceId}/emoji)
 	ListCustomEmoji(ctx context.Context, request ListCustomEmojiRequestObject) (ListCustomEmojiResponseObject, error)
@@ -32879,6 +33585,68 @@ func (sh *strictHandler) RunCommand(w http.ResponseWriter, r *http.Request, spac
 	}
 }
 
+// DeleteDraft operation middleware
+func (sh *strictHandler) DeleteDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params DeleteDraftParams) {
+	var request DeleteDraftRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteDraft(ctx, request.(DeleteDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteDraftResponseObject); ok {
+		if err := validResponse.VisitDeleteDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutDraft operation middleware
+func (sh *strictHandler) PutDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId) {
+	var request PutDraftRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+
+	var body PutDraftJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutDraft(ctx, request.(PutDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutDraftResponseObject); ok {
+		if err := validResponse.VisitPutDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListConversationFiles operation middleware
 func (sh *strictHandler) ListConversationFiles(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, params ListConversationFilesParams) {
 	var request ListConversationFilesRequestObject
@@ -33428,6 +34196,70 @@ func (sh *strictHandler) CreateMessageChoice(w http.ResponseWriter, r *http.Requ
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(CreateMessageChoiceResponseObject); ok {
 		if err := validResponse.VisitCreateMessageChoiceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteThreadDraft operation middleware
+func (sh *strictHandler) DeleteThreadDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId, params DeleteThreadDraftParams) {
+	var request DeleteThreadDraftRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteThreadDraft(ctx, request.(DeleteThreadDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteThreadDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteThreadDraftResponseObject); ok {
+		if err := validResponse.VisitDeleteThreadDraftResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutThreadDraft operation middleware
+func (sh *strictHandler) PutThreadDraft(w http.ResponseWriter, r *http.Request, spaceId SpaceId, conversationId ConversationId, messageId MessageId) {
+	var request PutThreadDraftRequestObject
+
+	request.SpaceId = spaceId
+	request.ConversationId = conversationId
+	request.MessageId = messageId
+
+	var body PutThreadDraftJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutThreadDraft(ctx, request.(PutThreadDraftRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutThreadDraft")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutThreadDraftResponseObject); ok {
+		if err := validResponse.VisitPutThreadDraftResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -34478,6 +35310,33 @@ func (sh *strictHandler) OpenDirectConversation(w http.ResponseWriter, r *http.R
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(OpenDirectConversationResponseObject); ok {
 		if err := validResponse.VisitOpenDirectConversationResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDrafts operation middleware
+func (sh *strictHandler) ListDrafts(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListDraftsParams) {
+	var request ListDraftsRequestObject
+
+	request.SpaceId = spaceId
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDrafts(ctx, request.(ListDraftsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDrafts")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDraftsResponseObject); ok {
+		if err := validResponse.VisitListDraftsResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

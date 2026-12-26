@@ -1,6 +1,7 @@
 import { Link, useParams } from "@tanstack/react-router";
-import { Archive, Ban, BellOff, Bot, Link2 } from "lucide-react";
+import { Archive, Ban, BellOff, Bot, Link2, Pencil } from "lucide-react";
 import { ConversationIcon } from "@/components/conversation/conversation-icon";
+import { useWaitingDrafts } from "@/components/drafts/use-draft-sync";
 import { PausedMark } from "@/components/members/paused-mark";
 import { directPeer, inactiveParticipants, isMuted, reportedUnread, withBot } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
@@ -21,8 +22,8 @@ interface ConversationLinkProps {
 
 // A conversation in the sidebar. Unread messages show in the name, semibold and in the color, and additionally in the
 // counter, mentions in a separate counter after it; archived channels, direct messages without an active counterpart or
-// with one whose notifications are paused, and muted conversations carry an icon at the right edge, before the counters.
-// A muted one does not signal unread messages, but it does signal mentions.
+// with one whose notifications are paused, muted conversations and those with a draft carry an icon at the right edge,
+// before the counters. A muted one does not signal unread messages, but it does signal mentions.
 export function ConversationLink({ space, conversation, name, draggable = false }: ConversationLinkProps) {
   const messages = useMessages();
   const muted = isMuted(conversation);
@@ -36,6 +37,8 @@ export function ConversationLink({ space, conversation, name, draggable = false 
   // The open conversation's counters do not pop: whoever reads at its end would see them pop and vanish with every
   // message, until the read state comes back.
   const open = useParams({ strict: false, select: (params) => params.conversationId === conversation.id });
+  // In the open conversation the draft is in sight, or its thread is a step away.
+  const draft = useWaitingDrafts(space.id).conversations.has(conversation.id) && !open;
   return (
     <Link
       to="/s/$slug/c/$conversationId"
@@ -55,6 +58,7 @@ export function ConversationLink({ space, conversation, name, draggable = false 
       data-inactive={inactive.length > 0}
       data-muted={muted}
       data-shared={shared !== null}
+      data-draft={draft}
     >
       {/* A direct message shows whom it is with; a channel its kind. */}
       {conversation.kind === "dm" || conversation.kind === "group_dm" ? (
@@ -70,6 +74,12 @@ export function ConversationLink({ space, conversation, name, draggable = false 
       >
         {name}
       </span>
+      {draft && (
+        <>
+          <Pencil aria-hidden="true" data-testid="conversation-link-draft" />
+          <span className="sr-only">{messages.drafts.waiting}</span>
+        </>
+      )}
       {withBot(conversation, space.membership.memberId) && (
         <>
           <Bot aria-hidden="true" data-testid="conversation-link-bot" />

@@ -339,6 +339,19 @@ type CustomEmojiUse struct {
 	MessageID uuid.UUID
 }
 
+type Draft struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	MemberID       uuid.UUID
+	ConversationID uuid.UUID
+	ThreadRootID   *uuid.UUID
+	Text           string
+	Mentions       []byte
+	FileCount      int32
+	Version        uuid.UUID
+	ChangedAt      time.Time
+}
+
 type EmailLink struct {
 	ID          uuid.UUID
 	TokenHash   []byte

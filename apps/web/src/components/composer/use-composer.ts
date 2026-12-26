@@ -1,6 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useSignedInAccount } from "@/components/account/use-signed-in-account";
 import { outgoingAttachments } from "@/lib/attachments";
 import { bodyProblem, type EditLast, isArrowUp, isComposing, isSubmitKey, remainingNearLimit } from "@/lib/composer";
 import { registerComposer } from "@/lib/composer-focus";
@@ -19,7 +18,7 @@ import {
   submissionOf,
   trackMentions,
 } from "@/lib/mentions";
-import { type Draft, type DraftPlace, readDraft, writeDraft } from "@/lib/message-drafts";
+import { type Draft, placeKey } from "@/lib/message-drafts";
 import { canMentionChannel } from "@/lib/permissions";
 import { commandQueries } from "@/lib/queries/commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
@@ -30,6 +29,7 @@ import type { CommandReply, Conversation, CustomEmoji, Space } from "@/types";
 import { type Attachments, useAttachments } from "./use-attachments";
 import { useAutosize } from "./use-autosize";
 import { type ComposerModeSetting, useComposerMode } from "./use-composer-mode";
+import { useDraft } from "./use-draft";
 import { useEnterSends } from "./use-enter-sends";
 import { type RichField, useRichField } from "./use-rich-field";
 import { useRunCommand } from "./use-run-command";
@@ -63,6 +63,10 @@ interface Composer {
   insertEmoji: (emoji: string, standAlone?: boolean) => void;
   // The files that go out with the next message.
   attachments: Attachments;
+  // Files that wait with the text on another device; from here they do not go out.
+  filesElsewhere: number;
+  // Whether the person is in the composer: nothing written on another device replaces what they are typing.
+  setWriting: (writing: boolean) => void;
   // Nothing empty or too long goes out, and nothing while a file is still uploading.
   canSend: boolean;
   // Whether the person may use `@channel` and `@here` here.
@@ -101,11 +105,11 @@ interface Composer {
 
 const NO_EMOJI: CustomEmoji[] = [];
 
-// The composer of a conversation or of a thread in it: the draft (on the device, per account and field), the suggestion
-// lists and sending. The field holds names; the IDs behind them go out, and an emoji of the Space typed as `:name:` goes
-// out as its token. Without the Space's list of emoji, the name goes out as typed. The rich-text field and the text
-// area are two views of the same text. `editLast`: arrow up in the empty field asks for the person's last message.
-// `onWrite`: the person goes on writing (typing, picking an emoji, Enter).
+// The composer of a conversation or of a thread in it: the draft (use-draft.ts), the suggestion lists and sending. The
+// field holds names; the IDs behind them go out, and an emoji of the Space typed as `:name:` goes out as its token.
+// Without the Space's list of emoji, the name goes out as typed. The rich-text field and the text area are two views of
+// the same text. `editLast`: arrow up in the empty field asks for the person's last message. `onWrite`: the person goes
+// on writing (typing, picking an emoji, Enter).
 export function useComposer(
   space: Space,
   conversation: Conversation,
@@ -113,40 +117,41 @@ export function useComposer(
   editLast: EditLast,
   onWrite: () => void = () => {},
 ): Composer {
-  const account = useSignedInAccount();
   const spaceId = space.id;
   const conversationId = conversation.id;
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const place: DraftPlace = threadRootId === null ? conversationId : { conversationId, threadRootId };
-  const [draft, setDraft] = useState<Draft>(() => readDraft(account.id, place));
-  const { text, mentions } = draft;
   const { send } = useSendMessage(spaceId, conversationId, threadRootId);
   const [alsoChecked, setAlsoChecked] = useState(false);
   const attachments = useAttachments(spaceId, conversationId, threadRootId);
+  const drafts = useDraft(spaceId, conversationId, threadRootId, attachments.items.length);
+  const { setLocked } = drafts;
+  const { text, mentions } = drafts.draft;
   const typing = useTypingSignal({ spaceId, conversationId, threadRootId });
   const broadcast = canMentionChannel(space.membership.role, space.settings, conversation.kind);
   const sendsOnEnter = useEnterSends();
   const customEmoji = useQuery(customEmojiQueries.list(spaceId)).data?.items ?? NO_EMOJI;
   useAutosize(inputRef);
 
-  const keep = (next: Draft) => {
-    setDraft(next);
-    writeDraft(account.id, place, next);
-  };
   const store = (next: Draft) => {
-    keep(next);
+    drafts.store(next);
     typing(next.text);
   };
 
-  const command = useRunCommand(space, conversationId, threadRootId, () => {
-    store({ text: "", mentions: NO_MENTIONS });
+  const command = useRunCommand(space, conversationId, threadRootId, (draftGone) => {
+    if (draftGone) {
+      drafts.sent();
+    } else {
+      drafts.erase();
+    }
+    typing("");
     // A command can be a reply itself (`/me`): the next one is chosen for anew.
     setAlsoChecked(false);
   });
   // The files leave the field only once the server has the scheduled message: after an error everything is still there.
   const scheduler = useScheduleMessage(space, conversationId, threadRootId, () => {
     attachments.take();
-    store({ text: "", mentions: NO_MENTIONS });
+    drafts.sent();
+    typing("");
     setAlsoChecked(false);
   });
   // The list says which command expects IDs in its arguments; it is needed as soon as one is in the field.
@@ -169,6 +174,7 @@ export function useComposer(
   );
   const commandRunning = command.running || queued;
   const running = commandRunning || scheduler.running;
+  useEffect(() => setLocked(running), [setLocked, running]);
   // A command carries no files: they stay on the field and do not hold it up.
   const submission = submissionOf(body);
   const isCommand = submission.kind === "command";
@@ -245,14 +251,11 @@ export function useComposer(
     };
   });
 
-  // Whoever switched here by keyboard keeps writing here. This means the conversation's composer, not a thread's.
+  // Whoever switched here by keyboard, or from the overview of the drafts, keeps writing here.
   useEffect(() => {
-    if (threadRootId !== null) {
-      return;
-    }
     const richWanted = mode.mode === "rich";
     const richFailed = rich.failed;
-    return registerComposer(conversationId, () => {
+    return registerComposer(placeKey({ conversationId, threadRootId }), () => {
       if (controller !== null) {
         controller.focus();
       } else {
@@ -311,7 +314,8 @@ export function useComposer(
       attachments.take(),
       alsoInConversation,
     );
-    store({ text: "", mentions: NO_MENTIONS });
+    // The draft went with it.
+    typing("");
     setAlsoChecked(false);
   };
 
@@ -368,7 +372,7 @@ export function useComposer(
       // Copying is not typing.
       const copied = copiedMentions(mentions, start, end);
       if (copied !== mentions) {
-        keep({ text, mentions: copied });
+        drafts.keep({ text, mentions: copied });
       }
     },
     fieldProps: field.fieldProps,
@@ -393,6 +397,8 @@ export function useComposer(
       field.place({ start: at, end: input?.selectionEnd ?? at }, glued ? ` ${emoji}` : emoji, null);
     },
     attachments,
+    filesElsewhere: drafts.filesElsewhere,
+    setWriting: drafts.setWriting,
     canSend,
     broadcast,
     also: {

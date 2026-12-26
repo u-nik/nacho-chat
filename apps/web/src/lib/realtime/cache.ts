@@ -11,6 +11,8 @@ import { conversationLinkKeys } from "@/lib/queries/conversation-links";
 import { conversationKeys, conversationQueries, referencesTo } from "@/lib/queries/conversations";
 import { customCommandQueries } from "@/lib/queries/custom-commands";
 import { customEmojiQueries } from "@/lib/queries/custom-emoji";
+import { draftsChanged } from "@/lib/queries/draft-store";
+import { reloadDrafts } from "@/lib/queries/drafts";
 import { emojiKeys } from "@/lib/queries/emoji";
 import { groupKeys, groupQueries } from "@/lib/queries/groups";
 import { highlightKeys } from "@/lib/queries/highlight";
@@ -163,6 +165,8 @@ function conversationsChanged(queryClient: QueryClient, spaceId: string): void {
   const list = { queryKey: listKey, exact: true };
   // Leaving a channel takes it out of its group, without an event of its own (specification 3.24).
   void queryClient.invalidateQueries({ queryKey: channelGroupKeys.list(spaceId), exact: true });
+  // Likewise the drafts there go with the membership (3.7).
+  reloadDrafts(queryClient, spaceId);
   void queryClient.invalidateQueries({ queryKey: unreadQueries.counts().queryKey });
   // The activity shows what the person can read: with a channel its entries go, or its reactions come back.
   reloadActivitySoon(queryClient, spaceId, { mentions: true });
@@ -480,6 +484,9 @@ export function applyEvent(queryClient: QueryClient, event: RealtimeEvent): void
       return;
     case "scheduled.changed":
       scheduledChanged(queryClient, event.spaceId);
+      return;
+    case "drafts.changed":
+      draftsChanged(queryClient, event, event.version);
       return;
     case "saved.changed":
       if (isMemberOf(queryClient, event.spaceId)) {

@@ -78,6 +78,8 @@ export type {
   Reaction,
   ReactionChange,
   RepliedMessage,
+  SavedDraft,
+  SavedDraftList,
   SavedMessage,
   SavedMessageList,
   SavedMessageMark,

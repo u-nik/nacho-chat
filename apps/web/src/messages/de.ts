@@ -69,6 +69,7 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} E
 const list = new Intl.ListFormat("de", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} Thread mit neuen Antworten` : `${count} Threads mit neuen Antworten`;
+const drafts = (count: number) => (plural.select(count) === "one" ? `${count} Entwurf` : `${count} Entwürfe`);
 const unreadMentions = (count: number) =>
   plural.select(count) === "one" ? `${count} ungelesene Erwähnung` : `${count} ungelesene Erwähnungen`;
 const dueReminders = (count: number) =>
@@ -1372,6 +1373,58 @@ export const de = {
     unpinFailed: "Die Nachricht ist weiter angeheftet",
     limit: (max: number) => `Eine Konversation hat höchstens ${max} angeheftete Nachrichten. Löse zuerst eine davon.`,
   },
+  drafts: {
+    title: "Entwürfe und Geplantes",
+    description: "Was du in diesem Space angefangen hast, und deine Nachrichten, die später rausgehen.",
+    tabs: "Was noch nicht gesendet ist",
+    tab: "Entwürfe",
+    count: (draftCount: number, scheduled: string | null) =>
+      [draftCount > 0 ? drafts(draftCount) : null, scheduled].filter(Boolean).join(", "),
+    empty: {
+      title: "Keine Entwürfe",
+      text: "Was du anfängst und nicht sendest, wartet hier, auf allen deinen Geräten.",
+    },
+    waiting: "Entwurf",
+    reply: "In einem Thread",
+    unknownConversation: "Eine Konversation, die du nicht mehr siehst",
+    archived: "Der Channel ist archiviert. Du kannst den Text kopieren oder den Entwurf löschen.",
+    onlyHere: "Nur auf diesem Gerät",
+    full: (max: number) =>
+      `Du hast ${max} Entwürfe in diesem Space, mehr werden nicht gespeichert. Weitere bleiben auf diesem Gerät, bis du welche sendest oder löschst.`,
+    filesElsewhere: (count: number) => `${files(count)} auf einem anderen Gerät`,
+    open: "Weiterschreiben",
+    copy: "Text kopieren",
+    delete: "Löschen",
+    confirmDelete: {
+      title: "Entwurf löschen?",
+      text: "Der Text ist dann auf allen deinen Geräten weg. Das lässt sich nicht rückgängig machen.",
+      textWithFiles: (count: number) =>
+        plural.select(count) === "one"
+          ? "Der Text ist dann auf allen deinen Geräten weg, und die Datei, die hier angehängt ist, auch. Das lässt sich nicht rückgängig machen."
+          : `Der Text ist dann auf allen deinen Geräten weg, und die ${count} Dateien, die hier angehängt sind, auch. Das lässt sich nicht rückgängig machen.`,
+      confirm: "Löschen",
+    },
+    signOut: {
+      title: "Abmelden, bevor deine Entwürfe gespeichert sind?",
+      // Texts that only this device has, and drafts that were deleted only here.
+      text: (texts: number, deletions: number) =>
+        [
+          texts === 0
+            ? null
+            : plural.select(texts) === "one"
+              ? `${texts} Entwurf ist nur auf diesem Gerät und ließ sich nicht speichern. Mit dem Abmelden wird er gelöscht.`
+              : `${texts} Entwürfe sind nur auf diesem Gerät und ließen sich nicht speichern. Mit dem Abmelden werden sie gelöscht.`,
+          deletions === 0
+            ? null
+            : plural.select(deletions) === "one"
+              ? `Du hast hier ${deletions} Entwurf gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung kann er wieder da sein.`
+              : `Du hast hier ${deletions} Entwürfe gelöscht, und das ließ sich nicht speichern. Nach der nächsten Anmeldung können sie wieder da sein.`,
+        ]
+          .filter(Boolean)
+          .join(" "),
+      confirm: "Abmelden",
+    },
+  },
   // The links below a conversation's header (specification 3.33).
   conversationLinks: {
     label: "Links",
@@ -1488,7 +1541,6 @@ export const de = {
   },
   scheduled: {
     title: "Geplant",
-    description: "Deine Nachrichten in diesem Space, die später rausgehen; die nächste steht oben.",
     count: (total: number, failed: number) =>
       failed > 0 ? `${scheduledMessages(total)}, davon ${failed} nicht gesendet` : scheduledMessages(total),
     empty: {

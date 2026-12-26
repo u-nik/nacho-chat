@@ -58,7 +58,7 @@ export function useRealtime(): void {
 
     const stopTelling = tellScheduledFailures(
       queryClient,
-      (slug) => void navigate({ to: "/s/$slug/scheduled", params: { slug } }),
+      (slug) => void navigate({ to: "/s/$slug/drafts", params: { slug }, search: { tab: "scheduled" } }),
     );
     const reminder = reminders(
       queryClient,

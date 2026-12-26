@@ -17,7 +17,7 @@ Der Zeitpunkt liegt zwischen einer Minute und 120 Tagen in der Zukunft und gilt 
 
 ## Ändern oder zurückziehen
 
-Wähle **Geplant** in der Seitenleiste.
+Wähle **Entwürfe und Geplantes** in der Seitenleiste und dann **Geplant**.
 
 ![Die Liste der geplanten Nachrichten mit den Aktionen zum Bearbeiten, Verschieben, Senden und Löschen](../../../../assets/screenshots/de/messages/scheduled.webp)
 

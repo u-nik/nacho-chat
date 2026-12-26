@@ -28,6 +28,8 @@ export const LIMITS = {
   channelInvitationDays: 7,
   sharedChannelPeoplePerRequest: 100,
   scheduledMessagesPerMember: 100,
+  draftsPerMember: 200,
+  mentionsPerDraft: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
   notificationPauseMaxDays: 30,

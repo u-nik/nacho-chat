@@ -76,7 +76,24 @@ For the first three links of a message, Nacho shows a card with the title, the d
 
 ## Drafts
 
-What you have not sent stays in the field, separately for every conversation, until you come back. Drafts are kept in the browser and are not visible on your other devices.
+What you have not sent stays in the field, separately for every conversation and every thread, until you come back. Nacho saves it a moment after you stop typing, so what you begin on one device you can finish on another. Nobody but you can see a draft, not even the owners of the space.
+
+A pencil in the sidebar marks a conversation in which a draft waits. Choose **Drafts and scheduled** in the sidebar to see all of them:
+
+![The list of drafts with the place, the beginning of the text and the actions go on writing and delete](../../../../assets/screenshots/en/messages/drafts.webp)
+
+- **Go on writing** takes you to the field with the text.
+- **Delete** removes the draft on all your devices, together with the files you attached to it on this one.
+
+Emptying the field deletes the draft as well, and so does sending it.
+
+Good to know:
+
+- If you write in the same place on two devices, the last change counts. Nacho does not replace a text while you are typing in its field.
+- Attached files stay on the device you added them on. The draft on your other devices tells you that some wait there.
+- Without a connection, a draft stays on the device and is saved once the connection is back. If you sign out before that, Nacho asks you first.
+- A draft in an archived channel stays in the list, to copy or to delete. If you leave a conversation or the space, or the channel is deleted, your drafts there are deleted.
+- Nacho saves up to 200 drafts per person and space. Further ones stay on the device, marked with **Only on this device**.
 
 ## Related
 

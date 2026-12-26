@@ -412,7 +412,7 @@ applicationTest(
       sendAt,
       clientId: randomUUID(),
     });
-    await bensPage.getByTestId("nav-scheduled").click();
+    await bensPage.getByTestId("nav-drafts").click();
     const waiting = bensPage.getByTestId("scheduled-row");
     await expect(waiting).toHaveCount(1);
     await expect(waiting.getByTestId("message-via")).toHaveText("via Test assistant");

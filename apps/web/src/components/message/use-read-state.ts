@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { READ_STATE_DELAY_MS } from "@/constants/chat";
 import { $api } from "@/lib/api/client";
 import { isRetryable } from "@/lib/api/errors";
+import { sendScope } from "@/lib/queries/draft-store";
 import { applyReadState } from "@/lib/queries/sync";
 import { readReportDue } from "@/lib/read-state";
 import { useMessages } from "@/messages";
@@ -48,7 +49,7 @@ export function useReadState(spaceId: string, conversation: Conversation, option
   // Reporting, resetting and sending (use-send-message) go out one after another: the server sees them in the order in
   // which the person triggers them. A report that is already on its way thus arrives before the person's own message
   // and does not set the read state back behind it.
-  const scope = { id: `send:${conversationId}` };
+  const scope = sendScope(conversationId);
 
   const { mutate: report, isPending: reporting } = $api.useMutation("put", READ_STATE_PATH, {
     scope,

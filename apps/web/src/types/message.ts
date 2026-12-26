@@ -24,6 +24,8 @@ export type SearchResultList = Schema<"SearchResultList">;
 export type ScheduledMessage = Schema<"ScheduledMessage">;
 export type ScheduledMessageList = Schema<"ScheduledMessageList">;
 export type ScheduledFailure = Schema<"ScheduledMessageFailure">;
+export type SavedDraft = Schema<"Draft">;
+export type SavedDraftList = Schema<"DraftList">;
 // A message the person saved for themselves, and the same without the message.
 export type SavedMessage = Schema<"SavedMessage">;
 export type SavedMessageList = Schema<"SavedMessageList">;

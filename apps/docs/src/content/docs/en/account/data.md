@@ -11,7 +11,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 - your current sessions, when you signed in with your password in a browser in the last 90 days (not which browser it was), and the browsers that receive web push,
 - the names of your passkeys and the providers you linked,
 - the applications you connected,
-- for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, and which messages you saved.
+- for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, your drafts, and which messages you saved.
 
 Not included are messages of other people, also when you [forwarded](../messages/forward.md) them, passwords and spaces you have left. The files themselves are not in it either, only their details.
 
