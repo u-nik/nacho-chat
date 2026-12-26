@@ -3,9 +3,10 @@ import { toast } from "sonner";
 import { REMINDER_TOAST_MS } from "@/constants/app";
 import { hasErrorCode } from "@/lib/api/errors";
 import type { components } from "@/lib/api/schema";
-import { accountQueries } from "@/lib/queries/account";
+import { accountQueries, readAccountNow } from "@/lib/queries/account";
 import { readNotificationText } from "@/lib/queries/notifications";
 import { spaceQueries } from "@/lib/queries/spaces";
+import { isQuiet } from "@/lib/quiet";
 import { messagesFor } from "@/messages";
 import { type Reminders, remindersInView } from "./reminders-in-view";
 
@@ -21,6 +22,21 @@ function toastId(event: NotificationEvent): string {
   return `reminder-${event.messageId}`;
 }
 
+// Whether the person is not to be disturbed right now. The server holds a reminder back until the end of a quiet time and
+// sends it at once then: the page may not have heard of the end yet, so it asks before it believes in a pause.
+async function quietNow(queryClient: QueryClient): Promise<boolean> {
+  const known = queryClient.getQueryData(accountQueries.current().queryKey);
+  if (!isQuiet(known?.quietTime, Date.now())) {
+    return false;
+  }
+  try {
+    const account = await readAccountNow();
+    return account?.quietTime != null && account.quietTime.until !== null;
+  } catch {
+    return true;
+  }
+}
+
 // The reminder of a saved message comes up in every open window as well, whatever it shows: the browser stays silent
 // while the person looks at the app, and the counter of what is due is in the sidebar of the message's Space alone.
 // `open` leads to the message.
@@ -29,6 +45,8 @@ export function reminders(
   open: (place: ReminderPlace) => void,
 ): Reminders<NotificationEvent> {
   return remindersInView({
+    // During a quiet time only a pod of the previous release sends one.
+    hushed: () => quietNow(queryClient),
     // Without its text, the reminder says at least that there is one.
     read: async (event: NotificationEvent): Promise<{ title: string; body: string } | null | "gone"> => {
       try {

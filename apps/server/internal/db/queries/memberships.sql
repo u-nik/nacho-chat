@@ -101,9 +101,11 @@ limit @max_rows;
 
 -- name: ListOwnMemberships :many
 -- Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
--- realtime reads from it the name next to "is typing", whether the member has set themselves away and
--- whether they are a guest, who hears less of the Space (5.8).
-select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+-- realtime reads from it the name next to "is typing", whether the member has set themselves away,
+-- whether they are a guest, who hears less of the Space (5.8), and by which rules their account is quiet
+-- (internal/quiet), with the version of the account that has them.
+select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
+       a.quiet, a.time_zone, a.version as account_version
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id
@@ -111,6 +113,15 @@ where m.account_id = nacho_account()
   and m.status = 'active'
 order by m.space_id
 limit @max_rows;
+
+-- name: ListQuietRulesOfMembers :many
+-- By which rules the accounts of members are quiet (internal/quiet), with the version of the account that has them.
+-- A member without an account has no row: a bot, a copy of somebody of another Space, a former member.
+select m.id, a.quiet, a.time_zone, a.version as account_version
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = @space_id
+  and m.id = any(@member_ids::uuid[]);
 
 -- name: ListInvitingMembers :many
 -- The active members who may see the invitations of a Space and invite: owners and admins, and members where the

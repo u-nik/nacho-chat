@@ -67,6 +67,7 @@ const CONVERSATION = "00000000-0000-7000-8000-0000000000c1";
 const ADA = "00000000-0000-7000-8000-0000000000ad";
 const BOB = "00000000-0000-7000-8000-0000000000b0";
 const LIST = "/api/v1/notifications?limit=20";
+const ACCOUNT = "/api/v1/account";
 // What the app's icon counts, as the page asks for it (notificationQueries.badge).
 const BADGE = `/api/v1/notifications?limit=${APP_BADGE_PAGE}${BADGE_KINDS.map((kind) => `&kind=${kind}`).join("")}`;
 // The moment a notification was created: at(1) before at(2).
@@ -327,7 +328,7 @@ test("a device's first push shows only the newest notification and remembers wha
     routes: { [LIST]: { items: [note(5), note(4), note(3)], nextCursor: null }, [detail(5)]: note(5) },
   });
   await worker.dispatch("push");
-  assert.deepEqual(worker.made.fetched, [LIST, detail(5)]);
+  assert.deepEqual(worker.made.fetched, [ACCOUNT, LIST, detail(5)]);
   assert.deepEqual(worker.made.shown, [
     {
       title: "Ada in #general (5)",
@@ -469,7 +470,7 @@ test("two pushes in quick succession run one after the other", async () => {
   });
   await Promise.all([worker.dispatch("push"), worker.dispatch("push")]);
   // The second reads only once the first has shown and remembered: it finds nothing new.
-  assert.deepEqual(worker.made.fetched, [LIST, detail(2), LIST, detail(2)]);
+  assert.deepEqual(worker.made.fetched, [ACCOUNT, LIST, detail(2), ACCOUNT, LIST, detail(2)]);
   assert.deepEqual(tags(worker), [n(2), n(2)]);
   assert.deepEqual(worker.known(), [n(1), n(2)]);
 });
@@ -864,7 +865,6 @@ test("the notification without a message only brings a window to the front or op
   assert.deepEqual(alone.made.opened, ["/"]);
 });
 
-const ACCOUNT = "/api/v1/account";
 const account = (notifications = {}) => ({
   notifications: { browser: true, push: true, email: true, ...notifications },
 });
@@ -1272,7 +1272,7 @@ test("after a push the app's icon counts the unread direct messages and mentions
   });
   await worker.dispatch("push");
   // Showing comes first; the icon follows with what is unread by then.
-  assert.deepEqual(worker.made.fetched, [LIST, detail(6), BADGE]);
+  assert.deepEqual(worker.made.fetched, [ACCOUNT, LIST, detail(6), BADGE]);
   assert.deepEqual(worker.made.badges, [3]);
   // A server of the previous release ignores the kinds and lists all of them: the count leaves out the others, as on
   // the page (src/lib/notifications.ts).
@@ -1309,7 +1309,7 @@ test("if the worker cannot learn what is unread, the icon keeps its number", asy
   // The session has expired.
   const expired = world({ badge: true, routes: { [LIST]: 401, [BADGE]: 401 } });
   await expired.dispatch("push");
-  assert.deepEqual(expired.made.fetched, [LIST, BADGE]);
+  assert.deepEqual(expired.made.fetched, [ACCOUNT, LIST, BADGE]);
   assert.deepEqual(expired.made.badges, []);
   // A browser that refuses the badge (iOS without the permission) still gets its notification.
   const refusing = world({
@@ -1329,7 +1329,7 @@ test("without the Badging API the worker asks for nothing beyond what it shows",
     routes: { [LIST]: { items: [ref(1, "direct")], nextCursor: null }, [detail(1)]: note(1) },
   });
   await worker.dispatch("push");
-  assert.deepEqual(worker.made.fetched, [LIST, detail(1)]);
+  assert.deepEqual(worker.made.fetched, [ACCOUNT, LIST, detail(1)]);
 });
 
 test("sign-out and another account take away the number the worker has put on the icon, and only that", async () => {
@@ -1405,4 +1405,93 @@ test("the notification of a call that runs offers to join it; the window that op
   const alone = world();
   await alone.dispatch("notificationclick", { action: "join", notification: click({ ...CLICKED, callId: n(8) }) });
   assert.deepEqual(alone.made.opened, [CLICKED.url]);
+});
+
+// The account as it says about its quiet time.
+function quiet(overrides = {}) {
+  return {
+    ...account({ sound: true }),
+    quietTime: { until: null, reason: null, beginsAt: null, endedAt: null, notifyAnyway: false, ...overrides },
+  };
+}
+
+test("while the person is not to be disturbed, the worker shows nothing that a page hands over", async () => {
+  const routes = {
+    [ACCOUNT]: quiet({ until: at(60), reason: "paused" }),
+    [detail(1)]: note(1),
+    [detail(2)]: note(2),
+    [detail(4)]: note(4, 1),
+  };
+  const worker = world({ routes });
+  const first = worker.hand(1);
+  assert.deepEqual(await answered(first.port), [{ shown: false, sound: false }]);
+  await first.done;
+  assert.deepEqual(worker.made.shown, []);
+  assert.deepEqual(worker.made.fetched, [ACCOUNT], "no text is fetched");
+  // Outside the working hours it is the same.
+  routes[ACCOUNT] = quiet({ until: at(60), reason: "working_hours" });
+  await worker.hand(3).done;
+  assert.deepEqual(worker.made.shown, []);
+  // The page reports a message from the quiet time only once it is over: it is not caught up on.
+  routes[ACCOUNT] = quiet({ endedAt: at(1) });
+  const late = worker.hand(4);
+  assert.deepEqual(await answered(late.port), [{ shown: false, sound: false }]);
+  await late.done;
+  // The next message after the end is shown again, with its sound.
+  const next = worker.hand(2);
+  assert.deepEqual(await answered(next.port), [{ shown: true, sound: true }]);
+  await next.done;
+  assert.deepEqual(tags(worker), [n(2)]);
+});
+
+test("a push that arrives during a quiet time shows nothing, and the icon still counts", async () => {
+  const worker = world({
+    state: knowing([1]),
+    badge: true,
+    routes: {
+      [ACCOUNT]: quiet({ until: at(60), reason: "paused" }),
+      [LIST]: { items: [note(2), note(1)] },
+      [detail(2)]: note(2),
+      [BADGE]: { items: [{ ...note(2), kind: "direct" }] },
+    },
+  });
+  await worker.dispatch("push");
+  assert.deepEqual(worker.made.shown, []);
+  assert.deepEqual(worker.made.badges, [1]);
+  // Not even that there is something, where the list is missing.
+  const listless = world({ routes: { [ACCOUNT]: quiet({ until: at(60), reason: "paused" }), [LIST]: 503 } });
+  await listless.dispatch("push");
+  assert.deepEqual(listless.made.shown, []);
+});
+
+test("after a quiet time a push shows only what came since, and never again what came before", async () => {
+  const routes = {
+    [ACCOUNT]: quiet({ endedAt: at(3) }),
+    [LIST]: { items: [note(4), note(3), note(2), note(1)] },
+    [detail(4)]: note(4),
+  };
+  const worker = world({ state: knowing([1]), routes });
+  await worker.dispatch("push");
+  assert.deepEqual(tags(worker), [n(4)]);
+  assert.equal(worker.state().floor, at(3));
+  // The same holds when the account cannot be fetched the next time.
+  delete routes[ACCOUNT];
+  routes[LIST] = { items: [note(5), note(4), note(3), note(2), note(1)] };
+  routes[detail(5)] = note(5);
+  await worker.dispatch("push");
+  assert.deepEqual(tags(worker), [n(4), n(5)]);
+  // Everything still unread is from before: nothing to say.
+  const missed = world({
+    state: knowing([1]),
+    routes: { [ACCOUNT]: quiet({ endedAt: at(9) }), [LIST]: { items: [note(3), note(2)] }, [detail(3)]: note(3) },
+  });
+  await missed.dispatch("push");
+  assert.deepEqual(missed.made.shown, []);
+  // A device's first push goes by the end as well.
+  const first = world({
+    routes: { [ACCOUNT]: quiet({ endedAt: at(3) }), [LIST]: { items: [note(4), note(3)] }, [detail(4)]: note(4) },
+  });
+  await first.dispatch("push");
+  assert.deepEqual(tags(first), [n(4)]);
+  assert.equal(first.state().floor, at(3));
 });

@@ -18,7 +18,8 @@ import { ReminderDialog } from "@/components/saved/reminder-dialog";
 import { useSavedMarks } from "@/components/saved/use-saved-marks";
 import { Button } from "@/components/ui/button";
 import { MessageFormDialog } from "@/components/workflows/message-form-dialog";
-import { lastAuthor, type MessageRow as MessageRowData } from "@/lib/messages";
+import type { EditLast } from "@/lib/composer";
+import { isEditable, lastAuthor, type MessageRow as MessageRowData, messageToEdit } from "@/lib/messages";
 import { canMentionChannel } from "@/lib/permissions";
 import { useMessages } from "@/messages";
 import type { Conversation, Space } from "@/types";
@@ -103,6 +104,19 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     lastAuthor([thread.root, ...thread.replies], ownMemberId) ??
     conversation.participants.find((participant) => participant.id === ownMemberId) ??
     account;
+  // Only up to the end of the thread, and among its replies. The message it hangs on is only led back to: while its edit
+  // is open.
+  const editLast: EditLast = (returnFocus) => {
+    const actor = { memberId: ownMemberId, role: space.membership.role };
+    const openId = actions.edit?.messageId ?? null;
+    const root = openId === rootId && isEditable(actor, thread.root) ? thread.root : null;
+    const message = root ?? messageToEdit(thread.rows, actor, openId === rootId ? null : openId);
+    if (message === null || !thread.atEnd) {
+      return false;
+    }
+    actions.handlers.startEdit(message, returnFocus);
+    return true;
+  };
   const archived = conversation.archivedAt !== null;
   const replyCount = thread.root.thread?.replyCount ?? 0;
   const rowProps = (messageId: string) => ({
@@ -115,6 +129,7 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
     editText: actions.edit?.messageId === messageId ? actions.edit.text : null,
     editMentions: actions.edit?.messageId === messageId ? actions.edit.mentions : null,
     editBody: actions.edit?.messageId === messageId ? actions.editBody : null,
+    editTurn: actions.edit?.messageId === messageId ? actions.editTurn : 0,
     saving: actions.savingId === messageId,
     editError: actions.edit?.messageId === messageId ? actions.editError : null,
     handlers: actions.handlers,
@@ -259,7 +274,11 @@ export function ThreadContent({ space, conversation, rootId, anchorId, onClose }
         </div>
       )}
       <Area>
-        {archived ? <ArchivedNotice /> : <Composer space={space} conversation={conversation} threadRootId={rootId} />}
+        {archived ? (
+          <ArchivedNotice />
+        ) : (
+          <Composer space={space} conversation={conversation} threadRootId={rootId} onEditLast={editLast} />
+        )}
       </Area>
       <ReactionsDialog
         spaceId={space.id}

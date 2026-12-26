@@ -14,6 +14,7 @@ import (
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
+	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
 // Presence: who is online, away or offline (docs/specification.md 3.13, 5.8). A member is connected through
@@ -120,6 +121,8 @@ type served struct {
 	clients map[*client]struct{}
 	// away says that the member has set themselves away by hand.
 	away bool
+	// quiet is by which rules their notifications are paused.
+	quiet events.Quiet
 	// gone is when the last connection ended; zero while there is one.
 	gone time.Time
 	// written is the part of this pod as it last wrote it, empty for none; writtenAt is when.
@@ -176,6 +179,11 @@ type presence struct {
 	due    map[memberKey]time.Time
 	known  map[memberKey]known
 	spaces map[uuid.UUID]*watched
+	// marks is what the pod knows about the quiet times of members, changed the rules it is to tell the other pods, and
+	// quietOf reads those of members it does not know; nil reads none (quiet.go).
+	marks   map[memberKey]mark
+	changed map[memberKey]events.Quiet
+	quietOf quietReader
 	// pausedUntil is until when the store is left alone after it failed.
 	pausedUntil time.Time
 	wake        chan struct{}
@@ -200,6 +208,8 @@ func newPresence(store Store, bus Bus, failures prometheus.Counter) *presence {
 		due:      map[memberKey]time.Time{},
 		known:    map[memberKey]known{},
 		spaces:   map[uuid.UUID]*watched{},
+		marks:    map[memberKey]mark{},
+		changed:  map[memberKey]events.Quiet{},
 		wake:     make(chan struct{}, 1),
 	}
 }
@@ -247,7 +257,8 @@ func (p *presence) attach(c *client, members []events.Member) {
 	for _, member := range members {
 		key := memberKey{member.SpaceID, member.ID}
 		entry := p.served[key]
-		if entry == nil {
+		joined := entry == nil
+		if joined {
 			entry = &served{clients: map[*client]struct{}{}}
 			p.served[key] = entry
 		}
@@ -266,6 +277,7 @@ func (p *presence) attach(c *client, members []events.Member) {
 			entry.away = member.Away
 			p.soon(key, now)
 		}
+		p.saysQuiet(key, entry, member.Quiet, joined)
 	}
 	conn.members = current
 	conn.seen = seen
@@ -392,8 +404,10 @@ func (p *presence) run(ctx context.Context) {
 	}
 }
 
-// step writes what is due now.
+// step writes what is due now, and tells whose quiet time has begun or ended.
 func (p *presence) step(ctx context.Context) {
+	p.passQuiet()
+	p.turnMarks()
 	for _, key := range p.pending() {
 		if ctx.Err() != nil {
 			return
@@ -552,11 +566,13 @@ func (p *presence) put(ctx context.Context, key memberKey, current parts, revisi
 }
 
 // change is what the pods tell each other on events.ToPresence when the status of a member may have
-// changed. The revision of the entry says which of two is the later one.
+// changed. The revision of the entry says which of two is the later one. With Quiet it says instead by which rules the
+// notifications of the member are paused; a pod of the previous release finds no status in it and passes it over.
 type change struct {
 	MemberID uuid.UUID              `json:"memberId"`
-	Status   openapi.PresenceStatus `json:"status"`
-	Revision uint64                 `json:"revision"`
+	Status   openapi.PresenceStatus `json:"status,omitempty"`
+	Revision uint64                 `json:"revision,omitempty"`
+	Quiet    *events.Quiet          `json:"quiet,omitempty"`
 }
 
 func (p *presence) announce(key memberKey, status openapi.PresenceStatus, revision uint64) {
@@ -576,7 +592,14 @@ func (p *presence) announce(key memberKey, status openapi.PresenceStatus, revisi
 func (p *presence) heard(subject string, payload []byte) {
 	spaceID, ok := events.SpaceOfPresence(subject)
 	var said change
-	if !ok || json.Unmarshal(payload, &said) != nil || !said.Status.Valid() {
+	if !ok || json.Unmarshal(payload, &said) != nil {
+		return
+	}
+	if said.Quiet != nil {
+		p.noteQuiet(memberKey{spaceID, said.MemberID}, *said.Quiet)
+		return
+	}
+	if !said.Status.Valid() {
 		return
 	}
 	p.learn(memberKey{spaceID, said.MemberID}, said.Status, said.Revision)
@@ -595,33 +618,48 @@ func (p *presence) learn(key memberKey, status openapi.PresenceStatus, revision 
 	if had && before.status == status {
 		return
 	}
-	p.tell(key, status)
+	p.tell(key.space, key.member)
 }
 
-// tell hands the status of a member to the connections that watch it. The caller holds the lock.
-func (p *presence) tell(key memberKey, status openapi.PresenceStatus) {
-	space := p.spaces[key.space]
+// tell hands what the pod knows about members of a space to the connections that watch them, to each about all of its
+// own in one event. Whose status the pod does not know is left out: their browser asks again within a minute. The caller
+// holds the lock.
+func (p *presence) tell(spaceID uuid.UUID, memberIDs ...uuid.UUID) {
+	space := p.spaces[spaceID]
 	if space == nil {
 		return
 	}
-	var payload []byte
-	for c, members := range space.watchers {
-		if _, watches := members[key.member]; !watches {
-			continue
+	views := make([]openapi.MemberPresence, 0, len(memberIDs))
+	for _, id := range memberIDs {
+		key := memberKey{spaceID, id}
+		if heard, ok := p.known[key]; ok {
+			views = append(views, p.view(key, heard.status))
 		}
-		if payload == nil {
-			payload = presenceEvent(key.space, map[uuid.UUID]openapi.PresenceStatus{key.member: status})
+	}
+	// Most of the time it is about one member: then every connection gets the same bytes.
+	var all []byte
+	for c, watched := range space.watchers {
+		mine := make([]openapi.MemberPresence, 0, len(views))
+		for _, view := range views {
+			if _, watches := watched[view.MemberId]; watches {
+				mine = append(mine, view)
+			}
 		}
-		c.hand(outgoing{payload: payload})
+		switch {
+		case len(mine) == 0:
+		case len(mine) < len(views):
+			c.hand(outgoing{payload: presenceEvent(spaceID, mine)})
+		default:
+			if all == nil {
+				all = presenceEvent(spaceID, mine)
+			}
+			c.hand(outgoing{payload: all})
+		}
 	}
 }
 
-func presenceEvent(spaceID uuid.UUID, statuses map[uuid.UUID]openapi.PresenceStatus) []byte {
-	event := openapi.PresenceEvent{Type: openapi.Presence, SpaceId: spaceID, Members: make([]openapi.MemberPresence, 0, len(statuses))}
-	for member, status := range statuses {
-		event.Members = append(event.Members, openapi.MemberPresence{MemberId: member, Status: status})
-	}
-	payload, err := json.Marshal(event)
+func presenceEvent(spaceID uuid.UUID, members []openapi.MemberPresence) []byte {
+	payload, err := json.Marshal(openapi.PresenceEvent{Type: openapi.Presence, SpaceId: spaceID, Members: members})
 	if err != nil {
 		// The event is made of ids and words from a fixed list.
 		panic(err)
@@ -644,9 +682,14 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		p.mu.Unlock()
 		return
 	}
-	if _, member := conn.members[spaceID]; !member {
+	self, member := conn.members[spaceID]
+	if !member {
 		p.mu.Unlock()
 		return
+	}
+	who := tenant.Person(c.accountID)
+	if c.bot != nil {
+		who = tenant.Bot(self)
 	}
 	seen, restricted := conn.seen[spaceID]
 	members := make(map[uuid.UUID]struct{}, len(memberIDs))
@@ -681,10 +724,11 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 	}
 	p.mu.Unlock()
 
-	// The store is asked next to the connection, which goes on with its events in the meantime.
+	// The store and the database are asked next to the connection, which goes on with its events in the meantime.
 	p.asking.Add(1)
 	go func() {
 		defer p.asking.Done()
+		p.readMarks(ctx, who, spaceID, members)
 		for _, key := range unknown {
 			p.read(ctx, key)
 		}
@@ -701,17 +745,18 @@ func (p *presence) watch(ctx context.Context, c *client, spaceID uuid.UUID, memb
 		if conn := p.conns[c]; conn != nil {
 			seen, restricted = conn.seen[spaceID]
 		}
-		statuses := make(map[uuid.UUID]openapi.PresenceStatus, len(members))
+		views := make([]openapi.MemberPresence, 0, len(members))
 		for id := range members {
 			if _, visible := seen[id]; restricted && !visible {
 				continue
 			}
-			if heard, ok := p.known[memberKey{spaceID, id}]; ok {
-				statuses[id] = heard.status
+			key := memberKey{spaceID, id}
+			if heard, ok := p.known[key]; ok {
+				views = append(views, p.view(key, heard.status))
 			}
 		}
 		if ctx.Err() == nil {
-			c.hand(outgoing{payload: presenceEvent(spaceID, statuses)})
+			c.hand(outgoing{payload: presenceEvent(spaceID, views)})
 		}
 	}()
 }
@@ -758,6 +803,6 @@ func (p *presence) read(ctx context.Context, key memberKey) {
 	if had && before.status != status {
 		// The others who watch the member hear it now: the change that follows from another pod carries
 		// this very revision and would count as known.
-		p.tell(key, status)
+		p.tell(key.space, key.member)
 	}
 }

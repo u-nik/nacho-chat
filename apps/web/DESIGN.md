@@ -112,6 +112,10 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   readers and as a tooltip. At the corner of an avatar (`badge`) it is a disc of 14 px in `surface`, 4 px over the
   avatar's edge, with a mark of 10 px: a filled dot in `success`, a filled moon in `warning`, a ring with a 2 px stroke
   in `muted`.
+- Somebody whose notifications are paused carries `CirclePause` (16 px, `muted`) next to the status (`PausedIcon`), with
+  the text for screen readers and as a tooltip. The status keeps its shape and color. Where the status is a disc on an
+  avatar, the mark stands behind the name instead: two discs do not fit there. `BellOff` is something else, a
+  conversation one has muted.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -307,7 +311,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
 - At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
-  connection shows only while it is missing, as a notice in `warning` across the top of the content.
+  connection shows only while it is missing, as a notice in `warning` across the top of the content. While one's
+  notifications are paused, a second disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then "Mark all as read" while something is unread and the colors of
@@ -318,7 +323,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for a bot, a conversation shared with another Space
-  (`Link2`), muted, archived and somebody no longer active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
+  (`Link2`), paused notifications, muted, archived and somebody no longer active stand at the right edge, before the
+  counters. A direct message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
@@ -409,14 +415,16 @@ opens and which in the narrow layout is a sheet from the bottom. Nothing depends
 a message without replies opens its thread; nothing marks that, since the menu offers the same.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
-since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
+since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
+line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
 empty, so that the names line up.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
 left edge, over its full height: the color alone would not say so. On a touch screen the rows are 48 px. A member shows
 their presence at the corner of the avatar; what was typed is bold (`font-bold`: `bolder` on a label at 550 would be
-900). A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
+900). What a command offers as its argument is one line: the value in the monospaced font, what it means in `caption`
+and `muted` behind it. A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
 the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
 The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, in a

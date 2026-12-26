@@ -1,6 +1,7 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useEffect } from "react";
 import { useStore } from "zustand";
+import { PauseDialog } from "@/components/account/pause-dialog";
 import { CreateSpaceDialog } from "@/components/space/create-space-dialog";
 import { QuickSwitcher } from "@/components/switcher/quick-switcher";
 import { HOTKEYS } from "@/constants/hotkeys";
@@ -9,7 +10,7 @@ import { topLayer } from "@/lib/layers";
 import { closeOverlay, type Overlay, overlayStore, showOverlay } from "@/lib/overlays";
 import { ShortcutsDialog } from "./shortcuts-dialog";
 
-// Focus target when the dialog for a new Space closes after its button is gone (drawer closed, right to create lost).
+// Focus target when a dialog opened from the rail closes after its button is gone (drawer closed, right to create lost).
 const nearRail = () =>
   document.querySelector<HTMLElement>("[data-space-rail]") ??
   document.querySelector<HTMLElement>("[data-drawer-button]");
@@ -46,6 +47,7 @@ export function AppOverlays() {
         onOpenChange={toggle("create-space")}
         fallbackFocus={nearRail}
       />
+      <PauseDialog open={open === "pause"} onOpenChange={toggle("pause")} fallbackFocus={nearRail} />
     </>
   );
 }

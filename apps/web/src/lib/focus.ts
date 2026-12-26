@@ -182,20 +182,21 @@ export function keepFocusIn(container: HTMLElement): () => void {
       holding = document.activeElement === container;
     }
   };
-  const remember = (event: FocusEvent) => {
-    if (!(event.target instanceof HTMLElement) || event.target === container) {
+  const remember = (target: EventTarget | null) => {
+    if (!(target instanceof HTMLElement) || target === container || !container.contains(target)) {
       return;
     }
     const all = tabbables(container);
-    const signature = signatureOf(event.target);
+    const signature = signatureOf(target);
     holding = false;
-    last = event.target;
+    last = target;
     lost = {
       signature,
-      occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(event.target), 0),
-      index: Math.max(all.indexOf(event.target), 0),
+      occurrence: Math.max(all.filter((element) => signatureOf(element) === signature).indexOf(target), 0),
+      index: Math.max(all.indexOf(target), 0),
     };
   };
+  const enter = (event: FocusEvent) => remember(event.target);
   // If the person gives up focus into nothing, for example with a click next to everything usable, the element is still
   // there and usable afterwards: then the area does not take focus back when the element disappears later. The element
   // stays remembered if it disappears itself, is disabled or hidden (the browser then takes focus away from it), or if
@@ -219,11 +220,13 @@ export function keepFocusIn(container: HTMLElement): () => void {
     attributes: true,
     attributeFilter: ["disabled", "hidden"],
   });
-  container.addEventListener("focusin", remember);
+  // What has the focus already.
+  remember(document.activeElement);
+  container.addEventListener("focusin", enter);
   container.addEventListener("focusout", leave);
   return () => {
     observer.disconnect();
-    container.removeEventListener("focusin", remember);
+    container.removeEventListener("focusin", enter);
     container.removeEventListener("focusout", leave);
   };
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -35,8 +36,10 @@ type Service struct {
 	push    *push.Sender
 	// spaceCreation says who may create spaces, which the profile tells the web client.
 	spaceCreation installation.SpaceCreation
-	// jobs takes what a new name or picture asks of the spaces the account shares conversations with.
+	// jobs takes what a new name or picture asks of the spaces the account shares conversations with, and the e-mails
+	// that waited for the end of a quiet time.
 	jobs Jobs
+	now  func() time.Time
 }
 
 // Jobs is the part of the job client the service needs.
@@ -47,7 +50,7 @@ type Jobs interface {
 // NewService builds the service. pushSender says whether the environment offers Web Push and which
 // addresses of browsers it takes.
 func NewService(pool *pgxpool.Pool, tenants *tenant.Tenants, pushSender *push.Sender, spaceCreation installation.SpaceCreation, jobs Jobs) *Service {
-	return &Service{pool: pool, queries: dbgen.New(pool), tenants: tenants, push: pushSender, spaceCreation: spaceCreation, jobs: jobs}
+	return &Service{pool: pool, queries: dbgen.New(pool), tenants: tenants, push: pushSender, spaceCreation: spaceCreation, jobs: jobs, now: time.Now}
 }
 
 // maxAnnouncedSpaces bounds in how many spaces a new name or picture is announced. The limit of spaces per
@@ -90,15 +93,17 @@ type Caller struct {
 // view returns the profile as the caller sees it. Whether they may create spaces depends on their session,
 // so every answer with the profile says it, not only the first.
 func (s *Service) view(caller Caller, row dbgen.GetAccountRow) openapi.Account {
-	view := accountView(row)
+	view := accountView(row, s.now())
 	mayCreate := s.spaceCreation.Allows(caller.PlatformAdmin)
 	view.CanCreateSpaces = &mayCreate
 	return view
 }
 
-func accountView(row dbgen.GetAccountRow) openapi.Account {
+func accountView(row dbgen.GetAccountRow, now time.Time) openapi.Account {
 	skinTone := openapi.EmojiSkinTone(row.EmojiSkinTone)
 	scheme := openapi.ColorScheme(row.ColorScheme)
+	hours := row.Quiet.Working().API()
+	quietTime := row.Quiet.At(now, row.TimeZone).API()
 	view := openapi.Account{
 		Id:     row.ID,
 		Etag:   etag.Of(row.Version),
@@ -108,9 +113,18 @@ func accountView(row dbgen.GetAccountRow) openapi.Account {
 		Notifications: openapi.NotificationChannels{
 			Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound,
 		},
-		EmojiSkinTone: &skinTone,
-		ColorScheme:   &scheme,
-		CreatedAt:     row.CreatedAt,
+		EmojiSkinTone:  &skinTone,
+		ColorScheme:    &scheme,
+		TimeZoneChosen: &row.TimeZoneChosen,
+		WorkingHours:   &hours,
+		QuietTime:      &quietTime,
+		CreatedAt:      row.CreatedAt,
+	}
+	if row.TimeZone != "" {
+		view.TimeZone = &row.TimeZone
+	}
+	if row.Quiet.Paused(now) {
+		view.PausedUntil = row.Quiet.PausedUntil
 	}
 	if row.AvatarID != nil {
 		address := urls.AccountAvatar(row.AvatarID.String())
@@ -140,8 +154,8 @@ func (s *Service) Get(ctx context.Context, caller Caller) (openapi.Account, erro
 	return s.view(caller, row), nil
 }
 
-// Update changes name, language, notification channels, sound, the skin tone for emoji and the color scheme of
-// the profile, based on the state the caller has read.
+// Update changes name, language, notification channels, sound, the skin tone for emoji, the color scheme, the time
+// zone and the quiet times of the profile, based on the state the caller has read.
 func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, body openapi.AccountUpdate) (openapi.Account, error) {
 	fields := &validate.Fields{}
 	update := dbgen.UpdateAccountProfileParams{ID: caller.AccountID}
@@ -176,6 +190,8 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		scheme := string(*body.ColorScheme)
 		update.ColorScheme = &scheme
 	}
+	now := s.now()
+	checkQuiet(fields, body, now)
 	if err := fields.Err(); err != nil {
 		return openapi.Account{}, err
 	}
@@ -192,8 +208,16 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 	if current.Version != version {
 		return openapi.Account{}, apierror.PreconditionFailed()
 	}
+	after, err := quietAfter(current, body, now)
+	if err != nil {
+		return openapi.Account{}, err
+	}
+	quietChanged, err := after.changes(current, &update)
+	if err != nil {
+		return openapi.Account{}, err
+	}
 	same := func(wanted *bool, is bool) bool { return wanted == nil || *wanted == is }
-	if (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
+	if !quietChanged && (update.Name == nil || *update.Name == current.Name) && (update.Locale == nil || *update.Locale == current.Locale) &&
 		(update.EmojiSkinTone == nil || *update.EmojiSkinTone == current.EmojiSkinTone) &&
 		(update.ColorScheme == nil || *update.ColorScheme == current.ColorScheme) &&
 		same(update.NotifyBrowser, current.NotifyBrowser) && same(update.NotifyPush, current.NotifyPush) && same(update.NotifyEmail, current.NotifyEmail) &&
@@ -212,11 +236,16 @@ func (s *Service) Update(ctx context.Context, caller Caller, ifMatch *string, bo
 		if err != nil {
 			return fmt.Errorf("update account: %w", err)
 		}
-		// Language, notifications and the color scheme are nobody else's business.
-		if row.Name == current.Name {
+		// Language, notification channels and the color scheme are nobody else's business.
+		if row.Name != current.Name {
+			if err := s.announce(ctx, work); err != nil {
+				return err
+			}
+		}
+		if !quietChanged {
 			return nil
 		}
-		return s.announce(ctx, work)
+		return s.announceQuiet(ctx, work, current, after, now)
 	})
 	if err != nil {
 		return openapi.Account{}, err

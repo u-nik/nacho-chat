@@ -4211,7 +4211,8 @@ export interface paths {
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
          *     channels they have switched on, whether or not they have read the message, also in a muted conversation, and the
          *     entry counts as due (`due`) until they set another time, take the reminder away with `null` or remove the entry
-         *     (`deleteSavedMessage`).
+         *     (`deleteSavedMessage`). While the notifications of the account are paused, or outside its working hours
+         *     (`Account.quietTime`), the entry becomes due as well, and the member is notified at the end of that time.
          *
          *     There is one entry per member and message. Without `remindAt`, saving a message again changes nothing and
          *     returns the entry as it is. Changing the reminder of an entry that is there needs its `etag`: without it
@@ -4723,7 +4724,94 @@ export interface components {
              *     answers of a pod of an earlier release; a client then takes it as `system`.
              */
             colorScheme?: components["schemas"]["ColorScheme"];
+            /**
+             * @description The time zone of the account, by its IANA name such as `Europe/Berlin`: the clocks its working hours and
+             *     the pauses "until tomorrow" and "until Monday" go by. `null` until a client has set it. Missing, like the
+             *     fields below, in the answers of a pod of an earlier release; a client then offers neither a pause nor
+             *     working hours.
+             */
+            timeZone?: string | null;
+            /**
+             * @description Whether the person has chosen the time zone. While they have not, the client keeps it at the one of the
+             *     browser (`AccountUpdate.timeZoneChosen`).
+             */
+            timeZoneChosen?: boolean;
+            workingHours?: components["schemas"]["WorkingHours"];
+            /**
+             * Format: date-time
+             * @description When the pause of the notifications that is running ends; `null` without one.
+             */
+            pausedUntil?: string | null;
+            quietTime?: components["schemas"]["QuietTime"];
         };
+        /**
+         * @description One span of time on certain weekdays, on the clocks of the time zone of the account. While they are on, the
+         *     notifications of the account are paused outside of it (`QuietTime`). An account that has set none has them off,
+         *     with Monday to Friday, 09:00 to 17:00, as the start.
+         */
+        WorkingHours: {
+            enabled: boolean;
+            /** @description The days on which the span begins, at least one, each once and Monday first. */
+            weekdays: components["schemas"]["Weekday"][];
+            /** @description When the span begins, as `HH:MM`. */
+            from: string;
+            /**
+             * @description When it ends. An end that is not later than the beginning lies on the next day: the span goes over midnight
+             *     and belongs to the day on which it begins; the same time twice is a whole day.
+             */
+            to: string;
+        };
+        WorkingHoursUpdate: {
+            /** @description Switching them on needs a time zone, that of the account or one in the same request. */
+            enabled?: boolean;
+            weekdays?: components["schemas"]["Weekday"][];
+            from?: string;
+            to?: string;
+        };
+        /**
+         * @description Why an account is quiet: its person has paused the notifications, or it is outside their working hours. A pause
+         *     comes first where both apply.
+         * @enum {string}
+         */
+        QuietReason: "paused" | "working_hours";
+        /**
+         * @description Whether the account is quiet, as of the answer: no notification in the browser or the desktop app, no sound, no
+         *     ringing, no push and no email, while the counters go on. Whoever shows a notification asks for the account at
+         *     that moment and goes by this; at `until` and at `beginsAt` it changes by itself.
+         */
+        QuietTime: {
+            /**
+             * Format: date-time
+             * @description When the account stops being quiet if nothing is changed; `null` if it is not quiet. A pause that ends outside
+             *     the working hours counts until they begin.
+             */
+            until: string | null;
+            /** @description `null` if the account is not quiet. */
+            reason: components["schemas"]["QuietReason"] | null;
+            /**
+             * Format: date-time
+             * @description When the account becomes quiet by itself, at the end of the working hours; `null` while it is quiet and if
+             *     nothing is ahead.
+             */
+            beginsAt: string | null;
+            /**
+             * Format: date-time
+             * @description When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
+             *     shown for what came before; the reminder of a saved message that fell due meanwhile comes after it.
+             */
+            endedAt: string | null;
+            /**
+             * @description It is outside the working hours, and the person wants to be notified anyway until the next ones begin
+             *     (`AccountUpdate.notifyAnyway`).
+             */
+            notifyAnyway: boolean;
+        };
+        /**
+         * @description A pause as the application offers it: for a while from now on, or until 09:00 tomorrow or on the next Monday, on
+         *     the clocks of the time zone of the account (UTC while it has none).
+         * @enum {string}
+         */
+        PauseChoice: "thirty_minutes" | "one_hour" | "two_hours" | "tomorrow" | "monday";
         /** @description Through which channels the account wants to be notified. Each one applies to all Spaces. */
         NotificationChannels: {
             /** @description Notification by the browser while a tab is open but not in the foreground. */
@@ -4793,6 +4881,29 @@ export interface components {
             notifications?: components["schemas"]["NotificationChannelsUpdate"];
             emojiSkinTone?: components["schemas"]["EmojiSkinTone"];
             colorScheme?: components["schemas"]["ColorScheme"];
+            /**
+             * @description The IANA name of a time zone, or `UTC`. It counts as chosen by the person unless `timeZoneChosen` says
+             *     otherwise.
+             */
+            timeZone?: string;
+            /**
+             * @description `false` with `timeZone`: the browser named the zone, not the person. The account takes it only while its
+             *     person has not chosen one; otherwise it keeps theirs, without an error. Counts only together with `timeZone`.
+             */
+            timeZoneChosen?: boolean;
+            workingHours?: components["schemas"]["WorkingHoursUpdate"];
+            /**
+             * Format: date-time
+             * @description Pauses the notifications until this moment, in the future and at most `notificationPauseMaxDays` days ahead;
+             *     `null` ends the pause. Not together with `pauseFor`.
+             */
+            pausedUntil?: string | null;
+            pauseFor?: components["schemas"]["PauseChoice"];
+            /**
+             * @description `true` outside the working hours: notify until the next ones begin. `false` takes it back. Changes nothing
+             *     within the working hours and without any.
+             */
+            notifyAnyway?: boolean;
         };
         PushConfiguration: {
             /**
@@ -5044,6 +5155,28 @@ export interface components {
             notifications: components["schemas"]["NotificationChannels"];
             emojiSkinTone: components["schemas"]["EmojiSkinTone"];
             colorScheme: components["schemas"]["ColorScheme"];
+            /** @description The time zone of the account; `null` if none was ever set. */
+            timeZone: string | null;
+            /** @description Whether the person chose the time zone; otherwise it follows their browser. */
+            timeZoneChosen: boolean;
+            workingHours: components["schemas"]["WorkingHours"];
+            /**
+             * Format: date-time
+             * @description When the last pause of the notifications ends or ended by itself; `null` without one.
+             */
+            pausedUntil: string | null;
+            /**
+             * Format: date-time
+             * @description Until when the person last wanted to be notified although it was outside their working hours; `null` if
+             *     never.
+             */
+            notifyAnywayUntil: string | null;
+            /**
+             * Format: date-time
+             * @description When a pause or the time outside the working hours last ended early, or had ended when the person changed
+             *     their working hours or time zone; `null` if never.
+             */
+            quietTimeEndedAt: string | null;
             avatar: components["schemas"]["ExportedPicture"] | null;
             /** Format: date-time */
             createdAt: string;
@@ -8356,6 +8489,17 @@ export interface components {
              *     text goes out as it stands: it is stored like that.
              */
             mentions: boolean;
+            /**
+             * @description What the client offers as arguments once the name is there (for example for `/pause`); a command may take
+             *     others as well. Missing for a command that has none to offer.
+             */
+            choices?: components["schemas"]["CommandChoice"][];
+        };
+        CommandChoice: {
+            /** @description The argument as it goes behind the name, in the language of the account. */
+            value: string;
+            /** @description What it means, in the language of the account. */
+            label: string;
         };
         CommandList: {
             items: components["schemas"]["Command"][];
@@ -9153,6 +9297,16 @@ export interface components {
             type: "memberships.changed";
         };
         /**
+         * @description The account has paused or resumed its notifications, or changed its working hours or its time zone; the client
+         *     loads the account again (`getAccount`), so that every tab and device is quiet from now on or no longer. Goes
+         *     only to this account. The client also loads it when a quiet time begins or ends by itself
+         *     (`QuietTime`): no event says that.
+         */
+        QuietChangedEvent: {
+            /** @enum {string} */
+            type: "quiet.changed";
+        };
+        /**
          * @description Someone is typing in a conversation or a thread. The client shows this for five seconds or until a
          *     message from the person arrives; `stopped` removes the indicator immediately. Transient: there is
          *     nothing to load for it, so the event carries the name itself. Goes to members of the conversation
@@ -9190,10 +9344,17 @@ export interface components {
             /** Format: uuid */
             memberId: string;
             status: components["schemas"]["PresenceStatus"];
+            /**
+             * @description Whether the notifications of the member are paused, by hand or outside their working hours: never which of
+             *     the two, nor until when. Missing if the server does not know it yet, or a pod of an earlier release sent it;
+             *     a client then keeps what it knows.
+             */
+            notificationsPaused?: boolean;
         };
         /**
          * @description The status of members of a Space. As a response to `PresenceWatchSignal` it names the reported members
-         *     the server knows something about, afterwards, on every change, the one member whose status changed. A
+         *     the server knows something about, afterwards, on every change, the members whose status changed, or whose
+         *     notifications are paused or no longer (`notificationsPaused`). A
          *     response says nothing about whoever is missing from it: that does not make them offline. Transient:
          *     there is nothing to load for it. Goes only to connections that reported these members and belong to
          *     the Space.

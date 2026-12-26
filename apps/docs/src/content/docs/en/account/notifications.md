@@ -1,6 +1,6 @@
 ---
 title: Notifications
-description: When Nacho notifies you, how to set each conversation to all messages, mentions only or muted, and how to turn on notifications in the browser, by web push and by email.
+description: When Nacho notifies you, how to set each conversation to all messages, mentions only or muted, how to turn on notifications in the browser, by web push and by email, and how to pause them or limit them to your working hours.
 ---
 
 Two settings work together: for each conversation you choose what you are notified about, and in your profile how you are reached.
@@ -48,6 +48,41 @@ While you are looking at Nacho, no notification appears; the numbers in the side
 
 When you [mark conversations as read](../channels/sidebar.md#mark-everything-as-read), the notifications about them close as well, in every browser that has Nacho open in a tab.
 
+## Pause notifications
+
+A pause silences everything at once, in all your spaces and on all your devices: no notification, no sound, no ringing call, no web push and no email.
+
+1. Click your picture at the bottom left and choose **Pause notifications**.
+2. Choose how long: 30 minutes, 1 or 2 hours, until 9:00 tomorrow or on Monday, or **Until …** for a day and a time of your own, at most 30 days ahead.
+
+![The account menu with the choices for a pause](../../../../assets/screenshots/en/account/pause.webp)
+
+While the pause runs, your picture carries a pause sign, and the menu says until when. **Resume** ends it early. In the composer, `/pause 1h` and `/resume` do the same.
+
+- Messages keep arriving, and the numbers in the sidebar go on. Nothing gets lost.
+- Nobody can break through a pause, neither with a mention nor with `@channel`.
+- Afterwards nothing is caught up: what came in meanwhile shows only in the numbers. If something is still unread then, you are not in Nacho and you receive emails, one email says where.
+- [A reminder you have set](../messages/saved.md#be-reminded) is the exception: if it falls due during the pause, it comes when the pause ends, or as soon as you choose **Resume**.
+
+## Set your working hours
+
+With working hours, Nacho pauses your notifications by itself whenever you are not working. The same rules apply as for a pause.
+
+1. Open your profile and go to **Working hours**.
+2. Turn on **Notify me only during my working hours**.
+3. Choose the days and the times under **From** and **To**. At first they are Monday to Friday, 9:00 to 17:00. An end before the beginning is on the next day, for a night shift.
+4. Choose **Save**.
+
+![The working hours in the profile, with days, times and time zone](../../../../assets/screenshots/en/account/working-hours.webp)
+
+To be notified once although you are not working, choose **Notify me anyway** in the account menu. That holds until your next working hours begin.
+
+**Time zone** follows your browser until you choose one yourself, which can be the same one. After that it stays, also when you travel; your profile then tells you that the browser is in another time zone and offers to use it.
+
+## What others see
+
+While your notifications are paused, the others in your spaces see a pause sign next to your status. They do not learn why or until when. Your status stays as it is.
+
 ## Turn on notifications in a browser
 
 1. Choose **Allow** in the bar at the top of the window, or **Allow notifications** in your profile under **This browser**.
@@ -63,3 +98,4 @@ On an iPhone or iPad, notifications arrive only in the app on the Home Screen: [
 2. Does your profile say under **This browser** that notifications are allowed? If they are blocked, allow them in the settings of the browser for the address of Nacho.
 3. Does your operating system allow notifications of the browser, and is no focus or do-not-disturb mode active?
 4. Is another window of Nacho in front? Then nothing is shown on purpose.
+5. Does your picture at the bottom left carry a pause sign? Then your notifications are paused, or you are outside your working hours. The account menu says until when.

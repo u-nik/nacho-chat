@@ -11,7 +11,7 @@ Ein Command ist eine Abkürzung, die du tippst, statt zu klicken. Er beginnt mit
 
 1. Tippe `/` in das Eingabefeld. Eine Liste aller Commands öffnet sich.
 2. Tippe weiter, um die Liste einzuengen, wähle einen Command mit den Pfeiltasten und drück <kbd>Enter</kbd> oder <kbd>Tab</kbd>.
-3. Ergänze, was der Command braucht, etwa einen Namen, und drück <kbd>Enter</kbd>.
+3. Ergänze, was der Command braucht, etwa einen Namen, und drück <kbd>Enter</kbd>. Bei `/pause` bietet eine zweite Liste die Zeiten an.
 
 Ein Command wird nie als Nachricht gesendet. Bei einem Tippfehler steht ein Hinweis am Eingabefeld. Antworten mit dem Zusatz **Nur du siehst das.** sind nur für dich und nach dem Neuladen weg.
 
@@ -31,6 +31,8 @@ Soll ein Text mit einem Schrägstrich beginnen, tippe zwei: `//etc/hosts` sendet
 | `/dm @mitglied [text]` | Eine Direktnachricht mit einer oder mehreren Personen öffnen und den Text, falls vorhanden, gleich senden |
 | `/mute`, `/unmute` | Benachrichtigungen dieser Unterhaltung ausschalten oder auf den Standard zurücksetzen |
 | `/away`, `/active` | Deinen Status setzen |
+| `/pause zeit` | [Deine Benachrichtigungen pausieren](../account/notifications.md#benachrichtigungen-pausieren), für `30m`, `1h` oder `2h`, bis `morgen` oder `montag` um 9:00 Uhr oder bis zu einer Zeit wie `17:30` |
+| `/resume` | Die Pause beenden; außerhalb deiner Arbeitszeit trotzdem benachrichtigen |
 | `/who` | Zeigen, wer zu dieser Unterhaltung gehört |
 | `/search begriff` | Nach dem Begriff suchen |
 | `/me text` | Sagen, was du gerade tust: „*Anna ist unterwegs*“ |

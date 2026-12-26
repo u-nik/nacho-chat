@@ -41,6 +41,23 @@ export function isSubmitKey(event: KeyPress, enterSends = true): boolean {
   return enterSends && event.key === "Enter" && !event.shiftKey && !isComposing(event);
 }
 
+// Arrow up on its own: in an empty composer it opens the person's last message for editing (specification 3.7). With a
+// modifier key it belongs to the shortcuts or to the selection.
+export function isArrowUp(event: KeyPress & { altKey: boolean; ctrlKey: boolean; metaKey: boolean }): boolean {
+  return (
+    event.key === "ArrowUp" &&
+    !event.shiftKey &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !isComposing(event)
+  );
+}
+
+// Opens the person's last message where the composer writes to; false: there is none to edit. Once the edit is over,
+// `returnFocus` gives the focus back to the composer; false: it is gone.
+export type EditLast = (returnFocus: () => boolean) => boolean;
+
 // Whether Enter sends: always with a mouse or a trackpad; on a touch screen (`coarse`) only once a hardware keyboard has
 // shown itself. The on-screen keyboard has no Enter of its own for a new line, and the width says nothing about it.
 export function enterSends(coarse: boolean, keyboardSeen: boolean): boolean {
