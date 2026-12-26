@@ -73,6 +73,8 @@ export interface Content {
     fill: { note: string };
   };
   standup: { name: string; text: string };
+  /** The suggestion Deniz takes as a status until the end of the day, and the one the form shows. */
+  status: { deniz: string; form: string };
   /** The application Anna has connected, and what it writes for her. */
   assistant: { name: string; text: string };
 }
@@ -179,6 +181,7 @@ const en: Content = {
     fill: { note: "I can be reached for the launch." },
   },
   standup: { name: "Standup", text: "Good morning! What are you working on today, and what is in your way?" },
+  status: { deniz: "Working remotely", form: "In a meeting" },
   assistant: {
     name: "Assistant",
     text: "Lunch on Thursday as agreed: 12:30 at the Italian place around the corner, a table for five.",
@@ -285,6 +288,7 @@ const de: Content = {
     fill: { note: "Für den Start bin ich erreichbar." },
   },
   standup: { name: "Standup", text: "Guten Morgen! Woran arbeitet ihr heute, und was steht euch im Weg?" },
+  status: { deniz: "Im Homeoffice", form: "In einer Besprechung" },
   assistant: {
     name: "Assistent",
     text: "Mittagessen am Donnerstag wie besprochen: 12:30 Uhr beim Italiener um die Ecke, Tisch für fünf.",

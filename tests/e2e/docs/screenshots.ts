@@ -9,6 +9,7 @@ import {
   openMessageMenu,
 } from "../support/chat.ts";
 import { holdSend } from "../support/interaction.ts";
+import { openStatusForm, statusIn, statusOffer } from "../support/status.ts";
 import { askForAccess } from "./application.ts";
 import { PEOPLE } from "./content.ts";
 import { picture, type Stage } from "./shot.ts";
@@ -476,6 +477,25 @@ picture("account/working-hours", async ({ as }) => {
   // In the middle: at the edge of the window, the picture would end with the section.
   await section.evaluate((element) => element.scrollIntoView({ block: "center" }));
   return { page, parts: [section] };
+});
+
+picture("account/status", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  // Filled in the form only, and never saved.
+  const form = await openStatusForm(page);
+  await statusOffer(form, content.status.form).click();
+  return { parts: [page.getByTestId("custom-status-dialog")] };
+});
+
+picture("account/status-shown", async (stage) => {
+  const { page, demo, content } = stage;
+  await openChannel(page, stage, demo.channels.design);
+  const message = messageOf(page, content.design[1] as string);
+  await statusIn(message).hover();
+  const details = page.getByTestId("custom-status-details");
+  await expect(details).toContainText(content.status.deniz);
+  return { parts: [message, details] };
 });
 
 picture("account/notification-level", async (stage) => {

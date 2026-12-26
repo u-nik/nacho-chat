@@ -522,22 +522,27 @@ type MemberAvatar struct {
 }
 
 type Membership struct {
-	SpaceID           uuid.UUID
-	ID                uuid.UUID
-	AccountID         *uuid.UUID
-	Role              string
-	Status            string
-	DisplayName       string
-	CreatedAt         time.Time
-	UpdatedAt         time.Time
-	Away              bool
-	AvatarID          *uuid.UUID
-	Kind              string
-	Colors            *string
-	GuestUntil        *time.Time
-	ExternalSpace     *string
-	EndedAt           *time.Time
-	ActivityVisitedAt *time.Time
+	SpaceID             uuid.UUID
+	ID                  uuid.UUID
+	AccountID           *uuid.UUID
+	Role                string
+	Status              string
+	DisplayName         string
+	CreatedAt           time.Time
+	UpdatedAt           time.Time
+	Away                bool
+	AvatarID            *uuid.UUID
+	Kind                string
+	Colors              *string
+	GuestUntil          *time.Time
+	ExternalSpace       *string
+	EndedAt             *time.Time
+	ActivityVisitedAt   *time.Time
+	CustomStatusEmoji   string
+	CustomStatusEmojiID *uuid.UUID
+	CustomStatusText    string
+	CustomStatusUntil   *time.Time
+	CustomStatusJob     *int64
 }
 
 type Mention struct {

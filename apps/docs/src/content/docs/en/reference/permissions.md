@@ -22,6 +22,7 @@ What the roles are for and how to change one is in [Members and roles](../space/
 | Read the audit log | yes | no | no | no |
 | Export the space | yes | no | no | no |
 | Delete and restore the space | yes | no | no | no |
+| Set a [status](../account/status.md) of their own | yes | yes | yes | yes |
 | Leave the space | yes, except the last owner | yes | yes | yes |
 
 ## Channels

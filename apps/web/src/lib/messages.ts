@@ -1,6 +1,7 @@
 import { HISTORY_PAGE_SIZE, HISTORY_PAGES_MAX, MESSAGE_GROUP_MS } from "../constants/chat.ts";
 import type { components } from "./api/schema";
 import { said } from "./forwarding.ts";
+import { sameCustomStatus } from "./members.ts";
 import type { OutgoingMessage } from "./outbox.ts";
 import { canEditMessage, type MessageActor } from "./permissions.ts";
 import { emojiKey } from "./reactions.ts";
@@ -227,6 +228,17 @@ function keepOrigin(current: Message, next: Message): Message {
   return { ...next, forwarded: { ...next.forwarded, origin: next.forwarded.originalDeleted ? null : origin } };
 }
 
+// The status of the author (docs/specification.md 3.13) is no part of the message: whatever changes it says so with
+// `member.updated`, and an event leaves out that of an author who has left the conversation. What is shown stays.
+function keepStatus(current: Message, next: Message): Message {
+  const known = current.author.customStatus;
+  if (sameCustomStatus(known, next.author.customStatus)) {
+    return next;
+  }
+  const { customStatus: _, ...author } = next.author;
+  return { ...next, author: known === undefined ? author : { ...author, customStatus: known } };
+}
+
 // The response and the event for the same change arrive in any order: the higher revision wins. With equal revisions (a
 // server before M3 does not count them), deleted stays deleted, and the later edit wins.
 export function newerMessage(current: Message, next: Message): Message {
@@ -241,7 +253,7 @@ export function newerMessage(current: Message, next: Message): Message {
       return current;
     }
   }
-  return keepPlace(current, keepOrigin(current, keepOwnReactions(current, next)));
+  return keepStatus(current, keepPlace(current, keepOrigin(current, keepOwnReactions(current, next))));
 }
 
 // The message without one of its files, as the server shows it after the removal. The same object if the file is no

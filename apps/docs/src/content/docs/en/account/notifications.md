@@ -59,6 +59,8 @@ A pause silences everything at once, in all your spaces and on all your devices:
 
 While the pause runs, your picture carries a pause sign, and the menu says until when. **Resume** ends it early. In the composer, `/pause 1h` and `/resume` do the same.
 
+A [status](./status.md#pause-notifications-along-with-it) can pause your notifications as well, until it ends.
+
 - Messages keep arriving, and the numbers in the sidebar go on. Nothing gets lost.
 - Nobody can break through a pause, neither with a mention nor with `@channel`.
 - Afterwards nothing is caught up: what came in meanwhile shows only in the numbers. If something is still unread then, you are not in Nacho and you receive emails, one email says where.

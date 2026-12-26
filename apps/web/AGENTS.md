@@ -16,7 +16,7 @@ since M4 files with upload, scan status and thumbnail, search, notifications in 
 the service worker `public/sw.js`, the notification level per conversation and pictures as avatar and icon; since v0.27
 the layout for smartphones and touch screens. There is `sonner` with `meta.errorToast`, `alert(...)` from
 `src/lib/alertdialog.ts` and the components Dialog, AlertDialog, Sheet, DropdownMenu, Popover, Command, Resizable,
-Switch, Checkbox, Textarea, NativeSelect and, since v0.64, Tabs. This document describes the target. Whatever it names but nobody needs up to
+Switch, Checkbox, Textarea, NativeSelect, since v0.64 Tabs and since #258 Tooltip. This document describes the target. Whatever it names but nobody needs up to
 M4 is missing from the code: `src/components/motion/`.
 Whoever needs one of these first introduces it and does not rely on it already working.
 
@@ -423,6 +423,14 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
 - A button that offers more when it is held takes `useHold` (`src/lib/use-hold.ts`): long press, right click and
   context-menu key in one, without the click that follows. It always comes with a keyboard shortcut and a description
   that says so.
+- A member's status of their own (`customStatus`, `docs/specification.md` 3.13) is shown through `useCustomStatus`
+  (`src/components/members/`) and nowhere else: it takes the status away at its end, by the clock of the device. Next to
+  a name stands `CustomStatusMark`, a button with a tooltip; inside a link or an option of a list, which hold no control
+  of their own, `CustomStatusEmoji` with the words beside it or in the tooltip of the whole entry. The text comes from
+  somebody else: it is rendered as text, never through `MessageBody`.
+- `Tooltip` (`src/components/ui/tooltip.tsx`) is for what a control says beyond what it shows. It opens on hover and with
+  keyboard focus, and its caller opens it on a tap; what it says is in the control's name as well. For a word that names
+  an icon, `title` is enough.
 - Nothing depends on hover. On a touch screen, whatever can be tapped is at least 44 px (`pointer-coarse:`, DESIGN.md),
   a message's menu opens with a long press too, and a tap on a message without replies opens its thread (`usePress`; a
   click of the mouse does not, it selects text). An area of a message with controls of its own carries `data-own-taps`: a
@@ -435,7 +443,8 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   startup knows before the first response which Space the address shows), column widths (`panels:<group>`, the
   sidebar's in pixels under `sidebar-width`), custom keyboard shortcuts (`hotkeys`, also as the copy of the account's)
   and whether the device keeps them with the account (`hotkeys-sync`), whether the bar about notifications has been dismissed (`notification-prompt`), the
-  colors applied last (`theme`), which the script in `index.html` applies before the first paint. A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
+  colors applied last (`theme`), which the script in `index.html` applies before the first paint, and the statuses of
+  one's own set last in a Space (`recent-statuses:<spaceId>`). A reply's draft is stored under `draft:<conversationId>:<threadRootId>`. These keys are separated per
   account (`nacho-<accountId>-…`). Next to them is `nacho-account`, once per device: the account last signed in, through
   which startup finds the others. Signing out deletes everything belonging to the account and this pointer
   (`clearAccountStorage`); every new key belongs in `AccountKey` and in this list. `sessionStorage`, also through

@@ -3830,6 +3830,43 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/spaces/{spaceId}/members/me/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a status of one's own in the Space
+         * @description Gives the member an emoji, a text or both next to their name in this Space (specification 3.13), in place of
+         *     the status they had: a field that is missing is empty. Whoever sees the member sees it, until `expiresAt` or
+         *     until the member clears it. An emoji that is neither one of Unicode nor one the Space has is
+         *     `invalid_request`, and so are a text with the token of a mention or an emoji, a status without both, and an
+         *     end that has passed or lies more than `customStatusMaxDays` ahead. The members of the Space learn of it
+         *     through `member.updated`.
+         *
+         *     With `pauseNotifications`, the notifications of the account are paused until the status ends, at most as long
+         *     as a pause may last (`notificationPauseMaxDays`); that needs an end. The pause belongs to the status: whoever
+         *     replaces it without the field, or clears it, ends this pause and no other one. The devices of the account
+         *     learn of a change through `quiet.changed`.
+         */
+        put: operations["putCustomStatus"];
+        post?: never;
+        /**
+         * Clear the status of one's own in the Space
+         * @description Afterwards the member has no status, and a pause of the notifications that it began has ended. Without a
+         *     status the call changes nothing and tells nobody.
+         */
+        delete: operations["deleteCustomStatus"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups": {
         parameters: {
             query?: never;
@@ -4909,6 +4946,12 @@ export interface components {
              * @description When the pause of the notifications that is running ends; `null` without one.
              */
             pausedUntil?: string | null;
+            /**
+             * @description The memberships of the account (`SpaceMembership.memberId`) whose status keeps the notifications paused
+             *     (`CustomStatusUpdate.pauseNotifications`); empty without one. Clearing or replacing such a status ends its
+             *     pause. Missing in the answers of a pod of an earlier release; a client then takes it as empty.
+             */
+            pausedByStatusOf?: string[];
             quietTime?: components["schemas"]["QuietTime"];
         };
         /**
@@ -5668,6 +5711,7 @@ export interface components {
             away: boolean;
             /** @description The colors of one's own in the Space; empty without. */
             colors: components["schemas"]["ThemeColors"] | null;
+            customStatus?: components["schemas"]["CustomStatus"];
             /** @description The groups the account sorts its channels into in the Space, in its order. */
             channelGroups: components["schemas"]["ChannelGroup"][];
             /** @description Both sections of the sidebar below the groups, each with whether the account has collapsed it. */
@@ -6246,6 +6290,7 @@ export interface components {
             guestUntil?: string | null;
             /** @description With `kind: external`, the name of the Space the member belongs to; empty otherwise. */
             externalSpace?: string | null;
+            customStatus?: components["schemas"]["CustomStatus"];
             /** Format: date-time */
             joinedAt: string;
             /**
@@ -6285,6 +6330,50 @@ export interface components {
              *     color that is not `#rrggbb` is `invalid_request`.
              */
             colors?: components["schemas"]["ThemeColors"] | null;
+        };
+        /**
+         * @description The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+         *     reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+         *     requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+         *     that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+         *
+         *     A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+         *     conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+         *     event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+         *     that it is missing there does not say that the member has none.
+         */
+        CustomStatus: {
+            /**
+             * @description An emoji of Unicode, or the token of one of the Space (`<:id>`), and then `customEmoji` describes it.
+             *     A member who chose none shows 💬, and so does one whose emoji the Space has removed.
+             */
+            emoji: string;
+            customEmoji?: components["schemas"]["CustomEmojiRef"];
+            /**
+             * @description Plain text on one line, empty without one. It comes from the member: clients show it as it is, without
+             *     Markdown, links or mentions.
+             */
+            text: string;
+            /**
+             * Format: date-time
+             * @description When the status ends by itself; `null` without an end.
+             */
+            expiresAt: string | null;
+        };
+        /** @description A status needs an emoji or a text. */
+        CustomStatusUpdate: {
+            /** @description One emoji of Unicode, or the token of one of the Space (`<:id>`); without one, 💬 is shown. */
+            emoji?: string;
+            /** @description Up to `customStatusLength` characters on one line, by the rules of a display name. */
+            text?: string;
+            /**
+             * Format: date-time
+             * @description When the status ends by itself, at most `customStatusMaxDays` ahead; `null` or missing without an end. The
+             *     client works it out on the clocks of the person ("today", "this week").
+             */
+            expiresAt?: string | null;
+            /** @description Whether the notifications are paused until the status ends; needs `expiresAt`. */
+            pauseNotifications?: boolean;
         };
         Bot: {
             /**
@@ -7725,6 +7814,7 @@ export interface components {
             guest: boolean;
             /** @description As on `Member`. */
             externalSpace?: string | null;
+            customStatus?: components["schemas"]["CustomStatus"];
         };
         /**
          * @description A group a member sorts their channels into in the sidebar (specification 3.24). It belongs to the
@@ -9722,12 +9812,12 @@ export interface components {
             spaceId: string;
         };
         /**
-         * @description The name or the picture of a member has changed: their display name or their picture in the Space,
-         *     or the name or the avatar of their account, which applies in every Space where they are an active
-         *     member and have none of their own. Goes to all members of the Space, once per Space of the account; to
-         *     a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
-         *     that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
-         *     and replaces name and picture wherever it shows them; it reloads no list for it.
+         * @description The name, the picture or the status of a member has changed: their display name, their picture or their
+         *     status (`CustomStatus`) in the Space, or the name or the avatar of their account, which applies in every
+         *     Space where they are an active member and have none of their own. Goes to all members of the Space, once per
+         *     Space of the account; to a guest only about somebody who shares a conversation with them, on the guest's own
+         *     devices. A client that holds the member anywhere loads it once (`getMember`), after a random delay of up to
+         *     one second, and replaces name, picture and status wherever it shows them; it reloads no list for it.
          */
         MemberUpdatedEvent: {
             /** @enum {string} */
@@ -15194,6 +15284,56 @@ export interface operations {
         requestBody?: never;
         responses: {
             /** @description The member with the picture of their account */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    putCustomStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CustomStatusUpdate"];
+            };
+        };
+        responses: {
+            /** @description The member with the new status */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteCustomStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                spaceId: components["parameters"]["SpaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member without a status */
             200: {
                 headers: {
                     [name: string]: unknown;

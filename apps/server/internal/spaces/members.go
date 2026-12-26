@@ -16,6 +16,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/audit"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
 	"github.com/u-nik/nacho-chat/apps/server/internal/chat"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/page"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
@@ -52,6 +53,7 @@ type memberRow struct {
 	SpaceAvatar  bool
 	// ExternalSpace is the name of the other space an external member belongs to (docs/specification.md 3.27).
 	ExternalSpace *string
+	CustomStatus  customstatus.Row
 }
 
 // memberName is the name a member goes by in the space.
@@ -91,6 +93,7 @@ func memberView(viewer authz.Member, spaceID uuid.UUID, row memberRow) openapi.M
 	if row.Kind == kindExternal {
 		view.ExternalSpace = row.ExternalSpace
 	}
+	view.CustomStatus = row.CustomStatus.View(spaceID, row.Status == statusActive, time.Now())
 	return view
 }
 
@@ -108,6 +111,10 @@ func loadMember(ctx context.Context, queries *dbgen.Queries, viewer authz.Member
 		GuestUntil:    row.GuestUntil,
 		SpaceAvatar:   row.SpaceAvatar,
 		ExternalSpace: row.ExternalSpace,
+		CustomStatus: customstatus.Row{
+			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+		},
 	}), nil
 }
 
@@ -200,6 +207,10 @@ func (s *Service) ListMembers(ctx context.Context, actor Actor, spaceID uuid.UUI
 				GuestUntil:    row.GuestUntil,
 				SpaceAvatar:   row.SpaceAvatar,
 				ExternalSpace: row.ExternalSpace,
+				CustomStatus: customstatus.Row{
+					Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+					EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+				},
 			}))
 		}
 		if more {
@@ -493,8 +504,10 @@ func (s *Service) UpdateMember(ctx context.Context, actor Actor, spaceID, member
 			return err
 		}
 		// The mark "Guest" goes with the name wherever a member is shown: a browser that shows the member loads
-		// them once, as for a new name, instead of reloading every history.
-		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest {
+		// them once, as for a new name, instead of reloading every history. So does the status of their own, which
+		// nobody is shown while they are deactivated.
+		statusMoved := target.HasCustomStatus && next.Status != target.Status
+		if next.DisplayName != target.DisplayName || becomesGuest || stopsBeingGuest || statusMoved {
 			if err := s.memberUpdated(ctx, scope, memberID, next.Role == string(authz.RoleGuest)); err != nil {
 				return err
 			}
@@ -633,8 +646,9 @@ func (s *Service) RemoveMember(ctx context.Context, actor Actor, spaceID, member
 			}
 		}
 		noted.tell()
-		// Their picture in the space went with the membership: whoever shows them shows that of the account.
-		if target.AvatarID != nil {
+		// Their picture in the space went with the membership, and so did the status of their own: whoever shows them
+		// shows the picture of the account and no status.
+		if target.AvatarID != nil || target.HasCustomStatus {
 			noted.show(memberID)
 		}
 		// Also for an owner who was deactivated: the role was still theirs.

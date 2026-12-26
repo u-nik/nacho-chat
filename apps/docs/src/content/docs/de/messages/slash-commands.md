@@ -30,7 +30,8 @@ Soll ein Text mit einem Schrägstrich beginnen, tippe zwei: `//etc/hosts` sendet
 | `/archive` | Den Channel archivieren |
 | `/dm @mitglied [text]` | Eine Direktnachricht mit einer oder mehreren Personen öffnen und den Text, falls vorhanden, gleich senden |
 | `/mute`, `/unmute` | Benachrichtigungen dieser Unterhaltung ausschalten oder auf den Standard zurücksetzen |
-| `/away`, `/active` | Deinen Status setzen |
+| `/away`, `/active` | Dich als [abwesend oder als anwesend](../account/status.md#dich-als-abwesend-zeigen) zeigen |
+| `/status [emoji] [text]` | [Einen Status setzen](../account/status.md#einen-status-setzen), ohne Ende, etwa `/status 🌴 Im Urlaub`; `/status clear` entfernt ihn |
 | `/pause zeit` | [Deine Benachrichtigungen pausieren](../account/notifications.md#benachrichtigungen-pausieren), für `30m`, `1h` oder `2h`, bis `morgen` oder `montag` um 9:00 Uhr oder bis zu einer Zeit wie `17:30` |
 | `/resume` | Die Pause beenden; außerhalb deiner Arbeitszeit trotzdem benachrichtigen |
 | `/who` | Zeigen, wer zu dieser Unterhaltung gehört |

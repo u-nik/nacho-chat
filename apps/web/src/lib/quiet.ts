@@ -1,6 +1,7 @@
 import { LIMITS } from "../constants/limits.ts";
 import { QUIET_CHECK_MS, QUIET_RETRY_MS } from "../constants/quiet.ts";
 import type { components } from "./api/schema";
+import { type EndProblem, endProblem } from "./scheduling.ts";
 import { isTimeOfDay, sameZone } from "./wallclock.ts";
 
 type Schemas = components["schemas"];
@@ -68,19 +69,10 @@ export function otherZone(
     : null;
 }
 
-export type PauseProblem = "invalid" | "past" | "too_late";
-
 // Whether a pause can end at this instant. The server checks the same bounds later, on arrival: the client is never the
 // stricter one.
-export function pauseProblem(at: Date | null, now: Date): PauseProblem | null {
-  if (at === null || Number.isNaN(at.getTime())) {
-    return "invalid";
-  }
-  const ahead = at.getTime() - now.getTime();
-  if (ahead <= 0) {
-    return "past";
-  }
-  return ahead > PAUSE_MAX_MS ? "too_late" : null;
+export function pauseProblem(at: Date | null, now: Date): EndProblem | null {
+  return endProblem(at, now, PAUSE_MAX_MS);
 }
 
 // The latest instant at which a pause that begins now can end.

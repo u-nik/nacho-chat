@@ -43,6 +43,7 @@ import {
   threadInput,
 } from "./support/interaction.ts";
 import { newPerson, type Person, register } from "./support/sign-in.ts";
+import { statusIn, statusOffer } from "./support/status.ts";
 
 // Runs only in the phone projects of playwright.config.ts: a phone in portrait, touched with a finger, the on-screen
 // keyboard in place of a hardware one (docs/specification.md 3.16).
@@ -1068,6 +1069,44 @@ test("on a phone, the activity is a page of its own, and its entries lead to the
   await call(page, "PUT", level, { level: "mentions" });
   await expect(entries).toHaveCount(3);
   await expect(inActivity).toHaveAttribute("data-waiting", "true");
+});
+
+test("on a phone, a status is set from the drawer and read with a tap", async ({ page }) => {
+  await signUpOnPhone(page, newPerson());
+  await createSpaceOnPhone(page);
+  const message = await sendByButton(page, "Bin gleich da");
+  await expect(statusIn(message)).toHaveCount(0);
+
+  const drawer = await openDrawer(page);
+  await drawer.getByTestId("own-status").tap();
+  await expectTouchTargets(page.getByTestId("own-status-menu"));
+  await page.getByTestId("own-status-set").tap();
+  const dialog = page.getByTestId("custom-status-dialog");
+  await expect(dialog).toBeVisible();
+  await statusOffer(dialog, "Krank").tap();
+  await expect(dialog.getByTestId("custom-status-end")).toHaveValue("today");
+  // With a time of one's own it is at its longest.
+  await dialog.getByTestId("custom-status-end").selectOption("custom");
+  await expect(dialog.getByTestId("schedule-date")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  // The dialog lies outside the app shell and scrolls by itself: nothing in it is wider than it.
+  expect(await dialog.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
+  await expectTouchTargets(dialog);
+  await dialog.getByTestId("custom-status-end").selectOption("today");
+  await dialog.getByTestId("custom-status-submit").tap();
+  await expect(dialog).toHaveCount(0);
+  await expect(drawer).toHaveCount(0);
+  await expectLayersClosed(page);
+
+  // A finger knows no hover: the tap opens what the emoji stands for, and no thread. A tap elsewhere closes it.
+  await expect(statusIn(message)).toHaveAttribute("data-text", "Krank");
+  await statusIn(message).tap();
+  const details = page.getByTestId("custom-status-details");
+  await expect(details).toContainText("Krank");
+  await expect(details).toContainText("Bis ");
+  await expect(thread(page)).toHaveCount(0);
+  await page.getByTestId("conversation-name").tap();
+  await expect(details).toHaveCount(0);
 });
 
 test("on a phone, the second step of the sign-in takes a finger", async ({ page, guard }) => {

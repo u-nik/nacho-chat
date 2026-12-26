@@ -1,4 +1,5 @@
 import type { AuditGroup } from "@/constants/audit";
+import type { StatusSuggestionKind } from "@/constants/custom-status";
 import type { HotkeyGroup, HotkeyId } from "@/constants/hotkeys";
 import type { ThemePresetId } from "@/constants/themes";
 import type { FieldErrorCode, KnownErrorCode } from "@/lib/api/errors";
@@ -10,13 +11,14 @@ import type { ChannelField, ChannelLock } from "@/lib/channels";
 import type { ConnectEnding, ConnectProblem } from "@/lib/connect-application";
 import type { Waiting } from "@/lib/conversations";
 import type { CommandPause } from "@/lib/custom-commands";
+import type { StatusEnd } from "@/lib/custom-status";
 import type { EmojiGroup } from "@/lib/emoji";
 import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } from "@/lib/event-subscriptions";
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
-import type { PauseChoice, PauseProblem } from "@/lib/quiet";
-import type { ScheduleProblem } from "@/lib/scheduling";
+import type { PauseChoice } from "@/lib/quiet";
+import type { EndProblem, ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
   ColorScheme,
@@ -1695,13 +1697,67 @@ export const de = {
     } satisfies Record<PresenceStatus, string>,
     paused: "Benachrichtigungen pausiert",
     own: {
-      toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
+      menu: (status: string) => `Dein Status in diesem Space: ${status}`,
+      setAway: "Als abwesend anzeigen",
+      setActive: "Als anwesend anzeigen",
       active: "Anwesend",
       activeHint: "Online, solange du hier etwas tust",
       away: "Abwesend",
       awayHint: "Bis du es zurücknimmst",
       failed: "Der Status wurde nicht geändert",
     },
+  },
+  // Der eigene Status aus Emoji, Text und Ende (3.13).
+  customStatus: {
+    label: (status: string, until: string | null) => `Status: ${status}${until === null ? "" : `. ${until}`}`,
+    until: (at: string) => `Bis ${at}`,
+    untilMidnight: "Bis Mitternacht",
+    untilDay: (day: string) => `Bis einschließlich ${day}`,
+    set: "Status setzen …",
+    change: "Status ändern …",
+    clear: "Status entfernen",
+    clearFailed: "Der Status wurde nicht entfernt",
+    title: "Status setzen",
+    description: (space: string) => `Alle, die dich in ${space} sehen, sehen ihn neben deinem Namen.`,
+    text: "Status",
+    placeholder: "Was ist gerade los?",
+    pickEmoji: "Emoji für den Status wählen",
+    offers: "Zuletzt verwendet und vorgeschlagen",
+    suggestions: {
+      meeting: "In einer Besprechung",
+      commuting: "Unterwegs",
+      sick: "Krank",
+      vacation: "Im Urlaub",
+      remote: "Im Homeoffice",
+    } satisfies Record<StatusSuggestionKind, string>,
+    end: "Dauer",
+    ends: {
+      never: "Ohne Ende",
+      halfHour: "30 Minuten",
+      hour: "1 Stunde",
+      fourHours: "4 Stunden",
+      today: "Heute",
+      week: "Diese Woche",
+      custom: "Bis …",
+    } satisfies Record<StatusEnd, string>,
+    pause: "Benachrichtigungen pausieren, bis der Status endet",
+    pauseHint: (days: number) =>
+      `In allen deinen Spaces, höchstens ${days} Tage. Entfernst du den Status, endet die Pause.`,
+    pauseNeedsEnd: "Geht nur mit einem Ende.",
+    textProblems: (max: number) =>
+      ({
+        required: "Gib einen Text ein oder wähle ein Emoji.",
+        too_long: `Der Text fasst höchstens ${max} Zeichen.`,
+        invalid: "Der Text darf niemanden erwähnen und keine unsichtbaren Zeichen enthalten.",
+        emoji: "Dieses Emoji gibt es hier nicht mehr. Wähle ein anderes.",
+      }) satisfies Record<"required" | "too_long" | "invalid" | "emoji", string>,
+    endProblems: (days: number) =>
+      ({
+        invalid: "Bitte gib Datum und Uhrzeit an.",
+        past: "Wähle eine Zeit, die noch kommt.",
+        too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+        server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
+      }) satisfies Record<EndProblem | "server", string>,
   },
   hotkeys: {
     title: "Tastenkürzel",
@@ -4188,7 +4244,7 @@ export const de = {
             past: "Wähle eine Zeit, die noch kommt.",
             too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
             server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
-          }) satisfies Record<PauseProblem | "server", string>,
+          }) satisfies Record<EndProblem | "server", string>,
       },
     },
     // Die Arbeitszeit im Profil (3.14).

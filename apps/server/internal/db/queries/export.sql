@@ -30,10 +30,13 @@ order by lower(s.name collate name_order), s.id;
 
 -- name: GetMembershipForExport :one
 -- With the member's own picture in the Space, if they have one.
-select m.id, m.role, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
-       o.data as avatar_data
+select m.id, m.role, m.status, m.display_name, m.away, m.colors, m.created_at, m.activity_visited_at, o.media_type as avatar_media_type,
+       o.data as avatar_data,
+       m.custom_status_emoji, m.custom_status_text, m.custom_status_until,
+       ce.id as status_emoji_id, ce.name as status_emoji_name, ce.image_id as status_emoji_image
 from memberships m
 left join member_avatars o on o.space_id = m.space_id and o.member_id = m.id
+left join custom_emoji ce on ce.space_id = m.space_id and ce.id = m.custom_status_emoji_id and ce.removed_at is null
 where m.space_id = @space_id
   and m.id = @id;
 

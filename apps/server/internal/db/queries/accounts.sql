@@ -64,6 +64,23 @@ where id = @id
   and deleted_at is null
 for update;
 
+-- name: LockAccountQuiet :one
+-- By which rules the account is quiet (internal/quiet), held for a change that follows from what they say: the pause of
+-- a status (specification 3.13).
+select id, time_zone, quiet
+from accounts
+where id = @id
+  and deleted_at is null
+for no key update;
+
+-- name: SetAccountQuiet :exec
+-- The version goes along: whoever has read the account before does not write the old rules back.
+update accounts
+set quiet      = @quiet::jsonb,
+    version    = version + 1,
+    updated_at = now()
+where id = @id;
+
 -- name: GetLocaleByEmail :one
 -- The language in which someone wants to read emails, as far as an account with this address sets it.
 select locale

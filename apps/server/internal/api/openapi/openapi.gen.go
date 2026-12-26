@@ -2501,6 +2501,11 @@ type Account struct {
 	// Notifications Through which channels the account wants to be notified. Each one applies to all Spaces.
 	Notifications NotificationChannels `json:"notifications"`
 
+	// PausedByStatusOf The memberships of the account (`SpaceMembership.memberId`) whose status keeps the notifications paused
+	// (`CustomStatusUpdate.pauseNotifications`); empty without one. Clearing or replacing such a status ends its
+	// pause. Missing in the answers of a pod of an earlier release; a client then takes it as empty.
+	PausedByStatusOf *[]openapi_types.UUID `json:"pausedByStatusOf,omitempty"`
+
 	// PausedUntil When the pause of the notifications that is running ends; `null` without one.
 	PausedUntil *time.Time `json:"pausedUntil"`
 
@@ -3966,6 +3971,47 @@ type CustomEmojiRef struct {
 	Name     string             `json:"name"`
 }
 
+// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+// that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+//
+// A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+// conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+// event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+// that it is missing there does not say that the member has none.
+type CustomStatus struct {
+	// CustomEmoji An emoji of the Space as a message shows it.
+	CustomEmoji *CustomEmojiRef `json:"customEmoji,omitempty"`
+
+	// Emoji An emoji of Unicode, or the token of one of the Space (`<:id>`), and then `customEmoji` describes it.
+	// A member who chose none shows 💬, and so does one whose emoji the Space has removed.
+	Emoji string `json:"emoji"`
+
+	// ExpiresAt When the status ends by itself; `null` without an end.
+	ExpiresAt *time.Time `json:"expiresAt"`
+
+	// Text Plain text on one line, empty without one. It comes from the member: clients show it as it is, without
+	// Markdown, links or mentions.
+	Text string `json:"text"`
+}
+
+// CustomStatusUpdate A status needs an emoji or a text.
+type CustomStatusUpdate struct {
+	// Emoji One emoji of Unicode, or the token of one of the Space (`<:id>`); without one, 💬 is shown.
+	Emoji *string `json:"emoji,omitempty"`
+
+	// ExpiresAt When the status ends by itself, at most `customStatusMaxDays` ahead; `null` or missing without an end. The
+	// client works it out on the clocks of the person ("today", "this week").
+	ExpiresAt *time.Time `json:"expiresAt"`
+
+	// PauseNotifications Whether the notifications are paused until the status ends; needs `expiresAt`.
+	PauseNotifications *bool `json:"pauseNotifications,omitempty"`
+
+	// Text Up to `customStatusLength` characters on one line, by the rules of a display name.
+	Text *string `json:"text,omitempty"`
+}
+
 // DirectConversationOpen defines model for DirectConversationOpen.
 type DirectConversationOpen struct {
 	MemberIds []openapi_types.UUID `json:"memberIds"`
@@ -4500,9 +4546,20 @@ type ExportedMembership struct {
 	ChannelGroups []ChannelGroup `json:"channelGroups"`
 
 	// Colors The colors of one's own in the Space; empty without.
-	Colors      *ThemeColors `json:"colors"`
-	DisplayName string       `json:"displayName"`
-	JoinedAt    time.Time    `json:"joinedAt"`
+	Colors *ThemeColors `json:"colors"`
+
+	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+	// that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+	//
+	// A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+	// conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+	// event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+	// that it is missing there does not say that the member has none.
+	CustomStatus *CustomStatus `json:"customStatus,omitempty"`
+	DisplayName  string        `json:"displayName"`
+	JoinedAt     time.Time     `json:"joinedAt"`
 
 	// MemberId The messages and reactions of the account in the Space appear under this ID.
 	MemberId openapi_types.UUID `json:"memberId"`
@@ -5389,6 +5446,17 @@ type Member struct {
 	// member's own in the Space, otherwise that of their account.
 	AvatarUrl *string `json:"avatarUrl"`
 
+	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+	// that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+	//
+	// A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+	// conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+	// event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+	// that it is missing there does not say that the member has none.
+	CustomStatus *CustomStatus `json:"customStatus,omitempty"`
+
 	// DisplayName The display name chosen for this Space; empty if the name of the account applies.
 	DisplayName string `json:"displayName"`
 
@@ -5482,6 +5550,17 @@ type MemberRef struct {
 	// AvatarUrl As on `Member`.
 	AvatarUrl *string `json:"avatarUrl"`
 
+	// CustomStatus The status a member has given themselves in the Space (specification 3.13), as everybody who sees the member
+	// reads it. Missing without one, once it has ended, for whoever is not an active member, and for a member the
+	// requesting guest does not see; missing as well in the answers of a pod of an earlier release. No event says
+	// that a status is about to end: a client stops showing it at `expiresAt` by its own clock.
+	//
+	// A `MemberRef` carries it as the author of a message, as a participant of a direct message and as a member of a
+	// conversation; everywhere else it is missing, whether or not the member has one. It is missing as well in the
+	// event of a message whose author no longer belongs to the conversation, and in the calls of event subscriptions:
+	// that it is missing there does not say that the member has none.
+	CustomStatus *CustomStatus `json:"customStatus,omitempty"`
+
 	// ExternalSpace As on `Member`.
 	ExternalSpace *string `json:"externalSpace"`
 
@@ -5524,12 +5603,12 @@ type MemberUpdate struct {
 // MemberUpdateStatus defines model for MemberUpdate.Status.
 type MemberUpdateStatus string
 
-// MemberUpdatedEvent The name or the picture of a member has changed: their display name or their picture in the Space,
-// or the name or the avatar of their account, which applies in every Space where they are an active
-// member and have none of their own. Goes to all members of the Space, once per Space of the account; to
-// a guest only about somebody who shares a conversation with them, on the guest's own devices. A client
-// that holds the member anywhere loads it once (`getMember`), after a random delay of up to one second,
-// and replaces name and picture wherever it shows them; it reloads no list for it.
+// MemberUpdatedEvent The name, the picture or the status of a member has changed: their display name, their picture or their
+// status (`CustomStatus`) in the Space, or the name or the avatar of their account, which applies in every
+// Space where they are an active member and have none of their own. Goes to all members of the Space, once per
+// Space of the account; to a guest only about somebody who shares a conversation with them, on the guest's own
+// devices. A client that holds the member anywhere loads it once (`getMember`), after a random delay of up to
+// one second, and replaces name, picture and status wherever it shows them; it reloads no list for it.
 type MemberUpdatedEvent struct {
 	MemberId openapi_types.UUID     `json:"memberId"`
 	SpaceId  openapi_types.UUID     `json:"spaceId"`
@@ -9086,6 +9165,9 @@ type UpdateGroupJSONRequestBody = GroupUpdate
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = InvitationCreate
 
+// PutCustomStatusJSONRequestBody defines body for PutCustomStatus for application/json ContentType.
+type PutCustomStatusJSONRequestBody = CustomStatusUpdate
+
 // UpdateMemberJSONRequestBody defines body for UpdateMember for application/json ContentType.
 type UpdateMemberJSONRequestBody = MemberUpdate
 
@@ -10238,6 +10320,12 @@ type ServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(w http.ResponseWriter, r *http.Request, spaceId SpaceId, params ListMembersParams)
+	// DeleteCustomStatus Clear the status of one's own in the Space
+	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
+	DeleteCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
+	// PutCustomStatus Set a status of one's own in the Space
+	// (PUT /api/v1/spaces/{spaceId}/members/me/status)
+	PutCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(w http.ResponseWriter, r *http.Request, spaceId SpaceId, memberId MemberId, params DeleteMemberParams)
@@ -16768,6 +16856,58 @@ func (siw *ServerInterfaceWrapper) ListMembers(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// DeleteCustomStatus operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCustomStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCustomStatus(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutCustomStatus operation middleware
+func (siw *ServerInterfaceWrapper) PutCustomStatus(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "spaceId" -------------
+	var spaceId SpaceId
+
+	err = runtime.BindStyledParameterWithOptions("simple", "spaceId", r.PathValue("spaceId"), &spaceId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "uuid", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "spaceId", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutCustomStatus(w, r, spaceId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // DeleteMember operation middleware
 func (siw *ServerInterfaceWrapper) DeleteMember(w http.ResponseWriter, r *http.Request) {
 
@@ -19670,6 +19810,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.DeleteMemberAvatar)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.GetMemberAvatar)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/avatar", wrapper.PutMemberAvatar)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/status", wrapper.DeleteCustomStatus)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/me/status", wrapper.PutCustomStatus)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups", wrapper.ListChannelGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups", wrapper.CreateChannelGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/api/v1/spaces/{spaceId}/members/{memberId}/channel-groups/{channelGroupId}", wrapper.DeleteChannelGroup)
@@ -27105,6 +27247,85 @@ func (response ListMembersdefaultJSONResponse) VisitListMembersResponse(w http.R
 	return err
 }
 
+type DeleteCustomStatusRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+}
+
+type DeleteCustomStatusResponseObject interface {
+	VisitDeleteCustomStatusResponse(w http.ResponseWriter) error
+}
+
+type DeleteCustomStatus200JSONResponse Member
+
+func (response DeleteCustomStatus200JSONResponse) VisitDeleteCustomStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCustomStatusdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response DeleteCustomStatusdefaultJSONResponse) VisitDeleteCustomStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCustomStatusRequestObject struct {
+	SpaceId SpaceId `json:"spaceId"`
+	Body    *PutCustomStatusJSONRequestBody
+}
+
+type PutCustomStatusResponseObject interface {
+	VisitPutCustomStatusResponse(w http.ResponseWriter) error
+}
+
+type PutCustomStatus200JSONResponse Member
+
+func (response PutCustomStatus200JSONResponse) VisitPutCustomStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutCustomStatusdefaultJSONResponse struct {
+	Body       Error
+	StatusCode int
+}
+
+func (response PutCustomStatusdefaultJSONResponse) VisitPutCustomStatusResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type DeleteMemberRequestObject struct {
 	SpaceId  SpaceId  `json:"spaceId"`
 	MemberId MemberId `json:"memberId"`
@@ -30269,6 +30490,12 @@ type StrictServerInterface interface {
 	// ListMembers Members of a Space
 	// (GET /api/v1/spaces/{spaceId}/members)
 	ListMembers(ctx context.Context, request ListMembersRequestObject) (ListMembersResponseObject, error)
+	// DeleteCustomStatus Clear the status of one's own in the Space
+	// (DELETE /api/v1/spaces/{spaceId}/members/me/status)
+	DeleteCustomStatus(ctx context.Context, request DeleteCustomStatusRequestObject) (DeleteCustomStatusResponseObject, error)
+	// PutCustomStatus Set a status of one's own in the Space
+	// (PUT /api/v1/spaces/{spaceId}/members/me/status)
+	PutCustomStatus(ctx context.Context, request PutCustomStatusRequestObject) (PutCustomStatusResponseObject, error)
 	// DeleteMember Remove a member or leave the Space
 	// (DELETE /api/v1/spaces/{spaceId}/members/{memberId})
 	DeleteMember(ctx context.Context, request DeleteMemberRequestObject) (DeleteMemberResponseObject, error)
@@ -35233,6 +35460,65 @@ func (sh *strictHandler) ListMembers(w http.ResponseWriter, r *http.Request, spa
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListMembersResponseObject); ok {
 		if err := validResponse.VisitListMembersResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCustomStatus operation middleware
+func (sh *strictHandler) DeleteCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request DeleteCustomStatusRequestObject
+
+	request.SpaceId = spaceId
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCustomStatus(ctx, request.(DeleteCustomStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCustomStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCustomStatusResponseObject); ok {
+		if err := validResponse.VisitDeleteCustomStatusResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutCustomStatus operation middleware
+func (sh *strictHandler) PutCustomStatus(w http.ResponseWriter, r *http.Request, spaceId SpaceId) {
+	var request PutCustomStatusRequestObject
+
+	request.SpaceId = spaceId
+
+	var body PutCustomStatusJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutCustomStatus(ctx, request.(PutCustomStatusRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutCustomStatus")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutCustomStatusResponseObject); ok {
+		if err := validResponse.VisitPutCustomStatusResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

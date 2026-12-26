@@ -1,14 +1,12 @@
 import type { ReactNode } from "react";
-import { FormField } from "@/components/form/form-field";
 import { SubmitButton } from "@/components/form/submit-button";
 import { ErrorNote } from "@/components/layout/error-note";
 import { Button } from "@/components/ui/button";
 import { DialogClose, DialogFooter } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
 import type { ErrorTexts } from "@/lib/api/errors";
-import { timeZoneName } from "@/lib/format";
-import { dateInputValue, type TimeDraft } from "@/lib/scheduling";
+import type { TimeDraft } from "@/lib/scheduling";
 import { useMessages } from "@/messages";
+import { TimeFields } from "./time-fields";
 import type { TimeField } from "./use-time-field";
 
 interface ScheduleFormProps {
@@ -46,8 +44,6 @@ export function ScheduleForm({
   testId,
 }: ScheduleFormProps) {
   const messages = useMessages();
-  const texts = messages.scheduled.picker;
-  const now = new Date();
   return (
     <form
       noValidate
@@ -59,41 +55,7 @@ export function ScheduleForm({
       data-testid={testId}
     >
       <fieldset disabled={busy || locked} className="flex flex-wrap gap-4">
-        <div className="min-w-40 flex-1">
-          <FormField label={texts.date}>
-            {(control) => (
-              <Input
-                {...control}
-                type="date"
-                value={draft.date}
-                min={dateInputValue(now)}
-                max={dateInputValue(latest(now))}
-                aria-invalid={field.code === null ? undefined : true}
-                onChange={(event) => onChange({ ...draft, date: event.target.value })}
-                data-testid="schedule-date"
-              />
-            )}
-          </FormField>
-        </div>
-        <div className="min-w-40 flex-1">
-          <FormField
-            label={texts.time}
-            hint={texts.zone(timeZoneName())}
-            error={field.message}
-            errorCode={field.code}
-            testId="schedule-time"
-          >
-            {(control) => (
-              <Input
-                {...control}
-                type="time"
-                value={draft.time}
-                onChange={(event) => onChange({ ...draft, time: event.target.value })}
-                data-testid="schedule-time"
-              />
-            )}
-          </FormField>
-        </div>
+        <TimeFields draft={draft} onChange={onChange} latest={latest} message={field.message} code={field.code} />
       </fieldset>
       {notice}
       {field.other != null && <ErrorNote error={field.other} overrides={errorTexts} testId="schedule-error" />}

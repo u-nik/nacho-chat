@@ -11,7 +11,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 - your current sessions, when you signed in with your password in a browser in the last 90 days (not which browser it was), and the browsers that receive web push,
 - the names of your passkeys and the providers you linked,
 - the applications you connected,
-- for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, and which messages you saved.
+- for every space you belong to: your membership, the [status](./status.md) you set there, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, and which messages you saved.
 
 Not included are messages of other people, also when you [forwarded](../messages/forward.md) them, passwords and spaces you have left. The files themselves are not in it either, only their details.
 
@@ -33,7 +33,7 @@ You can register again with the same address later, as a new account without spa
 
 ## What others see about you
 
-- Members of a space see your name, your picture, your role, your email address and whether you are online. Guests do not see your email address.
+- Members of a space see your name, your picture, your role, your email address, whether you are online and the [status](./status.md) you set. Guests do not see your email address.
 - Nobody sees which other spaces you belong to, except in [shared channels](../channels/shared-channels.md).
 - Owners and admins cannot read direct messages or private channels they do not belong to. The exception is a conversation with a bot in it: whoever [manages bots](../integrations/overview.md#who-may-set-them-up) can read what the bot reads.
 - An [application somebody connected](../integrations/ai-assistants.md) reads what that person can read, and its provider receives it.

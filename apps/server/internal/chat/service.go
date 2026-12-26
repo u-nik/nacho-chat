@@ -24,6 +24,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/apierror"
 	"github.com/u-nik/nacho-chat/apps/server/internal/authz"
+	"github.com/u-nik/nacho-chat/apps/server/internal/customstatus"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/etag"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
@@ -130,7 +131,8 @@ const (
 
 // memberRef shows a member next to a message or in a list. kind says whether it is a person or a bot, role
 // what they are in the space: everybody sees who is a guest. avatar is the picture they show in the space,
-// their own there or that of their account, nil without one.
+// their own there or that of their account, nil without one. The status they gave themselves is missing: withStatus
+// adds it.
 func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *uuid.UUID, externalSpace *string) openapi.MemberRef {
 	ref := openapi.MemberRef{
 		Id: id, Kind: openapi.MemberKind(kind), Name: name, Status: openapi.MemberStatus(status),
@@ -143,6 +145,14 @@ func memberRef(spaceID, id uuid.UUID, kind, name, status, role string, avatar *u
 		address := urls.MemberAvatar(spaceID.String(), id.String(), avatar.String())
 		ref.AvatarUrl = &address
 	}
+	return ref
+}
+
+// withStatus adds the status the member gave themselves (docs/specification.md 3.13), only where it is shown: at the
+// author of a message, the people of a direct message and the members of a conversation. Everywhere else a member goes
+// without it, so that it reaches nobody by the way: a guest who does not see the member, or an address outside.
+func withStatus(ref openapi.MemberRef, spaceID uuid.UUID, own customstatus.Row) openapi.MemberRef {
+	ref.CustomStatus = own.View(spaceID, ref.Status == openapi.MemberStatus(statusActive), time.Now())
 	return ref
 }
 
@@ -301,7 +311,11 @@ func participantsOf(ctx context.Context, queries *dbgen.Queries, spaceID uuid.UU
 		return nil, fmt.Errorf("list participants: %w", err)
 	}
 	for _, row := range rows {
-		found[row.ConversationID] = append(found[row.ConversationID], memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace))
+		ref := memberRef(spaceID, row.ID, row.Kind, row.Name, row.Status, row.Role, row.AvatarID, row.ExternalSpace)
+		found[row.ConversationID] = append(found[row.ConversationID], withStatus(ref, spaceID, customstatus.Row{
+			Emoji: row.CustomStatusEmoji, Text: row.CustomStatusText, Until: row.CustomStatusUntil,
+			EmojiID: row.StatusEmojiID, EmojiName: row.StatusEmojiName, EmojiImage: row.StatusEmojiImage,
+		}))
 	}
 	return found, nil
 }
@@ -488,10 +502,15 @@ func ShowGuestsMember(ctx context.Context, queries *dbgen.Queries, outbox *tenan
 	if guest {
 		guests = append(guests, member)
 	}
+	showGuests(outbox, spaceID, guests, member)
+	return nil
+}
+
+// showGuests tells each of the guests to load the member anew.
+func showGuests(outbox *tenant.Outbox, spaceID uuid.UUID, guests []uuid.UUID, member uuid.UUID) {
 	for _, guest := range guests {
 		outbox.Emit(events.ToMember(spaceID, guest), openapi.MemberUpdatedEvent{Type: openapi.MemberUpdated, SpaceId: spaceID, MemberId: member})
 	}
-	return nil
 }
 
 // guestsOf returns the active guests of a conversation, whom an event for it reaches on their own subject.

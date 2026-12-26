@@ -40,6 +40,7 @@ export type {
   ConversationList,
   ConversationMember,
   ConversationMembership,
+  CustomStatus,
   MemberRef,
   ReadState,
   UnreadCounts,
