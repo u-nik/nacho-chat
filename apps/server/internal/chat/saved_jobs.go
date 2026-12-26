@@ -18,10 +18,14 @@ import (
 
 // SavedReminderArgs reminds a member of a message they saved, at the time they chose (docs/specification.md 3.31). api
 // inserts the job in the transaction that sets the time; the entry names the job that is due, and any other does nothing.
+// While the account is quiet, the job moves itself to the end of that time (3.14).
 type SavedReminderArgs struct {
-	SpaceID   uuid.UUID `json:"spaceId"`
-	MemberID  uuid.UUID `json:"memberId"`
-	MessageID uuid.UUID `json:"messageId"`
+	SpaceID  uuid.UUID `json:"spaceId"`
+	MemberID uuid.UUID `json:"memberId"`
+	// MessageID is the message; without one, the job reminds the member of everything that waits for the end of a quiet
+	// time: api inserts it when the person ends one early (internal/accounts). A worker of the previous release finds no
+	// such entry and does nothing.
+	MessageID uuid.UUID `json:"messageId,omitzero"`
 }
 
 func (SavedReminderArgs) Kind() string { return "saved_message_reminder" }
@@ -51,40 +55,45 @@ func remindedBy(row dbgen.SavedMessage, jobID int64) bool {
 }
 
 func (w *SavedReminderWorker) Work(ctx context.Context, job *river.Job[SavedReminderArgs]) error {
-	message, member, err := w.recipient(ctx, job.Args, job.ID)
-	if err != nil || member == nil {
+	due, member, err := w.due(ctx, job.Args, job.ID)
+	if err != nil || len(due) == 0 {
 		return err
 	}
 	// Outside a transaction, as for every message: the presence store may take its time.
-	asked := []candidate{*member}
-	w.notify.locate(ctx, job.Args.SpaceID, posted{message: message}, asked)
-	return w.remind(ctx, job.Args, job.ID, message, asked[0])
+	asked := []candidate{member}
+	w.notify.locate(ctx, job.Args.SpaceID, posted{message: due[0].message}, asked)
+	for _, entry := range due {
+		wait, err := w.remind(ctx, job.Args, entry, asked[0])
+		if err != nil {
+			return err
+		}
+		if wait > 0 {
+			return river.JobSnooze(wait)
+		}
+	}
+	return nil
 }
 
-// recipient reads whom the job reminds and of which message: nobody (nil) if the entry is gone or names another job, or
-// the space is deleted. A member who is not active any more is not reminded, and their entry stays as it is: it counts as
-// due by its time once they are back.
-func (w *SavedReminderWorker) recipient(ctx context.Context, args SavedReminderArgs, jobID int64) (dbgen.Message, *candidate, error) {
-	var message dbgen.Message
-	var member *candidate
+// dueReminder is an entry whose reminder is due: its message and the job the entry names.
+type dueReminder struct {
+	message dbgen.Message
+	jobID   int64
+}
+
+// due reads what the job reminds of and whom: of nothing if the entry is gone or names another job, or the space is
+// deleted. A member who is not active any more is not reminded, and their entry stays as it is: it counts as due by its
+// time once they are back.
+func (w *SavedReminderWorker) due(ctx context.Context, args SavedReminderArgs, jobID int64) ([]dueReminder, candidate, error) {
+	var due []dueReminder
+	var member candidate
 	err := w.notify.service.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
-		message, member = dbgen.Message{}, nil
+		due, member = nil, candidate{}
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
-		row, err := scope.Queries.GetSavedMessage(ctx, dbgen.GetSavedMessageParams(args.key()))
-		if isNoRows(err) || (err == nil && !remindedBy(row, jobID)) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("load saved message: %w", err)
-		}
-		message, err = scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID})
-		if isNoRows(err) {
-			return nil
-		}
-		if err != nil {
-			return fmt.Errorf("load message: %w", err)
+		entries, err := dueEntries(ctx, scope, args, jobID)
+		if err != nil || len(entries) == 0 {
+			return err
 		}
 		found, err := scope.Queries.GetReminderRecipient(ctx, dbgen.GetReminderRecipientParams{SpaceID: args.SpaceID, MemberID: args.MemberID})
 		if isNoRows(err) {
@@ -93,27 +102,60 @@ func (w *SavedReminderWorker) recipient(ctx context.Context, args SavedReminderA
 		if err != nil {
 			return fmt.Errorf("load member to remind: %w", err)
 		}
-		member = &candidate{
+		due = entries
+		member = candidate{
 			memberID: args.MemberID, accountID: found.AccountID, push: found.NotifyPush && found.HasPush,
 			email: found.NotifyEmail, status: openapi.Offline,
 		}
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
-		return message, nil, nil
+		return nil, candidate{}, nil
 	}
-	return message, member, err
+	return due, member, err
 }
 
-func (a SavedReminderArgs) key() dbgen.LockSavedMessageParams {
-	return dbgen.LockSavedMessageParams{SpaceID: a.SpaceID, MemberID: a.MemberID, MessageID: a.MessageID}
+// dueEntries reads the entry the job is for, or all that wait.
+func dueEntries(ctx context.Context, scope *tenant.Scope, args SavedReminderArgs, jobID int64) ([]dueReminder, error) {
+	if args.MessageID == uuid.Nil {
+		rows, err := scope.Queries.ListDueReminders(ctx, dbgen.ListDueRemindersParams{SpaceID: args.SpaceID, MemberID: args.MemberID})
+		if err != nil {
+			return nil, fmt.Errorf("list reminders that wait: %w", err)
+		}
+		entries := make([]dueReminder, len(rows))
+		for i, row := range rows {
+			entries[i] = dueReminder{message: row.Message, jobID: row.JobID}
+		}
+		return entries, nil
+	}
+	row, err := scope.Queries.GetSavedMessage(ctx, dbgen.GetSavedMessageParams(args.key(args.MessageID)))
+	if isNoRows(err) || (err == nil && !remindedBy(row, jobID)) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load saved message: %w", err)
+	}
+	message, err := scope.Queries.GetMessageByID(ctx, dbgen.GetMessageByIDParams{SpaceID: args.SpaceID, ID: args.MessageID})
+	if isNoRows(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("load message: %w", err)
+	}
+	return []dueReminder{{message: message, jobID: jobID}}, nil
+}
+
+func (a SavedReminderArgs) key(message uuid.UUID) dbgen.LockSavedMessageParams {
+	return dbgen.LockSavedMessageParams{SpaceID: a.SpaceID, MemberID: a.MemberID, MessageID: message}
 }
 
 // remind notifies the member and settles the entry, in one transaction: a repeated run finds the entry without its job
-// and does nothing. The locks are those of tell, with the entry before its notification.
-func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs, jobID int64, message dbgen.Message, member candidate) error {
-	s := w.notify.service
-	err := s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+// and does nothing. The locks are those of tell, with the entry before its notification. If the account is quiet, nothing
+// is stored: wait is how long that lasts, and the entry keeps its job until then.
+func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs, entry dueReminder, member candidate) (wait time.Duration, err error) {
+	s, message, key := w.notify.service, entry.message, args.key(entry.message.ID)
+	err = s.tenants.InSpaceAsSystem(ctx, args.SpaceID, func(scope *tenant.Scope) error {
+		wait = 0
 		if scope.Space.DeletedAt != nil {
 			return nil
 		}
@@ -127,20 +169,36 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		}
 		var row dbgen.SavedMessage
 		if err == nil {
-			row, err = scope.Queries.LockSavedMessage(ctx, args.key())
+			row, err = scope.Queries.LockSavedMessage(ctx, key)
 		}
-		if isNoRows(err) || (err == nil && !remindedBy(row, jobID)) {
+		if isNoRows(err) || (err == nil && !remindedBy(row, entry.jobID)) {
 			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("hold saved message: %w", err)
+		}
+		// Asked here and not with the recipient: a quiet time may have begun or ended since.
+		account, err := scope.Queries.GetReminderRecipient(ctx, dbgen.GetReminderRecipientParams{SpaceID: args.SpaceID, MemberID: args.MemberID})
+		if isNoRows(err) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("load quiet time of member: %w", err)
+		}
+		now := s.now()
+		quiet := account.Quiet.At(now, account.TimeZone)
+		if quiet.Until != nil {
+			wait = quiet.Until.Sub(now)
+			// The entry counts as due from now on: the counters go on during a quiet time.
+			savedChanged(scope.Outbox, args.SpaceID, args.MemberID)
+			return nil
 		}
 		mail := member.email && member.status != openapi.Online
 		// A reply that was also sent to the conversation is spoken of where it stands there, as when it notified.
 		rootID, seq := placeOf(message)
 		createdAt, err := scope.Queries.AddReminderNotification(ctx, dbgen.AddReminderNotificationParams{
 			SpaceID: args.SpaceID, MemberID: args.MemberID, MessageID: message.ID, ConversationID: message.ConversationID,
-			ThreadRootID: rootID, Seq: seq, MailPending: mail,
+			ThreadRootID: rootID, Seq: seq, MailPending: mail, QuietEnded: quiet.Ended,
 		})
 		if isNoRows(err) {
 			// No longer in the conversation: a pod of the previous release, which knows no entries, took them out of it.
@@ -149,7 +207,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		if err != nil {
 			return fmt.Errorf("store reminder: %w", err)
 		}
-		if err := scope.Queries.SettleSavedMessageReminder(ctx, dbgen.SettleSavedMessageReminderParams(args.key())); err != nil {
+		if err := scope.Queries.SettleSavedMessageReminder(ctx, dbgen.SettleSavedMessageReminderParams(key)); err != nil {
 			return fmt.Errorf("settle reminder: %w", err)
 		}
 		savedChanged(scope.Outbox, args.SpaceID, args.MemberID)
@@ -159,7 +217,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		})
 		if mail {
 			digest := DigestArgs{SpaceID: args.SpaceID, MemberID: args.MemberID}
-			if _, err := s.jobs.InsertTx(ctx, scope.Tx, digest, &river.InsertOpts{ScheduledAt: s.now().Add(DigestDelay)}); err != nil {
+			if _, err := s.jobs.InsertTx(ctx, scope.Tx, digest, &river.InsertOpts{ScheduledAt: now.Add(DigestDelay)}); err != nil {
 				return fmt.Errorf("queue e-mail about reminder: %w", err)
 			}
 		}
@@ -169,7 +227,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		return nil
 	})
 	if errors.Is(err, tenant.ErrSpaceGone) {
-		return nil
+		return 0, nil
 	}
-	return err
+	return wait, err
 }

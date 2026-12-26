@@ -3,6 +3,7 @@
 package chat_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -329,6 +330,56 @@ func TestAReminderComesOnceWhateverItsJobsDo(t *testing.T) {
 	works(t, d, acme, member.Id, said.Id, second)
 	if again := told(t, d, ada); len(again) != 1 || !again[0].CreatedAt.Equal(got[0].CreatedAt) {
 		t.Errorf("the same job once more: %+v, want %+v", again, got)
+	}
+}
+
+// The job of a reminder that waits runs right at the end of a quiet time. Clients leave out what came before that, so the
+// reminder is said to come after it, also where its transaction began a moment earlier.
+func TestAReminderAtTheVeryEndOfAQuietTimeComesAfterIt(t *testing.T) {
+	t.Parallel()
+	d := apptest.NewDomain(t)
+	ada := d.Person(t, "ada")
+	acme := d.Space(t, ada, "acme")
+	said := d.Say(t, ada, acme, d.MainChannel(t, ada, acme).Id, "later")
+	member := said.Author.Id
+	save(t, d, ada, acme, said.Id, time.Now().Add(time.Hour))
+	job := reminderJob(t, d, member, said.Id)
+	d.SQL(t, "update saved_messages set remind_at = now() where message_id = $1", said.Id)
+
+	holder := d.Owner(t)
+	tx, err := holder.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := tx.Exec(t.Context(), "select 1 from saved_messages where message_id = $1 for update", said.Id); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		worker := chat.NewSavedReminderWorker(chat.NewNotifyWorker(d.Chat, d.Presence, true))
+		done <- worker.Work(context.Background(), &river.Job[chat.SavedReminderArgs]{
+			JobRow: &rivertype.JobRow{ID: job}, Args: chat.SavedReminderArgs{SpaceID: acme.Id, MemberID: member, MessageID: said.Id},
+		})
+	}()
+	for deadline := time.Now().Add(10 * time.Second); d.Count(t, "select count(*) from pg_stat_activity where $1 = any (pg_blocking_pids(pid))", holder.PgConn().PID()) == 0; {
+		if len(done) > 0 || time.Now().After(deadline) {
+			t.Fatal("the job does not wait for the entry")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// The pause ends while the job waits: its transaction has begun before that.
+	ended := time.Now().Add(10 * time.Millisecond).UTC().Truncate(time.Millisecond)
+	d.SQL(t, "update accounts set quiet = jsonb_build_object('pausedUntil', $2::text) where id = $1", ada.AccountID, ended.Format(time.RFC3339Nano))
+	time.Sleep(time.Until(ended))
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("remind: %v", err)
+	}
+	if got := told(t, d, ada); len(got) != 1 || !got[0].CreatedAt.After(ended) {
+		t.Errorf("ada is told %+v, want the reminder, after %v", got, ended)
 	}
 }
 

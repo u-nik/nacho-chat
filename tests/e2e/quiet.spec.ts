@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { memberRow, openProfile, openView, spacePath } from "./support/app.ts";
 import {
+  call,
   conversationLink,
   expectConversation,
   openConversation,
@@ -237,9 +238,46 @@ test("a server from before the pauses changes nothing, and the page says so", as
   await bensPage.getByTestId("quiet-pause").click();
   await bensPage.getByTestId("quiet-custom").click();
   const dialog = bensPage.getByTestId("pause-dialog");
+  await dialog.getByTestId("schedule-time").fill("23:47");
+  await dialog.getByTestId("schedule-date").fill(isoDay(1));
   await dialog.getByTestId("schedule-submit").click();
-  await expect(dialog).toHaveCount(0);
   await expect(failed).toBeVisible();
   await expect(bensPage.getByTestId("toast-quiet-time")).toHaveCount(0);
-  await expectNotice(bensPage, "paused");
+  // The dialog keeps the time he has chosen, and the next attempt reaches a pod that knows pauses.
+  await expect(dialog.getByTestId("schedule-time")).toHaveValue("23:47");
+  await expect(dialog.getByTestId("schedule-date")).toHaveValue(isoDay(1));
+  await bensPage.unrouteAll();
+  await dialog.getByTestId("schedule-submit").click();
+  await expect(dialog).toHaveCount(0);
+  await bensPage.getByTestId("account-menu").click();
+  await expect(bensPage.getByTestId("quiet-notice")).toContainText("23:47");
+});
+
+test("a reminder that falls due during a pause comes after it", async ({ page, newSession }) => {
+  test.setTimeout(300_000);
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const [said] = await postMessages(page, main, ["Bitte prüfen"]);
+  await fakeBrowser(bensPage, { access: "granted" });
+  await bensPage.reload();
+  await expectConversation(bensPage, main.name);
+  const worker = await workerOf(bensPage);
+  await recordIn(worker);
+  await setLooking(worker, false);
+  // The server reminds on its own clock, a minute from now at the earliest: the test waits for that.
+  const saved = `/api/v1/spaces/${main.spaceId}/saved-messages/${said?.id}`;
+  await call(bensPage, "PUT", saved, { remindAt: new Date(Date.now() + 65_000).toISOString() });
+  await pauseFor(bensPage, "two_hours");
+
+  // The counter goes on, and nothing says so: neither the browser nor the open window.
+  await expect(bensPage.getByTestId("nav-saved")).toHaveAttribute("data-due", "1", { timeout: 180_000 });
+  await expectSettled(worker);
+  expect(await shownIn(worker)).toEqual([]);
+  const reminder = bensPage.getByTestId("toast-reminder");
+  await expect(reminder).toHaveCount(0);
+
+  await resume(bensPage);
+  await expect(reminder).toContainText("Bitte prüfen");
+  await expect
+    .poll(async () => (await shownIn(worker)).map((notification) => notification.body))
+    .toEqual(["Bitte prüfen"]);
 });

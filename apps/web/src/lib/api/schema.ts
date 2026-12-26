@@ -4181,7 +4181,8 @@ export interface paths {
          *     `scheduleMaxDays` ahead (`invalid_request` on the field `remindAt`). At that time they are notified through the
          *     channels they have switched on, whether or not they have read the message, also in a muted conversation, and the
          *     entry counts as due (`due`) until they set another time, take the reminder away with `null` or remove the entry
-         *     (`deleteSavedMessage`).
+         *     (`deleteSavedMessage`). While the notifications of the account are paused, or outside its working hours
+         *     (`Account.quietTime`), the entry becomes due as well, and the member is notified at the end of that time.
          *
          *     There is one entry per member and message. Without `remindAt`, saving a message again changes nothing and
          *     returns the entry as it is. Changing the reminder of an entry that is there needs its `etag`: without it
@@ -4766,7 +4767,7 @@ export interface components {
             /**
              * Format: date-time
              * @description When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
-             *     shown for what came before.
+             *     shown for what came before; the reminder of a saved message that fell due meanwhile comes after it.
              */
             endedAt: string | null;
             /**

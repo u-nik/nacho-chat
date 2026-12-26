@@ -162,17 +162,22 @@ func (q quietSettings) changes(current dbgen.GetAccountRow, update *dbgen.Update
 }
 
 // announceQuiet tells the open tabs and devices of the account that its quiet times have changed. If the account is
-// quiet for less time than before, or not any more, the e-mails that wait for the end of that time are due earlier: a
-// job per space looks for them, once the person has had the usual time to read (chat.DigestDelay).
+// quiet for less time than before, or not any more, what waits for the end of that time is due earlier, and two jobs per
+// space look for it: one for the reminders of saved messages, right at the end, and one for the e-mails, once the person
+// has had the usual time to read (chat.DigestDelay).
 func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, before dbgen.GetAccountRow, after quietSettings, now time.Time) error {
 	work.Outbox.Emit(events.ToAccount(before.ID), openapi.QuietChangedEvent{Type: openapi.QuietChanged})
 	was, is := before.Quiet.At(now, before.TimeZone), after.rules.At(now, after.timeZone)
 	if s.jobs == nil || !was.Quiet() || (is.Quiet() && !is.Until.Before(*was.Until)) {
 		return nil
 	}
-	due := now.Add(chat.DigestDelay)
-	if is.Quiet() && is.Until.After(due) {
-		due = *is.Until
+	end := now
+	if is.Quiet() {
+		end = *is.Until
+	}
+	mailed := now.Add(chat.DigestDelay)
+	if end.After(mailed) {
+		mailed = end
 	}
 	memberships, err := work.Queries.ListOwnMemberships(ctx, maxAnnouncedSpaces)
 	if err != nil {
@@ -184,15 +189,18 @@ func (s *Service) announceQuiet(ctx context.Context, work *tenant.Account, befor
 	// In the order of the members, like the jobs the notifications of a message queue: inserting a unique job locks the
 	// one that stands for it already.
 	slices.SortFunc(memberships, func(a, b dbgen.ListOwnMembershipsRow) int { return bytes.Compare(a.ID[:], b.ID[:]) })
-	digests := make([]river.InsertManyParams, 0, len(memberships))
+	waiting := make([]river.InsertManyParams, 0, 2*len(memberships))
 	for _, membership := range memberships {
-		digests = append(digests, river.InsertManyParams{
+		waiting = append(waiting, river.InsertManyParams{
+			Args:       chat.SavedReminderArgs{SpaceID: membership.SpaceID, MemberID: membership.ID},
+			InsertOpts: &river.InsertOpts{ScheduledAt: end},
+		}, river.InsertManyParams{
 			Args:       chat.DigestArgs{SpaceID: membership.SpaceID, MemberID: membership.ID},
-			InsertOpts: &river.InsertOpts{ScheduledAt: due},
+			InsertOpts: &river.InsertOpts{ScheduledAt: mailed},
 		})
 	}
-	if _, err := s.jobs.InsertManyTx(ctx, work.Tx, digests); err != nil {
-		return fmt.Errorf("queue e-mails that waited for the end of a quiet time: %w", err)
+	if _, err := s.jobs.InsertManyTx(ctx, work.Tx, waiting); err != nil {
+		return fmt.Errorf("queue what waited for the end of a quiet time: %w", err)
 	}
 	return nil
 }

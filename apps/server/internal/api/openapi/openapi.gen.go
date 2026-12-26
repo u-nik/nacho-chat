@@ -5829,7 +5829,7 @@ type QuietTime struct {
 	BeginsAt *time.Time `json:"beginsAt"`
 
 	// EndedAt When the last quiet time ended; `null` while the account is quiet and if there was none. No notification is
-	// shown for what came before.
+	// shown for what came before; the reminder of a saved message that fell due meanwhile comes after it.
 	EndedAt *time.Time `json:"endedAt"`
 
 	// NotifyAnyway It is outside the working hours, and the person wants to be notified anyway until the next ones begin

@@ -37,11 +37,12 @@ export function usePauseForm(): PauseForm {
 
   const mutation = $api.useMutation("patch", "/api/v1/account", {
     onSuccess: (saved) => {
+      tellQuietTime(texts, locale, saved);
+      // Without a quiet time in the answer nothing was paused: the dialog stays, with the time the person chose.
       if (saved.quietTime !== undefined) {
         queryClient.setQueryData(accountKey, saved);
+        closeDialog();
       }
-      tellQuietTime(texts, locale, saved);
-      closeDialog();
     },
     onError: async (error) => {
       // The profile was saved elsewhere: the next attempt goes against its newer version.
@@ -50,7 +51,7 @@ export function usePauseForm(): PauseForm {
       }
     },
   });
-  const busy = mutation.isPending || mutation.isSuccess;
+  const busy = mutation.isPending || mutation.data?.quietTime !== undefined;
   useFormDialogGuard({ dirty: touched, busy });
 
   const local = pauseProblem(draftInstant(draft), new Date());

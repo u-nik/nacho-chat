@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
@@ -36,21 +37,19 @@ func (a *app) reads(t *testing.T, who *person, space openapi.Space, conversation
 // digestsDue returns when the e-mails that wait for a member are due, the next one first.
 func (a *app) digestsDue(t *testing.T, member uuid.UUID) []time.Time {
 	t.Helper()
+	return a.jobsDue(t, "notification_digest", member)
+}
+
+// jobsDue returns when the jobs of a kind that wait for a member are due, the next one first.
+func (a *app) jobsDue(t *testing.T, kind string, member uuid.UUID) []time.Time {
+	t.Helper()
 	rows, err := a.Owner(t).Query(t.Context(),
-		"select scheduled_at from river.river_job where kind = 'notification_digest' and state = 'scheduled' and args->>'memberId' = $1 order by scheduled_at", member.String())
+		"select scheduled_at from river.river_job where kind = $1 and state = 'scheduled' and args->>'memberId' = $2 order by scheduled_at", kind, member.String())
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
-	var times []time.Time
-	for rows.Next() {
-		var at time.Time
-		if err := rows.Scan(&at); err != nil {
-			t.Fatal(err)
-		}
-		times = append(times, at)
-	}
-	if err := rows.Err(); err != nil {
+	times, err := pgx.CollectRows(rows, pgx.RowTo[time.Time])
+	if err != nil {
 		t.Fatal(err)
 	}
 	return times
@@ -389,6 +388,220 @@ func TestWhatIsReadDuringAPauseIsNotSaidByEmail(t *testing.T) {
 	if got := a.outbox.To(bob.email); len(got) != 0 {
 		t.Errorf("%d e-mails about what bob has read", len(got))
 	}
+}
+
+// reminderJobs returns when the jobs that remind a member are due, the next one first; those that run or are done are not
+// among them.
+func (a *app) reminderJobs(t *testing.T, member uuid.UUID) []time.Time {
+	t.Helper()
+	return a.jobsDue(t, "saved_message_reminder", member)
+}
+
+// remindersWait waits until the jobs of so many reminders have found the account quiet and moved themselves.
+func (a *app) remindersWait(t *testing.T, member uuid.UUID, jobs int) {
+	t.Helper()
+	eventually(t, "the reminders waiting for the end of the quiet time", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'saved_message_reminder' and state = 'scheduled' and metadata ? 'snoozes' and args->>'memberId' = $1",
+			member.String()) == jobs
+	})
+}
+
+// comesNow lets the time of the jobs that remind a member come which are due within a span.
+func (a *app) comesNow(t *testing.T, member uuid.UUID, within time.Duration) {
+	t.Helper()
+	a.sql(t, `update river.river_job set scheduled_at = now(), state = 'available'
+		where kind = 'saved_message_reminder' and state = 'scheduled' and args->>'memberId' = $1 and scheduled_at < now() + $2::interval`,
+		member.String(), within.String())
+}
+
+// remindersDone waits until no job that reminds a member is about to run.
+func (a *app) remindersDone(t *testing.T, member uuid.UUID) {
+	t.Helper()
+	eventually(t, "the jobs of the reminders", func() bool {
+		return a.count(t, "select count(*) from river.river_job where kind = 'saved_message_reminder' and state not in ('scheduled', 'completed') and args->>'memberId' = $1",
+			member.String()) == 0
+	})
+}
+
+// A reminder that falls due during a pause waits for its end. Until then the entry counts as due, and no channel says
+// anything. Whoever resumes gets it at once, through every channel, as something new; what they changed or removed in the
+// meantime does not come.
+func TestAReminderWaitsForTheEndOfAPause(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	into[openapi.PushSubscription](t, a.call(t, bob, http.MethodPut, pushSubscriptionPath, object{"endpoint": a.pushes.Endpoint("laptop")}), http.StatusOK)
+	kept, moved, done := a.say(t, ada, acme, general.Id, "keep"), a.say(t, ada, acme, general.Id, "move"), a.say(t, ada, acme, general.Id, "done")
+	a.reads(t, bob, acme, general.Id, done.Seq)
+	l := a.startRealtime(t)
+	bobTab := l.open(t, bob)
+	entries := map[uuid.UUID]openapi.SavedMessage{}
+	for _, message := range []openapi.Message{kept, moved, done} {
+		entries[message.Id] = a.saves(t, bob, acme, message.Id, object{"remindAt": time.Now().Add(time.Hour)})
+		bobTab.hears(t, "saved.changed")
+	}
+	earlyIn(chat.DigestDelay, 20*time.Second)
+	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	bobTab.hears(t, "quiet.changed")
+	a.startWorker(t)
+	a.comesDue(t)
+	a.remindersWait(t, bobMember.Id, 3)
+	// The counters go on: the page asks for the entries, which are due.
+	bobTab.hears(t, "saved.changed", "saved.changed", "saved.changed")
+	l.quiet(t, bobTab)
+	if got := a.savedOf(t, bob, acme, "?due=true"); len(got.Items) != 3 {
+		t.Errorf("due during the pause are %+v, want all three", got.Items)
+	}
+	silent := func(when string) {
+		t.Helper()
+		if n := a.count(t, "select count(*) from notifications"); n != 0 {
+			t.Errorf("%s: %d reminders stored", when, n)
+		}
+		if n := a.count(t, "select count(*) from river.river_job where kind in ('push_wake', 'notification_digest')"); n != 0 || a.pushes.Pushed("laptop") != 0 {
+			t.Errorf("%s: %d pushes and e-mails queued, bob woken %d times", when, n, a.pushes.Pushed("laptop"))
+		}
+	}
+	silent("during the pause")
+	for _, at := range a.reminderJobs(t, bobMember.Id) {
+		if !around(&at, 2*time.Hour) {
+			t.Errorf("a reminder waits until %v, want the end of the pause", at)
+		}
+	}
+
+	later := into[openapi.SavedMessage](t, a.call(t, bob, http.MethodPut, savedPath(acme, "/", moved.Id.String()),
+		object{"remindAt": time.Now().Add(3 * time.Hour)}, ifMatch(entries[moved.Id].Etag)), http.StatusOK)
+	if later.Due {
+		t.Errorf("with a new time the entry is still due: %+v", later)
+	}
+	if got := a.call(t, bob, http.MethodDelete, savedPath(acme, "/", done.Id.String()), nil); got.status != http.StatusNoContent {
+		t.Fatalf("done: status %d, body %q", got.status, got.body)
+	}
+	bobTab.hears(t, "saved.changed", "saved.changed")
+	silent("after the changes")
+
+	ended := a.settles(t, bob, object{"pausedUntil": nil}).QuietTime.EndedAt
+	heard := bobTab.hears(t, "quiet.changed", "saved.changed", "notification.created")[2]
+	if heard.MessageID != kept.Id || ended == nil {
+		t.Fatalf("after the pause, ended at %v, bob heard %+v, want the reminder of %s", ended, heard, kept.Id)
+	}
+	list := into[openapi.NotificationRefList](t, a.call(t, bob, http.MethodGet, "/api/v1/notifications", nil), http.StatusOK)
+	if len(list.Items) != 1 || list.Items[0].Kind != openapi.NotificationKindReminder || !list.Items[0].CreatedAt.After(*ended) {
+		t.Errorf("notifications after the pause, which ended at %v: %+v", ended, list.Items)
+	}
+	eventually(t, "the push", func() bool { return a.pushes.Pushed("laptop") == 1 })
+	if times := a.digestsDue(t, bobMember.Id); len(times) != 1 || !around(&times[0], chat.DigestDelay) {
+		t.Errorf("the e-mail about the reminder is due at %v, want after %s", times, chat.DigestDelay)
+	}
+	a.age(t, acme, "16 minutes")
+	if err := a.digest(t, acme, bobMember.Id); err != nil {
+		t.Fatal(err)
+	}
+	if letter := a.mails(t, bob.email, 1)[0]; !strings.Contains(letter.Body, "– #"+general.Name+": 1 reminder\n") {
+		t.Errorf("the e-mail does not name the reminder:\n%s", letter.Body)
+	}
+
+	// The job that waited has nothing left to say when its time comes; the entry with the new time keeps its own.
+	a.comesNow(t, bobMember.Id, 150*time.Minute)
+	a.remindersDone(t, bobMember.Id)
+	l.quiet(t, bobTab)
+	if times := a.reminderJobs(t, bobMember.Id); len(times) != 1 || !around(&times[0], 3*time.Hour) {
+		t.Errorf("reminders still due at %v, want the one with the new time", times)
+	}
+}
+
+// Whoever shortens a pause gets the reminder at the end of the shorter one, and if it has become longer again by then, at
+// the end of that. A pause that ends by itself needs nobody to bring it forward.
+func TestAReminderFollowsTheEndOfAPause(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme := a.space(t, ada, "acme")
+	bobMember := a.join(t, ada, acme, bob, "member")
+	general := a.mainChannel(t, ada, acme)
+	said := a.say(t, ada, acme, general.Id, "later")
+	a.reads(t, bob, acme, general.Id, said.Seq)
+	a.saves(t, bob, acme, said.Id, object{"remindAt": time.Now().Add(time.Hour)})
+	// He sits at his desk all along.
+	a.presence.Set(bobMember.Id, openapi.Online)
+	a.settles(t, bob, object{"pauseFor": "two_hours"})
+	a.startWorker(t)
+	a.comesDue(t)
+	a.remindersWait(t, bobMember.Id, 1)
+	due := func(step string, want ...time.Duration) {
+		t.Helper()
+		times := a.reminderJobs(t, bobMember.Id)
+		if !slices.EqualFunc(times, want, func(at time.Time, ahead time.Duration) bool { return around(&at, ahead) }) {
+			t.Errorf("%s: reminders are due at %v, want them after %v", step, times, want)
+		}
+	}
+	a.settles(t, bob, object{"pauseFor": "thirty_minutes"})
+	due("a shorter pause", 30*time.Minute, 2*time.Hour)
+	a.settles(t, bob, object{"pauseFor": "one_hour"})
+	due("a longer one again", 30*time.Minute, 2*time.Hour)
+	a.comesNow(t, bobMember.Id, 45*time.Minute)
+	a.remindersWait(t, bobMember.Id, 2)
+	due("half an hour later", time.Hour, 2*time.Hour)
+	if n := a.count(t, "select count(*) from notifications"); n != 0 {
+		t.Fatalf("%d reminders stored during the pause", n)
+	}
+
+	// The hour passes, and nobody has done anything.
+	a.sql(t, `update accounts set quiet = jsonb_set(quiet, '{pausedUntil}', to_jsonb(to_char(now() at time zone 'utc' - interval '1 second', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))) where id = $1`, bob.id)
+	account, _ := a.account(t, bob)
+	if account.QuietTime.EndedAt == nil {
+		t.Fatalf("the pause has not ended: %+v", account.QuietTime)
+	}
+	a.comesNow(t, bobMember.Id, 90*time.Minute)
+	eventually(t, "the reminder", func() bool { return len(a.heardOf(t, bob)) == 1 })
+	list := into[openapi.NotificationRefList](t, a.call(t, bob, http.MethodGet, "/api/v1/notifications", nil), http.StatusOK)
+	if len(list.Items) != 1 || list.Items[0].MessageId != said.Id || !list.Items[0].CreatedAt.After(*account.QuietTime.EndedAt) {
+		t.Errorf("notifications after the pause, which ended at %v: %+v", account.QuietTime.EndedAt, list.Items)
+	}
+	a.comesNow(t, bobMember.Id, 3*time.Hour)
+	a.remindersDone(t, bobMember.Id)
+	if n := a.count(t, "select count(*) from notifications"); n != 1 {
+		t.Errorf("%d reminders after the last job, want one", n)
+	}
+	// It reached him where he sits: no push and no e-mail.
+	if n := a.count(t, "select count(*) from notifications where mail_pending"); n != 0 {
+		t.Errorf("%d reminders wait for an e-mail although bob is there", n)
+	}
+}
+
+// Ending a quiet time brings forward what waits in every Space of the account, and nothing of anybody else.
+func TestResumingBringsTheRemindersOfEverySpace(t *testing.T) {
+	t.Parallel()
+	a := newApp(t)
+	ada, bob := a.person(t, "ada"), a.person(t, "bob")
+	acme, globex := a.space(t, ada, "acme"), a.space(t, ada, "globex")
+	want := map[uuid.UUID]openapi.NotificationKind{}
+	var members []uuid.UUID
+	for _, space := range []openapi.Space{acme, globex} {
+		members = append(members, a.join(t, ada, space, bob, "member").Id)
+		said := a.say(t, ada, space, a.mainChannel(t, ada, space).Id, "later")
+		a.reads(t, bob, space, said.ConversationId, said.Seq)
+		a.saves(t, bob, space, said.Id, object{"remindAt": time.Now().Add(time.Hour)})
+		want[said.Id] = openapi.NotificationKindReminder
+		if space.Id == acme.Id {
+			a.saves(t, ada, space, said.Id, object{"remindAt": time.Now().Add(time.Hour)})
+			members = append(members, said.Author.Id)
+		}
+	}
+	for _, who := range []*person{ada, bob} {
+		a.settles(t, who, object{"pauseFor": "tomorrow"})
+	}
+	a.startWorker(t)
+	a.comesDue(t)
+	for _, member := range members {
+		a.remindersWait(t, member, 1)
+	}
+	a.settles(t, bob, object{"pausedUntil": nil})
+	eventually(t, "both reminders", func() bool { return len(a.heardOf(t, bob)) == 2 })
+	a.hears(t, bob, want)
+	a.hears(t, ada, nil)
 }
 
 func TestPauseAndResumeAsCommands(t *testing.T) {

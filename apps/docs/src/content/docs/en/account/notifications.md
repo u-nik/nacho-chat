@@ -60,10 +60,11 @@ While the pause runs, your picture carries a pause sign, and the menu says until
 - Messages keep arriving, and the numbers in the sidebar go on. Nothing gets lost.
 - Nobody can break through a pause, neither with a mention nor with `@channel`.
 - Afterwards nothing is caught up: what came in meanwhile shows only in the numbers. If something is still unread then, you are not in Nacho and you receive emails, one email says where.
+- [A reminder you have set](../messages/saved.md#be-reminded) is the exception: if it falls due during the pause, it comes when the pause ends, or as soon as you choose **Resume**.
 
 ## Set your working hours
 
-With working hours, Nacho pauses your notifications by itself whenever you are not working.
+With working hours, Nacho pauses your notifications by itself whenever you are not working. The same rules apply as for a pause.
 
 1. Open your profile and go to **Working hours**.
 2. Turn on **Notify me only during my working hours**.
