@@ -24,6 +24,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 | --- | --- |
 | <kbd>Enter</kbd> | Send the message |
 | <kbd>Shift</kbd>+<kbd>Enter</kbd> | New line |
+| <kbd>↑</kbd> in the empty field | [Edit your last message](../messages/write.md#edit-or-delete-a-message) |
 | <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>Enter</kbd> | [Send the message later](../messages/schedule.md) |
 | <kbd>Mod</kbd>+<kbd>B</kbd> | Bold |
 | <kbd>Mod</kbd>+<kbd>I</kbd> | Italic |
@@ -55,7 +56,7 @@ description: All shortcuts with their default keys, and how to assign other keys
 - A shortcut of one key needs <kbd>Ctrl</kbd> or <kbd>⌘ Command</kbd>, so that it does not fire while you type.
 - A combination that is already in use is refused; Nacho names the shortcut that has it.
 
-<kbd>Enter</kbd> and <kbd>Shift</kbd>+<kbd>Enter</kbd> cannot be changed.
+<kbd>Enter</kbd>, <kbd>Shift</kbd>+<kbd>Enter</kbd> and <kbd>↑</kbd> in the empty field cannot be changed.
 
 ## On several devices
 

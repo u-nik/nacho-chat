@@ -28,6 +28,8 @@ async function openAddLink(page: Page): Promise<void> {
 
 /** Chooses an entry of a link's menu with the keyboard alone. */
 async function chooseByKeyboard(page: Page, title: string, entry: string): Promise<void> {
+  // A dialog that has just closed hands focus back first.
+  await afterDeferredWork(page);
   // From the link itself, Tab leads to its menu.
   await linkEntry(page, title).getByTestId("link-open").focus();
   await page.keyboard.press("Tab");

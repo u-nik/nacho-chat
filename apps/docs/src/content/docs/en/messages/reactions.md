@@ -3,7 +3,7 @@ title: Reactions
 description: How to answer a message with an emoji, see who reacted, and why a reaction often replaces a message.
 ---
 
-A reaction says “seen”, “agreed” or “thank you” without another message. It notifies nobody.
+A reaction says “seen”, “agreed” or “thank you” without another message. It notifies nobody. Who reacted to your own messages is in your [activity](./activity.md).
 
 ![The emoji picker, open next to a message with a reaction](../../../../assets/screenshots/en/messages/reactions.webp)
 

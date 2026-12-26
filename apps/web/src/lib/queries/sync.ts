@@ -6,8 +6,9 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
+import { wasAltered } from "@/lib/activity";
 import { hasErrorCode } from "@/lib/api/errors";
-import { endMoved, withMessageFiles } from "@/lib/conversation-files";
+import { carriedFiles, endMoved, withMessageFiles } from "@/lib/conversation-files";
 import {
   countMessage,
   levelled,
@@ -51,6 +52,7 @@ import type {
   SavedMessageList,
   Thread,
 } from "@/types";
+import { applyActivityMessage, mentionsMayBeGone, reloadActivitySoon } from "./activity";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
 import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
@@ -277,6 +279,24 @@ function applySaved(queryClient: QueryClient, spaceId: string, message: Message)
   }
 }
 
+// A changed message may be one the activity lists: a reaction of somebody else to one of the person's own, or an edit or
+// deletion that took something from it. Neither comes with a notification.
+function applyActivity(
+  queryClient: QueryClient,
+  spaceId: string,
+  message: Message,
+  before: Message | null,
+  change: ReactionChange | undefined,
+  ownMemberId: string | null,
+): void {
+  applyActivityMessage(queryClient, spaceId, message);
+  const reactedByOther = change !== undefined && change.memberId !== ownMemberId && message.author.id === ownMemberId;
+  const altered = wasAltered(message, before, change !== undefined);
+  if (reactedByOther || altered) {
+    reloadActivitySoon(queryClient, spaceId, { mentions: altered && mentionsMayBeGone(queryClient, spaceId) });
+  }
+}
+
 // What is pinned has changed: the list reloads where shown, otherwise the next time it is.
 export function pinsChanged(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   void queryClient.invalidateQueries({ queryKey: pinQueries.list(spaceId, conversationId).queryKey, exact: true });
@@ -318,6 +338,9 @@ export function adoptThread(queryClient: QueryClient, spaceId: string, thread: T
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   reloadThreadsOf(queryClient, spaceId, thread.root.conversationId);
   reloadUnread(queryClient);
+  reloadActivitySoon(queryClient, spaceId, {
+    mentions: thread.unreadCount > 0 || mentionsMayBeGone(queryClient, spaceId),
+  });
 }
 
 // The person no longer follows the thread; the response to that carries nothing. What notified them there through a
@@ -398,10 +421,14 @@ export function applyMessage(
   const own = message.author.id === ownMemberId;
   // The response to one's own change and the event about an earlier one arrive in any order.
   const newest = before === null ? message : newerMessage(before, message);
-  applyFiles(queryClient, spaceId, newest, change === undefined && (!created || newest.attachments.length > 0));
+  applyFiles(queryClient, spaceId, newest, change === undefined && (!created || carriedFiles(newest).length > 0));
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);
+    applyActivity(queryClient, spaceId, message, before, change, ownMemberId);
+  } else if (own) {
+    // Whoever writes has read what came before.
+    reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
   }
   if (message.threadRootId !== null) {
     applyReply(queryClient, spaceId, message, message.threadRootId, created, own);
@@ -507,6 +534,8 @@ export function applyNotificationLevel(
   conversationId: string,
   level: NotificationLevel,
 ): void {
+  // The activity shows nothing from a muted conversation.
+  reloadActivitySoon(queryClient, spaceId, { mentions: true });
   changeList(queryClient, spaceId, (list) => withNotificationLevel(list, conversationId, level));
   const detailKey = conversationQueries.detail(spaceId, conversationId).queryKey;
   if (queryClient.getQueryData(detailKey) === undefined) {
@@ -539,6 +568,10 @@ export function applyReadState(
   mentionCount?: number,
 ): void {
   const list = shownList(queryClient, spaceId);
+  reloadActivitySoon(queryClient, spaceId, {
+    // A state that was set back makes mentions unread again.
+    mentions: (mentionCount ?? 0) > 0 || mentionsMayBeGone(queryClient, spaceId),
+  });
   if (list === undefined) {
     forgetList(queryClient, spaceId);
     reloadUnread(queryClient);
@@ -624,7 +657,7 @@ export async function reloadConversation(
     }
     if (hasErrorCode(error, "not_found")) {
       settle((list) => withoutConversation(list, conversationId));
-      forgetThreads(queryClient, spaceId);
+      forgetWhatHungOn(queryClient, spaceId);
       return null;
     }
     void queryClient.invalidateQueries({ queryKey: listKey, exact: true });
@@ -660,9 +693,10 @@ export function adoptConversation(queryClient: QueryClient, spaceId: string, con
   void queryClient.invalidateQueries({ queryKey: conversationKeys.channels(spaceId) });
 }
 
-// A conversation's threads go with it: otherwise the "Threads" counter and its view would keep listing them until
-// something else happens to reload them.
-function forgetThreads(queryClient: QueryClient, spaceId: string): void {
+// A conversation's threads and what the activity lists of it go with it: otherwise the counters and views of both would
+// keep them until something else happens to reload them.
+function forgetWhatHungOn(queryClient: QueryClient, spaceId: string): void {
+  reloadActivitySoon(queryClient, spaceId, { mentions: mentionsMayBeGone(queryClient, spaceId) });
   void queryClient.invalidateQueries({ queryKey: threadQueries.list(spaceId).queryKey, exact: true });
   reloadUnread(queryClient);
 }
@@ -671,7 +705,7 @@ function forgetThreads(queryClient: QueryClient, spaceId: string): void {
 // whoever is still looking would get "not found".
 export function dropConversation(queryClient: QueryClient, spaceId: string, conversationId: string): void {
   changeList(queryClient, spaceId, (list) => withoutConversation(list, conversationId));
-  forgetThreads(queryClient, spaceId);
+  forgetWhatHungOn(queryClient, spaceId);
   queryClient.removeQueries({ queryKey: conversationQueries.detail(spaceId, conversationId).queryKey, exact: true });
   // Whoever leaves follows nothing there any more: the threads followed there are dropped, or left stale for as long
   // as the history still shows them.
@@ -693,7 +727,7 @@ export function dropConversation(queryClient: QueryClient, spaceId: string, conv
 
 // The Space a query belongs to: `$api` puts the parameters of the path into the key, and every route that shows the
 // Space's members has it there.
-function spaceOfKey(queryKey: QueryKey): string | null {
+export function spaceOfKey(queryKey: QueryKey): string | null {
   const init: unknown = queryKey[2];
   const params = typeof init === "object" && init !== null && "params" in init ? init.params : null;
   const path = typeof params === "object" && params !== null && "path" in params ? params.path : null;

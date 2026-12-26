@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 type Account struct {
@@ -28,6 +29,9 @@ type Account struct {
 	NotifySound      bool
 	ColorScheme      string
 	EmailConfirmedAt time.Time
+	TimeZone         string
+	TimeZoneChosen   bool
+	Quiet            quiet.Rules
 }
 
 type AccountAvatar struct {
@@ -518,21 +522,22 @@ type MemberAvatar struct {
 }
 
 type Membership struct {
-	SpaceID       uuid.UUID
-	ID            uuid.UUID
-	AccountID     *uuid.UUID
-	Role          string
-	Status        string
-	DisplayName   string
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-	Away          bool
-	AvatarID      *uuid.UUID
-	Kind          string
-	Colors        *string
-	GuestUntil    *time.Time
-	ExternalSpace *string
-	EndedAt       *time.Time
+	SpaceID           uuid.UUID
+	ID                uuid.UUID
+	AccountID         *uuid.UUID
+	Role              string
+	Status            string
+	DisplayName       string
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Away              bool
+	AvatarID          *uuid.UUID
+	Kind              string
+	Colors            *string
+	GuestUntil        *time.Time
+	ExternalSpace     *string
+	EndedAt           *time.Time
+	ActivityVisitedAt *time.Time
 }
 
 type Mention struct {
@@ -598,6 +603,24 @@ type MessageCopy struct {
 	PeerSpaceID    uuid.UUID
 }
 
+type MessageForward struct {
+	SpaceID                uuid.UUID
+	MessageID              uuid.UUID
+	OriginalID             *uuid.UUID
+	OriginalConversationID *uuid.UUID
+	AuthorID               *uuid.UUID
+	AuthorName             *string
+	AuthorAccountID        *uuid.UUID
+	Kind                   string
+	Body                   string
+	SaidAt                 time.Time
+	LabelName              *string
+	LabelEmoji             *string
+	Via                    *string
+	Withheld               []byte
+	ClearedAt              *time.Time
+}
+
 type MessageSearch struct {
 	SpaceID   uuid.UUID
 	MessageID uuid.UUID
@@ -660,12 +683,13 @@ type PushSubscription struct {
 }
 
 type Reaction struct {
-	SpaceID   uuid.UUID
-	MessageID uuid.UUID
-	Emoji     string
-	MemberID  uuid.UUID
-	CreatedAt time.Time
-	EmojiKey  *string
+	SpaceID         uuid.UUID
+	MessageID       uuid.UUID
+	Emoji           string
+	MemberID        uuid.UUID
+	CreatedAt       time.Time
+	EmojiKey        *string
+	MessageAuthorID *uuid.UUID
 }
 
 type SavedMessage struct {

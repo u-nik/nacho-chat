@@ -30,6 +30,7 @@ export const LIMITS = {
   scheduledMessagesPerMember: 100,
   scheduleMinSeconds: 60,
   scheduleMaxDays: 120,
+  notificationPauseMaxDays: 30,
   savedMessagesPerMember: 500,
   pictureBytes: 524288,
   pictureSourceSide: 1024,

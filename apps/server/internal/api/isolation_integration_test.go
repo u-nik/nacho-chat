@@ -181,6 +181,7 @@ func (w world) bodies() map[string]struct {
 		"createScheduledMessage": {body: object{"clientId": uuid.NewString(), "body": "planted", "sendAt": time.Now().Add(time.Hour)}},
 		"updateScheduledMessage": {body: object{"body": "rewritten"}, header: ifMatch(`"1"`)},
 		"putSavedMessage":        {body: object{"remindAt": time.Now().Add(time.Hour)}, header: ifMatch(w.saved.Etag)},
+		"putActivityVisit":       {body: object{"visitedAt": time.Now()}},
 		"putNotificationLevel":   {body: object{"level": "muted"}},
 		"putPushSubscription":    {body: object{"endpoint": w.pushEndpoint}},
 		"addConversationMembers": {body: object{"groupId": w.group.Id}},
@@ -320,6 +321,7 @@ func (a *app) fingerprint(t *testing.T) string {
 			union all select 'scheduled ' || t::text from scheduled_messages t
 			union all select 'saved ' || t::text from saved_messages t
 			union all select 'link preview ' || t::text from link_previews t
+			union all select 'forwarded message ' || t::text from message_forwards t
 			union all select 'search ' || t::text from message_search t
 			union all select 'notification ' || t::text from notifications t
 			union all select 'group ' || t::text from user_groups t

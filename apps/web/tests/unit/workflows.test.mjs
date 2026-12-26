@@ -58,7 +58,6 @@ import {
   stepTextField,
   stepVariable,
   storedStepText,
-  timeZoneOptions,
   todayIn,
   triggerDetail,
   variableLabel,
@@ -69,7 +68,6 @@ import {
   withMentionChannel,
   withoutSecret,
   withRepeat,
-  withWeekday,
   workflowCreateBody,
   workflowDraft,
   workflowStatus,
@@ -529,19 +527,13 @@ test("a new workflow has a name and a bot, an existing one or a new one with its
   });
 });
 
-test("the time zone comes from the browser where the server takes its name; UTC leads the choice", () => {
+test("the time zone comes from the browser where the server takes its name", () => {
   assert.equal(proposedTimeZone("Europe/Berlin"), "Europe/Berlin");
   assert.equal(proposedTimeZone("America/Argentina/Buenos_Aires"), "America/Argentina/Buenos_Aires");
   assert.equal(proposedTimeZone("Etc/GMT+5"), "Etc/GMT+5");
   assert.equal(proposedTimeZone("UTC"), "UTC");
   assert.equal(proposedTimeZone("local"), "UTC");
   assert.equal(proposedTimeZone(""), "UTC");
-  assert.deepEqual(timeZoneOptions(["Europe/Berlin", "America/New_York", "UTC", "weird"], "Asia/Tokyo"), [
-    "UTC",
-    "America/New_York",
-    "Asia/Tokyo",
-    "Europe/Berlin",
-  ]);
 });
 
 test("a step's text shows @channel by name and stores it as what it stands for only where the workflow may", () => {
@@ -899,10 +891,6 @@ test("another repetition keeps the time and only the field it takes", () => {
   assert.deepEqual(withRepeat(nine, "daily"), { kind: "schedule", repeat: "daily", time: "08:30" });
   assert.deepEqual(withRepeat(nine, "monthly"), { kind: "schedule", repeat: "monthly", time: "08:30", dayOfMonth: 1 });
   assert.deepEqual(withRepeat(withRepeat(nine, "daily"), "weekly"), { ...nine, weekdays: ["monday"] });
-  // The weekdays stay each once and Monday first, as the server keeps them.
-  assert.deepEqual(withWeekday(["friday"], "monday", true), ["monday", "friday"]);
-  assert.deepEqual(withWeekday(["monday", "friday"], "friday", false), ["monday"]);
-  assert.deepEqual(withWeekday(["monday"], "monday", true), ["monday"]);
 });
 
 test("a schedule says when it runs next, when a once ran, and that a draft runs once published", () => {

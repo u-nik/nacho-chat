@@ -24,6 +24,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 | --- | --- |
 | <kbd>Enter</kbd> | Nachricht senden |
 | <kbd>Umschalt</kbd>+<kbd>Enter</kbd> | Neue Zeile |
+| <kbd>↑</kbd> im leeren Feld | [Deine letzte Nachricht bearbeiten](../messages/write.md#eine-nachricht-ändern-oder-löschen) |
 | <kbd>Mod</kbd>+<kbd>Umschalt</kbd>+<kbd>Enter</kbd> | [Nachricht später senden](../messages/schedule.md) |
 | <kbd>Mod</kbd>+<kbd>B</kbd> | Fett |
 | <kbd>Mod</kbd>+<kbd>I</kbd> | Kursiv |
@@ -55,7 +56,7 @@ description: Alle Kürzel mit ihrer Grundbelegung und wie du andere Tasten festl
 - Ein Kürzel aus einer Taste braucht <kbd>Strg</kbd> oder <kbd>⌘ Command</kbd>, damit es nicht beim Tippen auslöst.
 - Eine Kombination, die schon belegt ist, wird abgelehnt; Nacho nennt das Kürzel, das sie hat.
 
-<kbd>Enter</kbd> und <kbd>Umschalt</kbd>+<kbd>Enter</kbd> lassen sich nicht ändern.
+<kbd>Enter</kbd>, <kbd>Umschalt</kbd>+<kbd>Enter</kbd> und <kbd>↑</kbd> im leeren Feld lassen sich nicht ändern.
 
 ## Auf mehreren Geräten
 

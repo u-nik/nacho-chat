@@ -5,9 +5,10 @@ select pg_advisory_xact_lock(hashtextextended('nacho.files:' || @space::text, 0)
 
 -- name: SumFileSizes :one
 -- What the files of the Space take up. used counts toward the quota: every file that is not deleted; one that is
--- registered but not uploaded for one hour, since its upload can still be running that long. kept is what lies in the
--- object storage besides: deleted files until the cleanup removes them, and registrations that lapsed or were
--- withdrawn, unless the cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
+-- registered but not uploaded for one hour, since its upload can still be running that long, and one that a forwarded
+-- message brought until its object is copied, however long that takes. kept is what lies in the object storage
+-- besides: deleted files until the cleanup removes them, and registrations that lapsed or were withdrawn, unless the
+-- cleanup has found that nothing arrived. occupied is all of it, with the thumbnails. The two
 -- times say when the first and the last of what is kept was withdrawn, or will be if nobody has yet; without any, they
 -- mean nothing.
 select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
@@ -17,7 +18,8 @@ select coalesce(sum(f.size) filter (where f.in_use), 0)::bigint as used,
        coalesce(max(f.withdrawn_at) filter (where not f.in_use), to_timestamp(0))::timestamptz as last_withdrawn_at
 from (select size,
              coalesce(thumbnail_size, 0) as thumbnail_size,
-             deleted_at is null and (status <> 'uploading' or created_at > @uploading_since) as in_use,
+             deleted_at is null
+                 and (status <> 'uploading' or message_id is not null or created_at > @uploading_since) as in_use,
              coalesce(deleted_at, created_at + make_interval(secs => @unsent_seconds::float8)) as withdrawn_at
       from files
       where space_id = @space_id
@@ -25,13 +27,15 @@ from (select size,
 
 -- name: NthNewestUploadSince :one
 -- When the member registered its n-th newest file since since (skip = n - 1), including withdrawn and blocked
--- ones: otherwise the hourly limit would open up again with every withdrawal. If it has registered fewer since
--- then, there is no row. The index files_uploader_idx already returns the files in this order.
+-- ones: otherwise the hourly limit would open up again with every withdrawal. The files of a message they forwarded
+-- are no registrations. If it has registered fewer since then, there is no row. The index files_uploader_idx already
+-- returns the files in this order.
 select created_at
 from files
 where space_id = @space_id
   and uploader_id = @uploader_id
   and created_at > @since
+  and original_id is null
 order by created_at desc
 offset @skip limit 1;
 
@@ -49,13 +53,15 @@ where space_id = @space_id
 
 -- name: MarkFileUploaded :one
 -- The upload is confirmed: the file waits for its scan. A registration that no longer counts toward the quota
--- (SumFileSizes) has lapsed and can no longer be confirmed.
+-- (SumFileSizes) has lapsed and can no longer be confirmed. The content of a file that a forwarded message brought is on
+-- its way without anybody's doing (specification 3.32).
 update files
 set status     = 'scanning',
     media_type = @media_type
 where space_id = @space_id
   and id = @id
   and status = 'uploading'
+  and original_id is null
   and created_at > @uploading_since
   and deleted_at is null
 returning *;
@@ -142,6 +148,8 @@ order by message_id, position;
 -- deleted. before_message and after_position are the last entry of the previous page. images picks images, by what the
 -- server recognized at the start of the file, or everything else. search is a part of the name, without regard to case
 -- and to how an accented letter is put together: macOS hands over names with the accent as a character of its own.
+-- A file that a forwarded message brought goes with the message it was copied from, at once and not only when the job
+-- comes by (ForwardGone; specification 3.32).
 select sqlc.embed(f), m.author_id, m.thread_root_id, m.created_at as sent_at
 from files f
 join messages m on m.space_id = f.space_id and m.id = f.message_id
@@ -151,6 +159,16 @@ where f.space_id = @space_id
   and f.status = 'released'
   and f.deleted_at is null
   and m.deleted_at is null
+  and (f.original_id is null or not exists (
+      select 1 from message_forwards g
+      where g.space_id = f.space_id and g.message_id = f.message_id
+        and (g.cleared_at is not null
+             or (g.original_id is not null and not exists (
+                 select 1 from messages o
+                 join conversations c on c.space_id = o.space_id and c.id = o.conversation_id and c.deleted_at is null
+                 left join message_forwards b on b.space_id = o.space_id and b.message_id = o.id
+                 where o.space_id = g.space_id and o.id = g.original_id and o.deleted_at is null
+                   and (g.author_id is not null or b.cleared_at is null))))))
   and f.message_id <= @before_message::uuid
   and (f.message_id < @before_message::uuid or f.position > @after_position::integer)
   and (sqlc.narg(images)::boolean is null or (f.media_type like 'image/%') = sqlc.narg(images)::boolean)
@@ -188,20 +206,8 @@ where space_id = @space_id
   and message_id = @message_id
   and deleted_at is null;
 
--- name: MarkFilesOfMessageDeleted :exec
-update files d
-set deleted_at = now()
-where d.space_id = @space_id
-  and d.id in (select l.id
-               from files l
-               where l.space_id = @space_id
-                 and l.message_id = @message_id
-                 and l.deleted_at is null
-               order by l.id
-               for no key update);
-
 -- name: MarkFilesOfMessagesDeleted :exec
--- The files of messages that are about to go for good with their channel or their Space.
+-- The files of deleted messages, and of messages that are about to go for good with their channel or their Space.
 update files d
 set deleted_at = now()
 where d.space_id = @space_id

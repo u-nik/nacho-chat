@@ -33,12 +33,17 @@ function matches(file: File, filter: FileFilter): boolean {
   );
 }
 
+// The files a message carries: its own or, if it forwards another one, those of the copy; it never has both (3.32).
+export function carriedFiles(message: Pick<Message, "attachments" | "forwarded">): File[] {
+  return message.forwarded?.attachments ?? message.attachments;
+}
+
 // The files of a message as a list shows them: the cleared ones, none once the message is deleted.
 function filesOf(message: Message, filter: FileFilter): ConversationFile[] {
   if (message.deletedAt !== null) {
     return [];
   }
-  return message.attachments
+  return carriedFiles(message)
     .filter((file) => file.status === "released" && matches(file, filter))
     .map((file) => ({
       file,

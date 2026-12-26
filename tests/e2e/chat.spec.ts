@@ -5,6 +5,7 @@ import {
   confirmAlert,
   controlEvents,
   conversationUrl,
+  countReads,
   createSpace,
   expectInSpace,
   expectShell,
@@ -21,6 +22,7 @@ import {
   archiveChannel,
   bodies,
   bodyAt,
+  call,
   type Conversation,
   conversationLink,
   createChannel,
@@ -38,6 +40,7 @@ import {
   openMessageMenu,
   ownMemberId,
   postMessages,
+  postUntilAtEdge,
   railUnread,
   readState,
   rowOf,
@@ -46,7 +49,9 @@ import {
   storedMessages,
 } from "./support/chat.ts";
 import { expectField, writeMarkdown } from "./support/composer.ts";
+import { attach, pending, textFile } from "./support/files.ts";
 import { expect, test } from "./support/fixtures.ts";
+import { react, reaction } from "./support/interaction.ts";
 import { newPerson } from "./support/sign-in.ts";
 import { unique } from "./support/unique.ts";
 
@@ -580,6 +585,8 @@ test("edits and deletions show up immediately for the other person too", async (
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-reply-in-thread")).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  await expect(page.getByTestId("message-forward")).toBeFocused();
+  await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-pin")).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByTestId("message-edit")).toBeFocused();
@@ -723,6 +730,315 @@ test("editing with the mouse: an error shows at the field, and the response clos
   await expect(page.getByTestId("message-editor")).toHaveCount(0);
   await expect(bodyAt(page, 47)).toHaveText("Entwurf an der anderen");
   expect(saves).toBe(3);
+});
+
+test("arrow up in the empty composer opens one's last message, and saving or Escape leads back to the composer", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  const input = page.getByTestId("composer-input");
+  const editor = page.getByTestId("message-editor");
+  const field = page.getByTestId("message-editor-input");
+
+  // Nothing written yet: the key does nothing, and the composer keeps the focus.
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+
+  // Send, arrow up, correct at the end of the text, save, write on: without the mouse.
+  await sendMessage(page, "Eine ältere");
+  await sendMessage(page, "Treffen um dre");
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 2).getByTestId("message-editor-input")).toBeFocused();
+  await expectField(field).toHaveValue("Treffen um dre");
+  await page.keyboard.type("i");
+  await page.keyboard.press("Enter");
+  await expect(editor).toHaveCount(0);
+  await expect(bodyAt(page, 2)).toHaveText("Treffen um drei");
+  await expect(messageAt(page, 2)).toHaveAttribute("data-edited", "true");
+  await expect(input).toBeFocused();
+  await page.keyboard.type("Bis gleich");
+  await expectField(input).toHaveValue("Bis gleich");
+  await page.keyboard.press("Enter");
+  await expect(bodyAt(page, 3)).toHaveText("Bis gleich");
+  await expect(page.getByTestId("outgoing-message")).toHaveCount(0);
+
+  // Escape discards the change and leads back too.
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 3).getByTestId("message-editor-input")).toBeFocused();
+  await page.keyboard.type(" doch nicht");
+  await page.keyboard.press("Escape");
+  await expect(editor).toHaveCount(0);
+  await expect(bodyAt(page, 3)).toHaveText("Bis gleich");
+  await expect(input).toBeFocused();
+
+  // An edit that is still open keeps what was typed in it: the key leads back into it.
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await page.keyboard.type(" am Tor");
+  await input.click();
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await expectField(field).toHaveValue("Bis gleich am Tor");
+  // It is the same field: what was typed can still be undone.
+  await page.keyboard.press("ControlOrMeta+z");
+  await expectField(field).not.toHaveValue("Bis gleich am Tor");
+  await page.keyboard.press("ControlOrMeta+Shift+z");
+  await expectField(field).toHaveValue("Bis gleich am Tor");
+  await page.keyboard.press("Enter");
+  await expect(bodyAt(page, 3)).toHaveText("Bis gleich am Tor");
+  await expect(input).toBeFocused();
+
+  // A deleted message is passed over.
+  await openMessageMenu(page, messageAt(page, 3));
+  await page.getByTestId("message-delete").click();
+  await confirmAlert(page);
+  await expect(messageAt(page, 3)).toHaveAttribute("data-deleted", "true");
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 2).getByTestId("message-editor-input")).toBeFocused();
+});
+
+test("arrow up opens no message while the composer holds something or a modifier key is down", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  await sendMessage(page, "Schon gesendet");
+  const input = page.getByTestId("composer-input");
+  const editor = page.getByTestId("message-editor");
+
+  // With text the key moves the cursor, from the second line into the first.
+  await input.pressSequentially("eins");
+  await input.press("Shift+Enter");
+  await input.pressSequentially("zwei");
+  await input.press("Home");
+  await input.press("ArrowUp");
+  await input.pressSequentially("Zeile ");
+  await expectField(input).toHaveValue("Zeile eins\nzwei");
+  // Whitespace is something too.
+  await input.fill(" ");
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+
+  // With suggestions open it moves there, from the first entry to the last.
+  await input.fill("");
+  await input.pressSequentially("@");
+  const entries = page.getByTestId("suggestion");
+  await expect(entries.first()).toHaveAttribute("aria-selected", "true");
+  expect(await entries.count()).toBeGreaterThan(1);
+  await input.press("ArrowUp");
+  await expect(entries.last()).toHaveAttribute("aria-selected", "true");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await input.press("Escape");
+  await input.fill("");
+
+  // A file without text is something to send as well.
+  await attach(page, [textFile("notiz.txt", "Notiz")]);
+  await expect(pending(page, "notiz.txt")).toHaveAttribute("data-status", "ready");
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  await pending(page, "notiz.txt").getByTestId("pending-attachment-remove").click();
+  await expect(pending(page, "notiz.txt")).toHaveCount(0);
+
+  // The key belongs to a modifier key, and to an input method in the middle of a word.
+  await input.press("Shift+ArrowUp");
+  await input.dispatchEvent("keydown", { key: "ArrowUp", isComposing: true });
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+
+  // Empty again, it opens the message.
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 1).getByTestId("message-editor-input")).toBeFocused();
+});
+
+test("arrow up passes over what others wrote and ends with the channel's archiving", async ({ page, newSession }) => {
+  const { space, bensPage } = await spaceWithTwo(page, newSession);
+  const channel = await createChannel(page, space, `pfeil-${unique()}`);
+  await joinChannel(bensPage, space, channel);
+  await openConversation(page, channel.name);
+  await openConversation(bensPage, channel.name);
+  await sendMessage(page, "Von Anna");
+  await expect(bodyAt(bensPage, 1)).toHaveText("Von Anna");
+
+  // Ben has written nothing here: Anna's message does not open for him.
+  const bensInput = bensPage.getByTestId("composer-input");
+  await bensInput.press("ArrowUp");
+  await expect(bensInput).toBeFocused();
+  await expect(bensPage.getByTestId("message-editor")).toHaveCount(0);
+
+  // For Anna, whose message is not the last one, her own opens.
+  await sendMessage(bensPage, "Von Ben");
+  await expect(bodyAt(page, 2)).toHaveText("Von Ben");
+  const input = page.getByTestId("composer-input");
+  await input.press("ArrowUp");
+  await expect(messageAt(page, 1).getByTestId("message-editor-input")).toBeFocused();
+  await expect(page.getByTestId("message-editor")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+
+  // The channel is archived while the composer has the focus: there is nothing to write in, and the key opens nothing.
+  await archiveChannel(page, channel);
+  await expect(page.getByTestId("archived-notice")).toBeVisible();
+  await expect(page.getByTestId("composer")).toHaveCount(0);
+  await page.keyboard.press("ArrowUp");
+  await expect(messageAt(page, 1)).toBeVisible();
+  await expect(page.getByTestId("message-editor")).toHaveCount(0);
+});
+
+test("arrow up brings one's last message into view and loads nothing", async ({ page, newSession }) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  const own = await sendMessage(page, "Weit oben");
+  const [stored] = await storedMessages(page, main);
+  if (stored === undefined) {
+    throw new Error("the message was not created");
+  }
+  const input = page.getByTestId("composer-input");
+  const composer = page.getByTestId("composer");
+  const editor = page.getByTestId("message-editor");
+
+  // Ben writes until her message stands at the upper edge, where the field has no room to grow upwards. The whole field
+  // is in view all the same, and stays there when the composer goes back to one line.
+  await postUntilAtEdge(own, page.getByTestId("history-scroller"), async () => {
+    const [posted] = await postMessages(bensPage, main, ["Noch eine"]);
+    await expect(messageAt(page, posted?.seq ?? 0)).toBeInViewport();
+  });
+  await input.press("ArrowUp");
+  await expect(own.getByTestId("message-editor-input")).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await expect(editor).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.press("Escape");
+  await expect(input).toBeFocused();
+
+  // Further up, the history scrolls there; the message stays in view with its change.
+  await postMessages(bensPage, main, numbered(30));
+  await page.getByTestId("new-messages").click();
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
+  await expect(own).not.toBeInViewport();
+  await input.press("ArrowUp");
+  await expect(own.getByTestId("message-editor-input")).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "false");
+  await expect(editor).toBeInViewport({ ratio: 0.99 });
+  await page.keyboard.type(", geändert");
+  await page.keyboard.press("Enter");
+  await expect(bodyAt(page, 1)).toHaveText("Weit oben, geändert");
+  await expect(input).toBeFocused();
+  await expect(composer).toHaveAttribute("data-active", "true");
+  await expect(own).toBeInViewport();
+
+  // With more messages after it than a page of the history holds, it is not among the loaded ones after a new start:
+  // the key does nothing.
+  await postMessages(bensPage, main, numbered(50, "Weitere"));
+  await page.getByTestId("new-messages").click();
+  await expect.poll(async () => (await readState(page, main)).unreadCount).toBe(0);
+  await page.reload();
+  await expectConversation(page, main.name);
+  await expect(history(page)).toHaveAttribute("data-at-bottom", "true");
+  const reads = countReads(page, MESSAGE_LIST_PATH);
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+  expect(reads()).toBe(0);
+
+  // At a permalink the history shows her message, but does not reach the end: it need not be her last one.
+  await page.goto(stored.permalink);
+  await expectConversation(page, main.name);
+  await expect(own).toBeInViewport();
+  await expect(history(page)).toHaveAttribute("data-at-end", "false");
+  await input.press("ArrowUp");
+  await expect(input).toBeFocused();
+  await expect(editor).toHaveCount(0);
+});
+
+test("whoever moves on while the change is being saved keeps their focus there", async ({ page }) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  const message = await sendMessage(page, "Fassung 0");
+  await react(page, message, "daumen", "👍");
+  const input = page.getByTestId("composer-input");
+  const editor = page.getByTestId("message-editor");
+
+  let held = Promise.resolve();
+  await page.route(
+    (url) => MESSAGE_PATH.test(url.pathname),
+    async (route) => {
+      if (route.request().method() === "PATCH") {
+        await held;
+      }
+      await route.fallback();
+    },
+  );
+  // Elsewhere in the history, and on the message itself.
+  const places = [page.getByTestId("history-scroller"), reaction(message, "👍")];
+  for (const [index, elsewhere] of places.entries()) {
+    let release = () => {};
+    held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await input.press("ArrowUp");
+    await expect(page.getByTestId("message-editor-input")).toBeFocused();
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type(String(index + 1));
+    await page.keyboard.press("Enter");
+    await expect(editor).toHaveAttribute("data-saving", "true");
+    await elsewhere.focus();
+    release();
+    await expect(editor).toHaveCount(0);
+    await expect(bodyAt(page, 1)).toHaveText(`Fassung ${index + 1}`);
+    await expect(elsewhere).toBeFocused();
+  }
+
+  // The reaction goes with its button: the focus stays in the message.
+  await page.keyboard.press("Space");
+  await expect(reaction(message, "👍")).toHaveCount(0);
+  await expect(message.locator(":focus")).toHaveCount(1);
+});
+
+test("saving and cancelling with the mouse lead back to the composer too, and the message leaves the focus alone afterwards", async ({
+  page,
+}) => {
+  await signUp(page, newPerson());
+  const space = await createSpace(page);
+  const main = await mainChannel(page, space);
+  await expectConversation(page, main.name);
+  const message = await sendMessage(page, "Erste Fassung");
+  const input = page.getByTestId("composer-input");
+  const field = page.getByTestId("message-editor-input");
+
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await page.getByTestId("message-editor-cancel").click();
+  await expect(field).toHaveCount(0);
+  await expect(input).toBeFocused();
+
+  await input.press("ArrowUp");
+  await expect(field).toBeFocused();
+  await page.keyboard.type(" mit Nachtrag");
+  // Also after a click into the history, for example to copy something there.
+  await page.getByTestId("history-start").click();
+  await expect(field).not.toBeFocused();
+  await page.getByTestId("message-editor-save").click();
+  await expect(bodyAt(page, 1)).toHaveText("Erste Fassung mit Nachtrag");
+  await expect(input).toBeFocused();
+
+  // The person gives the focus up, and then the message changes: it does not take the focus.
+  await input.blur();
+  await expect(page.locator("body")).toBeFocused();
+  const [stored] = await storedMessages(page, main);
+  await call(
+    page,
+    "PUT",
+    `/api/v1/spaces/${main.spaceId}/conversations/${main.id}/messages/${stored?.id}/reactions/${encodeURIComponent("👍")}`,
+  );
+  await expect(reaction(message, "👍")).toBeVisible();
+  await expect(page.locator("body")).toBeFocused();
 });
 
 test("an owner deletes the message of a member; only whoever wrote it can edit it", async ({

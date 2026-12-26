@@ -66,6 +66,17 @@ test("a file that is still checked or was blocked is not listed; cleared, it is"
   assert.equal(shown(withMessageFiles(before, {}, message("n3", [file("one")]))), "one old");
 });
 
+test("the files of a forwarded message are listed once they are copied, stay when it changes and go with the original", () => {
+  const forwarding = (...attachments) => message("n3", [], { forwarded: { attachments } });
+  const before = list({ items: [entry("n2", file("old"))] });
+  assert.equal(withMessageFiles(before, {}, forwarding(file("one", { status: "uploading", url: null }))), before);
+  const copied = withMessageFiles(before, {}, forwarding(file("one")));
+  assert.equal(shown(copied), "one old");
+  // A reaction or an edit of the comment brings the whole message again.
+  assert.equal(withMessageFiles(copied, {}, forwarding(file("one"))), copied);
+  assert.equal(shown(withMessageFiles(copied, {}, forwarding())), "old");
+});
+
 test("a file taken off its message leaves the list, and all of them with a deleted message", () => {
   const before = list({ items: [entry("n3", file("one")), entry("n3", file("two")), entry("n2", file("old"))] });
   assert.equal(shown(withMessageFiles(before, {}, message("n3", [file("two")]))), "two old");

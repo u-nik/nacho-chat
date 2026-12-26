@@ -192,7 +192,8 @@ func MemberRefs(ctx context.Context, scope *tenant.Scope, ids []uuid.UUID) (map[
 
 // Quote returns the text of a message as the acting member reads it, for a workflow that quotes the message that
 // started its run (docs/specification.md 3.25): as it stands now, and empty once it is deleted or gone, as a
-// deleted message loses its text everywhere (3.7). A conversation the member does not belong to is refused like
+// deleted message loses its text everywhere (3.7). Of a message that forwards another one without a comment it is what
+// that one said (3.32). A conversation the member does not belong to is refused like
 // sending into it (Refusal: no_access), and a member who is no longer one of the space is not_found.
 func (s *Service) Quote(ctx context.Context, who tenant.Principal, spaceID, conversationID, messageID uuid.UUID) (string, error) {
 	var text string
@@ -208,9 +209,17 @@ func (s *Service) Quote(ctx context.Context, who tenant.Principal, spaceID, conv
 		if err != nil {
 			return fmt.Errorf("load quoted message: %w", err)
 		}
-		if message.DeletedAt == nil {
-			text = message.Body
+		if message.DeletedAt != nil {
+			return nil
 		}
+		if text = message.Body; text != "" {
+			return nil
+		}
+		forwards, err := forwardsIn(ctx, scope, []dbgen.Message{message})
+		if err != nil {
+			return err
+		}
+		text = forwards[messageID].MessageForward.Body
 		return nil
 	})
 	return text, err

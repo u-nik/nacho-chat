@@ -112,6 +112,10 @@ Components use only the semantic tokens (`bg-surface`, `text-muted`, `border-bor
   readers and as a tooltip. At the corner of an avatar (`badge`) it is a disc of 14 px in `surface`, 4 px over the
   avatar's edge, with a mark of 10 px: a filled dot in `success`, a filled moon in `warning`, a ring with a 2 px stroke
   in `muted`.
+- Somebody whose notifications are paused carries `CirclePause` (16 px, `muted`) next to the status (`PausedIcon`), with
+  the text for screen readers and as a tooltip. The status keeps its shape and color. Where the status is a disc on an
+  avatar, the mark stands behind the name instead: two discs do not fit there. `BellOff` is something else, a
+  conversation one has muted.
 - A mention in the text is a badge with a border on `surface-raised`; a mention of oneself (including `@channel` and
   `@here`) sits, like every notice, on `bg-warning/10` with a border in `warning`. Its text says whom it means; the tint
   only makes it quicker to find. A channel the person cannot see is the same badge in `muted`, with a lock. A group's
@@ -244,7 +248,7 @@ sync.
 
 The entries of the sidebar are in normal weight: `SIDEBAR_LINK` sets `font-normal` on top of `text-label`. Semibold
 (600) marks what is unread: a conversation's name and "Threads" are `font-semibold` in `foreground` exactly while they
-report something unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
+report something unread, "Activity" while a mention of the person is unread, and "Saved" while a reminder is due (`SIDEBAR_UNREAD`), next to the counter, so that the weight is never the only sign. A muted
 conversation reports nothing unread and stays in normal weight. Counters are at 600 as well. In Tailwind 4,
 `font-normal` and `font-semibold` replace the role's weight, and `cn` keeps them next to the role, because `TEXT_ROLES`
 sit in the font-size group, not in the font-weight group.
@@ -294,7 +298,8 @@ starts at 400 px and ranges from 320 px to 60% of the area next to the sidebar. 
 8 px gap between them (`ResizableHandle`), which shows a line in `control` on hover and while dragging. The content
 keeps at least 40% of the width next to the sidebar, the conversation at least 30% next to a thread. Content sits in a
 column of at most `max-w-3xl`, a card or a dialog in `max-w-md`; the shortcuts dialog, with its rows of name, binding
-and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window.
+and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in the upper third of the window; its rows
+also stand in the dialog "Forward message", in a list of its own height below the search field.
 
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
@@ -322,7 +327,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   `rounded-full`, `foreground`), a 2 px border in `foreground` and `shadow-raised`; a hovered one `shadow-raised`.
   "Create a Space" is a dashed outline in `control`.
 - At the rail's foot is the account's avatar with one's presence in the open Space on its disc, and nothing else: the
-  connection shows only while it is missing, as a notice in `warning` across the top of the content.
+  connection shows only while it is missing, as a notice in `warning` across the top of the content. While one's
+  notifications are paused, a second disc of 16 px sits at the avatar's top right, with `CirclePause` in it.
 - The sidebar's header shows the Space icon (32 px; not in the narrow layout, where the rail next to it shows it), the
   name as the button of the Space menu (256 px wide: Members, Groups, Invitations, Integrations, Workflows, Shared
   channels and Settings as far as the role allows, then the colors of one's own), and below it the role, a dot and
@@ -333,7 +339,8 @@ width without a gap, and outside the shell (signed out, the name gate) the whole
   The switcher field is 36 px on `surface-glass` with a border, its shortcut "⌘K" in one piece.
 - Entries are 36 px tall (44 px on a touch screen); hovered they show `surface-glass`, the current one floats
   (`nav-current`). The name takes the free width, so that the icons for a bot, a conversation shared with another Space
-  (`Link2`), muted, archived and somebody no longer active stand at the right edge, before the counters. A direct message shows its counterpart's avatar (24 px, one
+  (`Link2`), paused notifications, muted, archived and somebody no longer active stand at the right edge, before the
+  counters. A direct message shows its counterpart's avatar (24 px, one
   letter) with the presence at its corner, a group two avatars of 16 px, one over the other; a counterpart who is no
   longer active is gray (`grayscale`) and dimmed like the name.
 - Channel groups of one's own and the sections "Channels" and "Direct messages" share one heading
@@ -402,6 +409,13 @@ message looks like a thread's summary. Reaction chips are `text-caption` at 600;
 every line, `<pre>` included; a quote has a 4 px bar in `border`. A link preview is a row at most 480 px wide with 12 px
 padding: the text, and on its right the picture as an 80 px square.
 
+What a message forwards stands below its text as a block as wide as it needs: `rounded-surface` on `surface` with a
+border and 8 × 12 px padding. Its first line has the author's avatar at 24 px, the name at 600, the marks of a message
+and the time in `caption` and `muted`; the text and the files follow as in a message, and a file that was left out as
+one line with `Paperclip` and the reason. The last line, in `caption` and `muted`, says where the original stands,
+underlined where it is a link. Once the original is deleted, `Trash2` and a sentence stand in place of all that. In a
+search match and in the dialog the text is at most 192 px tall, and the files are names.
+
 File cards are 320 px wide with a 40 px slot for the type icon. While a file is scanned, a spinner stands in the slot. A
 file that was not scanned is a notice: a card with a border in `warning` on `warning/10`, its icon in `warning` on a
 slot in `surface`; a blocked one is the same in `danger`. On such a card the line below the name is `foreground`, as in
@@ -423,14 +437,16 @@ opens and which in the narrow layout is a sheet from the bottom. Nothing depends
 a message without replies opens its thread; nothing marks that, since the menu offers the same.
 
 Menu entries have 8 px to the sides in every menu; a message's menu is 256 px wide, and "Delete …" ends in an ellipsis,
-since it asks first. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
+since it asks first. In the account menu, what holds about one's notifications stands above "Pause notifications" as a
+line in `caption` and `muted`, with the way out of it right below; the pauses are a submenu. In a list of choices, the chosen entry's check mark leads, in a slot of 16 px that the others keep
 empty, so that the names line up.
 
 The suggestion list at the composer has a heading in `caption` at 600 and `muted`. Its rows reach from edge to edge,
 with 16 px to the sides; with any pointer, the selected one is `surface-raised` with a 4 px bar in `foreground` at its
 left edge, over its full height: the color alone would not say so. On a touch screen the rows are 48 px. A member shows
 their presence at the corner of the avatar; what was typed is bold (`font-bold`: `bolder` on a label at 550 would be
-900). A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
+900). What a command offers as its argument is one line: the value in the monospaced font, what it means in `caption`
+and `muted` behind it. A group and `@channel` sit in a 32 px circle on `surface-raised`, and a group has a second line in `caption`. In
 the narrow layout the list is a sheet with the radius of a surface at its top and `shadow-raised`.
 
 The composer is one floating box: a border in `control`, `rounded-surface`, `shadow-raised`, with the paper clip, in a
@@ -447,7 +463,7 @@ while the checkbox is ticked or has focus. Editing a message is the same box wit
 on the left, "Cancel" (`outline`) and "Save" (`primary`) on the right.
 
 While they load, the history, the sidebar and the lists in the main and the right-hand column (members, channels,
-threads, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
+threads, activity, scheduled and saved messages, search, pins, files) show lines in the shape of what comes (`LoadingLines`, `skeleton`), hidden
 from screen readers; for them a text says what is loading (`role="status"`). The lists in dialogs and the other pages
 of the administration keep the text alone.
 

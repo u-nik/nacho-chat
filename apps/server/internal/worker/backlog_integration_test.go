@@ -77,7 +77,7 @@ func TestBacklogCountsTheReadyJobsOfEveryQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := map[string]float64{"buttons": 0, "calls": 0, "default": 3, "digests": 0, "images": 1, "maintenance": 0, "previews": 0, "push": 0, "scans": 2, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
+	want := map[string]float64{"buttons": 0, "calls": 0, "default": 3, "digests": 0, "forwards": 0, "images": 1, "maintenance": 0, "previews": 0, "push": 0, "scans": 2, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}
@@ -90,7 +90,7 @@ func TestBacklogStopsCountingAtTheLimit(t *testing.T) {
 	putJobs(t, database, "default", "available", worker.BacklogLimit+7)
 	putJobs(t, database, "push", "available", 2)
 
-	want := map[string]float64{"buttons": 0, "calls": 0, "default": worker.BacklogLimit, "digests": 0, "images": 0, "maintenance": 0, "previews": 0, "push": 2, "scans": 0, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
+	want := map[string]float64{"buttons": 0, "calls": 0, "default": worker.BacklogLimit, "digests": 0, "forwards": 0, "images": 0, "maintenance": 0, "previews": 0, "push": 2, "scans": 0, "sign_in": 0, "triggers": 0, "webhooks": 0, "workflow_requests": 0, "workflows": 0}
 	if got := waiting(t, worker.NewBacklog(database.Pool)); !maps.Equal(got, want) {
 		t.Fatalf("waiting = %v, want %v", got, want)
 	}

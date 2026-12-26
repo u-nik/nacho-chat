@@ -91,6 +91,10 @@ test("one person adds an emoji to the space; another uses it in a message and as
   await expect(reaction(bens, token)).toHaveAttribute("aria-label", /:party_parrot:/);
   await reaction(bens, token).click();
   await expect(reaction(annas, token)).toHaveAttribute("data-count", "2");
+  // In Ben's activity nothing but the emoji says how Anna reacted: it has its name there.
+  await bensPage.getByTestId("nav-activity").click();
+  const reacted = bensPage.getByTestId("activity-entry").getByTestId("activity-what");
+  await expect(customEmoji(reacted, parrot.id)).toHaveAttribute("alt", ":party_parrot:");
 
   // A pinned message shows its emoji in the list of pins, and a group it mentions by its handle.
   const design = await createGroup(page, main.spaceId, "design", "Design");

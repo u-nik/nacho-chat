@@ -35,6 +35,8 @@ const entries = (count: number) => (plural.select(count) === "one" ? `${count} e
 const list = new Intl.ListFormat("en", { style: "long", type: "conjunction" });
 const threadsWithReplies = (count: number) =>
   plural.select(count) === "one" ? `${count} thread with new replies` : `${count} threads with new replies`;
+const unreadMentions = (count: number) =>
+  plural.select(count) === "one" ? `${count} unread mention` : `${count} unread mentions`;
 const dueReminders = (count: number) =>
   plural.select(count) === "one" ? `${count} reminder due` : `${count} reminders due`;
 const scheduledMessages = (count: number) =>
@@ -926,6 +928,60 @@ export const en: Messages = {
       more: "and more",
     },
   },
+  forward: {
+    action: "Forward …",
+    title: "Forward message",
+    description: "It goes as a copy to one of your conversations or to a person in this space.",
+    target: {
+      label: "Where to",
+      placeholder: "Search for a channel or person",
+      results: "Destinations",
+      empty: "Nothing found",
+      searching: "Searching …",
+      groups: {
+        conversations: "Conversations",
+        people: "People",
+      },
+      directFailed: "The direct message was not opened",
+      chosen: "To",
+      change: "Change",
+      changeFrom: (name) => `Change the destination, now ${name}`,
+    },
+    comment: "Your comment (optional)",
+    preview: "This is forwarded",
+    warning: {
+      channel: (name) =>
+        `The message comes from a private conversation. Everybody in #${name} can read it, now and later.`,
+      direct: (name) =>
+        `The message comes from a private conversation. Everybody in the conversation with ${name} can read it, now and later.`,
+    },
+    gone: "This message can no longer be forwarded.",
+    notFound: "The message or the destination no longer exists for you.",
+    send: "Forward",
+    sending: "Forwarding …",
+    sent: (name) => `Forwarded to ${name}`,
+    onlyComment: "Only your comment was sent: the server is being updated. Forward the message again in a moment.",
+    show: "Show",
+    message: "Forwarded message",
+    block: (author) => `Forwarded message from ${author}`,
+    originalDeleted: "The original was deleted",
+    origin: {
+      channel: (name) => `from #${name}`,
+      direct: (name) => `from the conversation with ${name}`,
+      own: "from your chat with yourself",
+      unnamed: "to the original",
+    },
+    place: {
+      channel: "from another channel",
+      private: "from a private conversation",
+      other_space: "from another space",
+    },
+    withheld: {
+      scanning: "not included: was not checked yet",
+      blocked: "not included: blocked by the virus scan",
+      lost: "not included: could not be copied",
+    },
+  },
   linkPreviews: {
     list: "Link previews",
     label: (name) => `Preview: ${name}`,
@@ -961,6 +1017,7 @@ export const en: Messages = {
     dismiss: "Dismiss notice",
     dropHere: "Drop files here",
     list: "Files",
+    copying: "Being copied …",
     scanning: "Being checked …",
     blocked: "Blocked",
     blockedNotice: (name) => `“${name}” was blocked`,
@@ -1092,6 +1149,46 @@ export const en: Messages = {
       sentDirect: "Also sent as a direct message",
       replied: "Replied to a thread:",
       newer: "Show newer replies",
+    },
+  },
+  activity: {
+    title: "Activity",
+    description:
+      "What concerned you in the last 30 days: mentions, replies, direct messages and reactions to your messages.",
+    unreadTotal: unreadMentions,
+    filter: "Filter activity",
+    tabs: { all: "All", mentions: "Mentions", threads: "Threads", reactions: "Reactions" },
+    onlyUnread: "Unread only",
+    mentioned: "mentioned you",
+    mentionedInThread: "mentioned you in a thread",
+    replied: "replied in a thread you follow",
+    wroteToYou: "wrote to you",
+    wrote: "wrote",
+    reacted: () => ({ before: "reacted with", after: "" }),
+    others: (count) => (plural.select(count) === "one" ? `${count} other` : `${count} others`),
+    unread: "Unread",
+    new: "New",
+    empty: {
+      all: {
+        title: "Nothing here yet",
+        text: "Mentions, replies in threads you follow, direct messages and reactions to your messages appear here.",
+      },
+      mentions: {
+        title: "Nobody has mentioned you",
+        text: "Messages that mention you with @ appear here.",
+      },
+      threads: {
+        title: "No replies",
+        text: "New replies in the threads you follow appear here.",
+      },
+      reactions: {
+        title: "No reactions",
+        text: "Your messages that others reacted to appear here.",
+      },
+    },
+    nothingUnread: {
+      title: "Nothing unread",
+      text: "You have read everything that is listed here.",
     },
   },
   threads: {
@@ -1449,12 +1546,14 @@ export const en: Messages = {
         channel: "Channels to refer to",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Choices for the command",
       },
       heading: {
         member: "Members and groups",
         channel: "Channels",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Choices",
       },
       broadcast: {
         channel: "Everyone in this conversation",
@@ -1483,6 +1582,7 @@ export const en: Messages = {
       away: "Away",
       offline: "Offline",
     },
+    paused: "Notifications paused",
     own: {
       toggle: (status, next) => `Your status in this space: ${status}. Switch to ${next}`,
       active: "Active",
@@ -1494,7 +1594,7 @@ export const en: Messages = {
   },
   hotkeys: {
     title: "Keyboard shortcuts",
-    description: "Every shortcut can be reassigned, also to two keys one after the other.",
+    description: "Shortcuts can be reassigned, also to two keys one after the other.",
     open: "Keyboard shortcuts",
     groups: {
       navigation: "Navigation",
@@ -1527,6 +1627,10 @@ export const en: Messages = {
       "format.bulletList": "Bulleted list",
       "format.quote": "Quote",
       "format.codeBlock": "Code block",
+    },
+    editLast: {
+      name: "Edit your last message",
+      hint: "Works in the empty composer. This key cannot be changed.",
     },
     unbound: "Not assigned",
     custom: "Your assignment",
@@ -2741,6 +2845,15 @@ export const en: Messages = {
       done: "Done",
     },
   },
+  weekdays: {
+    monday: "Monday",
+    tuesday: "Tuesday",
+    wednesday: "Wednesday",
+    thursday: "Thursday",
+    friday: "Friday",
+    saturday: "Saturday",
+    sunday: "Sunday",
+  },
   workflows: {
     title: "Workflows",
     description: "Steps that run on their own in the channels they are switched on in.",
@@ -2982,15 +3095,6 @@ export const en: Messages = {
         dateInvalid: "Please choose a date the calendar has.",
         weekdays: "Weekdays",
         weekdaysRequired: "Please choose at least one weekday.",
-        weekday: {
-          monday: "Monday",
-          tuesday: "Tuesday",
-          wednesday: "Wednesday",
-          thursday: "Thursday",
-          friday: "Friday",
-          saturday: "Saturday",
-          sunday: "Sunday",
-        },
         dayOfMonth: "Day of the month",
         dayOfMonthRequired: "Please choose a day.",
         day: (day) => `${day}`,
@@ -3880,6 +3984,57 @@ export const en: Messages = {
       sound: "Play a sound",
       soundHint:
         "With a notification in the browser, in a tab you have used, and in the desktop app. Notifications by web push sound as set in your system.",
+    },
+    quiet: {
+      pause: "Pause notifications",
+      choices: (morning) => ({
+        thirty_minutes: "For 30 minutes",
+        one_hour: "For 1 hour",
+        two_hours: "For 2 hours",
+        tomorrow: `Until tomorrow, ${morning}`,
+        monday: `Until Monday, ${morning}`,
+      }),
+      custom: "Until …",
+      zone: (zone) => `Mornings in ${zone}`,
+      pausedUntil: (until) => `Notifications paused until ${until}`,
+      outsideUntil: (until) => `Outside your working hours until ${until}`,
+      resume: "Resume",
+      notifyAnyway: "Notify me anyway",
+      paused: (until) => `Notifications are paused until ${until}`,
+      resumed: "You are notified again",
+      failed: "The pause was not changed",
+      dialog: {
+        title: "Pause notifications",
+        description:
+          "Pick when you want to be notified again. Until then nothing makes itself heard; the counters go on.",
+        submit: "Pause",
+        submitting: "Pausing …",
+        problems: (days) => ({
+          invalid: "Please enter a date and a time.",
+          past: "Pick a time that is still ahead.",
+          too_late: `Pick a time at most ${days} days from now.`,
+          server: `Pick a time in the next ${days} days.`,
+        }),
+      },
+    },
+    hours: {
+      title: "Working hours",
+      text: "When Nacho may disturb you, in all your spaces and on all your devices. The others see that your notifications are paused, not until when.",
+      enabled: "Notify me only during my working hours",
+      enabledHint:
+        "Outside of them there is no notification, no push, no email and no ringing. The counters go on, and an email about what is still unread comes once they begin.",
+      weekdays: "Days",
+      weekdaysRequired: "Please choose at least one day.",
+      from: "From",
+      to: "To",
+      timeRequired: "Please enter a time.",
+      span: { next_day: "On the next day", whole_day: "The whole day, up to the same time on the next" },
+      timeZone: "Time zone",
+      timeZoneHint: "The working hours and the pauses “until tomorrow” and “until Monday” go by it.",
+      timeZoneFollows: "Follows your browser until you choose one here. The working hours and pauses go by it.",
+      automatic: (zone) => `Automatic: ${zone}`,
+      differs: (zone) => `This browser is in another time zone, ${zone}.`,
+      takeBrowserZone: (zone) => `Use ${zone}`,
     },
     device: {
       title: "This browser",

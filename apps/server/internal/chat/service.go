@@ -78,6 +78,8 @@ type Jobs interface {
 	// JobDeleteManyTx takes back the reminders of saved messages that go with the access to them; it passes over a job
 	// that is running or that somebody else holds.
 	JobDeleteManyTx(ctx context.Context, tx pgx.Tx, params *river.JobDeleteManyParams) (*river.JobDeleteManyResult, error)
+	// JobListTx says which of those reminders still wait for their job.
+	JobListTx(ctx context.Context, tx pgx.Tx, params *river.JobListParams) (*river.JobListResult, error)
 }
 
 type Service struct {

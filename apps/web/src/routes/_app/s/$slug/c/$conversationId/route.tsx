@@ -40,6 +40,7 @@ import { ThreadPanel } from "@/components/thread/thread-panel";
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable";
 import { HOTKEYS } from "@/constants/hotkeys";
 import { useCallStore } from "@/lib/call-session";
+import type { EditLast } from "@/lib/composer";
 import { conversationQueries, loadConversation } from "@/lib/queries/conversations";
 import { useFocusSignal } from "@/lib/realtime/use-typing";
 import * as z from "@/lib/schema";
@@ -354,6 +355,8 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
   // The call of this conversation that the person is in shows above the history; elsewhere it is compact (CallDock).
   const inCall = useCallStore((call) => call.place?.conversationId === conversationId && call.status !== "idle");
   const gone = state.status === "gone";
+  // Arrow up in the empty composer reaches into the history next to it.
+  const editLast = useRef<EditLast>(null);
   useLastConversation(space.id, conversationId, member);
 
   // The open conversation no longer exists for the person: back to the Space's overview, with a word about it.
@@ -387,10 +390,24 @@ function Content({ space, conversationId, anchorId, onOpenThread, pins, files }:
       )}
       {/* Another permalink reopens the history at its message. */}
       <Area key={anchorId} pending={<HistoryPending />}>
-        <MessageHistory space={space} conversation={conversation} anchorId={anchorId} onOpenThread={onOpenThread} />
+        <MessageHistory
+          space={space}
+          conversation={conversation}
+          anchorId={anchorId}
+          onOpenThread={onOpenThread}
+          editLast={editLast}
+        />
       </Area>
       <Area>
-        {conversation.archivedAt !== null ? <ArchivedNotice /> : <Composer space={space} conversation={conversation} />}
+        {conversation.archivedAt !== null ? (
+          <ArchivedNotice />
+        ) : (
+          <Composer
+            space={space}
+            conversation={conversation}
+            onEditLast={(returnFocus) => editLast.current?.(returnFocus) ?? false}
+          />
+        )}
       </Area>
     </>
   );

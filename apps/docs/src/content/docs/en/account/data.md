@@ -13,7 +13,7 @@ Open your profile, go to **Your data** and choose **Download data**. You get a J
 - the applications you connected,
 - for every space you belong to: your membership, your conversations, what you wrote, details of your files, your reactions and pins, the links you added, your scheduled messages, and which messages you saved.
 
-Not included are messages of other people, passwords and spaces you have left. The files themselves are not in it either, only their details.
+Not included are messages of other people, also when you [forwarded](../messages/forward.md) them, passwords and spaces you have left. The files themselves are not in it either, only their details.
 
 ## Delete your account
 

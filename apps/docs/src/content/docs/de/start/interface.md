@@ -10,7 +10,7 @@ description: Was die Bereiche des Fensters tun, wie der Schnellwechsler funktion
 | Nr. | Bereich | Was du dort tust |
 | --- | --- | --- |
 | 1 | Space-Leiste | Zwischen Spaces wechseln, einen Space anlegen, deine Einladungen öffnen. |
-| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine Threads, deine gespeicherten und deine geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
+| 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine [Aktivität](../messages/activity.md), deine Threads, deine gespeicherten und deine geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
 | 3 | Kopfzeile der Unterhaltung | Mitglieder und Thema sehen, einen Anruf starten, angeheftete Nachrichten und Dateien öffnen, Benachrichtigungen wählen (Glocke) und das Menü der Unterhaltung öffnen. Darunter stehen die [Links](../messages/links.md) der Unterhaltung, wenn es welche gibt. |
 | 4 | Verlauf | Lesen, reagieren, antworten. Ein Thread öffnet sich rechts daneben. |
 | 5 | Eingabefeld | Schreiben, formatieren und senden, Dateien anhängen, Emoji einfügen. |
@@ -44,6 +44,7 @@ Er findet deine Unterhaltungen, andere öffentliche Channels, Personen im Space 
 | Durchgestrichene Glocke | Du hast die Unterhaltung stummgeschaltet. Sie zählt nicht als ungelesen. |
 | Kiste | Der Channel ist archiviert: lesbar, aber ohne neue Nachrichten. |
 | Grüner Punkt am Bild | Die Person ist online. |
+| Pausezeichen neben Name oder Status | Die Person hat ihre [Benachrichtigungen pausiert](../account/notifications.md#benachrichtigungen-pausieren) oder ist außerhalb ihrer Arbeitszeit. |
 | Linie mit **Neu** im Verlauf | Alles darunter kam seit deinem letzten Besuch dazu. |
 
 ## Dein Status
