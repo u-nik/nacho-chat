@@ -15,6 +15,7 @@ import type { DeliveryError, DeliveryOutcome, EventType, SubscriptionState } fro
 import type { Trigger } from "@/lib/mentions";
 import type { NotificationAccess, PushState } from "@/lib/notifications";
 import type { DirectChoiceLock } from "@/lib/participants";
+import type { PauseChoice, PauseProblem } from "@/lib/quiet";
 import type { ScheduleProblem } from "@/lib/scheduling";
 import type {
   AuditAction,
@@ -1542,12 +1543,14 @@ export const de = {
         channel: "Channels zum Verweisen",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Auswahl für den Command",
       } satisfies Record<Trigger["kind"], string>,
       heading: {
         member: "Mitglieder und Gruppen",
         channel: "Channels",
         emoji: "Emoji",
         command: "Commands",
+        choice: "Auswahl",
       } satisfies Record<Trigger["kind"], string>,
       broadcast: {
         channel: "Alle in dieser Konversation",
@@ -1580,6 +1583,7 @@ export const de = {
       away: "Abwesend",
       offline: "Offline",
     } satisfies Record<PresenceStatus, string>,
+    paused: "Benachrichtigungen pausiert",
     own: {
       toggle: (status: string, next: string) => `Dein Status in diesem Space: ${status}. Umschalten auf ${next}`,
       active: "Anwesend",
@@ -1591,7 +1595,7 @@ export const de = {
   },
   hotkeys: {
     title: "Tastenkürzel",
-    description: "Jedes Kürzel lässt sich neu belegen, auch mit zwei Tasten nacheinander.",
+    description: "Kürzel lassen sich neu belegen, auch mit zwei Tasten nacheinander.",
     open: "Tastenkürzel",
     groups: {
       navigation: "Navigation",
@@ -1624,6 +1628,10 @@ export const de = {
       "format.quote": "Zitat",
       "format.codeBlock": "Codeblock",
     } satisfies Record<HotkeyId, string>,
+    editLast: {
+      name: "Letzte eigene Nachricht bearbeiten",
+      hint: "Gilt im leeren Eingabefeld. Diese Taste lässt sich nicht ändern.",
+    },
     unbound: "Nicht belegt",
     custom: "Eigene Belegung",
     change: "Ändern",
@@ -2874,6 +2882,15 @@ export const de = {
       done: "Fertig",
     },
   },
+  weekdays: {
+    monday: "Montag",
+    tuesday: "Dienstag",
+    wednesday: "Mittwoch",
+    thursday: "Donnerstag",
+    friday: "Freitag",
+    saturday: "Samstag",
+    sunday: "Sonntag",
+  },
   workflows: {
     title: "Workflows",
     description: "Schritte, die in den Channels, in denen sie eingeschaltet sind, von selbst ablaufen.",
@@ -3122,15 +3139,6 @@ export const de = {
         dateInvalid: "Bitte ein Datum wählen, das es im Kalender gibt.",
         weekdays: "Wochentage",
         weekdaysRequired: "Bitte mindestens einen Wochentag wählen.",
-        weekday: {
-          monday: "Montag",
-          tuesday: "Dienstag",
-          wednesday: "Mittwoch",
-          thursday: "Donnerstag",
-          friday: "Freitag",
-          saturday: "Samstag",
-          sunday: "Sonntag",
-        },
         dayOfMonth: "Tag des Monats",
         dayOfMonthRequired: "Bitte einen Tag wählen.",
         day: (day: number) => `${day}.`,
@@ -4036,6 +4044,61 @@ export const de = {
       sound: "Ton abspielen",
       soundHint:
         "Bei einer Benachrichtigung im Browser, in einem Tab, den du benutzt hast, und in der Desktop-App. Benachrichtigungen per Web Push klingen, wie du es in deinem System eingestellt hast.",
+    },
+    // Die Pause im Kontomenü (3.14).
+    quiet: {
+      pause: "Benachrichtigungen pausieren",
+      choices: (morning: string) =>
+        ({
+          thirty_minutes: "Für 30 Minuten",
+          one_hour: "Für 1 Stunde",
+          two_hours: "Für 2 Stunden",
+          tomorrow: `Bis morgen, ${morning}`,
+          monday: `Bis Montag, ${morning}`,
+        }) satisfies Record<PauseChoice, string>,
+      custom: "Bis …",
+      zone: (zone: string) => `Morgens in ${zone}`,
+      pausedUntil: (until: string) => `Benachrichtigungen pausiert bis ${until}`,
+      outsideUntil: (until: string) => `Außerhalb deiner Arbeitszeit bis ${until}`,
+      resume: "Fortsetzen",
+      notifyAnyway: "Trotzdem benachrichtigen",
+      paused: (until: string) => `Benachrichtigungen sind pausiert bis ${until}`,
+      resumed: "Du wirst wieder benachrichtigt",
+      failed: "Die Pause wurde nicht geändert",
+      dialog: {
+        title: "Benachrichtigungen pausieren",
+        description:
+          "Wähle, ab wann du wieder benachrichtigt wirst. Bis dahin meldet sich nichts; die Zähler laufen weiter.",
+        submit: "Pausieren",
+        submitting: "Wird pausiert …",
+        problems: (days: number) =>
+          ({
+            invalid: "Bitte gib Datum und Uhrzeit an.",
+            past: "Wähle eine Zeit, die noch kommt.",
+            too_late: `Wähle eine Zeit höchstens ${days} Tage ab jetzt.`,
+            server: `Wähle eine Zeit in den nächsten ${days} Tagen.`,
+          }) satisfies Record<PauseProblem | "server", string>,
+      },
+    },
+    // Die Arbeitszeit im Profil (3.14).
+    hours: {
+      title: "Arbeitszeit",
+      text: "Wann Nacho dich stören darf, in allen deinen Spaces und auf allen deinen Geräten. Die anderen sehen, dass deine Benachrichtigungen pausiert sind, nicht bis wann.",
+      enabled: "Nur in meiner Arbeitszeit benachrichtigen",
+      enabledHint:
+        "Außerhalb davon gibt es keine Benachrichtigung, keinen Push, keine E-Mail und kein Klingeln. Die Zähler laufen weiter, und eine E-Mail über das, was noch ungelesen ist, kommt, sobald sie beginnt.",
+      weekdays: "Tage",
+      weekdaysRequired: "Bitte mindestens einen Tag wählen.",
+      from: "Von",
+      to: "Bis",
+      timeRequired: "Bitte gib eine Uhrzeit an.",
+      span: { next_day: "Am nächsten Tag", whole_day: "Der ganze Tag, bis zur selben Zeit am nächsten" },
+      timeZone: "Zeitzone",
+      timeZoneHint: "Nach ihr richten sich die Arbeitszeit und die Pausen „bis morgen“ und „bis Montag“.",
+      timeZoneFollows: "Folgt deinem Browser, bis du hier eine wählst. Arbeitszeit und Pausen richten sich nach ihr.",
+      automatic: (zone: string) => `Automatisch: ${zone}`,
+      differs: (zone: string) => `Dieser Browser ist in einer anderen Zeitzone, ${zone}.`,
+      takeBrowserZone: (zone: string) => `${zone} verwenden`,
     },
     device: {
       title: "Dieser Browser",

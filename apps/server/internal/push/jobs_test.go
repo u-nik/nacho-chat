@@ -16,7 +16,9 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 
+	"github.com/u-nik/nacho-chat/apps/server/internal/api/openapi"
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 // browsers stands in for the table of addresses: what an account signed up with, and what was dropped.
@@ -261,5 +263,34 @@ func TestAWakeBehindARunningOneFollowsInTheNextSpan(t *testing.T) {
 	// Due in a later span, it is another job to the client than the one that runs.
 	if opts.ScheduledAt.Truncate(wakeSpan).Equal(before.Truncate(wakeSpan)) {
 		t.Error("the wake behind the running one falls into the same span")
+	}
+}
+
+// A quiet time may begin between the message and the wake. Nobody is woken then, and the wake is over: it does not come
+// again after the quiet time.
+func TestAWakeLeavesAQuietAccountAlone(t *testing.T) {
+	sender, endpoint, called := answering(t, map[string]int{"laptop": http.StatusCreated})
+	now := time.Date(2027, time.June, 7, 20, 0, 0, 0, time.UTC)
+	hours := quiet.Hours{Enabled: true, Weekdays: []openapi.Weekday{openapi.Monday}, From: "09:00", To: "17:00"}
+	for name, test := range map[string]struct {
+		rules quiet.Rules
+		woken int
+	}{
+		"while it has paused":           {quiet.Rules{}.PauseUntil(now.Add(time.Minute)), 0},
+		"outside its working hours":     {quiet.Rules{Hours: hours}, 0},
+		"when it wants to hear anyway":  {quiet.Rules{Hours: hours}.NotifyAnyway(now, "UTC"), 1},
+		"right at the end of the pause": {quiet.Rules{}.PauseUntil(now), 1},
+	} {
+		before := len(called())
+		worker := NewWakeWorker(&browsers{rows: []dbgen.ListPushSubscriptionsRow{
+			{SessionID: uuid.New(), Endpoint: endpoint("laptop"), Quiet: test.rules, TimeZone: "UTC"},
+		}}, sender)
+		worker.now = func() time.Time { return now }
+		if err := wake(worker, uuid.New()); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+		if woken := len(called()) - before; woken != test.woken {
+			t.Errorf("%s: woke %d browsers, want %d", name, woken, test.woken)
+		}
 	}
 }

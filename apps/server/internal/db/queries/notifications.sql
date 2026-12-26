@@ -18,7 +18,7 @@ where space_id = @space_id
 -- muted. level is the level of the member, named whether the message names it. Paged by member; after_id is
 -- the last one of the previous page. named_only only lets through whom the message names: they get their turn
 -- first, so that the limit of the job hits none of them. last_read_seq says whether the member has read it.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, cm.last_read_seq,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone, cm.last_read_seq,
        coalesce(cm.notification_level, case when c.kind in ('dm', 'group_dm') then 'all' else 'mentions' end)::text as level,
        exists (select 1 from mentions x
                where x.space_id = cm.space_id and x.message_id = @message_id and x.member_id = cm.member_id) as named,
@@ -49,7 +49,7 @@ limit @max_rows;
 -- (3.8); whom it mentions through a group does not (follows is false), and the notification counts as unread
 -- until they read the thread (3.14). named_only only lets those through whom it mentions. last_read_seq is the
 -- read state of the member in the thread, 0 for whoever does not follow it.
-select cm.member_id, a.id as account_id, a.notify_push, a.notify_email,
+select cm.member_id, a.id as account_id, a.notify_push, a.notify_email, a.quiet, a.time_zone,
        coalesce((select ts.last_read_seq from thread_subscriptions ts
                  where ts.space_id = cm.space_id and ts.root_id = @root_id and ts.member_id = cm.member_id),
                 0)::bigint as last_read_seq,
@@ -271,9 +271,10 @@ order by created_at desc, message_id desc
 limit @max_rows;
 
 -- name: GetNotificationRecipient :one
--- Where the email about unread messages would go, and whether the account wants it. An account that is
+-- Where the email about unread messages would go, whether the account wants it, and by which rules it is quiet
+-- (internal/quiet). An account that is
 -- being deleted gets none any more.
-select a.id, a.email, a.locale, a.notify_email
+select a.id, a.email, a.locale, a.notify_email, a.quiet, a.time_zone
 from memberships m
 join accounts a on a.id = m.account_id
 where m.space_id = @space_id
@@ -406,8 +407,8 @@ where session_id = @session_id
 
 -- name: ListPushSubscriptions :many
 -- Where a push for the account goes; nothing if the account has turned this delivery channel off, and nothing
--- to a session that has expired.
-select p.session_id, p.endpoint
+-- to a session that has expired. Each row carries the rules by which the account is quiet (internal/quiet).
+select p.session_id, p.endpoint, a.quiet, a.time_zone
 from push_subscriptions p
 join accounts a on a.id = p.account_id
 join sessions s on s.id = p.session_id

@@ -12,9 +12,11 @@ import {
   historyEntry,
   historyMessages,
   historyRows,
+  isEditable,
   isLastContent,
   lastAuthor,
   latestPage,
+  messageToEdit,
   newerMessage,
   newerParam,
   olderParam,
@@ -29,6 +31,7 @@ import {
   withoutFile,
   withRepliedMessage,
 } from "../../src/lib/messages.ts";
+import { queued } from "../../src/lib/outbox.ts";
 import { withOwnChange } from "../../src/lib/reactions.ts";
 
 const ADA = { id: "m-ada", name: "Ada", status: "active" };
@@ -179,6 +182,49 @@ test("a message is found by its ID, name and picture by the member's last messag
   assert.equal(findMessage(undefined, "id-3"), null);
   assert.equal(lastAuthor(historyMessages(data), BEN.id), BEN);
   assert.equal(lastAuthor(historyMessages(data), "m-cy"), null);
+});
+
+const AS_ADA = { memberId: ADA.id, role: "member" };
+
+function editRows(messages, outgoing = []) {
+  return historyRows(messages, outgoing, { unreadAfterSeq: null, ownMemberId: ADA.id });
+}
+
+test("one's own message can be edited, except a deleted one and the entry of a call", () => {
+  assert.equal(isEditable(AS_ADA, message(1)), true);
+  assert.equal(isEditable(AS_ADA, message(1, { kind: "action" })), true);
+  assert.equal(isEditable(AS_ADA, message(1, { author: BEN })), false);
+  assert.equal(isEditable({ memberId: ADA.id, role: "owner" }, message(1, { author: BEN })), false);
+  assert.equal(isEditable(AS_ADA, message(1, { deletedAt: at(1) })), false);
+  assert.equal(isEditable(AS_ADA, message(1, { kind: "call" })), false);
+});
+
+test("arrow up opens the person's latest message that can be edited", () => {
+  const rows = editRows([
+    message(1),
+    message(2),
+    message(3, { deletedAt: at(1) }),
+    message(4, { kind: "call" }),
+    message(5, { author: BEN }),
+  ]);
+  assert.equal(messageToEdit(rows, AS_ADA, null)?.seq, 2);
+  assert.equal(messageToEdit(editRows([message(1, { author: BEN })]), AS_ADA, null), null);
+  assert.equal(messageToEdit([], AS_ADA, null), null);
+});
+
+test("arrow up leads back to an edit that is open, as long as its message can be edited", () => {
+  const rows = editRows([message(1), message(2, { deletedAt: at(1) }), message(3)]);
+  assert.equal(messageToEdit(rows, AS_ADA, "id-1")?.seq, 1);
+  assert.equal(messageToEdit(rows, AS_ADA, "id-2")?.seq, 3);
+  // Its message is not loaded: nothing opens in its place, which would discard what was typed there.
+  assert.equal(messageToEdit(rows, AS_ADA, "id-9"), null);
+});
+
+test("arrow up waits for a message on its way instead of opening the one before it; a failed one does not count", () => {
+  const [entry] = queued([], "client-9", "unterwegs", new Date(NOON));
+  assert.equal(messageToEdit(editRows([message(1)], [entry]), AS_ADA, null), null);
+  assert.equal(messageToEdit(editRows([message(1)], [entry]), AS_ADA, "id-1")?.seq, 1);
+  assert.equal(messageToEdit(editRows([message(1)], [{ ...entry, status: "failed" }]), AS_ADA, null)?.seq, 1);
 });
 
 test("a message that continues the end is appended to the last page", () => {

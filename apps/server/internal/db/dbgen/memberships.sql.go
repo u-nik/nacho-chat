@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 )
 
 const anonymizeMembership = `-- name: AnonymizeMembership :exec
@@ -639,7 +640,8 @@ func (q *Queries) ListMembers(ctx context.Context, arg ListMembersParams) ([]Lis
 }
 
 const listOwnMemberships = `-- name: ListOwnMemberships :many
-select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name
+select m.space_id, m.id, m.away, m.role, coalesce(nullif(m.display_name, ''), a.name, '')::text as name,
+       a.quiet, a.time_zone, a.version as account_version
 from memberships m
 join spaces s on s.id = m.space_id and s.deleted_at is null
 join accounts a on a.id = m.account_id
@@ -650,16 +652,20 @@ limit $1
 `
 
 type ListOwnMembershipsRow struct {
-	SpaceID uuid.UUID
-	ID      uuid.UUID
-	Away    bool
-	Role    string
-	Name    string
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	Away           bool
+	Role           string
+	Name           string
+	Quiet          quiet.Rules
+	TimeZone       string
+	AccountVersion int32
 }
 
 // Who the account of the transaction is in its Spaces: active memberships in Spaces that still exist.
-// realtime reads from it the name next to "is typing", whether the member has set themselves away and
-// whether they are a guest, who hears less of the Space (5.8).
+// realtime reads from it the name next to "is typing", whether the member has set themselves away,
+// whether they are a guest, who hears less of the Space (5.8), and by which rules their account is quiet
+// (internal/quiet), with the version of the account that has them.
 func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]ListOwnMembershipsRow, error) {
 	rows, err := q.db.Query(ctx, listOwnMemberships, maxRows)
 	if err != nil {
@@ -675,6 +681,9 @@ func (q *Queries) ListOwnMemberships(ctx context.Context, maxRows int32) ([]List
 			&i.Away,
 			&i.Role,
 			&i.Name,
+			&i.Quiet,
+			&i.TimeZone,
+			&i.AccountVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -758,6 +767,53 @@ func (q *Queries) ListOwnerAccounts(ctx context.Context, spaceID uuid.UUID) ([]L
 			&i.Email,
 			&i.Name,
 			&i.Locale,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listQuietRulesOfMembers = `-- name: ListQuietRulesOfMembers :many
+select m.id, a.quiet, a.time_zone, a.version as account_version
+from memberships m
+join accounts a on a.id = m.account_id
+where m.space_id = $1
+  and m.id = any($2::uuid[])
+`
+
+type ListQuietRulesOfMembersParams struct {
+	SpaceID   uuid.UUID
+	MemberIds []uuid.UUID
+}
+
+type ListQuietRulesOfMembersRow struct {
+	ID             uuid.UUID
+	Quiet          quiet.Rules
+	TimeZone       string
+	AccountVersion int32
+}
+
+// By which rules the accounts of members are quiet (internal/quiet), with the version of the account that has them.
+// A member without an account has no row: a bot, a copy of somebody of another Space, a former member.
+func (q *Queries) ListQuietRulesOfMembers(ctx context.Context, arg ListQuietRulesOfMembersParams) ([]ListQuietRulesOfMembersRow, error) {
+	rows, err := q.db.Query(ctx, listQuietRulesOfMembers, arg.SpaceID, arg.MemberIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListQuietRulesOfMembersRow
+	for rows.Next() {
+		var i ListQuietRulesOfMembersRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Quiet,
+			&i.TimeZone,
+			&i.AccountVersion,
 		); err != nil {
 			return nil, err
 		}

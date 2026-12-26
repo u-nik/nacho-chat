@@ -4,6 +4,8 @@ interface Reminder {
 }
 
 interface Window<R extends Reminder, Text> {
+  // Whether the person is not to be disturbed right now: then a reminder does not come up.
+  hushed: () => Promise<boolean>;
   // The reminder's text; "gone" for one the person has dealt with or may not read any more.
   read: (reminder: R) => Promise<Text | "gone">;
   // Shows it. `closed` is to be called once it is out of view, whatever took it there.
@@ -23,7 +25,7 @@ export interface Reminders<R> {
 
 // Keeps track of the reminders a window shows, so that none stays there once it is dealt with: the time after which one
 // goes by itself does not pass while nobody sees the window.
-export function remindersInView<R extends Reminder, Text>({ read, show, hide }: Window<R, Text>): Reminders<R> {
+export function remindersInView<R extends Reminder, Text>({ hushed, read, show, hide }: Window<R, Text>): Reminders<R> {
   // In view or about to be, by the message: the next reminder of a message takes the place of the last.
   const shown = new Map<string, R>();
 
@@ -33,7 +35,7 @@ export function remindersInView<R extends Reminder, Text>({ read, show, hide }: 
   return {
     tell: async (reminder) => {
       shown.set(reminder.messageId, reminder);
-      const text = await read(reminder);
+      const text = (await hushed()) ? "gone" : await read(reminder);
       if (text === "gone") {
         forget(reminder);
       } else if (shown.get(reminder.messageId) === reminder) {

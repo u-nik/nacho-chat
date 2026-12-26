@@ -3,6 +3,7 @@ import { Download, Keyboard, LogOut, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { useHotkeyLabel } from "@/components/hotkeys/use-hotkey-label";
 import { ErrorNote } from "@/components/layout/error-note";
+import { PausedIcon } from "@/components/members/paused-icon";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -15,29 +16,41 @@ import { install } from "@/lib/browser-install";
 import { showOverlay } from "@/lib/overlays";
 import { useMessages } from "@/messages";
 import { Avatar } from "./avatar";
+import { QuietMenu } from "./quiet-menu";
 import { useInstallWay } from "./use-install-way";
+import { useQuietTime } from "./use-quiet-time";
 import { useSignOut } from "./use-sign-out";
 import { useSignedInAccount } from "./use-signed-in-account";
 
-// The account menu at the foot of the Space rail: profile, keyboard shortcuts, installing the app where the browser
-// offers it, and sign out. `badge` sits at the avatar's corner: the rail puts one's presence there.
+// The account menu at the foot of the Space rail: pausing the notifications, profile, keyboard shortcuts, installing the
+// app where the browser offers it, and sign out. `badge` sits at the avatar's corner: the rail puts one's presence
+// there. While the notifications are paused, the corner above it says so.
 export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
   const messages = useMessages();
   const account = useSignedInAccount();
   const { signOut, busy, error } = useSignOut();
   const shortcutKeys = useHotkeyLabel("shortcuts.show");
   const installable = useInstallWay() === "prompt";
+  const quiet = useQuietTime();
+  const paused = quiet.notice !== null;
+  // The name of the button covers what is in it: the mark at the picture has to be said there.
+  const label = paused ? `${messages.shell.account}, ${messages.presence.paused}` : messages.shell.account;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
-        aria-label={messages.shell.account}
-        title={messages.shell.account}
+        aria-label={label}
+        title={label}
         className="relative touch-target rounded-full"
         data-testid="account-menu"
         data-email={account.email}
       >
         <Avatar id={account.id} name={account.name} src={account.avatarUrl} />
         {badge}
+        {paused && (
+          <span className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-surface">
+            <PausedIcon />
+          </span>
+        )}
       </DropdownMenuTrigger>
       <DropdownMenuContent side="right" align="end" className="w-64" data-testid="account-menu-content">
         <DropdownMenuLabel className="flex flex-col">
@@ -50,6 +63,7 @@ export function AccountMenu({ badge = null }: { badge?: ReactNode }) {
           </span>
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
+        <QuietMenu control={quiet} />
         <DropdownMenuItem asChild>
           <Link to="/account" data-testid="account-profile">
             <UserRound aria-hidden="true" />

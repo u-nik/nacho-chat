@@ -78,14 +78,22 @@ func (s *Service) ExportAccount(ctx context.Context, accountID uuid.UUID) (*Expo
 			return fmt.Errorf("load account: %w", err)
 		}
 		account = openapi.ExportedAccount{
-			Id:            row.ID,
-			Email:         row.Email,
-			Name:          row.Name,
-			Locale:        openapi.Locale(row.Locale),
-			Notifications: openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
-			EmojiSkinTone: openapi.EmojiSkinTone(row.EmojiSkinTone),
-			ColorScheme:   openapi.ColorScheme(row.ColorScheme),
-			CreatedAt:     row.CreatedAt,
+			Id:                row.ID,
+			Email:             row.Email,
+			Name:              row.Name,
+			Locale:            openapi.Locale(row.Locale),
+			Notifications:     openapi.NotificationChannels{Browser: row.NotifyBrowser, Push: row.NotifyPush, Email: row.NotifyEmail, Sound: &row.NotifySound},
+			EmojiSkinTone:     openapi.EmojiSkinTone(row.EmojiSkinTone),
+			ColorScheme:       openapi.ColorScheme(row.ColorScheme),
+			TimeZoneChosen:    row.TimeZoneChosen,
+			WorkingHours:      row.Quiet.Working().API(),
+			PausedUntil:       row.Quiet.PausedUntil,
+			NotifyAnywayUntil: row.Quiet.AnywayUntil,
+			QuietTimeEndedAt:  row.Quiet.EndedAt,
+			CreatedAt:         row.CreatedAt,
+		}
+		if row.TimeZone != "" {
+			account.TimeZone = &row.TimeZone
 		}
 		avatar, err := work.Queries.GetAccountAvatar(ctx, accountID)
 		switch {

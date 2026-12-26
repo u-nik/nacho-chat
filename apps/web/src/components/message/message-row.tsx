@@ -1,5 +1,5 @@
 import { MessageSquare, SmilePlus, Trash2 } from "lucide-react";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/account/avatar";
 import { CallEntry } from "@/components/call/call-entry";
 import { EmojiPicker } from "@/components/emoji/emoji-picker";
@@ -15,8 +15,8 @@ import { customEmojiToken } from "@/lib/custom-emoji";
 import { keepFocusIn } from "@/lib/focus";
 import { externalSpaceOf, memberLabel } from "@/lib/members";
 import { type FieldMentions, NO_MENTIONS } from "@/lib/mentions";
-import type { MessageRow as MessageRowData } from "@/lib/messages";
-import { canDeleteMessage, canEditMessage, canRemoveFile } from "@/lib/permissions";
+import { isEditable, type MessageRow as MessageRowData } from "@/lib/messages";
+import { canDeleteMessage, canRemoveFile } from "@/lib/permissions";
 import { pinOf } from "@/lib/pins";
 import { justArrived } from "@/lib/realtime/arrivals";
 import { cn } from "@/lib/utils";
@@ -61,6 +61,8 @@ interface MessageRowProps {
   editMentions: FieldMentions | null;
   // The same text as the server would store it.
   editBody: string | null;
+  // Whenever it changes, the field takes the focus again.
+  editTurn: number;
   saving: boolean;
   editError: unknown;
   handlers: MessageActionHandlers;
@@ -110,6 +112,7 @@ export const MessageRow = memo(function MessageRow({
   editText,
   editMentions,
   editBody,
+  editTurn,
   saving,
   editError,
   handlers,
@@ -128,11 +131,14 @@ export const MessageRow = memo(function MessageRow({
   const { openThread } = handlers;
   const removable = !deleted && !archived && canRemoveFile(actor, message.author.id);
 
-  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page.
+  // A removed file takes its button along: focus stays in the message instead of falling to the start of the page. It
+  // begins anew with each edit and after it: where the focus goes then is said below, and the field that went with the
+  // edit is no reason to take the focus back later.
+  const kept = removable ? (editing ? "edit" : "message") : null;
   useEffect(() => {
     const row = rowRef.current;
-    return removable && row !== null ? keepFocusIn(row) : undefined;
-  }, [removable]);
+    return kept !== null && row !== null ? keepFocusIn(row) : undefined;
+  }, [kept]);
   const wide = useWideLayout();
   const coarse = useCoarsePointer();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -150,11 +156,20 @@ export const MessageRow = memo(function MessageRow({
   });
   const pin = pinOf(message);
 
-  // After editing, focus returns to where it began: to this message's menu.
+  // After editing, focus returns to where it began: to the composer or to this message's menu. With the field, the focus
+  // in it is gone; whoever has gone on elsewhere while the change was on its way, also to a reaction here, stays there.
+  // Within the commit that removes the field: keepFocusIn acts right after it.
   const wasEditing = useRef(editing);
-  useEffect(() => {
-    if (wasEditing.current && !editing) {
+  const editOver = useEffectEvent(() => {
+    const active = document.activeElement;
+    const lost = active === null || active === document.body;
+    if (lost && !handlers.returnEditFocus(message)) {
       menuRef.current?.focus();
+    }
+  });
+  useLayoutEffect(() => {
+    if (wasEditing.current && !editing) {
+      editOver();
     }
     wasEditing.current = editing;
   }, [editing]);
@@ -260,6 +275,7 @@ export const MessageRow = memo(function MessageRow({
         )}
         {editing ? (
           <MessageEditor
+            focusTurn={editTurn}
             space={space}
             conversation={conversation}
             text={editText}
@@ -358,8 +374,7 @@ export const MessageRow = memo(function MessageRow({
           <MessageMenu
             message={message}
             author={author}
-            // The entry of a call is written by the server (3.29).
-            canEdit={!archived && message.kind !== "call" && canEditMessage(actor, message.author.id)}
+            canEdit={!archived && isEditable(actor, message)}
             canDelete={!archived && canDeleteMessage(actor, message.author.id)}
             canReply={!archived}
             canPin={!archived}

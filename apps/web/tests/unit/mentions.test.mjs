@@ -472,10 +472,15 @@ test("@channel and @here written out open no list, with the caret in them; on th
   assert.equal(settled("#here"), false, "a channel of that name");
 });
 
-test("a / as the first character opens the commands until whitespace follows", () => {
+test("a / as the first character opens the commands, and behind the name what the command offers", () => {
   assert.deepEqual(trigger("/"), { kind: "command", query: "", start: 0, end: 1 });
   assert.deepEqual(trigger("/top"), { kind: "command", query: "top", start: 0, end: 4 });
-  assert.equal(trigger("/topic neu"), null);
+  assert.deepEqual(trigger("/pause "), { kind: "choice", command: "pause", query: "", start: 7, end: 7 });
+  assert.deepEqual(trigger("/Pause mor"), { kind: "choice", command: "pause", query: "mor", start: 7, end: 10 });
+  // Only the first argument: a list that opened within a sentence would get in the way.
+  assert.equal(trigger("/topic neu und"), null);
+  assert.equal(trigger("/topic neu "), null);
+  assert.equal(triggerAt("/pause mor", 10, false), null, "a message being edited is no command");
   assert.equal(trigger("//kein Command"), null);
   assert.equal(trigger(" /top"), null);
   assert.equal(trigger("a/b"), null);
