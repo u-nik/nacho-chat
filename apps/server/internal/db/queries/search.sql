@@ -92,9 +92,9 @@ limit @max_rows;
 -- belongs to. before_id is the last message of the previous page. Under row-level security it cannot use the index of
 -- the words (specification 5.11): for a word that hardly occurs it reads the whole Space. It is for what the candidates
 -- of the index leave open.
--- The index still has the text and the files of a copy whose original is gone (ForwardGone), and has_link may stand for
--- a link in that text, until a job clears the copy (specification 3.32). Until then such a message is a hit only for its
--- own text, and none for the filters on files and links.
+-- The index still has the text and the files of a copy whose original is gone (ForwardGone), and has_link may stand
+-- for a link in that text, until a job clears the copy (specification 3.32). Until then such a message is a hit only
+-- for its own text, and none for the filters on files and links.
 select x.message_id
 from message_search x
 join messages h on h.space_id = x.space_id and h.id = x.message_id

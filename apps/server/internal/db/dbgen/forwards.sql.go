@@ -486,8 +486,8 @@ type ListForwardedTextsRow struct {
 	Body      string
 }
 
-// The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a copy
-// before the transaction ends.
+// The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a
+// copy before the transaction ends.
 func (q *Queries) ListForwardedTexts(ctx context.Context, arg ListForwardedTextsParams) ([]ListForwardedTextsRow, error) {
 	rows, err := q.db.Query(ctx, listForwardedTexts, arg.SpaceID, arg.MessageIds)
 	if err != nil {

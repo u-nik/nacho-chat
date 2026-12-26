@@ -599,9 +599,9 @@ type SearchMessagesParams struct {
 // belongs to. before_id is the last message of the previous page. Under row-level security it cannot use the index of
 // the words (specification 5.11): for a word that hardly occurs it reads the whole Space. It is for what the candidates
 // of the index leave open.
-// The index still has the text and the files of a copy whose original is gone (ForwardGone), and has_link may stand for
-// a link in that text, until a job clears the copy (specification 3.32). Until then such a message is a hit only for its
-// own text, and none for the filters on files and links.
+// The index still has the text and the files of a copy whose original is gone (ForwardGone), and has_link may stand
+// for a link in that text, until a job clears the copy (specification 3.32). Until then such a message is a hit only
+// for its own text, and none for the filters on files and links.
 func (q *Queries) SearchMessages(ctx context.Context, arg SearchMessagesParams) ([]uuid.UUID, error) {
 	rows, err := q.db.Query(ctx, searchMessages,
 		arg.MemberID,

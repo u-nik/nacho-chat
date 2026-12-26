@@ -1656,10 +1656,11 @@ neither (specification, section 9).
 The release that sorts the search by relevance (#263; its release notes say "sort the search by relevance") needs no
 change of the values. Its migration `00088` builds an index and reads the search index once for it, which waits and gives
 way as that of `00069` does. "Only messages with a link" finds the messages from before the upgrade only after `worker`
-has looked at them: 50,000 messages per Space every 15 minutes, so about five hours for a million. Everything else of the
-search is complete at once. How far it is: `select count(*) from message_search where has_link is null`. Until the
-rollout of `api` has finished, an old pod ignores the order and the new filters. What is edited or forwarded through a
-pod of the release before, during the rollout or after going back to it, may keep a wrong mark for that filter until its
+has looked at them: 50,000 messages per Space every 15 minutes, so about five hours for a million, and at most 100 Spaces
+per run, so an installation with more waits longer. Everything else of the search is complete at once. How far it is:
+`select count(*) from message_search where has_link is null`. Until the rollout of `api` has finished, an old pod ignores
+the order and the new filters. If a message is edited, or the original of a forwarded one deleted, through a pod of the
+release before, during the rollout or after going back to it, the message may keep a wrong mark for that filter until its
 next edit (specification, section 9).
 
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification

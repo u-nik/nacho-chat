@@ -15,8 +15,8 @@ where space_id = @space_id
   and message_id = @message_id;
 
 -- name: ListForwardedTexts :many
--- The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a copy
--- before the transaction ends.
+-- The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a
+-- copy before the transaction ends.
 select message_id, body
 from message_forwards
 where space_id = @space_id
