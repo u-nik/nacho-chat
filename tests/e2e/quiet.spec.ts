@@ -260,8 +260,12 @@ test("a reminder that falls due during a pause comes after it", async ({ page, n
   await fakeBrowser(bensPage, { access: "granted" });
   // Keeps what the page hears of the reminder, to say it once more later.
   let again = () => {};
+  let deaf = false;
   await bensPage.routeWebSocket(/\/ws$/, (socket) => {
     socket.connectToServer().onMessage((data) => {
+      if (deaf && typeof data === "string" && data.includes('"quiet.changed"')) {
+        return;
+      }
       socket.send(data);
       if (typeof data === "string" && data.includes('"notification.created"') && data.includes('"reminder"')) {
         again = () => socket.send(data);
@@ -309,8 +313,12 @@ test("a reminder that falls due during a pause comes after it", async ({ page, n
   await expectNotice(bensPage, "paused");
   expect(texts).toEqual([]);
   await expect(reminder).toHaveCount(0);
-  await resume(bensPage);
-  await expectNotice(bensPage, null);
+
+  // He resumes, and the page has not heard of it when the reminder arrives: the answer of the server counts.
+  deaf = true;
+  const { etag } = await call<{ etag: string }>(bensPage, "GET", "/api/v1/account");
+  await call(bensPage, "PATCH", "/api/v1/account", { pausedUntil: null }, etag);
+  await expectNotice(bensPage, "paused");
   again();
   await expect(reminder).toContainText("Bitte prüfen");
 });

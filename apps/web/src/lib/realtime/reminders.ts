@@ -44,7 +44,9 @@ export function reminders(
   queryClient: QueryClient,
   open: (place: ReminderPlace) => void,
 ): Reminders<NotificationEvent> {
-  const inView = remindersInView({
+  return remindersInView({
+    // During a quiet time only a pod of the previous release sends one.
+    hushed: () => quietNow(queryClient),
     // Without its text, the reminder says at least that there is one.
     read: async (event: NotificationEvent): Promise<{ title: string; body: string } | null | "gone"> => {
       try {
@@ -83,13 +85,4 @@ export function reminders(
     },
     hide: (event) => void toast.dismiss(toastId(event)),
   });
-  return {
-    ...inView,
-    // During a quiet time only a pod of the previous release sends one.
-    tell: async (event) => {
-      if (!(await quietNow(queryClient))) {
-        await inView.tell(event);
-      }
-    },
-  };
 }

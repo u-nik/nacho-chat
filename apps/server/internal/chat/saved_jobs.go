@@ -14,6 +14,7 @@ import (
 	"github.com/u-nik/nacho-chat/apps/server/internal/db/dbgen"
 	"github.com/u-nik/nacho-chat/apps/server/internal/events"
 	"github.com/u-nik/nacho-chat/apps/server/internal/push"
+	"github.com/u-nik/nacho-chat/apps/server/internal/quiet"
 	"github.com/u-nik/nacho-chat/apps/server/internal/tenant"
 )
 
@@ -178,6 +179,24 @@ func (a SavedReminderArgs) key(message uuid.UUID) dbgen.LockSavedMessageParams {
 	return dbgen.LockSavedMessageParams{SpaceID: a.SpaceID, MemberID: a.MemberID, MessageID: message}
 }
 
+// afterQuiet returns how long a reminder still waits because of the quiet times of the account: until AfterQuiet has
+// passed since the end, also for one that falls due right at the end. ended is when the last one ended, for a reminder
+// that does not wait. An end by hand is over for every pod that reads it, and its moment counts even where the clock that
+// noted it is ahead of this one.
+func afterQuiet(rules quiet.Rules, timeZone string, now time.Time) (wait time.Duration, ended *time.Time) {
+	state := rules.At(now, timeZone)
+	if state.Quiet() {
+		return state.Until.Sub(now) + AfterQuiet, nil
+	}
+	if byHand := rules.EndedAt; byHand != nil && (state.Ended == nil || !byHand.Before(*state.Ended)) {
+		return 0, byHand
+	}
+	if state.Ended == nil {
+		return 0, nil
+	}
+	return max(0, state.Ended.Add(AfterQuiet).Sub(now)), state.Ended
+}
+
 // remind notifies the member and settles the entry, in one transaction: a repeated run finds the entry without its job
 // and does nothing. The locks are those of tell, with the entry before its notification. If the account is quiet, nothing
 // is stored: wait is how long the job has to, and the entry keeps it until then.
@@ -215,9 +234,8 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 			return fmt.Errorf("load quiet time of member: %w", err)
 		}
 		now := s.now()
-		quiet := account.Quiet.At(now, account.TimeZone)
-		if quiet.Until != nil {
-			wait = quiet.Until.Sub(now) + AfterQuiet
+		var ended *time.Time
+		if wait, ended = afterQuiet(account.Quiet, account.TimeZone, now); wait > 0 {
 			// The entry counts as due from now on: the counters go on during a quiet time.
 			savedChanged(scope.Outbox, args.SpaceID, args.MemberID)
 			return nil
@@ -227,7 +245,7 @@ func (w *SavedReminderWorker) remind(ctx context.Context, args SavedReminderArgs
 		rootID, seq := placeOf(message)
 		createdAt, err := scope.Queries.AddReminderNotification(ctx, dbgen.AddReminderNotificationParams{
 			SpaceID: args.SpaceID, MemberID: args.MemberID, MessageID: message.ID, ConversationID: message.ConversationID,
-			ThreadRootID: rootID, Seq: seq, MailPending: mail, QuietEnded: quiet.Ended,
+			ThreadRootID: rootID, Seq: seq, MailPending: mail, QuietEnded: ended,
 		})
 		if isNoRows(err) {
 			// No longer in the conversation: a pod of the previous release, which knows no entries, took them out of it.

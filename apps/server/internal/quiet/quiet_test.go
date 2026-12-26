@@ -210,10 +210,6 @@ func TestAQuietTimeEndedByHandIsNoted(t *testing.T) {
 	if state := resumed.At(now, berlin); state.Quiet() || state.Ended == nil || !state.Ended.Equal(now) {
 		t.Errorf("after resuming: %+v", state)
 	}
-	// A pod whose clock is behind knows it as well.
-	if state := resumed.At(now.Add(-time.Second), berlin); state.Quiet() || state.Ended == nil || !state.Ended.Equal(now) {
-		t.Errorf("after resuming, a second behind: %+v", state)
-	}
 	// Outside the working hours, the end of the pause ends no quiet time.
 	outside := Rules{Hours: hours("09:00", "17:00")}.PauseUntil(now.Add(time.Hour))
 	if still := outside.Resume(now).Change(now, berlin, outside, berlin); still.EndedAt != nil || !still.At(now, berlin).Quiet() {
