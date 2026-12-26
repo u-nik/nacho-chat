@@ -40,6 +40,9 @@ export function useMarkRead(space: Space): MarkRead {
   const { mutate } = useMutation({
     mutationKey: markReadKey(spaceId),
     meta: { errorToast: texts.failed },
+    // The server marks up to the last message when the request reaches it: one that waited, for the network or behind a
+    // message in the scope `send:<conversationId>`, would also mark what came meanwhile. Offline it fails at once.
+    networkMode: "always",
     mutationFn: async (conversationIds: Marked) => {
       for (const body of readAllCalls(conversationIds, LIMITS.readAllConversations)) {
         await api.POST(READ_ALL_PATH, { params: { path: { spaceId } }, body });

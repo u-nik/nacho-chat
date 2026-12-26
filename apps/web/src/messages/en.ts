@@ -636,7 +636,7 @@ export const en: Messages = {
       title: (name) => `Mark everything in ${name} as read?`,
       text: "Every conversation counts as read, muted ones too, and every thread you follow. There is no way back.",
     },
-    failed: "Nothing was marked as read",
+    failed: "Marking as read did not work",
   },
   conversation: {
     channelTitle: (name) => `#${name}`,

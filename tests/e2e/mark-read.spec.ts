@@ -204,6 +204,34 @@ test("a group and a section of the sidebar are marked as read for themselves; if
   await expectRail(rail, 0, 0, 0);
 });
 
+test("without a network marking as read fails at once, and nothing is marked later: what arrived meanwhile stays unread", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  guard.allowConsole(/net::ERR_INTERNET_DISCONNECTED/);
+  const { space, bensPage, main } = await spaceWithTwo(page, newSession);
+  await openView(bensPage, "members");
+  await postMessages(page, main, ["eins", "zwei"]);
+  const rail = railItem(bensPage, space.slug);
+  await expectRail(rail, 2, 0, 0);
+
+  await bensPage.context().setOffline(true);
+  await openSpaceMenu(bensPage);
+  await bensPage.getByTestId("space-mark-read").click();
+  await confirmAlert(bensPage);
+  await expect(errorToast(bensPage, "network")).toBeVisible();
+  await expectRail(rail, 2, 0, 0);
+
+  await postMessages(page, main, ["drei"]);
+  await bensPage.context().setOffline(false);
+  await expectRail(rail, 3, 0, 0);
+  // A request that had waited for the network would go out before the lists reload.
+  await bensPage.reload();
+  await expectRail(rail, 3, 0, 0);
+  expect(await readState(bensPage, main)).toEqual({ lastReadSeq: 0, unreadCount: 3 });
+});
+
 test("a channel is marked as read from its menu without a question, and is read on from there", async ({
   page,
   newSession,

@@ -5691,8 +5691,9 @@ type ReactionList struct {
 
 // ReadAll defines model for ReadAll.
 type ReadAll struct {
-	// ConversationIds Only these conversations and the threads in them; without the field, everything in the Space. An
-	// empty list is `invalid_request`, more than `readAllConversations` (`x-limits`) are `too_long`.
+	// ConversationIds Only these conversations and the threads in them; without the field, everything in the Space, and
+	// so with `null`, which counts as missing. An empty list is `invalid_request`, more than
+	// `readAllConversations` (`x-limits`) are `too_long`.
 	ConversationIds *[]openapi_types.UUID `json:"conversationIds,omitempty"`
 }
 

@@ -7771,8 +7771,9 @@ export interface components {
         };
         ReadAll: {
             /**
-             * @description Only these conversations and the threads in them; without the field, everything in the Space. An
-             *     empty list is `invalid_request`, more than `readAllConversations` (`x-limits`) are `too_long`.
+             * @description Only these conversations and the threads in them; without the field, everything in the Space, and
+             *     so with `null`, which counts as missing. An empty list is `invalid_request`, more than
+             *     `readAllConversations` (`x-limits`) are `too_long`.
              */
             conversationIds?: string[];
         };

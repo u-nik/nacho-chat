@@ -688,7 +688,7 @@ export const de = {
       title: (name: string) => `Alles in ${name} als gelesen markieren?`,
       text: "Alle Unterhaltungen gelten dann als gelesen, auch stumme, und alle Threads, denen du folgst. Rückgängig machen lässt sich das nicht.",
     },
-    failed: "Es wurde nichts als gelesen markiert",
+    failed: "Das Markieren als gelesen hat nicht geklappt",
   },
   conversation: {
     channelTitle: (name: string) => `#${name}`,
