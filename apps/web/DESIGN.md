@@ -299,10 +299,11 @@ and two buttons, in `max-w-xl`. The quick switcher is a dialog in `max-w-lg` in 
 A conversation's links stand in a row of their own between its header and the history, with a border in `border` below
 it and no background: ghost buttons (`sm`, at most `max-w-56`, a longer title is cut) with their emoji or, without one,
 `Link` in `muted`, side by side without a gap. The row scrolls sideways inside itself; the button "Add link" (`Plus`)
-stands behind it and stays in view. With a mouse, a link's menu ("…") lies on `surface-raised` over the end of the link
-while the link is hovered or the menu has focus or is open, so that nothing moves; without a mouse (`pointer-fine` does
-not match) it always stands beside the link. While a link is dragged, a 2 px line in `accent` marks its place, as among
-the channel groups.
+stands behind it and stays in view, and is gone while there is no room for another link; the menu of the conversation
+then says why. With a mouse, a link's menu ("…") lies on `surface-raised` over the end of the link while the link is
+hovered or the menu has focus or is open, so that nothing moves; without a mouse (`pointer-fine` does not match) it
+always stands beside the link. While a link is dragged, a 2 px line in `accent` marks its place, as among the channel
+groups.
 
 The files of a conversation are rows in the column on the right, with a line in `border` between them: a thumbnail or an
 icon on `surface-raised` of 40 px (`rounded-control`), the name as `label` in one line, below it kind and size, then

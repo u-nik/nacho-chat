@@ -21,7 +21,7 @@ export interface ConversationLinks {
   retry: () => void;
   // Whether the person may change them: whoever may write in the conversation, not in an archived channel.
   writable: boolean;
-  // Whether there is room for another one.
+  // Whether there is no room for another one.
   full: boolean;
 }
 
@@ -69,10 +69,16 @@ export function useLinkActions(space: Space, conversation: Conversation): LinkAc
       }
       return { before };
     },
-    onError: (error, change, context) => {
-      // Somebody else removed it a moment earlier.
+    onError: async (error, change, context) => {
       if (change.kind === "remove" && hasErrorCode(error, "not_found")) {
-        return;
+        // Somebody else removed it a moment earlier, unless it is still there: a pod of the previous release does not
+        // know the route.
+        const list = await queryClient
+          .fetchQuery({ ...conversationLinkQueries.list(space.id, conversation.id), staleTime: 0 })
+          .catch(() => null);
+        if (list?.items.some((link) => link.id === change.linkId) === false) {
+          return;
+        }
       }
       if (context?.before !== undefined) {
         queryClient.setQueryData(key, context.before);

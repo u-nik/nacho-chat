@@ -51,8 +51,8 @@ function filesOf(message: Message, filter: FileFilter): ConversationFile[] {
 
 // The list with a new, changed or deleted message: its files stand where the server lists them, the newest message
 // first (a message's ID grows with the time it came into the conversation). A message older than what is loaded comes
-// with its page, and so do the last files of one that a page ends in. The same object if the message changes nothing in
-// it.
+// with its page, and so do the last files of one that the loaded pages end in. The same object if the message changes
+// nothing in it.
 export function withMessageFiles(
   list: InfiniteData<ConversationFileList> | undefined,
   filter: FileFilter,
@@ -93,4 +93,17 @@ export function withMessageFiles(
     }
   }
   return { ...list, pages };
+}
+
+// Whether the file is gone that the next page starts behind: what comes to stand between the last file still listed and
+// that place would be on no page. `after` is `before` with a message.
+export function endMoved(
+  before: InfiniteData<ConversationFileList>,
+  after: InfiniteData<ConversationFileList>,
+): boolean {
+  const last = before.pages.at(-1);
+  if (last === undefined || last.nextCursor === null) {
+    return false;
+  }
+  return last.items.at(-1)?.file.id !== after.pages.at(-1)?.items.at(-1)?.file.id;
 }

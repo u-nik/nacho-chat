@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
-import { withMessageFiles } from "@/lib/conversation-files";
+import { endMoved, withMessageFiles } from "@/lib/conversation-files";
 import {
   countMessage,
   levelled,
@@ -244,8 +244,9 @@ function applyPinned(queryClient: QueryClient, spaceId: string, message: Message
   }
 }
 
-// A new, changed or deleted message brings files to the lists of its conversation's files, or takes them.
-function applyFiles(queryClient: QueryClient, spaceId: string, message: Message, created: boolean): void {
+// A new, changed or deleted message brings files to the lists of its conversation's files, or takes them. `concerned`:
+// whether it can do so at all, unlike a reaction or a new message without a file.
+function applyFiles(queryClient: QueryClient, spaceId: string, message: Message, concerned: boolean): void {
   const lists = { queryKey: conversationFileKeys.of(spaceId, message.conversationId) };
   for (const { queryKey } of queryClient.getQueryCache().findAll(lists)) {
     const listed = queryClient.getQueryData<InfiniteData<ConversationFileList>>(queryKey);
@@ -253,9 +254,12 @@ function applyFiles(queryClient: QueryClient, spaceId: string, message: Message,
     if (next !== listed) {
       writeKeepingStale(queryClient, queryKey, () => queryClient.setQueryData(queryKey, next));
     }
+    if (listed !== undefined && next !== undefined && endMoved(listed, next)) {
+      void queryClient.invalidateQueries({ queryKey, exact: true }, { cancelRefetch: false });
+    }
     // A list that is loading right now may be from before the message: it brings a file back that has just gone, or
-    // lacks one that has just come. Only a new message without a file concerns no list.
-    if (next !== listed || !created || message.attachments.length > 0) {
+    // lacks one that has just come.
+    if (next !== listed || concerned) {
       reloadAfterFetch(queryClient, queryKey);
     }
   }
@@ -393,7 +397,8 @@ export function applyMessage(
   const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
   // The response to one's own change and the event about an earlier one arrive in any order.
-  applyFiles(queryClient, spaceId, before === null ? message : newerMessage(before, message), created);
+  const newest = before === null ? message : newerMessage(before, message);
+  applyFiles(queryClient, spaceId, newest, change === undefined && (!created || newest.attachments.length > 0));
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);

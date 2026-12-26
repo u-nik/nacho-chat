@@ -15,6 +15,8 @@ import { afterDeferredWork, pickEmoji } from "./support/interaction.ts";
 // The links below a conversation's header (docs/specification.md 3.33): everybody who writes in the conversation adds,
 // changes, moves and removes them, for everybody in it.
 
+const LINKS_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/links$/;
+const LINK_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/links\/[^/]+$/;
 const POSITION_PATH = /^\/api\/v1\/spaces\/[^/]+\/conversations\/[^/]+\/links\/[^/]+\/position$/;
 
 /** Opens "Add link" in the menu of the open conversation. */
@@ -255,4 +257,41 @@ test("if a move is refused, the link goes back to its place and a notice says so
   await chooseByKeyboard(page, "Eins", "link-move-right");
   await expect(errorToast(page, "internal")).toBeVisible();
   await expectLinks(page, ["Eins", "Zwei"]);
+});
+
+test("removing a link that somebody else has just removed is no error; one that is still there says so", async ({
+  page,
+  newSession,
+  guard,
+}) => {
+  const { bensPage, main } = await spaceWithTwo(page, newSession);
+  await addLink(page, main, "Eins");
+  await addLink(page, main, "Zwei");
+  await expectLinks(page, ["Eins", "Zwei"]);
+  guard.allowStatus(404, LINK_PATH);
+
+  // Ben removes the link while Anna is still being asked.
+  await chooseByKeyboard(page, "Eins", "link-remove");
+  await chooseByKeyboard(bensPage, "Eins", "link-remove");
+  await confirmAlert(bensPage);
+  await expectLinks(page, ["Zwei"]);
+  const refused = page.waitForResponse((response) => response.request().method() === "DELETE");
+  // The page looks whether the link is still there.
+  const looked = page.waitForResponse((response) => LINKS_PATH.test(new URL(response.url()).pathname));
+  await confirmAlert(page);
+  expect((await refused).status()).toBe(404);
+  await looked;
+  await afterDeferredWork(page);
+  await expectLinks(page, ["Zwei"]);
+  await expect(errorToast(page)).toHaveCount(0);
+
+  // A pod of the previous release answers the same, but the link is still there.
+  await page.route(
+    (url) => LINK_PATH.test(url.pathname),
+    (route) => route.fulfill(apiError(404, "not_found")),
+  );
+  await chooseByKeyboard(page, "Zwei", "link-remove");
+  await confirmAlert(page);
+  await expect(errorToast(page, "not_found")).toBeVisible();
+  await expectLinks(page, ["Zwei"]);
 });

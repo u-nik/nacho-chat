@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileKind, withMessageFiles } from "../../src/lib/conversation-files.ts";
+import { endMoved, fileKind, withMessageFiles } from "../../src/lib/conversation-files.ts";
 
 const ADA = { id: "m-ada", name: "Ada", avatarUrl: null, status: "active" };
 
@@ -108,6 +108,18 @@ test("a message that the loaded pages end in keeps the files listed so far; the 
   // A file cleared late, before one that is listed, is behind no page.
   assert.equal(shown(withMessageFiles(before, {}, message("n5", [one, file("late"), two]))), "nine one late two");
   assert.equal(shown(withMessageFiles(before, {}, message("n5", [], { deletedAt: "2030-03-05T13:00:00Z" }))), "nine");
+});
+
+test("the end of the loaded pages moves only when the file goes that the next page starts behind", () => {
+  const items = [entry("n9", file("nine")), entry("n5", file("five"))];
+  const before = list({ items, more: true });
+  const without = (id) => withMessageFiles(before, {}, message(id, [], { deletedAt: "2030-03-05T13:00:00Z" }));
+  assert.equal(endMoved(before, without("n5")), true);
+  assert.equal(endMoved(before, without("n9")), false);
+  assert.equal(endMoved(before, withMessageFiles(before, {}, message("n7", [file("seven")]))), false);
+  // Without a further page, nothing can get lost.
+  const complete = list({ items });
+  assert.equal(endMoved(complete, withMessageFiles(complete, {}, message("n5", []))), false);
 });
 
 test("a list of images, of other files or of a name takes only what it shows", () => {
