@@ -31,7 +31,7 @@ Andere Channels, die Liste der Channels, Gruppen, Einladungen und Einstellungen 
 | Erlaubt | Nicht erlaubt |
 | --- | --- |
 | schreiben, reagieren, in Threads antworten | Channels beitreten oder anlegen |
-| Dateien senden, suchen, anheften, Nachrichten planen | andere einladen oder hinzufügen |
+| Dateien senden, suchen, anheften, Links hinzufügen, Nachrichten planen | andere einladen oder hinzufügen |
 | Anrufe starten und beitreten | Gruppen erwähnen |
 | Direktnachrichten an Personen schreiben, die er sieht | Commands und Workflows des Space nutzen |
 | die eingebauten Slash-Commands nutzen | Audit-Protokoll oder Einstellungen sehen |

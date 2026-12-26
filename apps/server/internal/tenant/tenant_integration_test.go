@@ -177,6 +177,8 @@ func newWorld(t *testing.T) *world {
 			exec("insert into message_actions (space_id, message_id, buttons, expires_at) values ($1, $2, '[]', now() + interval '1 hour')", spaceID, messageID)
 			exec("insert into pinned_messages (space_id, conversation_id, message_id, pinned_by) values ($1, $2, $3, $4)",
 				spaceID, conversationID, messageID, members[0])
+			exec(`insert into conversation_links (space_id, id, conversation_id, title, url, position, created_by)
+			      values ($1, $2, $3, 'Plan', 'https://plan.example.com', 0, $4)`, spaceID, id(t), conversationID, members[0])
 			// It is also the entry of a call that runs, with its author in it.
 			callID := id(t)
 			exec("insert into calls (space_id, id, conversation_id, message_id, started_by) values ($1, $2, $3, $4, $5)",
@@ -447,7 +449,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"spaces": 1, "memberships": 4, "invitations": 1, "audit_events": 1,
 			"conversations": 2, "conversation_members": 5, "messages": 3,
 			"reactions": 2, "message_actions": 2, "mentions": 2, "thread_subscriptions": 2, "notifications": 2, "member_avatars": 2, "pinned_messages": 2,
-			"calls": 2, "call_participants": 2, "call_joins": 2,
+			"conversation_links": 2,
+			"calls":              2, "call_participants": 2, "call_joins": 2,
 			"link_previews": 2, "link_preview_budgets": 1, "link_preview_images_removed": 1,
 			"bots": 1, "api_tokens": 1, "incoming_webhooks": 1, "channel_groups": 1, "channel_group_entries": 1,
 			"custom_commands": 1, "command_responses": 1, "event_subscriptions": 1, "event_deliveries": 1,
@@ -482,6 +485,8 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			"delete from notifications where space_id = $1",
 			"delete from reactions where space_id = $1",
 			"delete from pinned_messages where space_id = $1",
+			"update conversation_links set url = 'https://taken-over.example.com' where space_id = $1",
+			"delete from conversation_links where space_id = $1",
 			"update calls set ended_at = now() where space_id = $1",
 			"update call_participants set present = false where space_id = $1",
 			"update call_joins set member_id = gen_random_uuid() where space_id = $1",
@@ -612,6 +617,12 @@ func TestATransactionInOneSpaceCannotReachAnother(t *testing.T) {
 			}
 			_, err = scope.Queries.PinMessage(ctx, dbgen.PinMessageParams{
 				SpaceID: w.globex, ConversationID: w.globexGeneral, MessageID: id(t), PinnedBy: w.eveInGlobex,
+			})
+			return err
+		},
+		"link of a conversation": func(scope *tenant.Scope) error {
+			_, err := scope.Queries.CreateConversationLink(ctx, dbgen.CreateConversationLinkParams{
+				SpaceID: w.globex, ID: id(t), ConversationID: w.globexGeneral, Title: "Planted", Url: "https://planted.example.com", CreatedBy: w.eveInGlobex,
 			})
 			return err
 		},
@@ -822,7 +833,7 @@ func TestAnAccountSeesItsOwnMembershipsAndNobodyElses(t *testing.T) {
 		for _, table := range []string{
 			"invitations", "audit_events", "conversations", "conversation_members", "messages",
 			"reactions", "mentions", "thread_subscriptions", "notifications", "pinned_messages", "calls", "call_participants",
-			"call_joins",
+			"call_joins", "conversation_links",
 		} {
 			if got := count(t, tx, "select count(*) from "+table); got != 0 {
 				t.Errorf("ada sees %d rows of %s without being in a space", got, table)

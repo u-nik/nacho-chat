@@ -1627,6 +1627,11 @@ minutes late, and if you go back to that release for more than about an hour, th
 signalled any more. The saved messages stay, and after the next upgrade those whose time has passed count as due
 (specification, section 9).
 
+The release that brings links below a conversation's header and the list of its files (specification v0.120) needs no
+change of the values. Its migration `00081` builds an index and reads the table of files once for it, which waits and
+gives way as that of `00069` does. Until the rollout of `api` has finished, a conversation can show no links and the list
+of files an error, because a pod of the release before knows neither (specification, section 9).
+
 The release in which the web client reports its errors (its release notes say "errors of the web client"; specification
 4.4) switches that on: from then on browsers send the errors of the client to `api`, without content, and `api` answers
 `/api/v1/client-errors` and `/api/v1/csp-reports` without a session and writes a line per report. With Traefik, both get

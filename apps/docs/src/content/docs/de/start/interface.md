@@ -11,7 +11,7 @@ description: Was die Bereiche des Fensters tun, wie der Schnellwechsler funktion
 | --- | --- | --- |
 | 1 | Space-Leiste | Zwischen Spaces wechseln, einen Space anlegen, deine Einladungen öffnen. |
 | 2 | Seitenleiste | Channels und Direktnachrichten öffnen, suchen, deine Threads, deine gespeicherten und deine geplanten Nachrichten sehen. Der Name des Space oben öffnet sein Menü. |
-| 3 | Kopfzeile der Unterhaltung | Mitglieder und Thema sehen, einen Anruf starten, angeheftete Nachrichten öffnen, Benachrichtigungen wählen (Glocke) und das Menü des Channels öffnen. |
+| 3 | Kopfzeile der Unterhaltung | Mitglieder und Thema sehen, einen Anruf starten, angeheftete Nachrichten und Dateien öffnen, Benachrichtigungen wählen (Glocke) und das Menü des Channels öffnen. Darunter stehen die [Links](../messages/links.md) der Unterhaltung, wenn es welche gibt. |
 | 4 | Verlauf | Lesen, reagieren, antworten. Ein Thread öffnet sich rechts daneben. |
 | 5 | Eingabefeld | Schreiben, formatieren und senden, Dateien anhängen, Emoji einfügen. |
 | 6 | Account-Menü | Dein Profil, die Tastenkürzel und **Abmelden**. |
@@ -59,7 +59,7 @@ Unter dem Namen des Space, neben deiner Rolle, ist ein Knopf mit deinem Status. 
 ![Nacho auf einem Telefon: ein Channel mit Kopfzeile, Verlauf und Eingabefeld](../../../../assets/screenshots/de/start/phone.webp)
 
 - Space-Leiste und Seitenleiste liegen in einer Schublade. Der Knopf oben links öffnet sie; ein Punkt daran sagt, dass anderswo etwas Ungelesenes wartet.
-- Threads und angeheftete Nachrichten liegen über der Unterhaltung. Die Zurück-Taste schließt sie.
+- Threads, angeheftete Nachrichten und Dateien liegen über der Unterhaltung. Die Zurück-Taste schließt sie.
 - Tippe auf eine Nachricht, die noch keine Antworten hat, um einen [Thread](../messages/threads.md) zu beginnen.
 - Halte eine Nachricht gedrückt, um ihre Aktionen zu öffnen.
 - Neben dem Eingabefeld sind nur die Büroklammer und der Knopf zum Senden. Tipp in das Feld, dann erscheinen die anderen Knöpfe darunter.

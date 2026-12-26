@@ -9,6 +9,7 @@ export type RealtimeEvent =
   | Schemas["MessageEvent"]
   | Schemas["ConversationChangedEvent"]
   | Schemas["ConversationsChangedEvent"]
+  | Schemas["ConversationLinksChangedEvent"]
   | Schemas["ReadStateEvent"]
   | Schemas["ThreadsChangedEvent"]
   | Schemas["SpaceChangedEvent"]
@@ -477,6 +478,7 @@ function parseFields(record: Fields): RealtimeEvent | null {
         ? { type, spaceId, conversationId, messageId: record.messageId }
         : null;
     case "conversation.changed":
+    case "conversation-links.changed":
     case "workflows.changed":
       return isId(spaceId) && isId(conversationId) ? { type, spaceId, conversationId } : null;
     case "read.updated": {

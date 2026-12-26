@@ -280,6 +280,19 @@ type Conversation struct {
 	UpdatedAt   time.Time
 }
 
+type ConversationLink struct {
+	SpaceID        uuid.UUID
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Title          string
+	Url            string
+	Emoji          string
+	Position       int32
+	Version        int32
+	CreatedBy      uuid.UUID
+	CreatedAt      time.Time
+}
+
 type ConversationMember struct {
 	SpaceID           uuid.UUID
 	ConversationID    uuid.UUID

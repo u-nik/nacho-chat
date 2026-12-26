@@ -64,6 +64,26 @@ async function websitePicture(browser: Browser, content: Content): Promise<Buffe
   return picture;
 }
 
+/** The colors of a campaign side by side, as a file among others. */
+async function colorsPicture(browser: Browser): Promise<Buffer> {
+  const context = await browser.newContext({ viewport: { width: 800, height: 450 } });
+  const page = await context.newPage();
+  await page.setContent(
+    `<style>body { margin: 0; height: 100vh; display: flex } i { flex: 1 }</style>${[
+      "#f7b267",
+      "#f4845f",
+      "#7cb518",
+      "#2a9d8f",
+      "#264653",
+    ]
+      .map((color) => `<i style="background: ${color}"></i>`)
+      .join("")}`,
+  );
+  const picture = await page.screenshot();
+  await context.close();
+  return picture;
+}
+
 async function logoPicture(browser: Browser): Promise<Buffer> {
   const context = await browser.newContext({ viewport: { width: 128, height: 128 } });
   const page = await context.newPage();
@@ -275,6 +295,12 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
 
   const [morning, plan] = await postMessages(anna, website, [content.website.morning, content.website.plan]);
   await call(anna, "PUT", `/api/v1/spaces/${spaceId}/conversations/${website.id}/pins/${plan?.id}`);
+  for (const link of content.website.links) {
+    await call(anna, "POST", `/api/v1/spaces/${spaceId}/conversations/${website.id}/links`, {
+      ...link,
+      url: `https://example.com/${encodeURIComponent(link.title)}`,
+    });
+  }
   await react(clara, website, morning as Message, "🎉");
   await react(deniz, website, morning as Message, "🎉");
   await react(ben, website, morning as Message, "👀");
@@ -304,6 +330,17 @@ setup("a Space full of life", async ({ browser, baseURL, locale, timezoneId, vie
   await postMessages(deniz, design, [content.design[1] as string]);
   await react(anna, design, colors as Message, "😍");
   await postMessages(clara, design, [content.website.formatted]);
+  const { designFiles } = content;
+  await openConversation(clara, design.name);
+  await attach(clara, [
+    { name: designFiles.picture, mimeType: "image/png", buffer: await colorsPicture(browser) },
+    { name: designFiles.others[0], mimeType: "application/pdf", buffer: Buffer.alloc(248_000, "%PDF-1.4\n") },
+    { name: designFiles.others[1], mimeType: "application/zip", buffer: Buffer.alloc(1_350_000, "PK") },
+  ]);
+  await clara.getByTestId("composer-input").fill(designFiles.text);
+  await expect(clara.getByTestId("composer-send")).toBeEnabled({ timeout: 30_000 });
+  await clara.getByTestId("composer-send").click();
+  await expect(clara.getByTestId("attachment-image")).toBeVisible({ timeout: 30_000 });
   const [question] = await postMessages(ben, support, [content.support[0] as string]);
   await postReplies(clara, support, question as Message, [content.support[1] as string]);
 

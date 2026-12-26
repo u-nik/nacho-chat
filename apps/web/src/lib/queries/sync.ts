@@ -7,6 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { UNREAD_RELOAD_PACE_MS } from "@/constants/chat";
 import { hasErrorCode } from "@/lib/api/errors";
+import { withMessageFiles } from "@/lib/conversation-files";
 import {
   countMessage,
   levelled,
@@ -42,6 +43,7 @@ import { withOwnChange } from "@/lib/reactions";
 import { withSavedMessage } from "@/lib/saved";
 import type {
   Conversation,
+  ConversationFileList,
   ConversationList,
   Message,
   NotificationLevel,
@@ -50,6 +52,7 @@ import type {
   Thread,
 } from "@/types";
 import { cacheStamp, isObserved, noteChange, reloadAfterFetch, reloadShownOrDrop, writeKeepingStale } from "./changes";
+import { conversationFileKeys } from "./conversation-files";
 import { conversationKeys, conversationQueries } from "./conversations";
 import { groupQueries } from "./groups";
 import { memberKeys, memberQueries } from "./members";
@@ -241,6 +244,22 @@ function applyPinned(queryClient: QueryClient, spaceId: string, message: Message
   }
 }
 
+// A new, changed or deleted message brings files to the lists of its conversation's files, or takes them.
+function applyFiles(queryClient: QueryClient, spaceId: string, message: Message): void {
+  const lists = { queryKey: conversationFileKeys.of(spaceId, message.conversationId) };
+  for (const { queryKey } of queryClient.getQueryCache().findAll(lists)) {
+    const listed = queryClient.getQueryData<InfiniteData<ConversationFileList>>(queryKey);
+    const next = withMessageFiles(listed, conversationFileKeys.filterOf(queryKey), message);
+    if (next !== listed) {
+      writeKeepingStale(queryClient, queryKey, () => queryClient.setQueryData(queryKey, next));
+    }
+    // A list that is loading right now may be from before the message, also one that loads for the first time.
+    if (next !== listed || (listed === undefined && message.attachments.length > 0)) {
+      reloadAfterFetch(queryClient, queryKey);
+    }
+  }
+}
+
 // A changed message may be one the person saved: the "Saved" view shows it as it is now.
 function applySaved(queryClient: QueryClient, spaceId: string, message: Message): void {
   for (const { queryKey } of queryClient.getQueryCache().findAll({ queryKey: savedKeys.listsOf(spaceId) })) {
@@ -372,6 +391,8 @@ export function applyMessage(
   const before = cachedMessage(queryClient, spaceId, incoming.conversationId, incoming.id, incoming.threadRootId);
   const message = withOwnChange(incoming, change, ownMemberId, before);
   const own = message.author.id === ownMemberId;
+  // The response to one's own change and the event about an earlier one arrive in any order.
+  applyFiles(queryClient, spaceId, before === null ? message : newerMessage(before, message));
   if (!created) {
     applyPinned(queryClient, spaceId, message);
     applySaved(queryClient, spaceId, message);

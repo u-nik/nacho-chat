@@ -29,7 +29,7 @@ Your space gets a new private channel. It begins empty: earlier messages are not
 ## How it works
 
 - Copied are messages, replies, edits, deletions, files and reactions, in both directions.
-- Not copied are pins, link previews, who follows a thread, scheduled messages, reactions with an emoji of the space and the buttons of workflows.
+- Not copied are pins, the [links](../messages/links.md) below the header, link previews, who follows a thread, scheduled messages, reactions with an emoji of the space and the buttons of workflows.
 - If owners or admins delete a message of the other space, it is gone only on their own side.
 - People of the other space appear with the name of their space next to theirs. You can mention them and write to them one to one.
 - `@channel` and `@here` reach the people in both spaces. Groups reach only their own space.

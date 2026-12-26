@@ -41,6 +41,9 @@ const (
 	MaxMentionsPerMessage        = 50
 	MaxReactionsPerMessage       = 20
 	MaxPinsPerConversation       = 100
+	MaxLinksPerConversation      = 25
+	MaxLinkTitleLength           = 80
+	MaxLinkURLLength             = 2000
 	// MaxChannelsPerSpace counts every channel that is not deleted, archived ones too.
 	MaxChannelsPerSpace = 1000
 	// MaxGroupMentionsPerMessage is how many groups a text may mention; they do not count toward

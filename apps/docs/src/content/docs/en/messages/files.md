@@ -1,6 +1,6 @@
 ---
 title: Files
-description: How to send files and pictures, what the check for viruses means, who can open a file and how to remove one.
+description: How to send files and pictures, find all files of a conversation, what the check for viruses means, who can open a file and how to remove one.
 ---
 
 ![The composer with two attached files, each with its name and size](../../../../assets/screenshots/en/messages/files.webp)
@@ -12,6 +12,18 @@ description: How to send files and pictures, what the check for viruses means, w
 3. Send the message.
 
 A message can consist of files alone. PNG, JPEG, GIF and WebP pictures are shown in the history, other files as a card with name, type and size. Click a picture or the download button of a card to open it in a new tab.
+
+## Find all files of a conversation
+
+Click **Files** in the header of the conversation, next to the pin, or press <kbd>Mod</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>. In a narrow window, **Files** is in the menu with the three dots.
+
+![The column with all files of a channel next to the conversation](../../../../assets/screenshots/en/messages/all-files.webp)
+
+The list shows what was sent in messages and in threads, the newest first. Narrow it to **Images** or **Other files**, or enter a part of the name.
+
+A click opens or downloads the file. The speech bubble next to it leads to the message it was sent with.
+
+Files that are still being checked, are blocked or were deleted are not in the list.
 
 ## The check for viruses
 
@@ -47,4 +59,5 @@ When the 5 GB are full, nobody can upload until files or messages are deleted. A
 
 ## Related
 
-- [Search](./search.md) finds files by their name, not by their content.
+- [Search](./search.md) finds files by their name in all your conversations, not by their content.
+- [Links in a conversation](./links.md) keep pages within reach.

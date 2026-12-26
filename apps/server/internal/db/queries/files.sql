@@ -136,6 +136,30 @@ where space_id = @space_id
   and deleted_at is null
 order by message_id, position;
 
+-- name: ListFilesOfConversation :many
+-- One page of the files on the messages and replies of a conversation, the newest message first and the files of one
+-- message in the order they were attached: files_conversation_sent_idx has them so. Only cleared files that nobody
+-- deleted. before_message and after_position are the last entry of the previous page. images picks images, by what the
+-- server recognized at the start of the file, or everything else. search is a part of the name, without regard to case
+-- and to how an accented letter is put together: macOS hands over names with the accent as a character of its own.
+select sqlc.embed(f), m.author_id, m.thread_root_id, m.created_at as sent_at
+from files f
+join messages m on m.space_id = f.space_id and m.id = f.message_id
+where f.space_id = @space_id
+  and f.conversation_id = @conversation_id
+  and f.message_id is not null
+  and f.status = 'released'
+  and f.deleted_at is null
+  and m.deleted_at is null
+  and f.message_id <= @before_message::uuid
+  and (f.message_id < @before_message::uuid or f.position > @after_position::integer)
+  and (sqlc.narg(images)::boolean is null or (f.media_type like 'image/%') = sqlc.narg(images)::boolean)
+  and (@search::text = ''
+       or position(lower(normalize(sqlc.arg(search)::text, NFC) collate "pg_c_utf8")
+                   in lower(normalize(f.name, NFC) collate "pg_c_utf8")) > 0)
+order by f.message_id desc, f.position
+limit @max_rows;
+
 -- name: CountAttachments :one
 select count(*)
 from files

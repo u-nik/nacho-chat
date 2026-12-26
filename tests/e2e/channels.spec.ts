@@ -64,6 +64,15 @@ const SPACE_MEMBERS_PATH = /^\/api\/v1\/spaces\/[^/]+\/members$/;
 // The account's unread counts per space.
 const UNREAD_PATH = "/api/v1/account/unread";
 
+/** The menu in the header of a direct message: a link can be added there, and nothing managed, left or deleted. */
+async function expectDirectMenu(page: Page): Promise<void> {
+  await page.getByTestId("conversation-menu").click();
+  await expect(page.getByTestId("conversation-menu-content").getByRole("menuitem")).toHaveCount(1);
+  await expect(page.getByTestId("conversation-menu-add-link")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("conversation-menu-content")).toHaveCount(0);
+}
+
 /** The names of the channels under "Browse channels", in their order there. */
 async function shownChannels(page: Page): Promise<(string | null)[]> {
   return page.getByTestId("channel-row").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-name")));
@@ -1271,11 +1280,11 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(page.getByTestId("new-direct-count")).toHaveAttribute("data-count", "1");
   await page.getByTestId("new-direct-submit").click();
 
-  // The conversation opens and is named after the other person; it has no menu like a channel.
+  // The conversation opens and is named after the other person; its menu manages nothing, unlike a channel's.
   await expectConversation(page, ben.name);
   await expect(dialog).toBeHidden();
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "dm");
-  await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
+  await expectDirectMenu(page);
   await expect(conversationLink(page, ben.name)).toHaveAttribute("aria-current", "page");
   const first = page.url();
   // For Ben it appears under Anna's name without a reload.
@@ -1313,7 +1322,7 @@ test("starting a direct message: with two and with three people, and whoever sta
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "group_dm");
   await expect(page.getByTestId("conversation-name")).toContainText(ben.name);
   await expect(page.getByTestId("conversation-name")).toContainText(carla.name);
-  await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
+  await expectDirectMenu(page);
   expect(page.url()).not.toBe(first);
   await expect(directs).toHaveCount(3);
   await expect(page.getByTestId("composer-input")).toBeVisible();
@@ -1344,8 +1353,8 @@ test("everybody has a chat with themselves from the start, for notes, and cannot
   await expect(page.getByTestId("conversation-header")).toHaveAttribute("data-kind", "dm");
   await expect(page.getByTestId("history-empty")).toContainText("Dieser Chat gehört nur dir");
   await expect(page.getByTestId("composer-input")).toHaveAccessibleName("Etwas notieren");
-  // Neither a menu to leave or delete it nor a call with oneself.
-  await expect(page.getByTestId("conversation-menu")).toHaveCount(0);
+  // Neither a way to leave or delete it nor a call with oneself.
+  await expectDirectMenu(page);
   await expect(page.getByTestId("call-start")).toHaveCount(0);
 
   await sendMessage(page, "Käse kaufen");
@@ -1472,10 +1481,7 @@ test("the picker for adding pages on with the same filters and shows an error in
   }
 });
 
-test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({
-  page,
-  guard,
-}) => {
+test('"Browse channels" pages, says when nothing matches, and shows an error in place', async ({ page, guard }) => {
   await signUp(page, newPerson());
   const space = await createSpace(page);
   const main = await mainChannel(page, space);

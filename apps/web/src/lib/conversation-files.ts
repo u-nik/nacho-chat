@@ -1,0 +1,91 @@
+import type { InfiniteData } from "@tanstack/react-query";
+import type { Schema } from "../types/schema.ts";
+import { sameValue } from "./record-form.ts";
+
+// The list of a conversation's files (specification 3.33).
+
+type ConversationFile = Schema<"ConversationFile">;
+type ConversationFileList = Schema<"ConversationFileList">;
+type File = Schema<"File">;
+type FileKind = Schema<"FileKind">;
+type Message = Schema<"Message">;
+
+// What a list shows: images, everything else or both, and part of the name, empty for all.
+export interface FileFilter {
+  kind?: FileKind;
+  query?: string;
+}
+
+// By what the server recognized in the file, as it sorts them itself.
+export function fileKind(file: Pick<File, "mediaType">): FileKind {
+  return file.mediaType.startsWith("image/") ? "image" : "other";
+}
+
+// As the server compares names: whatever the case, and an umlaut the same however it is written (macOS takes "ü" apart).
+function comparable(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
+
+function matches(file: File, filter: FileFilter): boolean {
+  return (
+    (filter.kind === undefined || fileKind(file) === filter.kind) &&
+    (filter.query === undefined || comparable(file.name).includes(comparable(filter.query)))
+  );
+}
+
+// The files of a message as a list shows them: the cleared ones, none once the message is deleted.
+function filesOf(message: Message, filter: FileFilter): ConversationFile[] {
+  if (message.deletedAt !== null) {
+    return [];
+  }
+  return message.attachments
+    .filter((file) => file.status === "released" && matches(file, filter))
+    .map((file) => ({
+      file,
+      messageId: message.id,
+      threadRootId: message.threadRootId,
+      author: message.author,
+      sentAt: message.createdAt,
+    }));
+}
+
+// The list with a new, changed or deleted message: its files stand where the server lists them, the newest message
+// first (a message's ID grows with the time it was sent). A message older than what is loaded comes with its page.
+// The same object if the message changes nothing in it.
+export function withMessageFiles(
+  list: InfiniteData<ConversationFileList> | undefined,
+  filter: FileFilter,
+  message: Message,
+): InfiniteData<ConversationFileList> | undefined {
+  if (list === undefined) {
+    return undefined;
+  }
+  const files = filesOf(message, filter);
+  const listed = list.pages.flatMap((page) => page.items.filter((entry) => entry.messageId === message.id));
+  const known = listed.map((entry) => entry.file);
+  if (
+    sameValue(
+      known,
+      files.map((entry) => entry.file),
+    )
+  ) {
+    return list;
+  }
+  const pages = list.pages.map((page) => ({
+    ...page,
+    items: page.items.filter((entry) => entry.messageId !== message.id),
+  }));
+  if (files.length > 0) {
+    const place = pages.find((page) => page.items.some((entry) => entry.messageId < message.id));
+    const last = pages.at(-1);
+    if (place !== undefined) {
+      const at = place.items.findIndex((entry) => entry.messageId < message.id);
+      place.items = [...place.items.slice(0, at), ...files, ...place.items.slice(at)];
+    } else if (last !== undefined && last.nextCursor === null) {
+      last.items = [...last.items, ...files];
+    } else if (listed.length === 0) {
+      return list;
+    }
+  }
+  return { ...list, pages };
+}

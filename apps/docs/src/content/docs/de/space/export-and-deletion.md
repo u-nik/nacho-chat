@@ -11,7 +11,7 @@ Wähle **Space exportieren**. Du bekommst eine JSON-Datei mit
 
 - Einstellungen, Emoji, Workflows und dem Audit-Protokoll,
 - allen Mitgliedern mit ihren E-Mail-Adressen, auch den ehemaligen,
-- allen öffentlichen Channels und den Unterhaltungen, denen du selbst angehörst, mit Nachrichten, Antworten, Reaktionen und angehefteten Nachrichten.
+- allen öffentlichen Channels und den Unterhaltungen, denen du selbst angehörst, mit Nachrichten, Antworten, Reaktionen, angehefteten Nachrichten und Links.
 
 Nicht enthalten sind
 
