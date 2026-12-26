@@ -238,6 +238,7 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   context,
   baseURL,
   browserName,
+  guard,
 }) => {
   await signUpOnPhone(page, newPerson());
   const { mainName } = await createSpaceOnPhone(page);
@@ -430,6 +431,9 @@ test("on a phone, writing, a thread, a reaction and an edit work by touch", asyn
   await editor.fill("Frage, genauer");
   await editor.press("Enter");
   await expectField(editor).toHaveValue("Frage, genauer\n");
+  // The list measures the row, which grows while the edit is saved, and renders right there: if the response is in by then,
+  // the field closes and the row changes again. The browser reports that and tells the list in the next frame.
+  guard.allowConsole(/^ResizeObserver loop completed with undelivered notifications\.$/);
   await question.getByTestId("message-editor-save").tap();
   await expect(question.getByTestId("message-editor")).toHaveCount(0);
   await expect(question.getByTestId("message-body")).toHaveText("Frage, genauer");
