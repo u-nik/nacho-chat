@@ -166,8 +166,8 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
   const ahead = new Set<string>();
   // Events about a place while something of it was on its way: they are looked at afterwards.
   const heardMeanwhile = new Map<string, string | null>();
-  // Places where a save got no answer: the server may have the draft although the list here does not.
-  const unanswered = new Set<string>();
+  // What was sent and got no answer: the server may have it although the list here does not.
+  const unanswered = new Map<string, ReadonlySet<Draft>>();
   // What the server refused, as it was then: it is sent again only once it is different.
   const refused = new Map<string, DeviceDraft>();
   const converted = new WeakMap<SavedDraft, Draft>();
@@ -268,14 +268,18 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     return unanswered.has(key) || ahead.has(key);
   }
 
+  // A deletion that names no version comes from a save without an answer, maybe one of another tab.
+  function deletesUnseen(draft: DeviceDraft): boolean {
+    return draft.text === "" && draft.version === null;
+  }
+
   // Whether the server has a draft of the place, or may have one: a deletion has to go there.
   function maybeSaved(spaceId: string, key: string): boolean {
-    if (running.has(key) || unlisted(key)) {
+    const own = drafts.get(key);
+    if (running.has(key) || unlisted(key) || (own !== undefined && deletesUnseen(own))) {
       return true;
     }
-    return deps.saved(spaceId) === undefined
-      ? (drafts.get(key)?.version ?? null) !== null
-      : savedAt(spaceId, key) !== undefined;
+    return deps.saved(spaceId) === undefined ? (own?.version ?? null) !== null : savedAt(spaceId, key) !== undefined;
   }
 
   function sendable(key: string): DeviceDraft | null {
@@ -336,24 +340,35 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       return;
     }
     const spot: DraftSpot = { ...placeOf(key), spaceId: draft.spaceId };
-    const origin: DraftOrigin = {
-      ageMs: Math.min(Math.max(deps.now() - draft.changedAt, 0), AGE_MAX_MS),
-      ...(draft.version === null ? {} : { replaces: draft.version }),
-    };
+    const blank = isBlank(draft.text);
+    const lost = unanswered.get(key);
+    let saving = false;
     running.add(key);
     try {
-      if (draft.saved) {
-        // Only the number of files is new. The list here may be from before a connection was lost: a text that has been
-        // sent or replaced elsewhere since does not come back for that.
+      // The list here may be from before a connection was lost. Where only the number of files is new, a text that has
+      // been sent or replaced elsewhere since does not come back for that. Where a save got no answer, the list says
+      // what became of it.
+      if (draft.saved || lost !== undefined || deletesUnseen(draft)) {
         await deps.refresh(spot.spaceId);
       }
+      const listed = savedAt(spot.spaceId, key);
+      const own = listed !== undefined && [...(lost ?? [])].some((text) => sameDraft(text, draftFrom(listed)));
+      const replaces = own ? listed.version : draft.version;
+      const origin: DraftOrigin = {
+        ageMs: Math.min(Math.max(deps.now() - draft.changedAt, 0), AGE_MAX_MS),
+        ...(replaces === null ? {} : { replaces }),
+      };
       if (sendable(key) !== draft) {
         // What is there now has its own turn (reconcile).
-      } else if (!isBlank(draft.text)) {
+      } else if (!blank) {
+        saving = true;
         const saved = await deps.put(spot, { ...savedContent(draft), fileCount: draft.files }, origin);
         arrived(spot, key, draft, saved, saved.text === draft.text && saved.fileCount === draft.files);
-      } else if (savedAt(spot.spaceId, key) === undefined && !unlisted(key)) {
+      } else if (listed === undefined && !ahead.has(key)) {
         arrived(spot, key, draft, null, true);
+      } else if (listed !== undefined && lost !== undefined && replaces === null) {
+        // The text deleted here never got there: what another device has written is not meant.
+        arrived(spot, key, draft, listed, false);
       } else {
         const saved = await deps.remove(spot, origin);
         arrived(spot, key, draft, saved, saved === null);
@@ -367,8 +382,8 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
       } else if (!stopped) {
         resting.add(key);
         retryLater();
-        if (failure === "later" && !draft.saved && !isBlank(draft.text)) {
-          unanswered.add(key);
+        if (failure === "later" && saving) {
+          unanswered.set(key, new Set(lost).add(draft));
         }
         if (failure === "limit") {
           // Other devices have begun some that this one does not know of yet.
@@ -754,8 +769,7 @@ export function createDraftSync(deps: DraftSyncDeps): DraftSync {
     },
     discard: (spot) => {
       const key = placeKey(spot);
-      const saved = savedAt(spot.spaceId, key);
-      if (!drafts.has(key) && saved !== undefined && visibleAt(spot.spaceId, key) === undefined) {
+      if (!drafts.has(key) && maybeSaved(spot.spaceId, key) && visibleAt(spot.spaceId, key) === undefined) {
         erase(spot);
       }
     },

@@ -126,6 +126,8 @@ function device(time, remote, { stored = new Map(), loaded = true, conversations
     held: false,
     // The connection breaks after a request has arrived: no answer to it, and no event.
     cutOff: false,
+    // The connection breaks before a save arrives.
+    lost: false,
     // The answers to the saves wait for this.
     answers: Promise.resolve(),
     // Whether the list can be loaded.
@@ -171,7 +173,12 @@ function device(time, remote, { stored = new Map(), loaded = true, conversations
     loading: () => false,
     load: () => it.loads && it.reload(),
     reload: () => void Promise.resolve().then(it.reload),
-    refresh: async () => it.reload(),
+    refresh: async () => {
+      if (it.cutOff || remote.failing !== null) {
+        throw "later";
+      }
+      it.reload();
+    },
     write: (spot, saved) => {
       it.list = withDraft(it.list, placeKey(spot), saved);
     },
@@ -180,6 +187,9 @@ function device(time, remote, { stored = new Map(), loaded = true, conversations
       void it.work();
     },
     put: async (...request) => {
+      if (it.lost) {
+        throw "later";
+      }
       const saved = remote.put(...request);
       await it.answers;
       if (it.cutOff) {
@@ -1025,6 +1035,92 @@ test("a deletion reaches the server where the answer to the save was lost", asyn
     assert.equal(remote.drafts.size, 0);
     assert.equal(laptop.text(), "");
   }
+});
+
+test("emptying a text the server never had leaves what another device wrote", async () => {
+  for (const reloaded of [false, true]) {
+    const { time, remote, devices } = world({}, {});
+    const [laptop, phone] = devices;
+    laptop.cutOff = true;
+    laptop.lost = true;
+    laptop.sync.change(SPOT, words("Ha"));
+    await time.pass(DRAFT_SAVE_DELAY_MS);
+    phone.sync.change(SPOT, words("Wichtig"));
+    await time.pass(DRAFT_SAVE_DELAY_MS);
+    laptop.cutOff = false;
+    laptop.lost = false;
+    if (reloaded) {
+      laptop.list = remote.list();
+    }
+    laptop.sync.change(SPOT, words(""));
+    assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+    assert.equal(remote.drafts.get("c1").text, "Wichtig");
+    await time.pass(DRAFT_GUARD_MS);
+    assert.equal(laptop.text(), "Wichtig");
+    assert.equal(phone.text(), "Wichtig");
+  }
+});
+
+test("a save that arrived late and without an answer does not win over what came after it", async () => {
+  for (const next of ["", "Hallo du"]) {
+    const { time, remote, devices } = world({});
+    const [laptop] = devices;
+    laptop.cutOff = true;
+    laptop.sync.change(SPOT, words("Hallo"));
+    await time.pass(DRAFT_SAVE_DELAY_MS);
+    laptop.sync.change(SPOT, words(next));
+    // It took so long that the server counts it as the later change.
+    const stored = remote.drafts.get("c1");
+    remote.drafts.set("c1", { ...stored, changedAt: new Date(time.now() + 10_000).toISOString() });
+    laptop.cutOff = false;
+    await laptop.sync.settle(5000);
+    assert.equal(remote.drafts.get("c1")?.text ?? "", next);
+    assert.equal(laptop.text(), next);
+  }
+});
+
+test("spaces alone are no draft: nothing is asked or sent for them", async () => {
+  const { time, remote, devices } = world({});
+  const [laptop] = devices;
+  laptop.cutOff = true;
+  laptop.sync.change(SPOT, words("  "));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  assert.deepEqual(await laptop.sync.settle(5000), { texts: 0, deletions: 0 });
+  assert.deepEqual(remote.requests, []);
+});
+
+test("another tab does not give up a deletion whose save got no answer", async () => {
+  const { time, remote, devices } = world({}, {});
+  const [tab, other] = devices;
+  tab.cutOff = true;
+  tab.sync.change(SPOT, words("Hallo"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  tab.sync.change(SPOT, words(""));
+  // The other tab learns of it through the storage, and its list has not heard of the draft either.
+  other.list = [];
+  other.cutOff = true;
+  other.sync.storedElsewhere("c1", tab.storage.get("c1"));
+  await time.pass(2 * DRAFT_RETRY_MS);
+  assert.deepEqual(await other.sync.settle(5000), { texts: 0, deletions: 1 });
+  other.cutOff = false;
+  await time.pass(DRAFT_RETRY_MS);
+  assert.equal(remote.drafts.size, 0);
+});
+
+test("giving up a message deletes the draft whose save got no answer", async () => {
+  const { time, remote, devices } = world({});
+  const [laptop] = devices;
+  laptop.cutOff = true;
+  laptop.sync.change(SPOT, words("Hallo"));
+  await time.pass(DRAFT_SAVE_DELAY_MS);
+  laptop.sync.take(SPOT);
+  laptop.message(SPOT, false);
+  await time.settle();
+  laptop.cutOff = false;
+  laptop.sync.discard(SPOT);
+  await time.settle();
+  assert.equal(remote.drafts.size, 0);
+  assert.equal(laptop.text(), "");
 });
 
 test("signing out does not ask about a deletion that has nothing left to delete", async () => {
