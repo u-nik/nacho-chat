@@ -571,7 +571,7 @@ func (s *Service) removeAttached(ctx context.Context, scope *tenant.Scope, file 
 	if err != nil {
 		return fmt.Errorf("count revision: %w", err)
 	}
-	if err := index(ctx, scope, messageID); err != nil {
+	if err := s.index(ctx, scope, touched); err != nil {
 		return err
 	}
 	if message.AuthorID != scope.Member.ID {

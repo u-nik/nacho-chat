@@ -41,6 +41,7 @@ export const LIMITS = {
   customEmojiSourceSide: 1024,
   customEmojiSide: 128,
   searchQueryLength: 200,
+  rankedSearchResults: 500,
   groupsPerSpace: 200,
   membersPerGroup: 1000,
   groupHandleLength: 80,

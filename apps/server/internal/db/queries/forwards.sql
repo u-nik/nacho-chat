@@ -14,6 +14,15 @@ from message_forwards
 where space_id = @space_id
   and message_id = @message_id;
 
+-- name: ListForwardedTexts :many
+-- The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a
+-- copy before the transaction ends.
+select message_id, body
+from message_forwards
+where space_id = @space_id
+  and message_id = any (@message_ids::uuid[])
+  and body <> '';
+
 -- name: ListForwards :many
 -- What these messages carry of others, for a reader. gone: the original was deleted, or its channel was, whether or
 -- not the job that clears the copy has come by. Where somebody passed on what came from another Space (no author_id),

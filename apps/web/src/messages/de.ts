@@ -1595,7 +1595,14 @@ export const de = {
       since: "Von",
       until: "Bis",
       hasFile: "Nur Nachrichten mit Datei",
+      hasLink: "Nur Nachrichten mit Link",
+      inThreads: "Nur Antworten in Threads",
       reset: "Filter zurücksetzen",
+    },
+    sort: {
+      label: "Reihenfolge",
+      newest: "Neueste",
+      relevance: "Relevanteste",
     },
     start: {
       title: "Noch keine Suche",
@@ -1609,6 +1616,7 @@ export const de = {
     },
     results: "Treffer",
     count: (count: number, more: boolean) => (more ? `${hits(count)}, weitere folgen` : hits(count)),
+    mostRelevantOf: (count: number) => `Die relevantesten der neuesten ${count} Treffer`,
     open: "Zur Nachricht",
     inThread: "Antwort in einem Thread",
   },

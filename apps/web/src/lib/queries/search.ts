@@ -6,7 +6,7 @@ import { cursorQuery, cursorQueryOptions } from "./cursor";
 const SEARCH_PATH = "/api/v1/spaces/{spaceId}/messages" satisfies keyof paths;
 
 export const searchQueries = {
-  // The matches of a search in the Space, newest message first, across the API's pages. Events do not keep them
+  // The matches of a search in the Space, in the order it asks for, across the API's pages. Events do not keep them
   // current: whoever opens the same search again later asks anew.
   results: (spaceId: string, request: SearchRequest) =>
     cursorQueryOptions(

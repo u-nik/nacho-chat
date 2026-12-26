@@ -533,7 +533,7 @@ func (s *Service) announceForwards(ctx context.Context, scope *tenant.Scope, cha
 	if len(changed) == 0 {
 		return nil
 	}
-	if err := index(ctx, scope, idsOf(changed)...); err != nil {
+	if err := s.index(ctx, scope, changed...); err != nil {
 		return err
 	}
 	views, err := s.present(ctx, scope, changed)

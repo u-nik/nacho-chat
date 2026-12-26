@@ -175,7 +175,7 @@ func (s *Service) settleForwardedFiles(ctx context.Context, args ForwardFilesArg
 			return fmt.Errorf("count change of message: %w", err)
 		}
 		// The names of its files are searched with its text.
-		if err := index(ctx, scope, args.MessageID); err != nil {
+		if err := s.index(ctx, scope, touched); err != nil {
 			return err
 		}
 		shown, err := s.show(ctx, scope, touched)

@@ -5,9 +5,10 @@ import { ErrorNote } from "@/components/layout/error-note";
 import { ErrorPanel } from "@/components/layout/error-panel";
 import { LoadingLines } from "@/components/layout/loading-lines";
 import { Button } from "@/components/ui/button";
+import { LIMITS } from "@/constants/limits";
 import { conversationQueries } from "@/lib/queries/conversations";
 import { searchQueries } from "@/lib/queries/search";
-import { filterCount, searchRequest } from "@/lib/search";
+import { filterCount, searchHits, searchRequest } from "@/lib/search";
 import { cn } from "@/lib/utils";
 import { useMessages } from "@/messages";
 import type { Space } from "@/types";
@@ -46,7 +47,7 @@ export function SearchResults({ space }: { space: Space }) {
   if (list.data === undefined) {
     return <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />;
   }
-  const hits = list.data.pages.flatMap((page) => page.items);
+  const hits = searchHits(list.data.pages);
   // The matches still belong to the previous search, or the same search is asking again right now.
   const stale = list.isPlaceholderData || list.isRefetching;
   if (hits.length === 0) {
@@ -66,9 +67,13 @@ export function SearchResults({ space }: { space: Space }) {
   return (
     <div className="flex flex-col gap-4">
       {list.isError && <ErrorNote error={list.error} testId="search-error" />}
-      <p role="status" className="text-caption text-muted" data-testid="search-count">
-        {texts.count(hits.length, list.hasNextPage)}
-      </p>
+      <div role="status" className="flex flex-col gap-1 text-caption text-muted">
+        <p data-testid="search-count">{texts.count(hits.length, list.hasNextPage)}</p>
+        {/* There are more matches than the server ranks; "load more" ends with these. */}
+        {list.data.pages.some((page) => page.truncated) && (
+          <p data-testid="search-truncated">{texts.mostRelevantOf(LIMITS.rankedSearchResults)}</p>
+        )}
+      </div>
       <ul
         aria-label={texts.results}
         aria-busy={stale}

@@ -214,6 +214,8 @@ x-limits:
   customEmojiSourceSide: 1024
   customEmojiSide: 128
   searchQueryLength: 200
+  # How many hits of a search are ranked by relevance: the latest ones (`searchMessages` with `sort=relevance`).
+  rankedSearchResults: 500
   botsPerSpace: 50
   botNameLength: 80
   botDescriptionLength: 250
@@ -6927,8 +6929,8 @@ paths:
       tags: [search]
       summary: Search the messages of the Space
       description: |
-        Full-text search over the text of the messages and the names of their files, the newest message first.
-        Hits come only from conversations the member belongs to, including archived channels and threads;
+        Full-text search over the text of the messages and the names of their files, by default the newest message
+        first. Hits come only from conversations the member belongs to, including archived channels and threads;
         nobody finds deleted messages.
 
         The words of the query must all occur, in any order and in any form of their stem in the search
@@ -6938,7 +6940,16 @@ paths:
         nothing.
 
         The filters narrow down: to a conversation (`forbidden` if the member does not belong to it), to a
-        member as author, to a time span and to messages with a file.
+        member as author, to a time span, to messages with a file or a link and to replies in threads. All of them
+        combine, with either order.
+
+        With `sort=relevance` the best matches come first: a message counts for more the more often and the closer
+        together the words occur in it, and for less the older it is. What is ranked are the latest
+        `rankedSearchResults` hits (`x-limits`) after the filters; `truncated` says that there are more. The pages end
+        with them. Later pages go on behind the last hit of the one before and rank nothing that was written since the
+        first: a message written or deleted in between moves no other. One edited in between takes its new place alone,
+        so it can be missing or come a second time. A cursor belongs to the order it came with; with the other one it is
+        `invalid_request` with the field `cursor`.
       x-guest: filtered
       x-error-codes:
         [unauthenticated, not_found, forbidden, invalid_request, rate_limited, insufficient_scope, internal]
@@ -6982,6 +6993,24 @@ paths:
           description: "`true`: only messages with a file."
           schema:
             type: boolean
+        - name: hasLink
+          in: query
+          description: |
+            `true`: only messages whose text, or the text they forward, has a link to a page outside this installation,
+            whether or not it has a preview. After an update from a release without this filter, older messages are
+            missing under it until a job has looked at them.
+          schema:
+            type: boolean
+        - name: inThreads
+          in: query
+          description: "`true`: only replies in threads, those also sent to the conversation included."
+          schema:
+            type: boolean
+        - name: sort
+          in: query
+          description: The order of the hits.
+          schema:
+            $ref: "#/components/schemas/SearchSort"
       responses:
         "200":
           description: One page of the hits
@@ -15409,9 +15438,15 @@ components:
             at most 20: the client highlights them. Empty if only a file name matched.
           items:
             type: string
+    SearchSort:
+      type: string
+      enum: [newest, relevance]
+      default: newest
+      description: |
+        The order of the hits of a search: the newest first, or the most relevant first.
     SearchResultList:
       type: object
-      required: [items, nextCursor]
+      required: [items, nextCursor, truncated]
       properties:
         items:
           type: array
@@ -15420,6 +15455,11 @@ components:
         nextCursor:
           type: string
           nullable: true
+        truncated:
+          type: boolean
+          description: |
+            With `sort=relevance`: more messages match than the latest `rankedSearchResults` (`x-limits`), and only those
+            are ranked and listed. Always `false` with `sort=newest`, whose pages lead to every hit.
     ThreadList:
       type: object
       required: [items, nextCursor]

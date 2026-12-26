@@ -468,6 +468,46 @@ func (q *Queries) ListForwardedFilesToCopy(ctx context.Context, arg ListForwarde
 	return items, nil
 }
 
+const listForwardedTexts = `-- name: ListForwardedTexts :many
+select message_id, body
+from message_forwards
+where space_id = $1
+  and message_id = any ($2::uuid[])
+  and body <> ''
+`
+
+type ListForwardedTextsParams struct {
+	SpaceID    uuid.UUID
+	MessageIds []uuid.UUID
+}
+
+type ListForwardedTextsRow struct {
+	MessageID uuid.UUID
+	Body      string
+}
+
+// The text each of these messages forwards, for the search index. The caller holds the messages, so nobody clears a
+// copy before the transaction ends.
+func (q *Queries) ListForwardedTexts(ctx context.Context, arg ListForwardedTextsParams) ([]ListForwardedTextsRow, error) {
+	rows, err := q.db.Query(ctx, listForwardedTexts, arg.SpaceID, arg.MessageIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListForwardedTextsRow
+	for rows.Next() {
+		var i ListForwardedTextsRow
+		if err := rows.Scan(&i.MessageID, &i.Body); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listForwards = `-- name: ListForwards :many
 select f.space_id, f.message_id, f.original_id, f.original_conversation_id, f.author_id, f.author_name, f.author_account_id, f.kind, f.body, f.said_at, f.label_name, f.label_emoji, f.via, f.withheld, f.cleared_at,
        (f.cleared_at is not null
