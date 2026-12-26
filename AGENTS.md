@@ -15,6 +15,11 @@ anyone can run it in their own cluster, and the maintainer will also run it as a
 is defined in `docs/specification.md`; it is binding. If a change deviates from it, the specification is updated in the
 same commit.
 
+The specification describes the current state only. It has no version number and no list of changes, and its text gets
+no new "since v0.…": the numbers of that kind still in it are from a numbering of its own, not releases. What a change
+brings is said in the title and the description of its pull request. Where the text needs a point in time, as for a
+rollout or a contract step, it names the issue or the pull request (`#256`).
+
 In short: one Go program with the roles `api`, `realtime`, and `worker`, a React client, PostgreSQL for everything
 persistent, NATS for distributing events, a sign-in of its own with identity providers over OpenID Connect, S3 object
 storage for files. The same Helm chart runs on Kubernetes locally, in the hosted service, and in self-hosted
@@ -38,7 +43,8 @@ AGENTS.md, CLAUDE.md, `.dockerignore`). New things go into the matching folder, 
   chart checks render in `tests/chart/`, and what their installation in kind changes in `tests/chart/install/` (or, for
   `keycloak-provider.yaml`, the sign-in of an installation of its own).
 - `docs/`: specification, domain documentation, how the repository on GitHub is set up (`docs/repository.md`) and the
-  changelog of the releases.
+  changelog of the releases. Pictures for a pull request go into `docs/images/`, in a folder named after its issue or
+  subject, not after a version.
 - `.claude/skills/nacho-review/`: this repository's review skill.
 - `.github/`: CI, the release workflows, the configuration of release-please and Dependabot, the exceptions for known
   vulnerabilities and the security policy. Workflows name their actions by commit (`task workflows:check`), and the
