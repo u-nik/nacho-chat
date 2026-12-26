@@ -3538,7 +3538,9 @@ export interface paths {
          *     `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
          *     it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
          *     `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-         *     nothing. The server removes whatever is not attached to a message after 24 hours.
+         *     nothing. The server removes whatever is not attached to a message after 24 hours. For audio and video, the
+         *     client can say how long it plays and how large its picture is (`media`), so that others see it before
+         *     they load anything.
          */
         post: operations["createFile"];
         delete?: never;
@@ -3599,7 +3601,7 @@ export interface paths {
         /**
          * Confirm an upload
          * @description The content is in the object storage. The server checks that it is there and as large as registered
-         *     (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+         *     (otherwise `upload_incomplete`), reads the actual type from the content of the file and hands it over for
          *     scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
          *     and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
          *     Repeating the confirmation changes nothing and answers with the current state.
@@ -3627,9 +3629,11 @@ export interface paths {
          * @description Redirects to a signed, short-lived address in the object storage, under a different host name than the
          *     application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
          *     for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
-         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
-         *     else comes as a download with the type `application/octet-stream`. What counts is the type the server
-         *     read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+         *     the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
+         *     and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
+         *     parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
+         *     counts is the type the server read, not the name. `variant=download` makes every format a download.
+         *     `variant=thumbnail` is `not_found` as long as there is no thumbnail.
          */
         get: operations["getFileContent"];
         put?: never;
@@ -8234,7 +8238,7 @@ export interface components {
          * @default original
          * @enum {string}
          */
-        FileVariant: "original" | "thumbnail";
+        FileVariant: "original" | "thumbnail" | "download";
         ImageSize: {
             width: number;
             height: number;
@@ -8244,6 +8248,42 @@ export interface components {
             url: string;
             width: number;
             height: number;
+        };
+        /**
+         * @description Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+         *     client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+         *     where it said nothing.
+         */
+        FileMedia: {
+            /**
+             * @description `audio`: the file holds only sound.
+             * @enum {string}
+             */
+            kind: "audio" | "video";
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds.
+             */
+            durationMs: number | null;
+            /** @description Width of the picture in pixels; `null` for `audio`. */
+            width: number | null;
+            /** @description Height of the picture in pixels; `null` for `audio`. */
+            height: number | null;
+        };
+        /**
+         * @description What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+         *     shows it only if it recognizes the file as audio or video itself.
+         */
+        FileMediaHint: {
+            /**
+             * Format: int64
+             * @description How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+             */
+            durationMs?: number;
+            /** @description Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`. */
+            width?: number;
+            /** @description Height of the picture in pixels, only together with `width`. */
+            height?: number;
         };
         File: {
             /** Format: uuid */
@@ -8255,7 +8295,7 @@ export interface components {
              */
             size: number;
             /**
-             * @description What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+             * @description What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
              *     `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
              */
             mediaType: string;
@@ -8268,6 +8308,8 @@ export interface components {
             image: components["schemas"]["ImageSize"] | null;
             /** @description The thumbnail of an image, as soon as there is one. */
             thumbnail: components["schemas"]["FileThumbnail"] | null;
+            /** @description Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played. */
+            media: components["schemas"]["FileMedia"] | null;
             /** Format: date-time */
             createdAt: string;
         };
@@ -8279,6 +8321,7 @@ export interface components {
              * @description Size in bytes, at most 100 MiB.
              */
             size: number;
+            media?: components["schemas"]["FileMediaHint"];
         };
         UploadTarget: {
             /** @description Signed address in the object storage for exactly one `PUT` with exactly the registered size. */

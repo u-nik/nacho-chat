@@ -1,0 +1,58 @@
+---
+title: Audio- und Videoclips
+description: Wie du eine kurze Audio- oder Videonachricht aufnimmst, wie du Clips und andere Aufnahmen in der Unterhaltung abspielst und was hilft, wenn das Aufnehmen nicht klappt.
+---
+
+Manches ist schneller gesagt oder gezeigt als geschrieben. Einen Clip nimmst du direkt im Eingabefeld auf, und alle in der Unterhaltung spielen ihn dort ab. Das geht in Channels, Direktnachrichten und Threads, für alle, die dort schreiben können.
+
+## Einen Clip aufnehmen
+
+![Eine Aufnahme am Eingabefeld mit der aufgenommenen Zeit, der verbleibenden Zeit und den Knöpfen zum Verwerfen und Beenden](../../../../assets/screenshots/de/messages/clip.webp)
+
+1. Wähle neben der Büroklammer **Audio aufnehmen** (das Mikrofon) oder **Video aufnehmen** (die Kamera). Am Telefon oder in einem schmalen Fenster tipp zuerst in das Feld.
+2. Erlaube dem Browser das Mikrofon, für ein Video auch die Kamera. Danach fragt er nur beim ersten Mal.
+3. Sprich. Du siehst, wie viel Zeit bleibt; nach fünf Minuten endet die Aufnahme von selbst.
+4. Wähle **Aufnahme beenden**. Mikrofon und Kamera sind ab dann aus.
+5. Hör sie dir an. Wähle **Anhängen**, oder **Neu aufnehmen** oder **Verwerfen**, wenn sie dir nicht gefällt.
+6. Schreib einen Text dazu, wenn du magst, und sende die Nachricht.
+
+Bevor du die Nachricht sendest, hört und sieht niemand etwas von dem Clip.
+
+Eine Aufnahme endet auch, wenn du eine andere Unterhaltung öffnest oder ein Anruf beginnt, ein Video auch, wenn du zu einem anderen Tab wechselst. Was bis dahin aufgenommen ist, wartet am Eingabefeld. Beim Neuladen der Seite geht es verloren.
+
+## Einen Clip abspielen
+
+![Ein Audioclip im Verlauf mit dem Knopf zum Abspielen, der Position, der Geschwindigkeit und der Lautstärke](../../../../assets/screenshots/de/messages/player.webp)
+
+Wähle den Knopf zum Abspielen. Nichts spielt von selbst, und wenn du einen Clip startest, hält der vorige an.
+
+- Zieh an der Linie, um an eine andere Stelle zu springen. Mit der Tastatur nimmst du dort die Pfeiltasten.
+- Der Knopf „1×“ stellt auf 1,5- und 2-fache Geschwindigkeit. Sie gilt dann für alle Clips, bis du die Seite neu lädst.
+- **Vollbild** zeigt ein Video groß.
+- **Herunterladen** speichert die Datei.
+
+Aufnahmen aus anderen Programmen spielen genauso, wenn du sie [als Datei sendest](./files.md), und zwar als MP4, M4A oder WebM. Andere Formate erscheinen als Karte zum Herunterladen.
+
+## Wenn das Aufnehmen nicht klappt
+
+| Was du siehst | Was du tun kannst |
+| --- | --- |
+| „Kein Zugriff auf das Mikrofon“ | Erlaube der Adresse von Nacho in den Einstellungen des Browsers das Mikrofon, für ein Video auch die Kamera. Wähle dann **Erneut versuchen**. |
+| „Es ist kein Mikrofon angeschlossen.“ | Schließ eines an oder wähle es in den Einstellungen deines Computers aus. |
+| „Das Mikrofon lässt sich nicht einschalten.“ | Schließ andere Programme, die es verwenden, zum Beispiel eine Videokonferenz. |
+| Die Knöpfe sind grau | Du bist in einem Anruf, es läuft schon eine Aufnahme, oder die Nachricht hat schon zehn Dateien. |
+| Es gibt keine Knöpfe | Du bist in der Desktop-App, oder dein Browser kann nicht aufnehmen. Öffne Nacho in einem aktuellen Browser. |
+
+## Grenzen
+
+| Grenze | Wert |
+| --- | --- |
+| Länge eines Clips | 5 Minuten |
+| Bild eines Videos | 720p |
+
+Ein Clip ist eine Datei wie jede andere: Er zählt zu den zehn Dateien einer Nachricht und zum Speicher des Space, und er wird zuerst auf Viren geprüft. Mehr dazu steht unter [Dateien](./files.md).
+
+## Verwandte Seiten
+
+- [Anrufe](./calls.md) sind dafür da, gleichzeitig miteinander zu sprechen.
+- Denk an alle, die den Clip nicht hören oder sehen können, und schreib in einem Satz dazu, worum es geht.

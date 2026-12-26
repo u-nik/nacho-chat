@@ -124,7 +124,8 @@ type Download struct {
 	Name string
 	// ContentType is the type of the response.
 	ContentType string
-	// Inline shows the object in the browser instead of saving it: for harmless image formats only.
+	// Inline shows the object in the browser instead of saving it: only for the image, audio and video formats this
+	// server recognized itself.
 	Inline bool
 }
 
@@ -226,10 +227,20 @@ func (s *Store) Size(ctx context.Context, key string) (int64, error) {
 
 // Head returns the first bytes of an object, at most n.
 func (s *Store) Head(ctx context.Context, key string, n int) ([]byte, error) {
-	header := map[string]string{"Range": "bytes=0-" + strconv.Itoa(n-1)}
-	raw, _, err := s.do(ctx, "read start of object", http.MethodGet, s.objectPath(key), nil, header, nil)
+	return s.Part(ctx, key, 0, n)
+}
+
+// Part returns the bytes of an object from an offset on, at most n and at most 1 MiB. The offset lies inside the object.
+func (s *Store) Part(ctx context.Context, key string, from int64, n int) ([]byte, error) {
+	start := strconv.FormatInt(from, 10)
+	header := map[string]string{"Range": "bytes=" + start + "-" + strconv.FormatInt(from+int64(n)-1, 10)}
+	raw, answered, err := s.do(ctx, "read part of object", http.MethodGet, s.objectPath(key), nil, header, nil)
 	if err != nil {
 		return nil, err
+	}
+	// A store that knows no ranges answers with the object from its start.
+	if from > 0 && !strings.HasPrefix(answered.Get("Content-Range"), "bytes "+start+"-") {
+		return nil, &Error{Operation: "read part of object", Status: http.StatusOK, Code: "no range"}
 	}
 	return raw[:min(len(raw), n)], nil
 }

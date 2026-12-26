@@ -76,6 +76,10 @@ Prüfe deine Internetverbindung. Sobald sie wieder da ist, verbindet sich Nacho 
 - „Gelöschte Dateien belegen noch den Speicher dieses Space“: Hier hilft nur Abwarten. [Warum](../messages/files.md#grenzen)
 - Ist sie da, lässt sich aber nicht öffnen, läuft die Virenprüfung noch oder hat sie gesperrt: [Dateien](../messages/files.md#die-prüfung-auf-viren).
 
+### Ich kann keinen Clip aufnehmen
+
+Der Browser muss das Mikrofon erlauben, für ein Video auch die Kamera, und während eines Anrufs lässt sich nichts aufnehmen: [Wenn das Aufnehmen nicht klappt](../messages/clips.md#wenn-das-aufnehmen-nicht-klappt).
+
 ### Die Suche findet eine Nachricht nicht
 
 Die Suche kennt ganze Wörter, keine Wortteile, und nur Unterhaltungen, denen du angehörst: [Was durchsucht wird](../messages/search.md#was-durchsucht-wird).

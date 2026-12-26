@@ -890,6 +890,19 @@
         "enabled"
       ]
     },
+    "fileHost": {
+      "type": "object",
+      "properties": {
+        "nosniff": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Whether the route of the file host adds X-Content-Type-Options: nosniff; null: where signInRateLimit is on."
+        }
+      },
+      "additionalProperties": false
+    },
     "postgres": {
       "type": "object",
       "properties": {

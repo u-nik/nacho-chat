@@ -8,7 +8,7 @@ the longer one wins with every controller and every Gateway. Traefik rate limits
 (the application's /auth/, the addresses of incoming webhooks and of the later answers of custom commands under
 /hooks/, and the reports of errors in the web client) per IP address (docs/specification.md 3.10, 3.23, 4.4, 5.7). The chart's object storage has a host name of its
 own: browsers upload and download files there, bypassing the application, and only with an address that api signed
-for exactly that file (docs/specification.md 5.10). The chart's media server of calls has another, for its
+for exactly that file (docs/specification.md 5.10); its route adds the header nosniff to every answer (fileHost.nosniff). The chart's media server of calls has another, for its
 signalling, with a token that api signed for the room of one call (docs/specification.md 5.15).
 
 What is reachable before sign-in gets routes of its own (signIn) whenever something applies only to them: Traefik's
@@ -65,6 +65,7 @@ inside the cluster for api and worker. TURN over TLS under hosts.turn is no HTTP
 {{- $host := index $.Values.hosts $route.hostKey }}
 {{- $tls := index $.Values.ingress.tlsSecrets $route.hostKey }}
 {{- $limited := and $route.signIn $limit }}
+{{- $nosniff := and (eq $route.name "files") (include "nacho.fileHostNosniff" $) }}
 {{- if $.Values.ingress.enabled }}
 ---
 apiVersion: networking.k8s.io/v1
@@ -79,7 +80,10 @@ metadata:
   {{- $annotations = mergeOverwrite $annotations (deepCopy ($.Values.ingress.signInAnnotations | default dict)) }}
   {{- end }}
   {{- if $limited }}
-  {{- $annotations = include "nacho.signInLimitAnnotations" (dict "root" $ "annotations" $annotations) | fromYaml }}
+  {{- $annotations = include "nacho.middlewareAnnotations" (dict "root" $ "annotations" $annotations "middleware" (include "nacho.signInLimitName" $)) | fromYaml }}
+  {{- end }}
+  {{- if $nosniff }}
+  {{- $annotations = include "nacho.middlewareAnnotations" (dict "root" $ "annotations" $annotations "middleware" (include "nacho.fileHostHeadersName" $)) | fromYaml }}
   {{- end }}
   {{- with $annotations }}
   annotations:
@@ -137,11 +141,30 @@ spec:
             kind: Middleware
             name: {{ include "nacho.signInLimitName" $ }}
       {{- end }}
+      {{- if $nosniff }}
+      filters:
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set:
+              - { name: X-Content-Type-Options, value: nosniff }
+      {{- end }}
       backendRefs:
         - name: {{ $fullname }}-{{ .service }}
           port: {{ .port }}
     {{- end }}
 {{- end }}
+{{- end }}
+{{- if and .Values.ingress.enabled (include "nacho.fileHostNosniff" .) }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: {{ include "nacho.fileHostHeadersName" . }}
+  labels:
+    {{- include "nacho.labels" . | nindent 4 }}
+spec:
+  headers:
+    contentTypeNosniff: true
 {{- end }}
 {{- if and $limit (or .Values.ingress.enabled .Values.gateway.enabled) }}
 ---

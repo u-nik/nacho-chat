@@ -1,4 +1,10 @@
-import { useVirtualizer, type VirtualItem, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  defaultRangeExtractor,
+  type Range,
+  useVirtualizer,
+  type VirtualItem,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import { type RefObject, useCallback, useEffect, useInsertionEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   HISTORY_END_THRESHOLD_PX,
@@ -8,7 +14,9 @@ import {
   USER_SCROLL_WINDOW_MS,
 } from "@/constants/chat";
 import { focusPermalink } from "@/lib/focus";
+import { withPlayingRow } from "@/lib/media";
 import { type HistoryRow, openingRow, type Prepend, prependOf, resizedByTrim } from "@/lib/messages";
+import { usePlaybackStore } from "@/lib/playback";
 import { isAtBottom } from "@/lib/scroll";
 
 interface ScrollOptions {
@@ -78,8 +86,22 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   // The rows of the last render: against them it shows what a dropped page changed.
   const shown = useRef(rows);
 
+  const playingFile = usePlaybackStore((state) => state.fileId);
+  const playingRow =
+    playingFile === null
+      ? -1
+      : rows.findIndex(
+          (row) => row.kind === "message" && row.message.attachments.some((file) => file.id === playingFile),
+        );
+
+  const rangeExtractor = useCallback(
+    (range: Range) => withPlayingRow(defaultRangeExtractor(range), playingRow),
+    [playingRow],
+  );
+
   const virtualizer = useVirtualizer({
     count,
+    rangeExtractor,
     getScrollElement: () => scrollerRef.current,
     estimateSize: () => HISTORY_ROW_ESTIMATE_PX,
     getItemKey: (index) => rows[index]?.key ?? index,
@@ -156,8 +178,11 @@ export function useHistoryScroll(options: ScrollOptions): HistoryScroll {
   }, [virtualizer, opening]);
 
   const items = virtualizer.getVirtualItems();
-  const firstIndex = items[0]?.index ?? 0;
-  const lastIndex = items.at(-1)?.index ?? -1;
+  // Without the row that plays outside of the view: it says nothing about how close the view is to an edge.
+  const { range } = virtualizer;
+  const firstIndex = Math.max((range?.startIndex ?? 0) - HISTORY_LOAD_MARGIN_ROWS, 0);
+  const lastIndex =
+    items.length === 0 || range === null ? -1 : Math.min(range.endIndex + HISTORY_LOAD_MARGIN_ROWS, count - 1);
   const openingShown = opening === null || items.some((item) => item.index === opening.index);
 
   // Without dependencies: the virtualizer keeps its position outside of React, and the position is settled only after

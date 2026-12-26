@@ -2,6 +2,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { hasErrorCode } from "@/lib/api/errors";
 import { attachmentConversations, discardAttachments } from "@/lib/attachment-store";
 import { takesAttachments } from "@/lib/attachments";
+import { clipConversations, discardClips } from "@/lib/clip-recorder";
 import { isObserved } from "./changes";
 import { conversationQueries } from "./conversations";
 import { spaceQueries } from "./spaces";
@@ -32,12 +33,13 @@ async function stillTakesAttachments(
   }
 }
 
-// Discards files on composers that no longer exist: the conversation is archived or deleted, or the person no longer
-// belongs to it or its Space. Otherwise they would hold up the reload to a new build forever.
+// Discards files and clips on composers that no longer exist: the conversation is archived or deleted, or the person no
+// longer belongs to it or its Space. Otherwise they would hold up the reload to a new build forever.
 export async function dropOrphanedAttachments(queryClient: QueryClient): Promise<void> {
-  for (const { spaceId, conversationId } of attachmentConversations()) {
+  for (const { spaceId, conversationId } of [...attachmentConversations(), ...clipConversations()]) {
     if (!(await stillTakesAttachments(queryClient, spaceId, conversationId))) {
       discardAttachments(conversationId);
+      discardClips(conversationId);
     }
   }
 }

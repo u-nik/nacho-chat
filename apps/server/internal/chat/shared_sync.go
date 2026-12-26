@@ -1621,7 +1621,7 @@ func (s *Service) copyFiles(ctx context.Context, source sourceMessage) error {
 				SpaceID: peerSpaceID, ID: id, ConversationID: &message.ConversationID, UploaderID: message.AuthorID, Name: file.Name,
 				Size: file.Size, MediaType: file.MediaType, ObjectKey: key, Width: file.Width, Height: file.Height,
 				ThumbnailKey: planned.thumbnail, ThumbnailWidth: file.ThumbnailWidth, ThumbnailHeight: file.ThumbnailHeight, ThumbnailSize: file.ThumbnailSize,
-				OriginalID: &file.ID,
+				DurationMs: file.DurationMs, VideoWidth: file.VideoWidth, VideoHeight: file.VideoHeight, OriginalID: &file.ID,
 			})
 			if err != nil {
 				return fmt.Errorf("record copy of file: %w", err)

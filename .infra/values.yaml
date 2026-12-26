@@ -334,6 +334,14 @@ signInRateLimit:
   # are some, api.trustedProxies is one more: it counts Traefik too.
   ipDepth: 0
 
+# X-Content-Type-Options: nosniff on every answer of the file host (hosts.files): browsers show images there and play
+# audio and video in place (docs/specification.md 4.2, 5.10), and the chart's object store does not send the header
+# itself. With Ingresses a Traefik middleware, with gateway the filter ResponseHeaderModifier, which any Gateway may
+# support. null: on where signInRateLimit is, because both need Traefik. With another controller, false, and set the
+# header up there; with an external object store, at the store or in front of it.
+fileHost:
+  nosniff: null
+
 # PostgreSQL through CloudNativePG with the database nacho. When disabled, the chart expects an external server under
 # `external` on which the roles and the database already exist. The application's login
 # is named `nacho_app` in both cases: the migrations grant their privileges to this name, and the roles

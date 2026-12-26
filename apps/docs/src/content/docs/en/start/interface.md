@@ -13,7 +13,7 @@ description: What the parts of the window do, how the quick switcher works, what
 | 2 | Sidebar | Open channels and direct messages, search, see your threads, your saved and your scheduled messages. The name of the space at the top opens its menu. |
 | 3 | Header of the conversation | See members and topic, start a call, open pinned messages, choose notifications (bell) and open the menu of the channel. |
 | 4 | History | Read, react, reply. A thread opens to the right of it. |
-| 5 | Composer | Write, format and send, attach files, insert emoji. |
+| 5 | Composer | Write, format and send, attach files, record clips, insert emoji. |
 | 6 | Account menu | Your profile, the keyboard shortcuts and **Sign out**. |
 
 The sidebar and the column of a thread can be made wider or narrower by dragging their edge.

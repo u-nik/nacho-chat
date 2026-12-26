@@ -186,6 +186,10 @@ x-limits:
   fileNameLength: 255
   attachmentsPerMessage: 10
   uploadsPerMemberAndHour: 200
+  # The bounds of what a client may say about an audio or video file it uploads (`FileCreate.media`): how long it plays,
+  # and how long a side of its picture is.
+  mediaDurationMs: 86400000
+  mediaSide: 16384
   # How long the content of a deleted file stays in the object storage; until then it counts toward what the Space may
   # occupy (`SpaceStorage`).
   deletedFileDays: 30
@@ -5874,7 +5878,9 @@ paths:
         `upload.headers` and exactly the registered size; the file does not pass through the API. Afterwards
         it confirms (`putFileCompletion`) and attaches the file to a message (`attachments` in
         `createMessage`). Whoever belongs to the conversation can register; an archived channel accepts
-        nothing. The server removes whatever is not attached to a message after 24 hours.
+        nothing. The server removes whatever is not attached to a message after 24 hours. For audio and video, the
+        client can say how long it plays and how large its picture is (`media`), so that others see it before
+        they load anything.
       x-guest: allowed
       x-error-codes:
         - unauthenticated
@@ -5964,7 +5970,7 @@ paths:
       summary: Confirm an upload
       description: |
         The content is in the object storage. The server checks that it is there and as large as registered
-        (otherwise `upload_incomplete`), reads the actual type at the start of the file and hands it over for
+        (otherwise `upload_incomplete`), reads the actual type from the content of the file and hands it over for
         scanning (`scanning`). Only whoever registered the file. A registration older than one hour has lapsed
         and can no longer be confirmed (`upload_incomplete`): for that long it counts toward the quota.
         Repeating the confirmation changes nothing and answers with the current state.
@@ -5992,9 +5998,11 @@ paths:
         Redirects to a signed, short-lived address in the object storage, under a different host name than the
         application. The address is valid for at least a quarter of an hour; a browser may keep the redirect
         for five minutes. Only for cleared files (otherwise `file_not_released`) and only for those who see
-        the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP; everything
-        else comes as a download with the type `application/octet-stream`. What counts is the type the server
-        read, not the name. `variant=thumbnail` is `not_found` as long as there is no thumbnail.
+        the file (`getFile`). The browser displays images in the formats PNG, JPEG, GIF and WebP and plays audio
+        and video in MP4 and WebM (`audio/mp4`, `video/mp4`, `audio/webm`, `video/webm`), of which it can load
+        parts (`Range`); everything else comes as a download with the type `application/octet-stream`. What
+        counts is the type the server read, not the name. `variant=download` makes every format a download.
+        `variant=thumbnail` is `not_found` as long as there is no thumbnail.
       x-guest: allowed
       x-error-codes: [unauthenticated, not_found, invalid_request, file_not_released, insufficient_scope, internal]
       parameters:
@@ -13578,8 +13586,9 @@ components:
         anyone.
     FileVariant:
       type: string
-      enum: [original, thumbnail]
+      enum: [original, thumbnail, download]
       default: original
+      x-enum-varnames: [Original, Thumbnail, Attachment]
     ImageSize:
       type: object
       required: [width, height]
@@ -13599,9 +13608,57 @@ components:
           type: integer
         height:
           type: integer
+    FileMedia:
+      type: object
+      required: [kind, durationMs, width, height]
+      description: |
+        Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+        client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+        where it said nothing.
+      properties:
+        kind:
+          type: string
+          enum: [audio, video]
+          x-enum-varnames: [MediaAudio, MediaVideo]
+          description: "`audio`: the file holds only sound."
+        durationMs:
+          type: integer
+          format: int64
+          nullable: true
+          description: How long it plays, in milliseconds.
+        width:
+          type: integer
+          nullable: true
+          description: Width of the picture in pixels; `null` for `audio`.
+        height:
+          type: integer
+          nullable: true
+          description: Height of the picture in pixels; `null` for `audio`.
+    FileMediaHint:
+      type: object
+      description: |
+        What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+        shows it only if it recognizes the file as audio or video itself.
+      properties:
+        durationMs:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 86400000
+          description: How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+        width:
+          type: integer
+          minimum: 1
+          maximum: 16384
+          description: Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`.
+        height:
+          type: integer
+          minimum: 1
+          maximum: 16384
+          description: Height of the picture in pixels, only together with `width`.
     File:
       type: object
-      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, createdAt]
+      required: [id, name, size, mediaType, status, unscanned, url, image, thumbnail, media, createdAt]
       properties:
         id:
           type: string
@@ -13615,7 +13672,7 @@ components:
         mediaType:
           type: string
           description: |
-            What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+            What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
             `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
         status:
           $ref: "#/components/schemas/FileStatus"
@@ -13636,6 +13693,12 @@ components:
             - $ref: "#/components/schemas/FileThumbnail"
           nullable: true
           description: The thumbnail of an image, as soon as there is one.
+        media:
+          allOf:
+            - $ref: "#/components/schemas/FileMedia"
+          nullable: true
+          description: |
+            Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played.
         createdAt:
           type: string
           format: date-time
@@ -13654,6 +13717,8 @@ components:
           minimum: 1
           maximum: 104857600
           description: Size in bytes, at most 100 MiB.
+        media:
+          $ref: "#/components/schemas/FileMediaHint"
     UploadTarget:
       type: object
       required: [url, headers, expiresAt]

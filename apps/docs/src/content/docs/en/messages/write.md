@@ -5,7 +5,7 @@ description: How to write, format, send, edit and delete messages, where drafts 
 
 Everybody who belongs to a conversation can write there, except in archived channels.
 
-![The composer with its toolbar for formatting, the paper clip, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
+![The composer with its toolbar for formatting, the paper clip, the buttons to record audio and video, the emoji button and the send button](../../../../assets/screenshots/en/messages/composer.webp)
 
 ## Send a message
 

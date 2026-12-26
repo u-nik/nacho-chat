@@ -108,6 +108,15 @@ repository, together with the theme in `src/globals.css` and `cn` in `src/lib/ut
   object store: the API checks on every request who is asking and then redirects. Files hold up the reload to a new
   build; before that, `dropOrphanedAttachments` (`src/lib/queries/attachments.ts`) discards those on conversations that
   no longer have a composer and aborts their uploads.
+- Only `src/lib/clip-recorder.ts` asks for microphone and camera outside a call, and only after a click
+  (`docs/specification.md` 3.7). It holds the one recording of the tab and lets go of the devices in every way a
+  recording ends; whatever else has to end one calls `endClip` with the reason. The formats, names and reasons are pure
+  functions in `src/lib/clips.ts`; `finishedClip` (`src/lib/clip-file.ts`) adds what a browser leaves out of a
+  recording. A format joins the list there only once a clip of it plays in Chromium, Firefox and WebKit. Clips hold up
+  the reload like files.
+- Audio and video of messages play only in `MediaPlayer` (`src/components/files/`), never through `autoPlay`:
+  `src/lib/playback.ts` knows what plays in the tab and stops it for the next one. The row of the history that plays
+  stays rendered however far it is scrolled away (`withPlayingRow`): taken out of the page, it would fall silent.
 - An avatar and a Space's icon are shown by `Avatar` and `SpaceIcon` with the address the API gives (`avatarUrl`,
   `iconUrl`); without a picture, or if it does not load, initials or an emoji appear. `preparePicture` from
   `src/lib/picture.ts` first converts a chosen picture to a square; it is sent with `pictureBody` through `$api`.

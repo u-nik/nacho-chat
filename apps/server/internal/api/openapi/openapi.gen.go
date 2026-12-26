@@ -793,6 +793,24 @@ func (e FileBlockedEventType) Valid() bool {
 	}
 }
 
+// Defines values for FileMediaKind.
+const (
+	MediaAudio FileMediaKind = "audio"
+	MediaVideo FileMediaKind = "video"
+)
+
+// Valid indicates whether the value is a known member of the FileMediaKind enum.
+func (e FileMediaKind) Valid() bool {
+	switch e {
+	case MediaAudio:
+		return true
+	case MediaVideo:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for FileStatus.
 const (
 	Blocked   FileStatus = "blocked"
@@ -819,13 +837,16 @@ func (e FileStatus) Valid() bool {
 
 // Defines values for FileVariant.
 const (
-	Original  FileVariant = "original"
-	Thumbnail FileVariant = "thumbnail"
+	Attachment FileVariant = "download"
+	Original   FileVariant = "original"
+	Thumbnail  FileVariant = "thumbnail"
 )
 
 // Valid indicates whether the value is a known member of the FileVariant enum.
 func (e FileVariant) Valid() bool {
 	switch e {
+	case Attachment:
+		return true
 	case Original:
 		return true
 	case Thumbnail:
@@ -4316,7 +4337,10 @@ type File struct {
 	// Image Width and height in pixels, as soon as the server has read the file as an image.
 	Image *ImageSize `json:"image"`
 
-	// MediaType What the server recognized at the start of the file, for example `image/png` or `application/pdf`;
+	// Media Only on a cleared file in one of the audio and video formats that `getFileContent` hands out to be played.
+	Media *FileMedia `json:"media"`
+
+	// MediaType What the server recognized in the content of the file, for example `image/png` or `application/pdf`;
 	// `application/octet-stream` as long as it is not uploaded or nothing can be recognized.
 	MediaType string `json:"mediaType"`
 	Name      string `json:"name"`
@@ -4355,11 +4379,48 @@ type FileBlockedEventType string
 
 // FileCreate defines model for FileCreate.
 type FileCreate struct {
+	// Media What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+	// shows it only if it recognizes the file as audio or video itself.
+	Media *FileMediaHint `json:"media,omitempty"`
+
 	// Name The file name without path. The server removes control characters and path separators.
 	Name string `json:"name"`
 
 	// Size Size in bytes, at most 100 MiB.
 	Size int64 `json:"size"`
+}
+
+// FileMedia Audio or video that a browser plays in place. `kind` is what the server recognized. The numbers are what the
+// client that uploaded the file said (`FileCreate.media`), good for the layout and for nothing else; `null`
+// where it said nothing.
+type FileMedia struct {
+	// DurationMs How long it plays, in milliseconds.
+	DurationMs *int64 `json:"durationMs"`
+
+	// Height Height of the picture in pixels; `null` for `audio`.
+	Height *int `json:"height"`
+
+	// Kind `audio`: the file holds only sound.
+	Kind FileMediaKind `json:"kind"`
+
+	// Width Width of the picture in pixels; `null` for `audio`.
+	Width *int `json:"width"`
+}
+
+// FileMediaKind `audio`: the file holds only sound.
+type FileMediaKind string
+
+// FileMediaHint What the client knows about an audio or video file it uploads. The server checks the bounds and keeps it; it
+// shows it only if it recognizes the file as audio or video itself.
+type FileMediaHint struct {
+	// DurationMs How long it plays, in milliseconds (`x-limits.mediaDurationMs`).
+	DurationMs *int64 `json:"durationMs,omitempty"`
+
+	// Height Height of the picture in pixels, only together with `width`.
+	Height *int `json:"height,omitempty"`
+
+	// Width Width of the picture in pixels (`x-limits.mediaSide`), only together with `height`.
+	Width *int `json:"width,omitempty"`
 }
 
 // FileStatus `uploading`: registered, the content is still missing. `scanning`: uploaded, being scanned.

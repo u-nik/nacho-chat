@@ -19,10 +19,12 @@ import type { ChannelWorkflow, Conversation, Space } from "@/types";
 import { AlsoInConversation } from "./also-in-conversation";
 import { AttachButton } from "./attach-button";
 import { CharacterCounter } from "./character-counter";
+import { ClipPanel } from "./clip-panel";
 import { CommandReply } from "./command-reply";
 import { FormatToolbar } from "./format-toolbar";
 import { ModeToggle } from "./mode-toggle";
 import { PendingAttachments } from "./pending-attachments";
+import { RecordButtons } from "./record-buttons";
 import { RefusedFiles } from "./refused-files";
 import { RichTextField } from "./rich-text-field";
 import { ScheduleDialog } from "./schedule-dialog";
@@ -48,8 +50,9 @@ function carriesFiles(event: DragEvent): boolean {
 // The composer below the history or below a thread: a rich-text field with its toolbar, or, as the account chooses, a
 // text field with Markdown (specification 3.7). It is one line high until the person writes in it. `@`, `#`, `:` and a
 // `/` at the start open suggestion lists. Files are added through the paper clip, by dropping them on the field or by
-// pasting. It stays usable without a connection; whatever is sent then appears in the history as pending or failed.
-// Holding the send button schedules the message instead; next to the paper clip, the lightning starts a workflow.
+// pasting; next to the paper clip, a clip is recorded. It stays usable without a connection; whatever is sent then
+// appears in the history as pending or failed. Holding the send button schedules the message instead; the lightning
+// starts a workflow.
 export function Composer({ space, conversation, threadRootId = null }: ComposerProps) {
   const messages = useMessages();
   const texts = messages.composer;
@@ -83,7 +86,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
       workflow.dismiss();
     }
   };
-  const { remaining, suggestions, command, attachments, schedule, locked, rich, mode } = composer;
+  const { remaining, suggestions, command, attachments, clip, schedule, locked, rich, mode } = composer;
   const richShown = rich.controller !== null;
   const tooLong = remaining !== null && remaining < 0;
   const inThread = threadRootId !== null;
@@ -201,6 +204,7 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
           onRetry={attachments.retry}
           onRemove={attachments.remove}
         />
+        <ClipPanel clip={clip} locked={locked} onLeft={focusInput} />
         <SuggestionPopover
           suggestions={suggestions}
           fieldElement={composer.fieldElement}
@@ -244,8 +248,9 @@ export function Composer({ space, conversation, threadRootId = null }: ComposerP
                 testId="composer-toolbar"
               />
             )}
-            <div className={cn("flex items-end gap-1", stacked && "flex-wrap")}>
+            <div className={cn("flex items-end gap-1", stacked && "flex-wrap gap-x-0")}>
               <AttachButton disabled={locked} onFiles={attachments.add} />
+              {buttons && <RecordButtons disabled={locked} obstacle={clip.obstacle} onStart={clip.start} />}
               {offersWorkflows && buttons && (
                 <StartWorkflowMenu
                   workflows={startable.workflows}

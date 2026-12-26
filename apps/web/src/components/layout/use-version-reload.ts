@@ -2,6 +2,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { hasPendingAttachments } from "@/lib/attachment-store";
 import { useCallStore } from "@/lib/call-session";
+import { hasPendingClips } from "@/lib/clip-recorder";
+import { isPlaying } from "@/lib/playback";
 import { publicConfig } from "@/lib/public-config";
 import { dropOrphanedAttachments } from "@/lib/queries/attachments";
 import { versionQueries } from "@/lib/queries/version";
@@ -14,7 +16,7 @@ const VERSION_POLL_MS = 5 * 60 * 1000;
 const RECHECK_MS = 60 * 1000;
 
 // Open dialogs and menus as well as forms with unsaved input (`data-unsaved`). A call counts too: the reload would end
-// it for the person, and the page does not join again by itself (3.29).
+// it for the person, and the page does not join again by itself (3.29). So does audio or video that plays.
 const WORK_IN_PROGRESS = '[role="dialog"], [role="alertdialog"], [role="menu"], [data-unsaved]';
 
 function isEditing(): boolean {
@@ -25,8 +27,13 @@ function isEditing(): boolean {
     element instanceof HTMLSelectElement ||
     (element instanceof HTMLElement && element.isContentEditable) ||
     document.querySelector(WORK_IN_PROGRESS) !== null ||
-    useCallStore.getState().status !== "idle"
+    useCallStore.getState().status !== "idle" ||
+    isPlaying()
   );
+}
+
+function holdsFiles(): boolean {
+  return hasPendingAttachments() || hasPendingClips();
 }
 
 // Reloads the page as soon as the server reports a different build and nobody is working right now.
@@ -56,12 +63,12 @@ export function useVersionReload(): void {
       }
       checking = true;
       try {
-        // A file on the composer, uploaded or on its way, would be gone after the reload; unless the composer no longer
-        // exists.
-        if (hasPendingAttachments()) {
+        // A file on the composer, uploaded or on its way, and a clip would be gone after the reload; unless the composer
+        // no longer exists.
+        if (holdsFiles()) {
           await dropOrphanedAttachments(queryClient);
         }
-        if (!stopped && ready(hasPendingAttachments())) {
+        if (!stopped && ready(holdsFiles())) {
           writeSessionNumber("reload-at", Date.now());
           window.location.reload();
         }

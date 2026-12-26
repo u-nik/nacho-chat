@@ -136,6 +136,16 @@
       }
     },
     {
+      "includes": ["src/components/files/media-player.tsx", "src/components/composer/clip-panel.tsx"],
+      "linter": {
+        "rules": {
+          "a11y": {
+            "useMediaCaption": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/components/workflows/trigger-fields.tsx", "src/components/workflows/web-request-fields.tsx"],
       "linter": {
         "rules": {

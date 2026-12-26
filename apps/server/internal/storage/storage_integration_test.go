@@ -110,6 +110,12 @@ func TestABrowserUploadsExactlyWhatWasSignedAndDownloadsItAsItIsHandedOut(t *tes
 	if err != nil || string(head) != "<script>" {
 		t.Fatalf("Head = %q, %v", head, err)
 	}
+	if part, err := store.Part(ctx, key, 1, 6); err != nil || string(part) != "script" {
+		t.Fatalf("Part from 1 = %q, %v", part, err)
+	}
+	if part, err := store.Part(ctx, key, int64(len(content))-2, 100); err != nil || !bytes.Equal(part, content[len(content)-2:]) {
+		t.Fatalf("Part up to the end = %q, %v", part, err)
+	}
 
 	response, body := fetch(t, store.DownloadURL(key, storage.Download{Name: "Notiz für später.html", ContentType: storage.UploadContentType}))
 	if response.StatusCode != http.StatusOK || !bytes.Equal(body, content) {

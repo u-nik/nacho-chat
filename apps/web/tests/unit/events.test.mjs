@@ -216,6 +216,7 @@ function attachment(overrides = {}) {
     url: "/api/v1/spaces/s1/files/f1/content",
     image: { width: 1600, height: 1200 },
     thumbnail: { url: "/api/v1/spaces/s1/files/f1/content?variant=thumbnail", width: 720, height: 540 },
+    media: null,
     createdAt: "2030-03-05T11:59:00Z",
     ...overrides,
   };
@@ -262,6 +263,30 @@ test("a file that cannot be read is dropped; so is a partial preview image, but 
     parse({ type: "message.created", spaceId: "s1", conversationId: "c1", message: message({ attachments: "viele" }) })
       ?.message.attachments,
     [],
+  );
+});
+
+test("a clip carries what its player is laid out with; an older server's file has none", () => {
+  const sound = { kind: "audio", durationMs: 4200, width: null, height: null };
+  const picture = { kind: "video", durationMs: null, width: 1280, height: 720 };
+  const { media: _, ...older } = attachment({ id: "f3" });
+  const event = parse({
+    type: "message.created",
+    spaceId: "s1",
+    conversationId: "c1",
+    message: message({
+      attachments: [
+        attachment({ id: "f1", media: { ...sound, codec: "opus" } }),
+        attachment({ id: "f2", media: picture }),
+        older,
+        attachment({ id: "f4", media: { kind: "film", durationMs: 1 } }),
+        attachment({ id: "f5", media: { kind: "video", durationMs: -1, width: "breit", height: 720 } }),
+      ],
+    }),
+  });
+  assert.deepEqual(
+    event?.message.attachments.map((file) => file.media),
+    [sound, picture, null, null, { kind: "video", durationMs: null, width: null, height: null }],
   );
 });
 

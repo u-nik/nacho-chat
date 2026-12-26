@@ -27,6 +27,7 @@ Diese Grenzen gelten für jeden Space gleich. Nur die Zahl der Personen in einem
 | Dateien je Nachricht | 10 |
 | Größe einer Datei | 100 MB |
 | Dateien je Person und Stunde in einem Space | 200 |
+| Länge eines [Audio- oder Videoclips](../messages/clips.md) | 5 Minuten |
 | Speicher je Space | 5 GB, mit gelöschten Dateien 10 GB |
 | Emoji je Space | 500 |
 | Größe eines Emoji | 256 KiB |
