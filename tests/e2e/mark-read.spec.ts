@@ -17,7 +17,6 @@ import {
   createChannel,
   messageAt,
   openChannelMenu,
-  openConversation,
   openDirect,
   openMessageMenu,
   ownMemberId,
